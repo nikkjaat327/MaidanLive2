@@ -80,6 +80,14 @@ export type EventIdleAnimation =
   | 'radar_spin'
   | 'none';
 
+export type EventTextAlign = 'left' | 'center' | 'right';
+
+export const EVENT_TEXT_ALIGNS: readonly { id: EventTextAlign; label: string }[] = [
+  { id: 'left', label: 'Left Align' },
+  { id: 'center', label: 'Center Hero' },
+  { id: 'right', label: 'Right Align' },
+];
+
 export const EVENT_ENTRY_TRANSITIONS: readonly { id: EventEntryTransition; label: string }[] = [
   { id: 'slam_3d', label: '3D Broadcast Slam' },
   { id: 'ribbon_wipe', label: 'Skewed TV Wipe' },
@@ -177,6 +185,8 @@ export interface EventAnimationRuleConfig {
   showShockwaves: boolean;
   showSparks: boolean;
   showSheen: boolean;
+  showStadiumBackdrop: boolean;
+  textAlign: EventTextAlign;
   customHeadline: string;
   customBadgeText: string;
   customSubtitle: string;
@@ -326,9 +336,9 @@ export const BROADCAST_EVENT_META: Record<BroadcastEventKey, BroadcastEventMeta>
     label: 'Six',
     shortLabel: 'Six (6)',
     sport: 'Cricket',
-    defaultHeadline: 'MAXIMUM SIX!',
+    defaultHeadline: 'SIX',
     defaultSubtitle: 'SOARING OVER THE BOUNDARY ROPES',
-    badge: '+6 RUNS',
+    badge: 'SIX (6 Runs)',
     defaultDurationSeconds: 4,
     defaultPositionPreset: 'center',
     defaultXPct: 50,
@@ -340,9 +350,9 @@ export const BROADCAST_EVENT_META: Record<BroadcastEventKey, BroadcastEventMeta>
     label: 'Four',
     shortLabel: 'Four (4)',
     sport: 'Cricket',
-    defaultHeadline: 'CRACKING FOUR!',
+    defaultHeadline: 'FOUR',
     defaultSubtitle: 'RACING TO THE BOUNDARY',
-    badge: '+4 RUNS',
+    badge: 'FOUR (4 Runs)',
     defaultDurationSeconds: 3.5,
     defaultPositionPreset: 'bottom-center',
     defaultXPct: 50,
@@ -354,9 +364,9 @@ export const BROADCAST_EVENT_META: Record<BroadcastEventKey, BroadcastEventMeta>
     label: 'Wicket',
     shortLabel: 'Wicket',
     sport: 'Cricket',
-    defaultHeadline: 'WICKET!',
+    defaultHeadline: 'WICKET',
     defaultSubtitle: 'MASSIVE BREAKTHROUGH',
-    badge: 'OUT!',
+    badge: 'WICKET',
     defaultDurationSeconds: 4.5,
     defaultPositionPreset: 'center',
     defaultXPct: 50,
@@ -368,9 +378,9 @@ export const BROADCAST_EVENT_META: Record<BroadcastEventKey, BroadcastEventMeta>
     label: 'No Ball',
     shortLabel: 'No Ball',
     sport: 'Cricket',
-    defaultHeadline: 'NO BALL!',
+    defaultHeadline: 'NO BALL',
     defaultSubtitle: 'FREE HIT INCOMING · +1 EXTRA',
-    badge: 'FREE HIT',
+    badge: 'NO BALL',
     defaultDurationSeconds: 3.5,
     defaultPositionPreset: 'top-center',
     defaultXPct: 50,
@@ -482,7 +492,7 @@ const TEN_BROADCAST_STYLE_ARCHETYPES: Record<BroadcastEventKey, readonly StyleBl
     { suffix: 'arena_sweep', name: 'Arena Knockout Ribbon', tagline: 'Heavy horizontal TV knockout takeover strip', motionFamily: 'arena_banner_sweep', pattern: 'diagonal_slats', primaryHex: '#991B1B', secondaryHex: '#0F172A', accentHex: '#F59E0B' },
   ],
   SIX: [
-    { suffix: 'hotstar_solar', name: 'Hotstar Solar Six', tagline: 'Signature golden comet & royal blue 6-plate', motionFamily: 'star_shockwave', pattern: 'radial_rays', primaryHex: '#1D4ED8', secondaryHex: '#4338CA', accentHex: '#FACC15' },
+    { suffix: 'hotstar_solar', name: 'Stadium Starburst Six', tagline: 'Floodlit violet starburst & cyan comet ball', motionFamily: 'star_shockwave', pattern: 'radial_rays', primaryHex: '#9333EA', secondaryHex: '#1E1B4B', accentHex: '#22D3EE' },
     { suffix: 't20_neon', name: 'T20 Neon Hyper-Six', tagline: 'High-voltage magenta & cyan stadium blast', motionFamily: 'neon_cyber_slam', pattern: 'cyber_scan', primaryHex: '#EC4899', secondaryHex: '#4C1D95', accentHex: '#22D3EE' },
     { suffix: 'fireworks', name: 'Stadium Fireworks 6', tagline: 'Explosive multi-color cricket night fireworks', motionFamily: 'stadium_fireworks', pattern: 'stadium_rings', primaryHex: '#F59E0B', secondaryHex: '#1E1B4B', accentHex: '#38BDF8' },
     { suffix: 'gold_crown', name: 'World Crown Gold 6', tagline: 'Royal brushed gold 3D trophy wing', motionFamily: 'gold_ribbon_3d', pattern: 'gold_foil', primaryHex: '#D97706', secondaryHex: '#1E293B', accentHex: '#FEF08A' },
@@ -494,8 +504,8 @@ const TEN_BROADCAST_STYLE_ARCHETYPES: Record<BroadcastEventKey, readonly StyleBl
     { suffix: 'flame_burst', name: 'Supernova Crowd Ignition', tagline: 'Radiant plasma starburst with 3D 6 emblem', motionFamily: 'flame_burst', pattern: 'hex_pulse', primaryHex: '#DB2777', secondaryHex: '#1E1B4B', accentHex: '#FACC15' },
   ],
   FOUR: [
-    { suffix: 'emerald_laser', name: 'Emerald Boundary Streak', tagline: 'Crisp turf-emerald laser speed sweep', motionFamily: 'laser_prism', pattern: 'diagonal_slats', primaryHex: '#059669', secondaryHex: '#064E3B', accentHex: '#34D399' },
-    { suffix: 'hotstar_blue', name: 'Hotstar Crisp 4-Plate', tagline: 'Electric sapphire & sky-cyan broadcast ribbon', motionFamily: 'star_shockwave', pattern: 'radial_rays', primaryHex: '#0284C7', secondaryHex: '#1E3A8A', accentHex: '#38BDF8' },
+    { suffix: 'emerald_laser', name: 'Electric Wing Four', tagline: 'Stadium cyan-royal speed wings & boundary streak', motionFamily: 'laser_prism', pattern: 'diagonal_slats', primaryHex: '#0284C7', secondaryHex: '#0F172A', accentHex: '#38BDF8' },
+    { suffix: 'hotstar_blue', name: 'Hotstar Crisp 4-Plate', tagline: 'Electric sapphire & sky-cyan broadcast ribbon', motionFamily: 'star_shockwave', pattern: 'radial_rays', primaryHex: '#1D4ED8', secondaryHex: '#0F172A', accentHex: '#22D3EE' },
     { suffix: 'neon_cyber', name: 'Neon Velocity Four', tagline: 'Cyber lime & cyan boundary flash strip', motionFamily: 'neon_cyber_slam', pattern: 'cyber_scan', primaryHex: '#10B981', secondaryHex: '#0F172A', accentHex: '#22D3EE' },
     { suffix: 'arena_sweep', name: 'Outfield Rocket Strip', tagline: 'Fast horizontal turf-to-rope TV sweep', motionFamily: 'arena_banner_sweep', pattern: 'diagonal_slats', primaryHex: '#16A34A', secondaryHex: '#0F172A', accentHex: '#FDE047' },
     { suffix: 'gold_ribbon', name: 'Classic Stroke Gold 4', tagline: '3D brushed gold & navy boundary badge', motionFamily: 'gold_ribbon_3d', pattern: 'gold_foil', primaryHex: '#1D4ED8', secondaryHex: '#0F172A', accentHex: '#FACC15' },
@@ -506,7 +516,7 @@ const TEN_BROADCAST_STYLE_ARCHETYPES: Record<BroadcastEventKey, readonly StyleBl
     { suffix: 'flame_burst', name: 'Sonic Turf Pulse', tagline: 'Mint-cobalt shock ring boundary pop', motionFamily: 'flame_burst', pattern: 'hex_pulse', primaryHex: '#0EA5E9', secondaryHex: '#065F46', accentHex: '#A7F3D0' },
   ],
   WICKET: [
-    { suffix: 'crimson_shatter', name: 'Stump Shatter Crimson', tagline: 'Explosive red shockwave with flying bails', motionFamily: 'flame_burst', pattern: 'radial_rays', primaryHex: '#DC2626', secondaryHex: '#450A0A', accentHex: '#FACC15' },
+    { suffix: 'crimson_shatter', name: 'Stump Shatter Crimson', tagline: 'Crimson thunder shards with flying stumps & bails', motionFamily: 'flame_burst', pattern: 'radial_rays', primaryHex: '#DC2626', secondaryHex: '#2A080C', accentHex: '#F87171' },
     { suffix: 'hotstar_wicket', name: 'Hotstar Breakthrough', tagline: 'Deep crimson & midnight navy dramatic drop', motionFamily: 'star_shockwave', pattern: 'diagonal_slats', primaryHex: '#B91C1C', secondaryHex: '#0F172A', accentHex: '#F87171' },
     { suffix: 'neon_cyber', name: 'Cyber Timber Strike', tagline: 'Sharp crimson-violet glitch strike plate', motionFamily: 'neon_cyber_slam', pattern: 'cyber_scan', primaryHex: '#E11D48', secondaryHex: '#1E1B4B', accentHex: '#38BDF8' },
     { suffix: 'lightning', name: 'Deadly Yorker Bolt', tagline: 'High-speed lightning strike & shattered wickets', motionFamily: 'lightning_arc', pattern: 'circuit_lines', primaryHex: '#991B1B', secondaryHex: '#090D16', accentHex: '#FDE047' },
@@ -518,7 +528,7 @@ const TEN_BROADCAST_STYLE_ARCHETYPES: Record<BroadcastEventKey, readonly StyleBl
     { suffix: 'arena_sweep', name: 'Pitch Side Out Strip', tagline: 'Clean diagonal red-obsidian TV alert bar', motionFamily: 'arena_banner_sweep', pattern: 'diagonal_slats', primaryHex: '#E11D48', secondaryHex: '#0F172A', accentHex: '#FFFFFF' },
   ],
   NO_BALL: [
-    { suffix: 'amber_siren', name: 'Free Hit Siren Amber', tagline: 'Flashing amber-gold siren bar with FREE HIT flare', motionFamily: 'neon_cyber_slam', pattern: 'diagonal_slats', primaryHex: '#F59E0B', secondaryHex: '#78350F', accentHex: '#FEF08A' },
+    { suffix: 'amber_siren', name: 'Umpire Signal Amber', tagline: 'Illuminated gold frame & umpire signal silhouette', motionFamily: 'neon_cyber_slam', pattern: 'diagonal_slats', primaryHex: '#D97706', secondaryHex: '#0F172A', accentHex: '#FACC15' },
     { suffix: 'hotstar_noball', name: 'Hotstar Free Hit Alert', tagline: 'Crisp gold & navy boundary-ready notice', motionFamily: 'star_shockwave', pattern: 'radial_rays', primaryHex: '#D97706', secondaryHex: '#1E293B', accentHex: '#38BDF8' },
     { suffix: 'lightning', name: 'Front-Foot Laser Line', tagline: 'Glowing amber-red third-umpire crease flash', motionFamily: 'lightning_arc', pattern: 'cyber_scan', primaryHex: '#EA580C', secondaryHex: '#090D16', accentHex: '#FACC15' },
     { suffix: 'arena_sweep', name: 'Crease Violation Strip', tagline: 'High-contrast yellow-black hazard TV ribbon', motionFamily: 'arena_banner_sweep', pattern: 'diagonal_slats', primaryHex: '#EAB308', secondaryHex: '#0F172A', accentHex: '#EF4444' },
@@ -642,7 +652,7 @@ export function createDefaultEventRule(
     secondaryHex: style.secondaryHex,
     accentHex: style.accentHex,
     textColorHex: '#FFFFFF',
-    badgeTextColorHex: '#070B18',
+    badgeTextColorHex: '#FFFFFF',
     subtitleColorHex: '#F1F5F9',
     borderColorHex: style.accentHex,
     bgOpacity: 0.96,
@@ -663,6 +673,8 @@ export function createDefaultEventRule(
     showShockwaves: true,
     showSparks: true,
     showSheen: true,
+    showStadiumBackdrop: true,
+    textAlign: 'center',
     customHeadline: '',
     customBadgeText: '',
     customSubtitle: '',
@@ -720,6 +732,7 @@ const VALID_ENTRY_SET = new Set<string>(EVENT_ENTRY_TRANSITIONS.map((t) => t.id)
 const VALID_EXIT_SET = new Set<string>(EVENT_EXIT_TRANSITIONS.map((t) => t.id));
 const VALID_IDLE_SET = new Set<string>(EVENT_IDLE_ANIMATIONS.map((t) => t.id));
 const VALID_PATTERN_SET = new Set<string>(EVENT_PATTERN_STYLES.map((t) => t.id));
+const VALID_TEXT_ALIGN_SET = new Set<string>(EVENT_TEXT_ALIGNS.map((t) => t.id));
 
 export function getEventPositionPresetCoords(
   preset: EventAnimationPositionPreset
@@ -879,6 +892,14 @@ export function normalizeEventAnimationsConfig(
         typeof entry.showShockwaves === 'boolean' ? entry.showShockwaves : styleBase.showShockwaves,
       showSparks: typeof entry.showSparks === 'boolean' ? entry.showSparks : styleBase.showSparks,
       showSheen: typeof entry.showSheen === 'boolean' ? entry.showSheen : styleBase.showSheen,
+      showStadiumBackdrop:
+        typeof entry.showStadiumBackdrop === 'boolean'
+          ? entry.showStadiumBackdrop
+          : styleBase.showStadiumBackdrop,
+      textAlign:
+        typeof entry.textAlign === 'string' && VALID_TEXT_ALIGN_SET.has(entry.textAlign)
+          ? (entry.textAlign as EventTextAlign)
+          : styleBase.textAlign,
       customHeadline: normalizeTextField(entry.customHeadline, 60),
       customBadgeText: normalizeTextField(entry.customBadgeText, 40),
       customSubtitle: normalizeTextField(entry.customSubtitle, 120),

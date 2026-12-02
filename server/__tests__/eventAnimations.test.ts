@@ -57,6 +57,8 @@ test('normalizeEventAnimationsConfig clamps bounds, rejects invalid transitions/
       idleAnimation: 'neon_glow',
       pattern: 'cyber_scan',
       showShockwaves: false,
+      showStadiumBackdrop: false,
+      textAlign: 'right',
       customHeadline: 'MEGA SUPER RAID',
     },
     SIX: {
@@ -94,11 +96,15 @@ test('normalizeEventAnimationsConfig clamps bounds, rejects invalid transitions/
   assert.equal(sr.idleAnimation, 'neon_glow');
   assert.equal(sr.pattern, 'cyber_scan');
   assert.equal(sr.showShockwaves, false);
+  assert.equal(sr.showStadiumBackdrop, false);
+  assert.equal(sr.textAlign, 'right');
   assert.equal(sr.customHeadline, 'MEGA SUPER RAID');
 
   assert.equal(normalized.SIX.styleId, EVENT_ANIMATION_PRESETS.SIX[3].id);
   assert.equal(normalized.SIX.durationSeconds, 1.5);
   assert.equal(normalized.SIX.scale, 0.5);
+  assert.equal(normalized.SIX.textAlign, 'center');
+  assert.equal(normalized.SIX.showStadiumBackdrop, true);
   assert.equal(normalized.SIX.primaryHex, EVENT_ANIMATION_PRESETS.SIX[3].primaryHex);
   assert.equal(
     resolveEventStyleOption('SIX', normalized.SIX.styleId).id,
@@ -113,6 +119,8 @@ test('applyStyleOptionToRule updates colors & transitions while preserving custo
     durationSeconds: 7.5,
     logoSizePx: 112,
     headlineTextSizePx: 54,
+    textAlign: 'left' as const,
+    showStadiumBackdrop: false,
     customHeadline: 'WORLDIE GOAL!',
   };
   const thirdStyle = EVENT_ANIMATION_PRESETS.GOAL[2];
@@ -125,6 +133,8 @@ test('applyStyleOptionToRule updates colors & transitions while preserving custo
   assert.equal(updated.durationSeconds, 7.5);
   assert.equal(updated.logoSizePx, 112);
   assert.equal(updated.headlineTextSizePx, 54);
+  assert.equal(updated.textAlign, 'left');
+  assert.equal(updated.showStadiumBackdrop, false);
   assert.equal(updated.customHeadline, 'WORLDIE GOAL!');
 });
 

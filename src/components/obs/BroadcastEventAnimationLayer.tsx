@@ -13,6 +13,13 @@ import {
 } from '../../utils/eventAnimations.ts';
 import { shouldShowFloatingEventOverlay } from '../../utils/overlayConfig.ts';
 import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
+import {
+  EventBackdropBurstArt,
+  EventSportHeroArtwork,
+  SlantedBroadcastRibbonBadge,
+  StadiumAtmosphereBackdrop,
+  getMetallicHeadlineStyle,
+} from './EventBroadcastArtwork.tsx';
 
 interface BroadcastEventAnimationLayerProps {
   activeItem: ActiveBroadcastEventItem | null;
@@ -545,14 +552,15 @@ export function BroadcastEventAnimationLayer({
   const accentHex = rule?.accentHex || styleOpt?.accentHex || '#FACC15';
   const borderColorHex = rule?.borderColorHex || accentHex;
   const textColorHex = rule?.textColorHex || '#FFFFFF';
-  const badgeTextColorHex = rule?.badgeTextColorHex || '#070B18';
+  const badgeTextColorHex = rule?.badgeTextColorHex || '#FFFFFF';
   const subtitleColorHex = rule?.subtitleColorHex || '#F1F5F9';
   const bgOpacity = rule?.bgOpacity ?? 0.96;
   const pattern = rule?.pattern || styleOpt?.pattern || 'diagonal_slats';
+  const textAlign = rule?.textAlign || 'center';
+  const showStadiumBackdrop = rule?.showStadiumBackdrop ?? true;
 
   const logoBoxSize = rule?.logoSizePx ?? 80;
-  const logoSvgSize = Math.max(20, Math.round(logoBoxSize * 0.62));
-  const logoRadius = Math.min(28, Math.max(8, Math.round(logoBoxSize * 0.22)));
+  const heroArtSize = Math.max(46, Math.round(logoBoxSize * 1.15));
 
   const badgeSizePx = rule?.badgeTextSizePx ?? 11;
   const teamSizePx = rule?.teamTextSizePx ?? 11;
@@ -588,6 +596,11 @@ export function BroadcastEventAnimationLayer({
     payload?.subtitle ||
     meta?.defaultSubtitle ||
     '';
+
+  const alignItemsCls =
+    textAlign === 'left' ? 'items-start text-left' : textAlign === 'right' ? 'items-end text-right' : 'items-center text-center';
+  const justifyCls =
+    textAlign === 'left' ? 'justify-start' : textAlign === 'right' ? 'justify-end' : 'justify-center';
 
   return (
     <div
@@ -698,7 +711,7 @@ export function BroadcastEventAnimationLayer({
                 willChange: 'transform, filter',
               }}
             >
-              {/* Main JioHotstar / Pro Kabaddi League Stinger Plate */}
+              {/* Floodlit Stadium Sports Broadcast Event Card */}
               <div
                 style={{
                   width: plateWidthPx,
@@ -706,13 +719,30 @@ export function BroadcastEventAnimationLayer({
                   borderRadius: plateRadiusPx,
                   borderWidth: borderWidthPx,
                   borderStyle: borderWidthPx > 0 ? 'solid' : 'none',
-                  borderColor: hexToRgba(borderColorHex, 0.85),
-                  background: `linear-gradient(125deg, ${hexToRgba(secondaryHex, bgOpacity)} 0%, ${hexToRgba('#070B18', Math.min(1, bgOpacity + 0.04))} 48%, ${hexToRgba(primaryHex, bgOpacity * 0.92)} 125%)`,
-                  boxShadow: `0 22px 60px rgba(0, 0, 0, 0.72), 0 0 38px ${hexToRgba(primaryHex, 0.45)}, inset 0 1px 0 rgba(255,255,255,0.28)`,
+                  borderColor: hexToRgba(borderColorHex, 0.88),
+                  background: `linear-gradient(135deg, ${hexToRgba(secondaryHex, bgOpacity)} 0%, ${hexToRgba('#060916', Math.min(1, bgOpacity + 0.04))} 50%, ${hexToRgba(primaryHex, bgOpacity * 0.88)} 130%)`,
+                  boxShadow: `0 24px 64px rgba(0, 0, 0, 0.82), 0 0 42px ${hexToRgba(primaryHex, 0.48)}, inset 0 1px 0 rgba(255,255,255,0.34)`,
                 }}
                 className="relative overflow-hidden"
               >
-                {/* Pattern Backdrop */}
+                {/* Floodlight Towers + Crowd + Illuminated Turf Backdrop */}
+                {showStadiumBackdrop && (
+                  <StadiumAtmosphereBackdrop
+                    primaryHex={primaryHex}
+                    secondaryHex={secondaryHex}
+                    accentHex={accentHex}
+                  />
+                )}
+
+                {/* Event-Specific Dynamic Vector Burst Behind Typography */}
+                <EventBackdropBurstArt
+                  eventKey={eventKey}
+                  primaryHex={primaryHex}
+                  accentHex={accentHex}
+                  idPrefix="floatCard"
+                />
+
+                {/* Pattern Texture Layer */}
                 {renderPatternBackdrop(pattern, primaryHex, accentHex)}
 
                 {/* Rising Embers */}
@@ -744,7 +774,7 @@ export function BroadcastEventAnimationLayer({
                   <div
                     style={{
                       background:
-                        'linear-gradient(105deg, transparent 20%, rgba(255,255,255,0.45) 50%, transparent 80%)',
+                        'linear-gradient(105deg, transparent 20%, rgba(255,255,255,0.42) 50%, transparent 80%)',
                       animation: 'mlEventSheenSweep 1500ms cubic-bezier(0.22, 1, 0.36, 1) 120ms infinite',
                     }}
                     className="absolute inset-y-0 w-44 pointer-events-none"
@@ -756,137 +786,128 @@ export function BroadcastEventAnimationLayer({
                   style={{
                     background: `linear-gradient(90deg, transparent, ${accentHex}, #ffffff, ${accentHex}, transparent)`,
                   }}
-                  className="h-[3px] w-full"
+                  className="relative z-10 h-[3px] w-full"
                 />
 
-                {/* Inner Content Row */}
+                {/* Inner Content Row — Adapts Cleanly to Left, Center, or Right Text Alignment */}
                 <div
                   style={{
                     paddingLeft: platePadX,
                     paddingRight: platePadX,
                     paddingTop: platePadY,
                     paddingBottom: platePadY,
-                    gap: Math.max(12, Math.round(logoBoxSize * 0.25)),
+                    gap: Math.max(12, Math.round(logoBoxSize * 0.22)),
                   }}
-                  className="relative flex items-center"
+                  className={`relative z-10 flex items-center ${
+                    textAlign === 'right' ? 'flex-row-reverse' : 'flex-row'
+                  }`}
                 >
-                  {/* Left Glowing Sport Crest Medallion */}
+                  {/* Typography + Slanted Ribbon Stack */}
+                  <div className={`flex-1 min-w-0 flex flex-col ${alignItemsCls}`}>
+                    {/* Top Context Row (Team + Sport) */}
+                    {(payload.teamName || meta.sport) && (
+                      <div className={`flex flex-wrap items-center gap-1.5 mb-1.5 ${justifyCls}`}>
+                        <span
+                          style={{
+                            fontSize: `${Math.max(8, badgeSizePx - 1)}px`,
+                            lineHeight: 1.2,
+                            borderColor: hexToRgba(accentHex, 0.4),
+                          }}
+                          className="px-2 py-0.5 rounded bg-slate-950/70 border font-bold uppercase tracking-[0.18em] text-slate-200"
+                        >
+                          {meta.sport}
+                        </span>
+                        {payload.teamName && (
+                          <span
+                            style={{
+                              borderColor: payload.teamColor || primaryHex,
+                              fontSize: `${teamSizePx}px`,
+                              lineHeight: 1.2,
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-slate-950/80 border font-extrabold uppercase tracking-wider text-white truncate max-w-[240px]"
+                          >
+                            <span
+                              style={{ background: payload.teamColor || accentHex }}
+                              className="w-2 h-2 rounded-full shrink-0"
+                            />
+                            <span className="truncate">{payload.teamName}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Giant Metallic Condensed Broadcast Headline */}
+                    <div
+                      style={getMetallicHeadlineStyle(
+                        textColorHex,
+                        accentHex,
+                        primaryHex,
+                        headlineSizePx
+                      )}
+                      className="font-display font-black italic uppercase tracking-tight max-w-full truncate px-1"
+                    >
+                      {headline}
+                    </div>
+
+                    {/* Player & Context Subtitle (when present) */}
+                    {(payload.playerName || subtitle) && (
+                      <div
+                        style={{
+                          color: subtitleColorHex,
+                          fontSize: `${subtitleSizePx}px`,
+                          lineHeight: 1.28,
+                        }}
+                        className={`mt-1 flex items-center gap-1.5 font-bold uppercase tracking-[0.1em] max-w-full truncate ${justifyCls}`}
+                      >
+                        {payload.playerName && (
+                          <span style={{ color: accentHex }} className="font-extrabold shrink-0">
+                            {payload.playerName} ·
+                          </span>
+                        )}
+                        <span className="truncate">{subtitle}</span>
+                      </div>
+                    )}
+
+                    {/* Bottom Angled Trapezoidal Ribbon (`// SIX (6 Runs) //`) */}
+                    <div className="mt-2.5">
+                      <SlantedBroadcastRibbonBadge
+                        label={badgeLabel}
+                        primaryHex={primaryHex}
+                        secondaryHex={secondaryHex}
+                        accentHex={accentHex}
+                        textColorHex={badgeTextColorHex}
+                        fontPx={badgeSizePx}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Sport-Specific Action Illustration (Stumps/Bails, Comet Ball, Umpire Signal, etc.) */}
                   <div
                     style={{
-                      width: logoBoxSize,
-                      height: logoBoxSize,
-                      borderRadius: logoRadius,
-                      background: `radial-gradient(circle at 30% 30%, ${primaryHex}, ${secondaryHex})`,
-                      borderColor: borderColorHex,
-                      boxShadow: `0 0 26px ${hexToRgba(primaryHex, 0.75)}, inset 0 0 14px rgba(255,255,255,0.22)`,
                       animation:
                         idleAnimation === 'radar_spin'
                           ? 'mlGfxRotateLoop 6s linear infinite'
                           : 'mlEventBadgeFloat 2.1s ease-in-out infinite',
                     }}
-                    className="shrink-0 border-2 flex items-center justify-center relative"
+                    className="shrink-0 flex items-center justify-center"
                   >
-                    <EventSportEmblemSvg
+                    <EventSportHeroArtwork
                       eventKey={eventKey}
-                      accentHex={accentHex}
                       primaryHex={primaryHex}
-                      sizePx={logoSvgSize}
+                      secondaryHex={secondaryHex}
+                      accentHex={accentHex}
+                      sizePx={heroArtSize}
+                      idPrefix="floatHero"
                     />
                   </div>
-
-                  {/* Center Typography Stack */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span
-                        style={{
-                          background: accentHex,
-                          color: badgeTextColorHex,
-                          fontSize: `${badgeSizePx}px`,
-                          lineHeight: 1.25,
-                          boxShadow: `0 0 14px ${hexToRgba(accentHex, 0.55)}`,
-                        }}
-                        className="px-2.5 py-0.5 rounded font-black uppercase tracking-[0.16em]"
-                      >
-                        {badgeLabel}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: `${Math.max(8, badgeSizePx - 1)}px`,
-                          lineHeight: 1.25,
-                        }}
-                        className="px-2 py-0.5 rounded bg-black/50 border border-white/15 font-bold uppercase tracking-[0.18em] text-slate-200"
-                      >
-                        {meta.sport}
-                      </span>
-                      {payload.teamName && (
-                        <span
-                          style={{
-                            borderColor: payload.teamColor || primaryHex,
-                            fontSize: `${teamSizePx}px`,
-                            lineHeight: 1.25,
-                          }}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-slate-950/80 border font-extrabold uppercase tracking-wider text-white truncate max-w-[260px]"
-                        >
-                          <span
-                            style={{ background: payload.teamColor || accentHex }}
-                            className="w-2 h-2 rounded-full shrink-0"
-                          />
-                          <span className="truncate">{payload.teamName}</span>
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Hero Kinetic Headline */}
-                    <div
-                      style={{
-                        color: textColorHex,
-                        fontSize: `${headlineSizePx}px`,
-                        lineHeight: 1.04,
-                        textShadow: `0 4px 14px rgba(0,0,0,0.85), 0 0 22px ${hexToRgba(accentHex, 0.45)}`,
-                      }}
-                      className="font-display font-black italic uppercase tracking-tight"
-                    >
-                      {headline}
-                    </div>
-
-                    {/* Player & Context Ticker */}
-                    <div
-                      style={{
-                        color: subtitleColorHex,
-                        fontSize: `${subtitleSizePx}px`,
-                        lineHeight: 1.35,
-                      }}
-                      className="mt-1.5 flex items-center gap-2 font-bold uppercase tracking-[0.12em] truncate"
-                    >
-                      {payload.playerName && (
-                        <span
-                          style={{ color: accentHex }}
-                          className="font-extrabold shrink-0"
-                        >
-                          {payload.playerName} ·
-                        </span>
-                      )}
-                      <span className="truncate">{subtitle}</span>
-                    </div>
-                  </div>
-
-                  {/* Right Angled Neon Wing Accent */}
-                  <div
-                    style={{
-                      background: `linear-gradient(180deg, ${accentHex}, ${primaryHex})`,
-                      boxShadow: `0 0 18px ${primaryHex}`,
-                      height: Math.max(48, Math.round(logoBoxSize * 0.92)),
-                    }}
-                    className="hidden sm:block shrink-0 w-2.5 rounded-full opacity-90"
-                  />
                 </div>
 
-                {/* Bottom Neon Edge */}
+                {/* Bottom Illuminated Neon Border */}
                 <div
                   style={{
-                    background: `linear-gradient(90deg, ${primaryHex}, ${accentHex}, ${primaryHex})`,
+                    background: `linear-gradient(90deg, ${primaryHex}, ${accentHex}, #ffffff, ${accentHex}, ${primaryHex})`,
                   }}
-                  className="h-1 w-full"
+                  className="relative z-10 h-1 w-full"
                 />
               </div>
             </div>

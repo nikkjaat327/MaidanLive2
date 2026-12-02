@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { BroadcastOverlayConfig } from '../../types/index.ts';
 import {
   BROADCAST_EVENT_META,
@@ -9,11 +9,19 @@ import { shouldShowScoreboardTakeover } from '../../utils/overlayConfig.ts';
 import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
 import {
   EMBER_OFFSETS,
-  EventSportEmblemSvg,
+  getEntryTransitionCss,
+  getExitTransitionCss,
   getIdleAnimationCss,
   hexToRgba,
   renderPatternBackdrop,
 } from './BroadcastEventAnimationLayer.tsx';
+import {
+  EventBackdropBurstArt,
+  EventSportHeroArtwork,
+  SlantedBroadcastRibbonBadge,
+  StadiumAtmosphereBackdrop,
+  getMetallicHeadlineStyle,
+} from './EventBroadcastArtwork.tsx';
 
 interface ScoreboardEventTakeoverOverlayProps {
   activeItem?: ActiveBroadcastEventItem | null;
@@ -26,10 +34,9 @@ interface ScoreboardEventTakeoverOverlayProps {
 }
 
 /**
- * Sony / JioHotstar-style scoreboard-area takeover animation.
- * Renders directly inside the active scoreboard container (`absolute inset-0`),
- * temporarily replacing all scoreboard data (team names, scores, batters, bowlers, sub-strip)
- * for the duration of the broadcast event before smoothly wiping back to live scores.
+ * Floodlit stadium broadcast scoreboard-area takeover graphic.
+ * Replaces live scoreboard figures inside the scoreboard container (`absolute inset-0`)
+ * for the configured duration, honoring all Admin alignment, transition, motion, size & color settings.
  */
 export function ScoreboardEventTakeoverOverlay({
   activeItem = null,
@@ -78,19 +85,24 @@ export function ScoreboardEventTakeoverOverlay({
   const styleOpt = resolveEventStyleOption(eventKey, payload.previewStyleId || rule?.styleId);
   if (!rule || !meta || !styleOpt) return null;
 
-  const primaryHex = rule.primaryHex || styleOpt.primaryHex || '#EA580C';
+  const primaryHex = rule.primaryHex || styleOpt.primaryHex || '#9333EA';
   const secondaryHex = rule.secondaryHex || styleOpt.secondaryHex || '#0F172A';
-  const accentHex = rule.accentHex || styleOpt.accentHex || '#FACC15';
+  const accentHex = rule.accentHex || styleOpt.accentHex || '#22D3EE';
   const borderColorHex = rule.borderColorHex || accentHex;
   const textColorHex = rule.textColorHex || '#FFFFFF';
-  const badgeTextColorHex = rule.badgeTextColorHex || '#070B18';
+  const badgeTextColorHex = rule.badgeTextColorHex || '#FFFFFF';
   const subtitleColorHex = rule.subtitleColorHex || '#F1F5F9';
-  // Enforce near-opaque backdrop so live score digits never bleed through the takeover bar
-  const effectiveOpacity = Math.max(0.95, rule.bgOpacity ?? 0.98);
-  const pattern = rule.pattern || styleOpt.pattern || 'diagonal_slats';
+
+  // Keep inside-scoreboard takeover dense so live score digits never bleed through
+  const effectiveOpacity = Math.max(0.94, rule.bgOpacity ?? 0.98);
+  const pattern = rule.pattern || styleOpt.pattern || 'radial_rays';
   const idleAnimation = rule.idleAnimation || 'energy_pulse';
+  const textAlign = rule.textAlign || 'center';
+  const showShockwaves = rule.showShockwaves ?? true;
   const showSparks = rule.showSparks ?? true;
   const showSheen = rule.showSheen ?? true;
+  const showStadiumBackdrop = rule.showStadiumBackdrop ?? true;
+  const borderWidthPx = Math.max(0, Math.min(4, Math.round(rule.borderWidthPx ?? 2)));
 
   const headline =
     (rule.customHeadline || '').trim() ||
@@ -110,40 +122,103 @@ export function ScoreboardEventTakeoverOverlay({
     '';
 
   const isTightHeight = compact || boxSize.height < 64;
-  const isNarrowWidth = isPortrait || boxSize.width < 430;
+  const isNarrowWidth = isPortrait || boxSize.width < 460;
   const isWideBroadcastBar = boxSize.width >= 820 && !isPortrait;
 
-  // Responsive typography & medallion scale keyed smoothly to both container size & admin rule
-  const userScaleFactor = Math.max(0.75, Math.min(1.22, (rule.headlineTextSizePx || 42) / 42));
-  const rawCrestSize = Math.round(
-    Math.min(
-      Math.max(28, boxSize.height * 0.66),
-      isNarrowWidth ? 38 : isWideBroadcastBar ? 60 : 48
-    ) * Math.max(0.8, Math.min(1.18, (rule.logoSizePx || 80) / 80))
-  );
-  const crestSize = Math.max(28, Math.min(64, rawCrestSize));
-  const emblemSvgSize = Math.max(18, Math.round(crestSize * 0.62));
+  // Responsive proportional scaling driven cleanly by Admin rules + container dimensions
+  const logoFactor = Math.max(0.65, Math.min(1.35, (rule.logoSizePx || 80) / 80));
+  const headlineFactor = Math.max(0.68, Math.min(1.35, (rule.headlineTextSizePx || 42) / 42));
+  const badgeFactor = Math.max(0.75, Math.min(1.4, (rule.badgeTextSizePx || 11) / 11));
+  const teamFactor = Math.max(0.75, Math.min(1.4, (rule.teamTextSizePx || 11) / 11));
+  const subtitleFactor = Math.max(0.75, Math.min(1.35, (rule.subtitleTextSizePx || 12) / 12));
 
+  const maxArtByHeight = Math.max(30, Math.round(boxSize.height * 0.88));
+  const baseArt = isNarrowWidth ? 42 : isWideBroadcastBar ? 74 : isTightHeight ? 44 : 60;
+  const heroArtSize = Math.max(30, Math.min(maxArtByHeight, Math.round(baseArt * logoFactor)));
+
+  const baseHeadline = isWideBroadcastBar ? 36 : isTightHeight ? 21 : isNarrowWidth ? 20 : 28;
+  const maxHeadline = isWideBroadcastBar ? 50 : isTightHeight ? 28 : isNarrowWidth ? 27 : 38;
   const headlineFontPx = Math.round(
-    Math.max(
-      isNarrowWidth ? 15 : 18,
-      Math.min(
-        isWideBroadcastBar ? 42 : isTightHeight ? 22 : 30,
-        (isWideBroadcastBar ? 32 : isTightHeight ? 20 : 25) * userScaleFactor
-      )
-    )
+    Math.max(16, Math.min(maxHeadline, baseHeadline * headlineFactor))
   );
-  const badgeFontPx = isWideBroadcastBar ? 13 : isNarrowWidth ? 9 : 11;
-  const subtitleFontPx = isWideBroadcastBar ? 14 : isNarrowWidth ? 10 : 11;
 
-  const entryCss =
-    rule.entryTransition === 'slide_right'
-      ? 'mlGfxSlideRight 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards'
-      : 'mlScoreTakeoverWipeIn 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards';
-  const exitCss =
-    rule.exitTransition === 'fade_out'
-      ? 'mlGfxFadeOut 360ms ease-in forwards'
-      : 'mlScoreTakeoverWipeOut 380ms cubic-bezier(0.4, 0, 1, 1) forwards';
+  const badgeFontPx = Math.round(
+    Math.max(8, Math.min(15, (isWideBroadcastBar ? 11.5 : isNarrowWidth ? 9 : 10) * badgeFactor))
+  );
+  const teamFontPx = Math.round(
+    Math.max(8, Math.min(14, (isWideBroadcastBar ? 11 : isNarrowWidth ? 9 : 10) * teamFactor))
+  );
+  const subtitleFontPx = Math.round(
+    Math.max(8, Math.min(14, (isWideBroadcastBar ? 11 : isNarrowWidth ? 9 : 10) * subtitleFactor))
+  );
+
+  const padX = Math.max(8, Math.min(36, Math.round((rule.containerPaddingX || 24) * 0.65)));
+  const padY = Math.max(3, Math.min(12, Math.round((rule.containerPaddingY || 16) * 0.25)));
+
+  const entryCss = getEntryTransitionCss(rule.entryTransition || 'slam_3d');
+  const exitCss = getExitTransitionCss(rule.exitTransition || 'slam_out');
+
+  const metaLine = (
+    <div
+      style={{
+        color: subtitleColorHex,
+        fontSize: `${subtitleFontPx}px`,
+        lineHeight: 1.15,
+      }}
+      className={`flex items-center gap-1.5 font-bold uppercase tracking-[0.08em] truncate max-w-full ${
+        textAlign === 'center'
+          ? 'justify-center'
+          : textAlign === 'right'
+            ? 'justify-end'
+            : 'justify-start'
+      }`}
+    >
+      {payload.teamName && (
+        <span
+          style={{
+            borderColor: hexToRgba(payload.teamColor || accentHex, 0.72),
+            fontSize: `${teamFontPx}px`,
+          }}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/75 border font-extrabold uppercase tracking-wider text-white shrink-0"
+        >
+          <span
+            style={{ background: payload.teamColor || accentHex }}
+            className="w-1.5 h-1.5 rounded-full shrink-0"
+          />
+          <span className="truncate max-w-[120px]">{payload.teamName}</span>
+        </span>
+      )}
+      {payload.playerName && (
+        <span style={{ color: accentHex }} className="font-extrabold shrink-0">
+          {payload.playerName}
+        </span>
+      )}
+      {!isNarrowWidth && subtitle && !payload.playerName && (
+        <span className="truncate opacity-85">{subtitle}</span>
+      )}
+    </div>
+  );
+
+  const heroArtNode = (
+    <div
+      style={{
+        animation:
+          idleAnimation === 'radar_spin'
+            ? 'mlGfxRotateLoop 6s linear infinite'
+            : 'mlEventBadgeFloat 1.9s ease-in-out infinite',
+      }}
+      className="shrink-0 flex items-center justify-center"
+    >
+      <EventSportHeroArtwork
+        eventKey={eventKey}
+        primaryHex={primaryHex}
+        secondaryHex={secondaryHex}
+        accentHex={accentHex}
+        sizePx={heroArtSize}
+        idPrefix="sbTakeover"
+      />
+    </div>
+  );
 
   return (
     <div
@@ -151,32 +226,49 @@ export function ScoreboardEventTakeoverOverlay({
       key={activeItem.instanceKey}
       style={{
         zIndex,
-        background: `linear-gradient(112deg, ${hexToRgba(secondaryHex, effectiveOpacity)} 0%, ${hexToRgba('#060914', 0.99)} 40%, ${hexToRgba(primaryHex, effectiveOpacity)} 115%)`,
-        boxShadow: `inset 0 0 0 1.5px ${hexToRgba(borderColorHex, 0.72)}, inset 0 0 28px ${hexToRgba(primaryHex, 0.42)}`,
+        background: `linear-gradient(115deg, ${hexToRgba(secondaryHex, effectiveOpacity)} 0%, ${hexToRgba('#050814', 0.99)} 45%, ${hexToRgba(primaryHex, effectiveOpacity)} 120%)`,
+        boxShadow:
+          borderWidthPx > 0
+            ? `inset 0 0 0 ${borderWidthPx}px ${hexToRgba(borderColorHex, 0.78)}, inset 0 0 28px ${hexToRgba(primaryHex, 0.45)}`
+            : `inset 0 0 28px ${hexToRgba(primaryHex, 0.45)}`,
         animation: isExiting ? exitCss : entryCss,
         willChange: 'transform, opacity, filter',
       }}
       className="absolute inset-0 overflow-hidden pointer-events-none select-none flex flex-col justify-between"
       aria-live="polite"
     >
-      {/* Pattern & Lighting Backdrop */}
+      {/* Stadium Floodlights + Crowd Bowl + Illuminated Turf Strip */}
+      {showStadiumBackdrop && (
+        <StadiumAtmosphereBackdrop
+          primaryHex={primaryHex}
+          secondaryHex={secondaryHex}
+          accentHex={accentHex}
+          compact
+        />
+      )}
+
+      {/* Sport-Specific Dynamic Burst Frame Behind Headline */}
+      <EventBackdropBurstArt
+        eventKey={eventKey}
+        primaryHex={primaryHex}
+        accentHex={accentHex}
+        idPrefix="sbTakeoverBurst"
+      />
+
+      {/* Pattern Overlay */}
       {renderPatternBackdrop(pattern, primaryHex, accentHex)}
 
-      {/* Sony / JioHotstar Skewed Broadcast Flank Slashes */}
-      <div
-        style={{
-          background: `linear-gradient(180deg, ${hexToRgba(primaryHex, 0.48)}, ${hexToRgba(accentHex, 0.2)})`,
-          borderRight: `2px solid ${hexToRgba(accentHex, 0.65)}`,
-        }}
-        className="absolute -left-6 inset-y-0 w-20 sm:w-28 -skew-x-12 pointer-events-none"
-      />
-      <div
-        style={{
-          background: `linear-gradient(180deg, ${hexToRgba(accentHex, 0.34)}, ${hexToRgba(primaryHex, 0.55)})`,
-          borderLeft: `2px solid ${hexToRgba(accentHex, 0.55)}`,
-        }}
-        className="absolute -right-6 inset-y-0 w-16 sm:w-28 -skew-x-12 pointer-events-none"
-      />
+      {/* Optional Shockwave Halo */}
+      {showShockwaves && (
+        <div
+          style={{
+            borderColor: accentHex,
+            boxShadow: `0 0 28px ${primaryHex}`,
+            animation: 'mlEventShockwave 850ms cubic-bezier(0.16, 1, 0.3, 1) forwards',
+          }}
+          className="absolute left-1/2 top-1/2 w-[260px] h-[260px] rounded-full border-[3px] pointer-events-none"
+        />
+      )}
 
       {/* Rising Ember Sparks */}
       {showSparks && (
@@ -194,7 +286,7 @@ export function ScoreboardEventTakeoverOverlay({
                   boxShadow: `0 0 8px ${accentHex}`,
                   '--ember-dx': em.dx,
                   animation: `mlEventEmberRise 1150ms ease-out ${em.delay} infinite`,
-                } as React.CSSProperties
+                } as CSSProperties
               }
               className="absolute rounded-full"
             />
@@ -202,12 +294,12 @@ export function ScoreboardEventTakeoverOverlay({
         </div>
       )}
 
-      {/* High-Velocity Broadcast Sheen Sweep */}
+      {/* High-Velocity Light Sheen Sweep */}
       {showSheen && (
         <div
           style={{
             background:
-              'linear-gradient(105deg, transparent 15%, rgba(255,255,255,0.48) 50%, transparent 85%)',
+              'linear-gradient(105deg, transparent 15%, rgba(255,255,255,0.44) 50%, transparent 85%)',
             animation: 'mlScoreTakeoverBeam 1350ms cubic-bezier(0.22, 1, 0.36, 1) 80ms infinite',
           }}
           className="absolute inset-y-0 w-36 pointer-events-none"
@@ -222,127 +314,159 @@ export function ScoreboardEventTakeoverOverlay({
         className="h-[2px] w-full shrink-0 relative z-10"
       />
 
-      {/* Center Content Strip — Adapts Cleanly to Compact Mobile & Wide OBS Scoreboards */}
+      {/* Main Content Stage — Respects Admin Text Alignment (Left / Center / Right) */}
       <div
         style={{
           animation: getIdleAnimationCss(idleAnimation),
           willChange: 'transform, filter',
+          paddingLeft: padX,
+          paddingRight: padX,
+          paddingTop: padY,
+          paddingBottom: padY,
         }}
-        className={`relative z-10 flex-1 min-h-0 flex items-center justify-between gap-2 sm:gap-3.5 ${
-          isTightHeight ? 'px-2.5 py-1' : 'px-3 sm:px-5 py-1.5'
-        }`}
+        className="relative z-10 flex-1 min-h-0 flex items-center"
       >
-        {/* Left: Sport Crest Medallion + Team Identity */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          <div
-            style={{
-              width: crestSize,
-              height: crestSize,
-              background: `radial-gradient(circle at 30% 30%, ${primaryHex}, ${secondaryHex})`,
-              borderColor: borderColorHex,
-              boxShadow: `0 0 18px ${hexToRgba(primaryHex, 0.8)}, inset 0 0 10px rgba(255,255,255,0.22)`,
-              animation:
-                idleAnimation === 'radar_spin'
-                  ? 'mlGfxRotateLoop 6s linear infinite'
-                  : 'mlEventBadgeFloat 1.9s ease-in-out infinite',
-            }}
-            className="shrink-0 rounded-xl border-2 flex items-center justify-center"
-          >
-            <EventSportEmblemSvg
-              eventKey={eventKey}
-              accentHex={accentHex}
-              primaryHex={primaryHex}
-              sizePx={emblemSvgSize}
-            />
-          </div>
-
-          <div className="min-w-0 flex-1 flex flex-col justify-center">
-            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-              <span
-                style={{
-                  color: textColorHex,
-                  fontSize: `${headlineFontPx}px`,
-                  lineHeight: 1.02,
-                  textShadow: `0 2px 10px rgba(0,0,0,0.85), 0 0 18px ${hexToRgba(accentHex, 0.52)}`,
-                }}
-                className="font-display font-black italic uppercase tracking-tight truncate"
-              >
-                {headline}
-              </span>
-
-              {payload.teamName && !isNarrowWidth && (
-                <span
-                  style={{
-                    borderColor: hexToRgba(payload.teamColor || accentHex, 0.7),
-                    fontSize: `${Math.max(10, badgeFontPx - 1)}px`,
-                  }}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-black/55 border font-extrabold uppercase tracking-wider text-white truncate max-w-[190px] shrink-0"
-                >
-                  <span
-                    style={{ background: payload.teamColor || accentHex }}
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                  />
-                  <span className="truncate">{payload.teamName}</span>
-                </span>
-              )}
-            </div>
-
-            {(payload.playerName || subtitle) && (
-              <div
-                style={{
-                  color: subtitleColorHex,
-                  fontSize: `${subtitleFontPx}px`,
-                  lineHeight: 1.2,
-                }}
-                className="flex items-center gap-1.5 font-bold uppercase tracking-[0.08em] truncate mt-0.5"
-              >
-                {payload.teamName && isNarrowWidth && (
-                  <span
-                    style={{ color: accentHex }}
-                    className="font-black shrink-0"
-                  >
-                    {payload.teamName} ·
-                  </span>
-                )}
-                {payload.playerName && (
-                  <span style={{ color: accentHex }} className="font-extrabold shrink-0">
-                    {payload.playerName} ·
-                  </span>
-                )}
-                <span className="truncate opacity-95">{subtitle}</span>
+        {textAlign === 'center' ? (
+          <div className="w-full h-full flex items-center justify-center gap-2 sm:gap-4 min-w-0">
+            {/* Left Balancing Column on Wide Bars (Shows Team/Player Meta without Shifting Center) */}
+            {!isNarrowWidth && (
+              <div className="flex-1 min-w-0 hidden sm:flex items-center justify-start">
+                {(payload.teamName || payload.playerName) && metaLine}
               </div>
             )}
-          </div>
-        </div>
 
-        {/* Right: Highlight Event Tag Badge + Illuminated Accent Bar */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          <div
-            style={{
-              background: accentHex,
-              color: badgeTextColorHex,
-              fontSize: `${badgeFontPx}px`,
-              boxShadow: `0 0 16px ${hexToRgba(accentHex, 0.65)}`,
-            }}
-            className="px-2.5 sm:px-3 py-1 rounded-md font-black uppercase tracking-[0.14em] whitespace-nowrap -skew-x-6"
-          >
-            <span className="inline-block skew-x-6">{badgeLabel}</span>
-          </div>
+            {/* Dead-Center Hero Stack: Metallic Headline + Slanted Stadium Ribbon */}
+            <div className="flex flex-col items-center justify-center text-center min-w-0 shrink">
+              <div
+                style={getMetallicHeadlineStyle(
+                  textColorHex,
+                  accentHex,
+                  primaryHex,
+                  headlineFontPx
+                )}
+                className="font-display font-black italic uppercase tracking-tight truncate max-w-full px-1"
+              >
+                {headline}
+              </div>
+              <div className={isTightHeight ? 'mt-0.5' : 'mt-1'}>
+                <SlantedBroadcastRibbonBadge
+                  label={badgeLabel}
+                  primaryHex={primaryHex}
+                  secondaryHex={secondaryHex}
+                  accentHex={accentHex}
+                  textColorHex={badgeTextColorHex}
+                  fontPx={badgeFontPx}
+                  compact={isTightHeight || isNarrowWidth}
+                />
+              </div>
+            </div>
 
-          <div
-            style={{
-              background: `linear-gradient(180deg, ${accentHex}, ${primaryHex})`,
-              boxShadow: `0 0 12px ${primaryHex}`,
-            }}
-            className="hidden sm:block w-1.5 h-7 sm:h-9 rounded-full"
-          />
-        </div>
+            {/* Right Artwork Column (Balanced 1fr on Wide, Inline Compact on Mobile Portrait) */}
+            <div
+              className={
+                isNarrowWidth
+                  ? 'shrink-0 flex items-center justify-center'
+                  : 'flex-1 min-w-0 flex items-center justify-end sm:justify-start sm:pl-2'
+              }
+            >
+              {heroArtNode}
+            </div>
+          </div>
+        ) : textAlign === 'left' ? (
+          <div className="w-full h-full flex items-center justify-between gap-2 sm:gap-4 min-w-0">
+            <div className="flex-1 min-w-0 flex flex-col items-start justify-center text-left">
+              <div className="flex items-center gap-2 min-w-0 max-w-full">
+                <div
+                  style={getMetallicHeadlineStyle(
+                    textColorHex,
+                    accentHex,
+                    primaryHex,
+                    headlineFontPx
+                  )}
+                  className="font-display font-black italic uppercase tracking-tight truncate pr-1"
+                >
+                  {headline}
+                </div>
+                {!isTightHeight && (
+                  <SlantedBroadcastRibbonBadge
+                    label={badgeLabel}
+                    primaryHex={primaryHex}
+                    secondaryHex={secondaryHex}
+                    accentHex={accentHex}
+                    textColorHex={badgeTextColorHex}
+                    fontPx={badgeFontPx}
+                    compact
+                  />
+                )}
+              </div>
+              <div className="mt-0.5 flex items-center gap-2 max-w-full min-w-0">
+                {isTightHeight && (
+                  <SlantedBroadcastRibbonBadge
+                    label={badgeLabel}
+                    primaryHex={primaryHex}
+                    secondaryHex={secondaryHex}
+                    accentHex={accentHex}
+                    textColorHex={badgeTextColorHex}
+                    fontPx={badgeFontPx}
+                    compact
+                  />
+                )}
+                {metaLine}
+              </div>
+            </div>
+            {heroArtNode}
+          </div>
+        ) : (
+          <div className="w-full h-full flex items-center justify-between gap-2 sm:gap-4 min-w-0">
+            {heroArtNode}
+            <div className="flex-1 min-w-0 flex flex-col items-end justify-center text-right">
+              <div className="flex items-center justify-end gap-2 min-w-0 max-w-full">
+                {!isTightHeight && (
+                  <SlantedBroadcastRibbonBadge
+                    label={badgeLabel}
+                    primaryHex={primaryHex}
+                    secondaryHex={secondaryHex}
+                    accentHex={accentHex}
+                    textColorHex={badgeTextColorHex}
+                    fontPx={badgeFontPx}
+                    compact
+                  />
+                )}
+                <div
+                  style={getMetallicHeadlineStyle(
+                    textColorHex,
+                    accentHex,
+                    primaryHex,
+                    headlineFontPx
+                  )}
+                  className="font-display font-black italic uppercase tracking-tight truncate pl-1"
+                >
+                  {headline}
+                </div>
+              </div>
+              <div className="mt-0.5 flex items-center justify-end gap-2 max-w-full min-w-0">
+                {metaLine}
+                {isTightHeight && (
+                  <SlantedBroadcastRibbonBadge
+                    label={badgeLabel}
+                    primaryHex={primaryHex}
+                    secondaryHex={secondaryHex}
+                    accentHex={accentHex}
+                    textColorHex={badgeTextColorHex}
+                    fontPx={badgeFontPx}
+                    compact
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom Illuminated Rail */}
       <div
         style={{
-          background: `linear-gradient(90deg, ${primaryHex}, ${accentHex}, ${primaryHex})`,
+          background: `linear-gradient(90deg, ${primaryHex}, ${accentHex}, #ffffff, ${accentHex}, ${primaryHex})`,
         }}
         className="h-[2.5px] w-full shrink-0 relative z-10"
       />

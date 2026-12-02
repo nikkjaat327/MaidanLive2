@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Box,
   Check,
   Copy,
@@ -38,6 +41,7 @@ import {
   EVENT_IDLE_ANIMATIONS,
   EVENT_PATTERN_STYLES,
   EVENT_POSITION_PRESETS,
+  EVENT_TEXT_ALIGNS,
   EventAnimationConfigMap,
   EventAnimationPositionPreset,
   EventAnimationRuleConfig,
@@ -46,6 +50,7 @@ import {
   EventIdleAnimation,
   EventPatternStyle,
   EventSportGroup,
+  EventTextAlign,
   getEventPositionPresetCoords,
   loadGlobalEventAnimationDefaults,
   normalizeEventAnimationsConfig,
@@ -276,13 +281,15 @@ export function EventAnimationStudioPanel({
         showShockwaves: activeRule.showShockwaves,
         showSparks: activeRule.showSparks,
         showSheen: activeRule.showSheen,
+        showStadiumBackdrop: activeRule.showStadiumBackdrop,
+        textAlign: activeRule.textAlign,
         durationSeconds: activeRule.durationSeconds,
         scale: activeRule.scale,
       };
     }
     onLocalConfigChange(nextMap);
     setTemplateNotice(
-      `Copied ${activeMeta.shortLabel} colors, sizes, container & transitions to all 11 events. Click Save to apply live!`
+      `Copied ${activeMeta.shortLabel} alignment, colors, sizes, container & transitions to all 11 events. Click Save to apply live!`
     );
     window.setTimeout(() => setTemplateNotice(null), 4000);
   };
@@ -346,7 +353,7 @@ export function EventAnimationStudioPanel({
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Customize logo size, every text line size, container box, colors, transitions, hold animations &amp; duration per event. Edits preview live on stage and stay safe until you click Save.
+            Customize text position (Left/Center/Right), logo size, text sizes, colors, transitions, hold animations &amp; duration for both Inside Scoreboard &amp; Floating Overlay. Edits preview live on stage until you click Save.
           </p>
         </div>
 
@@ -867,8 +874,9 @@ export function EventAnimationStudioPanel({
             </div>
 
             {/* Particle & Light FX Toggles */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
               {[
+                { key: 'showStadiumBackdrop' as const, label: 'Stadium Floodlights & Turf' },
                 { key: 'showShockwaves' as const, label: 'Shockwave Rings' },
                 { key: 'showSparks' as const, label: 'Pyro Sparks & Embers' },
                 { key: 'showSheen' as const, label: 'Light Sheen Sweep' },
@@ -890,14 +898,53 @@ export function EventAnimationStudioPanel({
           </div>
         )}
 
-        {/* TAB 2: LOGO SIZE, EVERY SINGLE LINE TEXT SIZE, CUSTOM COPY */}
+        {/* TAB 2: LOGO SIZE, EVERY SINGLE LINE TEXT SIZE, ALIGNMENT & CUSTOM COPY */}
         {inspectorTab === 'typography' && (
           <div className="space-y-4">
+            {/* Scoreboard & Card Text Position (Left / Center / Right) */}
+            <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-200">
+                  Headline &amp; Event Alignment (Inside Scoreboard &amp; Floating Card)
+                </span>
+                <span className="text-[10px] font-mono text-cyan-300 uppercase">
+                  {activeRule.textAlign}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {EVENT_TEXT_ALIGNS.map((opt) => {
+                  const active = activeRule.textAlign === opt.id;
+                  const Icon =
+                    opt.id === 'left' ? AlignLeft : opt.id === 'right' ? AlignRight : AlignCenter;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        patchActiveRule(
+                          { textAlign: opt.id as EventTextAlign },
+                          { forcePreview: true, replayEntry: true }
+                        )
+                      }
+                      className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${
+                        active
+                          ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/70 shadow-[0_0_12px_rgba(34,211,238,0.2)]'
+                          : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200 hover:border-slate-700'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Logo / Emblem Size */}
               <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5 sm:col-span-2">
                 <div className="flex items-center justify-between text-xs font-bold text-slate-200">
-                  <span>Event Logo / Emblem Medallion Size</span>
+                  <span>Event Sport Artwork / Logo Size</span>
                   <span className="font-mono text-cyan-300">{activeRule.logoSizePx}px</span>
                 </div>
                 <input
@@ -1195,6 +1242,49 @@ export function EventAnimationStudioPanel({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Position Presets & Coordinates */}
             <div className="space-y-3">
+              {/* Inside Scoreboard & Floating Text Alignment Selector */}
+              <div className="p-2.5 rounded-lg bg-slate-900 border border-cyan-500/30 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-200">
+                    Inside Scoreboard &amp; Card Text Position
+                  </span>
+                  <span className="text-[10px] font-mono text-cyan-300 uppercase">
+                    {activeRule.textAlign}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {EVENT_TEXT_ALIGNS.map((opt) => {
+                    const active = activeRule.textAlign === opt.id;
+                    const Icon =
+                      opt.id === 'left'
+                        ? AlignLeft
+                        : opt.id === 'right'
+                          ? AlignRight
+                          : AlignCenter;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          patchActiveRule(
+                            { textAlign: opt.id as EventTextAlign },
+                            { forcePreview: true, replayEntry: true }
+                          )
+                        }
+                        className={`min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                          active
+                            ? 'bg-cyan-500 text-slate-950 border-cyan-300'
+                            : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="flex items-center justify-between gap-2">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
                   Floating Card Position &amp; Manual X / Y
@@ -1213,8 +1303,8 @@ export function EventAnimationStudioPanel({
                 </button>
               </div>
               {eventAnimationDisplayMode === 'scoreboard_takeover' && (
-                <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-400/30 rounded-lg px-2.5 py-1.5">
-                  Currently in Inside Scoreboard Area mode — animation fills the scoreboard bar automatically. Switch to Floating Screen Overlay above to position on X/Y stage.
+                <p className="text-[11px] text-cyan-200/90 bg-cyan-500/10 border border-cyan-400/30 rounded-lg px-2.5 py-1.5">
+                  Inside Scoreboard Area mode is active — use Text Position (Left/Center/Right), Duration, Sizes &amp; Transitions above/right. X/Y sliders apply when Floating Screen Overlay is enabled.
                 </p>
               )}
 
