@@ -11,21 +11,30 @@ import {
   Eye,
   MapPin,
   Plus,
+  RefreshCw,
   Search,
+  SlidersHorizontal,
   Trophy,
   XCircle,
 } from 'lucide-react';
-import { NotificationData, TournamentData } from '../../types/index.ts';
+import {
+  NotificationData,
+  TournamentData,
+  TournamentStatusOverrideMode,
+} from '../../types/index.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { buildTournamentUrl } from '../../utils/shareUrl.ts';
 import { safeExternalUrl } from '../../utils/safeUrl.ts';
+import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { Modal } from '../../components/common/Modal.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import { ApplyTournamentModal } from '../../components/tournaments/ApplyTournamentModal.tsx';
@@ -54,6 +63,11 @@ export function TournamentsPage() {
 
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [editingApplication, setEditingApplication] = useState<TournamentData | null>(null);
+  const [statusModalTarget, setStatusModalTarget] = useState<TournamentData | null>(null);
+  const [statusMode, setStatusMode] = useState<TournamentStatusOverrideMode>('AUTO');
+  const [statusValue, setStatusValue] = useState<'UPCOMING' | 'ONGOING' | 'COMPLETED'>('UPCOMING');
+  const [statusReason, setStatusReason] = useState('');
+  const [savingStatus, setSavingStatus] = useState(false);
   const [docPreview, setDocPreview] = useState<{
     title: string;
     fileUrlPath: string;
@@ -114,10 +128,17 @@ export function TournamentsPage() {
     }
   }, [searchParams, customerUser, setSearchParams]);
 
-  // Real-time refresh when Admin approves, rejects, or updates refund status
+  // Real-time refresh when Admin approves, marks under review, rejects, or updates tournament status
   useEffect(() => {
-    if (!customerUser) return;
+    const socket = getSocketClient();
+    const onTournamentUpdated = () => {
+      loadPublicTournaments();
+      if (customerUser) loadMyApplications();
+    };
+    socket.on('tournament:updated', onTournamentUpdated);
+
     const onNotif = (ev: Event) => {
+      if (!customerUser) return;
       const detail = (
         ev as CustomEvent<{ portal?: string; notification?: NotificationData | null }>
       ).detail;
@@ -125,6 +146,7 @@ export function TournamentsPage() {
       const t = detail.notification.type;
       if (
         t === 'TOURNAMENT_APPLICATION_APPROVED' ||
+        t === 'TOURNAMENT_APPLICATION_UNDER_REVIEW' ||
         t === 'TOURNAMENT_APPLICATION_REJECTED' ||
         t === 'TOURNAMENT_FEE_REFUNDED' ||
         t === 'TOURNAMENT_PUBLISHED'
@@ -134,8 +156,49 @@ export function TournamentsPage() {
       }
     };
     window.addEventListener('maidanlive:notification', onNotif);
-    return () => window.removeEventListener('maidanlive:notification', onNotif);
+    return () => {
+      socket.off('tournament:updated', onTournamentUpdated);
+      window.removeEventListener('maidanlive:notification', onNotif);
+    };
   }, [customerUser, loadPublicTournaments, loadMyApplications]);
+
+  const openOrganizerStatusModal = (app: TournamentData) => {
+    setStatusModalTarget(app);
+    setStatusMode(app.statusOverrideMode || 'AUTO');
+    setStatusValue(app.status);
+    setStatusReason(app.statusOverrideReason || '');
+  };
+
+  const handleSaveOrganizerStatus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!statusModalTarget) return;
+    if (statusMode === 'MANUAL' && statusReason.trim().length < 3) {
+      setError('Please enter a reason (at least 3 characters) when overriding tournament status.');
+      return;
+    }
+    try {
+      setSavingStatus(true);
+      setError(null);
+      const updated = await entityService.updateTournamentStatus(
+        statusModalTarget.id,
+        {
+          mode: statusMode,
+          status: statusMode === 'MANUAL' ? statusValue : undefined,
+          reason:
+            statusReason.trim() ||
+            (statusMode === 'AUTO' ? 'Restored automatic date-based schedule' : ''),
+        },
+        'customer'
+      );
+      setStatusModalTarget(null);
+      setSuccess(`Updated "${updated.name}" status to ${updated.status} (${updated.statusOverrideMode || statusMode}).`);
+      await Promise.all([loadMyApplications(), loadPublicTournaments()]);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update tournament status.'));
+    } finally {
+      setSavingStatus(false);
+    }
+  };
 
   const handleOpenCreateClick = () => {
     if (!customerUser) {
@@ -183,7 +246,7 @@ export function TournamentsPage() {
   }, [tournaments, searchTerm, sportFilter, statusFilter, locationFilter, regFilter]);
 
   const pendingAppsCount = myApplications.filter(
-    (a) => a.approvalStatus === 'PENDING_VERIFICATION'
+    (a) => a.approvalStatus === 'PENDING_VERIFICATION' || a.approvalStatus === 'UNDER_REVIEW'
   ).length;
 
   return (
@@ -319,6 +382,9 @@ export function TournamentsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                        {app.status} · {app.statusOverrideMode === 'MANUAL' ? 'Manual' : 'Auto Dates'}
+                      </span>
                       {status === 'APPROVED' && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
                           <CheckCircle2 className="w-3.5 h-3.5" />
@@ -331,6 +397,12 @@ export function TournamentsPage() {
                           <span>Pending Verification</span>
                         </span>
                       )}
+                      {status === 'UNDER_REVIEW' && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Under Review</span>
+                        </span>
+                      )}
                       {status === 'REJECTED' && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
                           <XCircle className="w-3.5 h-3.5" />
@@ -339,6 +411,20 @@ export function TournamentsPage() {
                       )}
                     </div>
                   </div>
+
+                  {app.reviewNotes && status !== 'REJECTED' && (
+                    <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
+                      <p className="font-bold">Admin Review Notes:</p>
+                      <p className="mt-0.5">{app.reviewNotes}</p>
+                    </div>
+                  )}
+
+                  {app.statusOverrideMode === 'MANUAL' && app.statusOverrideReason && (
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                      <span className="font-bold">Manual Status Override Reason:</span>{' '}
+                      {app.statusOverrideReason}
+                    </div>
+                  )}
 
                   {status === 'REJECTED' && app.rejectionReason && (
                     <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
@@ -442,6 +528,15 @@ export function TournamentsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openOrganizerStatusModal(app)}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span>Change Status</span>
+                    </button>
+
                     {status !== 'APPROVED' && (
                       <button
                         type="button"
@@ -664,6 +759,145 @@ export function TournamentsPage() {
           switchTab('my-applications');
         }}
       />
+
+      <Modal
+        open={Boolean(statusModalTarget)}
+        onClose={() => setStatusModalTarget(null)}
+        title={`Organizer Status Control · ${statusModalTarget?.name || ''}`}
+        subtitle="Status updates automatically by dates, or override manually with a clear reason."
+        maxWidthClass="max-w-lg"
+      >
+        {statusModalTarget && (
+          <form onSubmit={handleSaveOrganizerStatus} className="space-y-4">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+              <p>
+                <span className="font-semibold">Schedule Dates:</span>{' '}
+                {statusModalTarget.startDate
+                  ? new Date(statusModalTarget.startDate).toLocaleDateString()
+                  : 'No start date'}{' '}
+                {statusModalTarget.endDate
+                  ? `– ${new Date(statusModalTarget.endDate).toLocaleDateString()}`
+                  : ''}
+              </p>
+              <p>
+                <span className="font-semibold">Date-Computed Status:</span>{' '}
+                <span className="font-bold text-slate-900">
+                  {computeDateDrivenTournamentStatus(
+                    statusModalTarget.startDate,
+                    statusModalTarget.endDate
+                  ) || 'Not enough dates (keeps current)'}
+                </span>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setStatusMode('AUTO')}
+                className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 ${
+                  statusMode === 'AUTO'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Auto (By Dates)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusMode('MANUAL')}
+                className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 ${
+                  statusMode === 'MANUAL'
+                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Manual Override</span>
+              </button>
+            </div>
+
+            {statusMode === 'MANUAL' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  New Status *
+                </label>
+                <select
+                  value={statusValue}
+                  onChange={(e) =>
+                    setStatusValue(e.target.value as 'UPCOMING' | 'ONGOING' | 'COMPLETED')
+                  }
+                  className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="UPCOMING">UPCOMING</option>
+                  <option value="ONGOING">ONGOING (Running)</option>
+                  <option value="COMPLETED">COMPLETED</option>
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {statusMode === 'MANUAL' ? 'Reason for Change *' : 'Note (Optional)'}
+              </label>
+              <textarea
+                rows={2}
+                required={statusMode === 'MANUAL'}
+                value={statusReason}
+                onChange={(e) => setStatusReason(e.target.value)}
+                placeholder={
+                  statusMode === 'MANUAL'
+                    ? 'e.g. Postponed due to rain, or finals rescheduled'
+                    : 'e.g. Resuming automatic date-based schedule'
+                }
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+
+            {statusModalTarget.statusHistory && statusModalTarget.statusHistory.length > 0 && (
+              <div className="space-y-1.5 max-h-32 overflow-y-auto border-t border-slate-200 pt-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Recent Status History
+                </p>
+                {statusModalTarget.statusHistory
+                  .slice()
+                  .reverse()
+                  .slice(0, 4)
+                  .map((h, i) => (
+                    <div
+                      key={`${h.changedAt}-${i}`}
+                      className="text-[11px] bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-2"
+                    >
+                      <span className="min-w-0 truncate">
+                        <strong>{h.status}</strong> ({h.mode}) · {h.reason}
+                      </span>
+                      <span className="text-slate-400 shrink-0">
+                        {new Date(h.changedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setStatusModalTarget(null)}
+                className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingStatus}
+                className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+              >
+                {savingStatus ? 'Saving...' : 'Save Status'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       <PaymentProofViewerModal
         open={Boolean(docPreview)}

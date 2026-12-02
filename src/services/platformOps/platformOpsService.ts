@@ -541,8 +541,9 @@ export const platformOpsService = {
   async reviewTournamentApplication(
     id: string,
     payload: {
-      decision: 'APPROVE' | 'REJECT';
+      decision: 'APPROVE' | 'UNDER_REVIEW' | 'REJECT';
       rejectionReason?: string;
+      notes?: string;
       refundStatus?: TournamentCreationFeeRefundStatus;
     }
   ): Promise<{ tournament: TournamentData; message: string }> {

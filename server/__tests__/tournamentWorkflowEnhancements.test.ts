@@ -297,5 +297,32 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
     assert.equal(autoRestoreRes.status, 200);
     assert.equal(autoRestoreRes.json.tournament.status, 'ONGOING');
     assert.equal(autoRestoreRes.json.tournament.statusOverrideMode, 'AUTO');
+
+    // 7. Filtering public tournaments by status=ONGOING finds date-transitioned ONGOING tournaments
+    const ongoingFilterRes = await apiJson('GET', '/api/tournaments?status=ONGOING');
+    assert.equal(ongoingFilterRes.status, 200);
+    assert.equal(
+      ongoingFilterRes.json.tournaments.some((t: any) => t.id === tournamentId),
+      true
+    );
+
+    // 8. Admin moving APPROVED -> UNDER_REVIEW and editing all 4 steps keeps isPublished: false
+    const backToReview = await apiJson(
+      'POST',
+      `/api/v1/admin/tournament-applications/${tournamentId}/review`,
+      adminToken,
+      { decision: 'UNDER_REVIEW', notes: 'Updating prize & rules before re-publishing' }
+    );
+    assert.equal(backToReview.status, 200);
+    assert.equal(backToReview.json.tournament.isPublished, false);
+
+    const admin4StepEdit = await apiJson('PATCH', `/api/tournaments/${tournamentId}`, adminToken, {
+      prizeMoney: '₹75,000 + Trophy',
+      qualificationRules: 'Top 2 per group qualify for Semis',
+      isPublished: false,
+    });
+    assert.equal(admin4StepEdit.status, 200);
+    assert.equal(admin4StepEdit.json.tournament.prizeMoney, '₹75,000 + Trophy');
+    assert.equal(admin4StepEdit.json.tournament.isPublished, false);
   });
 });

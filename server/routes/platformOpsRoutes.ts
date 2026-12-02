@@ -28,6 +28,7 @@ import type { AuthenticatedRequest } from '../middleware/auth.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { emitStreamEvent, getAllActiveViewerCounts } from '../socket/index.ts';
+import { syncTournamentStatuses } from '../utils/tournamentHelpers.ts';
 
 const router = Router();
 
@@ -1284,7 +1285,7 @@ router.get(
             ],
           };
 
-      const [tournaments, streams, subscriptions, revenueRecords, plans] = await Promise.all([
+      const [rawTournaments, streams, subscriptions, revenueRecords, plans] = await Promise.all([
         Tournament.find(tournamentQuery).sort({ createdAt: -1 }).lean(),
         LiveStream.find(streamQuery).sort({ createdAt: -1 }).limit(50).lean(),
         OrganizerSubscription.find(isGlobalAdmin ? {} : { organizerUserId: user._id })
@@ -1299,6 +1300,8 @@ router.get(
           .lean(),
         SubscriptionPlan.find({ isActive: true }).sort({ monthlyPrice: 1 }).lean(),
       ]);
+
+      const tournaments = await syncTournamentStatuses(Tournament, rawTournaments as any[]);
 
       const totalRevenue = revenueRecords
         .filter((r) => r.status !== 'REFUNDED')

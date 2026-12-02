@@ -14,6 +14,8 @@ import {
   Medal,
   Phone,
   Plus,
+  RefreshCw,
+  SlidersHorizontal,
   Trash2,
   Trophy,
   XCircle,
@@ -28,6 +30,7 @@ import {
   TournamentPaymentMode,
   TournamentPositionEntry,
   TournamentPrizesConfig,
+  TournamentStatusOverrideMode,
   TournamentTemplateData,
   VenueData,
 } from '../../types/index.ts';
@@ -35,6 +38,7 @@ import { entityService } from '../../services/entities/entityService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { safeExternalUrl } from '../../utils/safeUrl.ts';
+import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
 import { Modal } from '../../components/common/Modal.tsx';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
@@ -71,6 +75,8 @@ function createInitialWizardForm(): TournamentWizardFormState {
     googleMapsUrl: '',
     organizerName: '',
     status: 'UPCOMING',
+    statusOverrideMode: 'AUTO',
+    statusOverrideReason: '',
     startDate: '',
     endDate: '',
     groupCount: '2',
@@ -128,6 +134,16 @@ export function AdminTournamentsPage() {
   const [reviewingAppId, setReviewingAppId] = useState<string | null>(null);
   const [rejectModalApp, setRejectModalApp] = useState<TournamentData | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [underReviewModalApp, setUnderReviewModalApp] = useState<TournamentData | null>(null);
+  const [underReviewNotes, setUnderReviewNotes] = useState('');
+
+  // Status Override modal state
+  const [statusModalTarget, setStatusModalTarget] = useState<TournamentData | null>(null);
+  const [statusMode, setStatusMode] = useState<TournamentStatusOverrideMode>('AUTO');
+  const [statusValue, setStatusValue] = useState<'UPCOMING' | 'ONGOING' | 'COMPLETED'>('UPCOMING');
+  const [statusReason, setStatusReason] = useState('');
+  const [savingStatus, setSavingStatus] = useState(false);
+
   const [docPreview, setDocPreview] = useState<{
     title: string;
     fileUrlPath: string;
@@ -235,16 +251,26 @@ export function AdminTournamentsPage() {
       googleMapsUrl: t.googleMapsUrl || '',
       organizerName: t.organizerName || '',
       status: t.status,
+      statusOverrideMode: t.statusOverrideMode || 'AUTO',
+      statusOverrideReason: t.statusOverrideReason || '',
       startDate: t.startDate ? t.startDate.slice(0, 10) : '',
       endDate: t.endDate ? t.endDate.slice(0, 10) : '',
       groupCount: String(t.groupCount || 2),
       rules: t.rules || '',
       qualificationRules: t.qualificationRules || '',
       description: t.description || '',
-      isPublished: t.isPublished ?? true,
+      isPublished:
+        t.approvalStatus && t.approvalStatus !== 'APPROVED' ? false : (t.isPublished ?? true),
       teamIds: (t.teamIds || []).map((id) => String(id)),
     });
     setModalOpen(true);
+  }
+
+  function openStatusOverrideModal(t: TournamentData) {
+    setStatusModalTarget(t);
+    setStatusMode(t.statusOverrideMode || 'AUTO');
+    setStatusValue(t.status);
+    setStatusReason(t.statusOverrideReason || '');
   }
 
   function defaultRankLabel(rank: number): string {
@@ -443,9 +469,17 @@ export function AdminTournamentsPage() {
       return;
     }
 
+    if (wizardForm.statusOverrideMode === 'MANUAL' && wizardForm.statusOverrideReason.trim().length < 3) {
+      setError('Please enter a reason (at least 3 characters) when overriding tournament status manually.');
+      return;
+    }
+
     try {
       setSaving(true);
       setError(null);
+      const keepUnpublishedSubmission = Boolean(
+        editing?.approvalStatus && editing.approvalStatus !== 'APPROVED'
+      );
       const payload: Partial<TournamentData> = {
         name: wizardForm.name.trim(),
         sportType: wizardForm.sportType,
@@ -467,18 +501,25 @@ export function AdminTournamentsPage() {
         googleMapsUrl: cleanMaps,
         organizerName: wizardForm.organizerName.trim(),
         status: wizardForm.status,
+        statusOverrideMode: wizardForm.statusOverrideMode,
+        statusOverrideReason:
+          wizardForm.statusOverrideMode === 'MANUAL' ? wizardForm.statusOverrideReason.trim() : '',
         startDate: wizardForm.startDate || null,
         endDate: wizardForm.endDate || null,
         groupCount: Math.max(1, Number(wizardForm.groupCount) || 2),
         rules: wizardForm.rules.trim(),
         qualificationRules: wizardForm.qualificationRules.trim(),
         description: wizardForm.description.trim(),
-        isPublished: wizardForm.isPublished,
+        isPublished: keepUnpublishedSubmission ? false : wizardForm.isPublished,
         teamIds: wizardForm.teamIds,
       };
       if (editing) {
         await entityService.updateTournament(editing.id, payload);
-        setSuccess('Tournament updated.');
+        setSuccess(
+          keepUnpublishedSubmission
+            ? 'Tournament application details updated. Use Review actions when ready to publish.'
+            : 'Tournament updated.'
+        );
       } else {
         await entityService.createTournament(payload);
         setSuccess('Tournament created.');
@@ -556,6 +597,58 @@ export function AdminTournamentsPage() {
     }
   }
 
+  async function handleConfirmUnderReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!underReviewModalApp) return;
+    try {
+      setReviewingAppId(underReviewModalApp.id);
+      setError(null);
+      const res = await platformOpsService.reviewTournamentApplication(underReviewModalApp.id, {
+        decision: 'UNDER_REVIEW',
+        notes: underReviewNotes.trim() || undefined,
+      });
+      setUnderReviewModalApp(null);
+      setUnderReviewNotes('');
+      setSuccess(res.message || `Moved "${underReviewModalApp.name}" to Under Review.`);
+      await loadTournaments();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to move tournament application to Under Review.'));
+    } finally {
+      setReviewingAppId(null);
+    }
+  }
+
+  async function handleSaveStatusOverride(e: React.FormEvent) {
+    e.preventDefault();
+    if (!statusModalTarget) return;
+    if (statusMode === 'MANUAL' && statusReason.trim().length < 3) {
+      setError('Please enter a clear reason (at least 3 characters) for changing tournament status.');
+      return;
+    }
+    try {
+      setSavingStatus(true);
+      setError(null);
+      const updated = await entityService.updateTournamentStatus(
+        statusModalTarget.id,
+        {
+          mode: statusMode,
+          status: statusMode === 'MANUAL' ? statusValue : undefined,
+          reason:
+            statusReason.trim() ||
+            (statusMode === 'AUTO' ? 'Restored automatic date-based schedule' : ''),
+        },
+        'admin'
+      );
+      setStatusModalTarget(null);
+      setSuccess(`Updated status for "${updated.name}" to ${updated.status} (${updated.statusOverrideMode || statusMode}).`);
+      await loadTournaments();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update tournament status.'));
+    } finally {
+      setSavingStatus(false);
+    }
+  }
+
   async function handleUpdateAppRefund(
     appId: string,
     refundStatus: 'HELD' | 'REFUND_INITIATED' | 'REFUNDED'
@@ -589,6 +682,9 @@ export function AdminTournamentsPage() {
 
   const pendingAppsCount = applications.filter(
     (a) => (a.approvalStatus || 'PENDING_VERIFICATION') === 'PENDING_VERIFICATION'
+  ).length;
+  const underReviewCount = applications.filter(
+    (a) => (a.approvalStatus || 'PENDING_VERIFICATION') === 'UNDER_REVIEW'
   ).length;
 
   const filteredApplications = applications.filter((a) => {
@@ -660,6 +756,7 @@ export function AdminTournamentsPage() {
           <div className="flex flex-wrap items-center gap-2">
             {[
               { id: 'PENDING_VERIFICATION', label: `Pending (${pendingAppsCount})` },
+              { id: 'UNDER_REVIEW', label: `Under Review (${underReviewCount})` },
               { id: '', label: `All (${applications.length})` },
               { id: 'APPROVED', label: 'Approved' },
               { id: 'REJECTED', label: 'Rejected' },
@@ -730,10 +827,19 @@ export function AdminTournamentsPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                          {app.status} · {app.statusOverrideMode === 'MANUAL' ? 'Manual' : 'Auto'}
+                        </span>
                         {status === 'PENDING_VERIFICATION' && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
                             <Clock className="w-3.5 h-3.5" />
                             <span>Pending Verification</span>
+                          </span>
+                        )}
+                        {status === 'UNDER_REVIEW' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Under Review</span>
                           </span>
                         )}
                         {status === 'APPROVED' && (
@@ -878,6 +984,12 @@ export function AdminTournamentsPage() {
                       </div>
                     </div>
 
+                    {app.reviewNotes && status !== 'REJECTED' && (
+                      <div className="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
+                        <span className="font-bold">Review Notes:</span> {app.reviewNotes}
+                      </div>
+                    )}
+
                     {app.rejectionReason && status === 'REJECTED' && (
                       <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
                         <span className="font-bold">Rejection Reason:</span> {app.rejectionReason}
@@ -885,6 +997,49 @@ export function AdminTournamentsPage() {
                     )}
 
                     <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(app)}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit All Details (4 Steps)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openStatusOverrideModal(app)}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>Status</span>
+                      </button>
+
+                      {status === 'APPROVED' && (
+                        <Link
+                          to={`/admin/tournaments/${app.id}/fixtures`}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg"
+                        >
+                          <GitBranch className="w-3.5 h-3.5" />
+                          <span>Fixtures</span>
+                        </Link>
+                      )}
+
+                      {status !== 'UNDER_REVIEW' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setUnderReviewModalApp(app);
+                            setUnderReviewNotes(app.reviewNotes || '');
+                          }}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Mark Under Review</span>
+                        </button>
+                      )}
+
                       {status !== 'APPROVED' && (
                         <button
                           type="button"
@@ -896,38 +1051,20 @@ export function AdminTournamentsPage() {
                           <span>{isBusy ? 'Processing...' : 'Approve & Publish'}</span>
                         </button>
                       )}
-                      {status === 'PENDING_VERIFICATION' && (
+
+                      {status !== 'REJECTED' && (
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => {
                             setRejectModalApp(app);
-                            setRejectReason('');
+                            setRejectReason(app.rejectionReason || '');
                           }}
                           className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
                         >
                           <XCircle className="w-3.5 h-3.5" />
-                          <span>Reject</span>
+                          <span>{status === 'APPROVED' ? 'Revoke & Reject' : 'Reject'}</span>
                         </button>
-                      )}
-                      {status === 'APPROVED' && (
-                        <>
-                          <Link
-                            to={`/admin/tournaments/${app.id}/fixtures`}
-                            className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg"
-                          >
-                            <GitBranch className="w-3.5 h-3.5" />
-                            <span>Fixtures</span>
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(app)}
-                            className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            <span>Edit</span>
-                          </button>
-                        </>
                       )}
                     </div>
                   </div>
@@ -977,11 +1114,32 @@ export function AdminTournamentsPage() {
                     </div>
                   </td>
                   <td className="py-3 px-4 text-slate-600">
-                    <div>{t.status}</div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-slate-800">{t.status}</span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                          t.statusOverrideMode === 'MANUAL'
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {t.statusOverrideMode === 'MANUAL' ? 'Manual' : 'Auto Dates'}
+                      </span>
+                    </div>
+                    {t.statusOverrideMode === 'MANUAL' && t.statusOverrideReason && (
+                      <p className="text-[11px] text-amber-800 mt-0.5 line-clamp-1" title={t.statusOverrideReason}>
+                        Reason: {t.statusOverrideReason}
+                      </p>
+                    )}
                     <div className="flex flex-wrap gap-1 mt-0.5">
                       {t.isPublished === false && (
                         <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
                           Draft
+                        </span>
+                      )}
+                      {t.approvalStatus && t.approvalStatus !== 'APPROVED' && (
+                        <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">
+                          {t.approvalStatus.replace(/_/g, ' ')}
                         </span>
                       )}
                       {t.registrationOpen && (
@@ -1026,6 +1184,14 @@ export function AdminTournamentsPage() {
                       <GitBranch className="w-3.5 h-3.5" />
                       <span>Fixtures</span>
                     </Link>
+                    <button
+                      type="button"
+                      onClick={() => openStatusOverrideModal(t)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 rounded-md mr-1"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span>Status</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => openAwardsModal(t)}
@@ -1490,6 +1656,184 @@ export function AdminTournamentsPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(underReviewModalApp)}
+        onClose={() => setUnderReviewModalApp(null)}
+        title={`Move to Under Review · ${underReviewModalApp?.name || ''}`}
+        subtitle="Temporarily unpublishes public listing (if approved) while verification or edits are reviewed."
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleConfirmUnderReview} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Review Notes (Visible to applicant)
+            </label>
+            <textarea
+              rows={3}
+              value={underReviewNotes}
+              onChange={(e) => setUnderReviewNotes(e.target.value)}
+              placeholder="e.g. Verifying venue booking and updated prize pool details..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setUnderReviewModalApp(null)}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={Boolean(reviewingAppId)}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {reviewingAppId ? 'Updating...' : 'Set Under Review'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(statusModalTarget)}
+        onClose={() => setStatusModalTarget(null)}
+        title={`Tournament Status Control · ${statusModalTarget?.name || ''}`}
+        subtitle="Automatically tracks start & end dates, or manually override with a reason."
+        maxWidthClass="max-w-lg"
+      >
+        {statusModalTarget && (
+          <form onSubmit={handleSaveStatusOverride} className="space-y-4">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+              <p>
+                <span className="font-semibold">Dates:</span>{' '}
+                {statusModalTarget.startDate
+                  ? new Date(statusModalTarget.startDate).toLocaleDateString()
+                  : 'No start date'}{' '}
+                {statusModalTarget.endDate
+                  ? `– ${new Date(statusModalTarget.endDate).toLocaleDateString()}`
+                  : ''}
+              </p>
+              <p>
+                <span className="font-semibold">Date-Computed Status:</span>{' '}
+                <span className="font-bold text-slate-900">
+                  {computeDateDrivenTournamentStatus(
+                    statusModalTarget.startDate,
+                    statusModalTarget.endDate
+                  ) || 'Not enough dates (keeps current)'}
+                </span>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setStatusMode('AUTO')}
+                className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 ${
+                  statusMode === 'AUTO'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Auto (By Dates)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusMode('MANUAL')}
+                className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 ${
+                  statusMode === 'MANUAL'
+                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Manual Override</span>
+              </button>
+            </div>
+
+            {statusMode === 'MANUAL' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Override Status *
+                </label>
+                <select
+                  value={statusValue}
+                  onChange={(e) =>
+                    setStatusValue(e.target.value as 'UPCOMING' | 'ONGOING' | 'COMPLETED')
+                  }
+                  className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="UPCOMING">UPCOMING</option>
+                  <option value="ONGOING">ONGOING (Running)</option>
+                  <option value="COMPLETED">COMPLETED</option>
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {statusMode === 'MANUAL' ? 'Reason for Manual Change *' : 'Note (Optional)'}
+              </label>
+              <textarea
+                rows={2}
+                required={statusMode === 'MANUAL'}
+                value={statusReason}
+                onChange={(e) => setStatusReason(e.target.value)}
+                placeholder={
+                  statusMode === 'MANUAL'
+                    ? 'e.g. Postponed due to rain, or started matches early'
+                    : 'e.g. Resuming automatic date-based schedule'
+                }
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+
+            {statusModalTarget.statusHistory && statusModalTarget.statusHistory.length > 0 && (
+              <div className="space-y-1.5 max-h-36 overflow-y-auto border-t border-slate-200 pt-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Recent Status Changes
+                </p>
+                {statusModalTarget.statusHistory
+                  .slice()
+                  .reverse()
+                  .slice(0, 5)
+                  .map((h, i) => (
+                    <div
+                      key={`${h.changedAt}-${i}`}
+                      className="text-[11px] bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-2"
+                    >
+                      <span className="min-w-0 truncate">
+                        <strong>{h.status}</strong> ({h.mode}) · {h.reason} — {h.actorName}
+                      </span>
+                      <span className="text-slate-400 shrink-0">
+                        {new Date(h.changedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setStatusModalTarget(null)}
+                className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingStatus}
+                className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+              >
+                {savingStatus ? 'Saving...' : 'Apply Status'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <PaymentProofViewerModal

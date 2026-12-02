@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Award,
   BellPlus,
   Calendar,
@@ -18,8 +19,12 @@ import {
   History,
   MapPin,
   Medal,
+  Play,
   Plus,
+  Radio,
+  RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Table2,
   Trash2,
@@ -37,6 +42,7 @@ import {
   TeamData,
   TournamentData,
   TournamentRegistrationData,
+  TournamentStatusOverrideMode,
   VenueData,
 } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
@@ -49,9 +55,12 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
+import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
+import { LiveScoreboardView } from '../../components/scoreboard/LiveScoreboardView.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { TournamentBracket } from '../../components/tournaments/TournamentBracket.tsx';
 import { DocumentUploadField } from '../../components/common/DocumentUploadField.tsx';
@@ -61,6 +70,12 @@ import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { buildTournamentUrl } from '../../utils/shareUrl.ts';
 
 type TournamentTab = 'matches' | 'bracket' | 'standings' | 'teams' | 'leaderboards' | 'register';
+
+function extractStreamRefId(val?: string | LiveStreamData | null): string {
+  if (!val) return '';
+  if (typeof val === 'object') return val.id || val._id || '';
+  return String(val);
+}
 
 function normalizeTabParam(raw: string | null): TournamentTab | null {
   if (!raw) return null;
@@ -163,7 +178,7 @@ function validateRosterList(list: RosterPlayerEntry[]): string | null {
 export function TournamentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { customerUser, updateCustomerUser } = useAuth();
+  const { customerUser, adminUser, updateCustomerUser } = useAuth();
   const { t } = useLanguage();
   const [followBusy, setFollowBusy] = useState(false);
 
@@ -183,10 +198,25 @@ export function TournamentDetailPage() {
   }>({ entries: [], insufficientData: true });
   const [myRegLoaded, setMyRegLoaded] = useState(false);
   const [activeTab, setActiveTab] = useState<TournamentTab>(
-    () => normalizeTabParam(searchParams.get('tab')) || 'register'
+    () => normalizeTabParam(searchParams.get('tab')) || 'matches'
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Running Tournament Match Center & Organizer Status Modal state
+  const [socketConnected, setSocketConnected] = useState(() => getSocketClient().connected);
+  const [selectedLiveStreamId, setSelectedLiveStreamId] = useState<string>('');
+  const [matchScheduleTab, setMatchScheduleTab] = useState<'next' | 'prev'>('next');
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [statusMode, setStatusMode] = useState<TournamentStatusOverrideMode>('AUTO');
+  const [statusValue, setStatusValue] = useState<'UPCOMING' | 'ONGOING' | 'COMPLETED'>('UPCOMING');
+  const [statusReason, setStatusReason] = useState('');
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const initialTabResolvedRef = useRef(Boolean(normalizeTabParam(searchParams.get('tab'))));
 
   // Captain Registration Form state
   const [teamName, setTeamName] = useState('');
@@ -395,12 +425,23 @@ export function TournamentDetailPage() {
     loadMyRegistration();
   }, [loadMyRegistration]);
 
-  // Fall back to 'matches' if registration is closed/completed and user has no existing registration
+  // Resolve default tab once tournament & registration state are loaded
   useEffect(() => {
     if (loading || !myRegLoaded || !tournament) return;
     const canShowRegister =
       (tournament.registrationOpen !== false && tournament.status !== 'COMPLETED') ||
       Boolean(myRegistration);
+
+    if (!initialTabResolvedRef.current) {
+      initialTabResolvedRef.current = true;
+      if (tournament.status === 'ONGOING') {
+        setActiveTab('matches');
+        return;
+      }
+      setActiveTab(canShowRegister ? 'register' : 'matches');
+      return;
+    }
+
     if (activeTab === 'register' && !canShowRegister) {
       setActiveTab('matches');
     }
@@ -482,24 +523,46 @@ export function TournamentDetailPage() {
       setStreams((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
     };
 
-    const handleScoreUpdated = (payload: { streamId?: string; score?: any }) => {
-      if (!payload?.streamId || !payload?.score) return;
+    const handleScoreUpdated = (payload: {
+      streamId?: string;
+      liveStreamId?: string;
+      score?: any;
+    }) => {
+      const sid = payload?.streamId || payload?.liveStreamId;
+      if (!sid || !payload?.score) return;
       setStreams((prev) =>
-        prev.map((s) => (matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s))
+        prev.map((s) => (matchStreamId(s, sid) ? { ...s, score: payload.score } : s))
       );
+    };
+
+    const handleTournamentUpdated = (payload: { tournament?: TournamentData }) => {
+      const updatedId = payload?.tournament?.id || (payload?.tournament as any)?._id;
+      if (!updatedId || updatedId === id) {
+        if (payload?.tournament) {
+          setTournament((prev) =>
+            prev ? { ...prev, ...payload.tournament } : payload.tournament!
+          );
+        } else {
+          void loadTournament();
+        }
+      }
     };
 
     let hasConnectedOnce = socket.connected;
     const handleConnect = () => {
+      setSocketConnected(true);
       socket.emit('tournament:join', id);
       if (hasConnectedOnce) {
         void loadTournament();
       }
       hasConnectedOnce = true;
     };
+    const handleDisconnect = () => setSocketConnected(false);
 
     socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
     socket.on('tournament:points_updated', handlePointsUpdated);
+    socket.on('tournament:updated', handleTournamentUpdated);
     socket.on('live:started', handleStreamStarted);
     socket.on('live:updated', handleStreamUpdated);
     socket.on('live:ended', handleStreamEnded);
@@ -508,7 +571,9 @@ export function TournamentDetailPage() {
     return () => {
       releaseFeed();
       socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
       socket.off('tournament:points_updated', handlePointsUpdated);
+      socket.off('tournament:updated', handleTournamentUpdated);
       socket.off('live:started', handleStreamStarted);
       socket.off('live:updated', handleStreamUpdated);
       socket.off('live:ended', handleStreamEnded);
@@ -516,6 +581,31 @@ export function TournamentDetailPage() {
       socket.off('score:updated', handleScoreUpdated);
     };
   }, [id, loadTournament]);
+
+  const tournamentStreamIdsKey = useMemo(
+    () =>
+      streams
+        .map((s) => s.id || s._id || '')
+        .filter(Boolean)
+        .sort()
+        .join(','),
+    [streams]
+  );
+
+  // Join stream rooms so score:updated delivers full untrimmed sportSpecificDetails for real-time scorecards
+  useEffect(() => {
+    if (!tournamentStreamIdsKey) return;
+    const socket = getSocketClient();
+    const ids = tournamentStreamIdsKey.split(',').filter(Boolean);
+    const joinAll = () => {
+      ids.forEach((sid) => socket.emit('stream:join', sid));
+    };
+    if (socket.connected) joinAll();
+    socket.on('connect', joinAll);
+    return () => {
+      socket.off('connect', joinAll);
+    };
+  }, [tournamentStreamIdsKey]);
 
   function updateNewPlayer(patch: Partial<RosterPlayerEntry>) {
     setNewPlayerError(null);
@@ -728,6 +818,235 @@ export function TournamentDetailPage() {
     }
   }
 
+  const openOrganizerStatusModal = () => {
+    if (!tournament) return;
+    setStatusFeedback(null);
+    setStatusMode(tournament.statusOverrideMode || 'AUTO');
+    setStatusValue(tournament.status);
+    setStatusReason(tournament.statusOverrideReason || '');
+    setStatusModalOpen(true);
+  };
+
+  async function handleSaveTournamentStatus(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tournament) return;
+    if (statusMode === 'MANUAL' && statusReason.trim().length < 3) {
+      setStatusFeedback({
+        type: 'error',
+        text: 'Please provide a clear reason (at least 3 characters) when manually changing status.',
+      });
+      return;
+    }
+    try {
+      setSavingStatus(true);
+      setStatusFeedback(null);
+      const portalToUse: 'admin' | 'customer' = adminUser ? 'admin' : 'customer';
+      const updated = await entityService.updateTournamentStatus(
+        tournament.id,
+        {
+          mode: statusMode,
+          status: statusMode === 'MANUAL' ? statusValue : undefined,
+          reason:
+            statusReason.trim() ||
+            (statusMode === 'AUTO' ? 'Restored automatic date-based schedule' : ''),
+        },
+        portalToUse
+      );
+      setTournament(updated);
+      setStatusModalOpen(false);
+      setStatusFeedback({
+        type: 'success',
+        text: `Tournament status updated to ${updated.status} (${updated.statusOverrideMode || statusMode}).`,
+      });
+    } catch (err) {
+      setStatusFeedback({
+        type: 'error',
+        text: extractApiError(err, 'Failed to update tournament status.'),
+      });
+    } finally {
+      setSavingStatus(false);
+    }
+  }
+
+  // Compute Current Live Matches, Next Match (chronological fixtures), and Prev Match (completed)
+  const liveStreams = useMemo(() => streams.filter((s) => s.status === 'LIVE'), [streams]);
+
+  const activeLiveStream = useMemo(
+    () =>
+      liveStreams.find((s) => s.id === selectedLiveStreamId || s._id === selectedLiveStreamId) ||
+      liveStreams[0] ||
+      null,
+    [liveStreams, selectedLiveStreamId]
+  );
+
+  const liveFixturesWithoutStream = useMemo(
+    () =>
+      fixtures.filter((f) => {
+        if (f.status !== 'LIVE') return false;
+        const sid = extractStreamRefId(f.liveStreamId);
+        return !liveStreams.some((s) => s.id === sid || (s.fixtureId && s.fixtureId === f.id));
+      }),
+    [fixtures, liveStreams]
+  );
+
+  const nextMatchEntries = useMemo(() => {
+    const streamById = new Map<string, LiveStreamData>();
+    streams.forEach((s) => {
+      if (s.id) streamById.set(s.id, s);
+      if (s._id) streamById.set(s._id, s);
+    });
+
+    const fixtureItems = fixtures
+      .filter((f) => {
+        if (f.isBye || f.status !== 'SCHEDULED') return false;
+        const sid = extractStreamRefId(f.liveStreamId);
+        const linked = sid ? streamById.get(sid) : undefined;
+        if (linked && (linked.status === 'LIVE' || linked.status === 'ENDED')) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const ta = a.scheduledAt ? new Date(a.scheduledAt).getTime() : Number.MAX_SAFE_INTEGER;
+        const tb = b.scheduledAt ? new Date(b.scheduledAt).getTime() : Number.MAX_SAFE_INTEGER;
+        if (ta !== tb) return ta - tb;
+        if (a.roundNumber !== b.roundNumber) return a.roundNumber - b.roundNumber;
+        return a.matchNumber - b.matchNumber;
+      })
+      .map((f) => {
+        const sid = extractStreamRefId(f.liveStreamId);
+        const linkedStream = sid ? streamById.get(sid) || null : null;
+        return {
+          key: `fix-${f.id}`,
+          teamAName: f.teamAName || 'TBD',
+          teamBName: f.teamBName || 'TBD',
+          teamALogo: f.teamALogo || linkedStream?.teamALogo || '',
+          teamBLogo: f.teamBLogo || linkedStream?.teamBLogo || '',
+          roundLabel: f.roundName || `Round ${f.roundNumber}`,
+          matchNumber: f.matchNumber,
+          groupName: f.groupName || '',
+          scheduledAt: f.scheduledAt || linkedStream?.matchDate || null,
+          location: f.location || linkedStream?.location || '',
+          streamId: linkedStream?.id || sid || null,
+        };
+      });
+
+    const representedStreamIds = new Set(
+      fixtureItems.map((item) => item.streamId).filter((val): val is string => Boolean(val))
+    );
+    const extraUpcomingStreams = streams
+      .filter((s) => s.status === 'UPCOMING' && !representedStreamIds.has(s.id))
+      .sort((a, b) => {
+        const ta = a.matchDate ? new Date(a.matchDate).getTime() : Number.MAX_SAFE_INTEGER;
+        const tb = b.matchDate ? new Date(b.matchDate).getTime() : Number.MAX_SAFE_INTEGER;
+        return ta - tb;
+      })
+      .map((s) => ({
+        key: `str-${s.id}`,
+        teamAName: s.teamAName || 'TBD',
+        teamBName: s.teamBName || 'TBD',
+        teamALogo: s.teamALogo || '',
+        teamBLogo: s.teamBLogo || '',
+        roundLabel: s.roundName || s.matchTitle || 'Scheduled Match',
+        matchNumber: null as number | null,
+        groupName: '',
+        scheduledAt: s.matchDate || null,
+        location: s.location || '',
+        streamId: s.id,
+      }));
+
+    return [...fixtureItems, ...extraUpcomingStreams];
+  }, [fixtures, streams]);
+
+  const prevMatchEntries = useMemo(() => {
+    const streamById = new Map<string, LiveStreamData>();
+    const streamByFixtureId = new Map<string, LiveStreamData>();
+    streams.forEach((s) => {
+      if (s.id) streamById.set(s.id, s);
+      if (s._id) streamById.set(s._id, s);
+      if (s.fixtureId) streamByFixtureId.set(String(s.fixtureId), s);
+    });
+
+    const usedStreamIds = new Set<string>();
+    const fromCompletedFixtures = fixtures
+      .filter((f) => f.status === 'COMPLETED' && !f.isBye)
+      .map((f) => {
+        const sid = extractStreamRefId(f.liveStreamId);
+        const linkedStream =
+          (sid ? streamById.get(sid) : undefined) || streamByFixtureId.get(f.id) || null;
+        if (linkedStream?.id) usedStreamIds.add(linkedStream.id);
+        const timeVal =
+          linkedStream?.endedAt ||
+          f.scheduledAt ||
+          linkedStream?.matchDate ||
+          linkedStream?.updatedAt ||
+          '';
+        return {
+          key: `prev-fix-${f.id}`,
+          teamAName: f.teamAName || linkedStream?.teamAName || 'Team A',
+          teamBName: f.teamBName || linkedStream?.teamBName || 'Team B',
+          teamALogo: f.teamALogo || linkedStream?.teamALogo || '',
+          teamBLogo: f.teamBLogo || linkedStream?.teamBLogo || '',
+          teamAScore:
+            typeof linkedStream?.score?.teamAScore === 'number'
+              ? String(linkedStream.score.teamAScore)
+              : '',
+          teamBScore:
+            typeof linkedStream?.score?.teamBScore === 'number'
+              ? String(linkedStream.score.teamBScore)
+              : '',
+          roundLabel: f.roundName || `Round ${f.roundNumber}`,
+          matchNumber: f.matchNumber,
+          winnerTeamName: f.winnerTeamName || linkedStream?.score?.winnerTeamName || '',
+          resultSummary:
+            f.resultSummary ||
+            linkedStream?.score?.finalSummary ||
+            linkedStream?.score?.resultDescription ||
+            (linkedStream?.score?.winnerTeamName && linkedStream?.score?.winningMargin
+              ? `${linkedStream.score.winnerTeamName} won ${linkedStream.score.winningMargin}`
+              : ''),
+          playedAt: timeVal || null,
+          sortTime: timeVal ? new Date(timeVal).getTime() : 0,
+          roundNumber: f.roundNumber || 0,
+          streamId: linkedStream?.id || (sid || null),
+          replayAvailable: Boolean(linkedStream?.replayAvailable && linkedStream?.replayPublished),
+        };
+      });
+
+    const fromEndedStreams = streams
+      .filter((s) => s.status === 'ENDED' && !usedStreamIds.has(s.id))
+      .map((s) => {
+        const timeVal = s.endedAt || s.matchDate || s.updatedAt || s.createdAt || '';
+        return {
+          key: `prev-str-${s.id}`,
+          teamAName: s.teamAName || 'Team A',
+          teamBName: s.teamBName || 'Team B',
+          teamALogo: s.teamALogo || '',
+          teamBLogo: s.teamBLogo || '',
+          teamAScore: typeof s.score?.teamAScore === 'number' ? String(s.score.teamAScore) : '',
+          teamBScore: typeof s.score?.teamBScore === 'number' ? String(s.score.teamBScore) : '',
+          roundLabel: s.roundName || s.matchTitle || 'Completed Match',
+          matchNumber: null as number | null,
+          winnerTeamName: s.score?.winnerTeamName || '',
+          resultSummary:
+            s.score?.finalSummary ||
+            s.score?.resultDescription ||
+            (s.score?.winnerTeamName && s.score?.winningMargin
+              ? `${s.score.winnerTeamName} won ${s.score.winningMargin}`
+              : ''),
+          playedAt: timeVal || null,
+          sortTime: timeVal ? new Date(timeVal).getTime() : 0,
+          roundNumber: 0,
+          streamId: s.id,
+          replayAvailable: Boolean(s.replayAvailable && s.replayPublished),
+        };
+      });
+
+    return [...fromCompletedFixtures, ...fromEndedStreams].sort((a, b) => {
+      if (b.sortTime !== a.sortTime) return b.sortTime - a.sortTime;
+      if (b.roundNumber !== a.roundNumber) return b.roundNumber - a.roundNumber;
+      return (b.matchNumber || 0) - (a.matchNumber || 0);
+    });
+  }, [fixtures, streams]);
+
   if (loading) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 animate-pulse space-y-4">
@@ -875,7 +1194,26 @@ export function TournamentDetailPage() {
                   </>
                 )}
                 <span aria-hidden="true">·</span>
-                <span className="font-semibold text-emerald-700">{tournament.status}</span>
+                <span
+                  className={`font-semibold ${
+                    tournament.status === 'ONGOING'
+                      ? 'text-emerald-700'
+                      : tournament.status === 'UPCOMING'
+                        ? 'text-amber-700'
+                        : 'text-slate-600'
+                  }`}
+                >
+                  {tournament.status}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    tournament.statusOverrideMode === 'MANUAL'
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {tournament.statusOverrideMode === 'MANUAL' ? 'Manual Override' : 'Auto Dates'}
+                </span>
                 {tournament.prizeMoney && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -893,6 +1231,11 @@ export function TournamentDetailPage() {
               {tournament.organizerName && (
                 <p className="text-xs text-slate-500">Organized by {tournament.organizerName}</p>
               )}
+              {tournament.statusOverrideMode === 'MANUAL' && tournament.statusOverrideReason && (
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 inline-block">
+                  Status Note: {tournament.statusOverrideReason}
+                </p>
+              )}
               <p className="text-xs text-slate-500 font-mono tabular-nums">
                 {tournament.followersCount || 0} follower{(tournament.followersCount || 0) === 1 ? '' : 's'}
               </p>
@@ -900,6 +1243,23 @@ export function TournamentDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto md:justify-end">
+            {(Boolean(adminUser) ||
+              Boolean(
+                customerUser &&
+                  tournament.isSubmittedByUser &&
+                  (String(tournament.applicantUserId || '') === String(customerUser.id) ||
+                    String(tournament.createdBy || '') === String(customerUser.id))
+              )) && (
+              <button
+                type="button"
+                onClick={openOrganizerStatusModal}
+                className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-semibold hover:bg-indigo-100 transition-colors whitespace-nowrap shrink-0"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>Change Status</span>
+              </button>
+            )}
+
             {(regOpen || myRegistration) && (
               <button
                 type="button"
@@ -1192,6 +1552,299 @@ export function TournamentDetailPage() {
             </a>
           ))}
         </div>
+      )}
+
+      {statusFeedback && (
+        <FeedbackBanner
+          type={statusFeedback.type}
+          message={statusFeedback.text}
+          onDismiss={() => setStatusFeedback(null)}
+        />
+      )}
+
+      {/* Running Tournament Match Center: Current Live Match Scorecard + Next Match / Prev Match Tabs */}
+      {tournament.status === 'ONGOING' && (
+        <section
+          aria-label="Running Tournament Match Center"
+          className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5 shadow-sm"
+        >
+          {/* Current Live Match Header & Switcher */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-600 text-white text-[11px] font-bold uppercase tracking-wider">
+                <Radio className="w-3.5 h-3.5 animate-pulse" />
+                <span>Current Match</span>
+              </span>
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                {activeLiveStream
+                  ? activeLiveStream.matchTitle ||
+                    `${activeLiveStream.teamAName} vs ${activeLiveStream.teamBName}`
+                  : liveFixturesWithoutStream[0]
+                    ? `${liveFixturesWithoutStream[0].teamAName} vs ${liveFixturesWithoutStream[0].teamBName}`
+                    : 'Live Tournament Match Center'}
+              </h2>
+            </div>
+
+            {activeLiveStream && (
+              <Link
+                to={`/live/${activeLiveStream.id}`}
+                className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-semibold hover:bg-orange-700 whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>Watch Full Live Match</span>
+              </Link>
+            )}
+          </div>
+
+          {liveStreams.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {liveStreams.map((ls) => {
+                const isSelected = activeLiveStream?.id === ls.id;
+                return (
+                  <button
+                    key={ls.id}
+                    type="button"
+                    onClick={() => setSelectedLiveStreamId(ls.id)}
+                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                      isSelected
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    {ls.teamAName} vs {ls.teamBName}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Real-Time Scorecard for Current Match */}
+          {activeLiveStream ? (
+            <LiveScoreboardView
+              stream={activeLiveStream}
+              score={activeLiveStream.score ?? null}
+              socketConnected={socketConnected}
+            />
+          ) : liveFixturesWithoutStream.length > 0 ? (
+            <div className="p-4 rounded-xl bg-slate-950 text-white border border-slate-800 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                <span className="font-bold uppercase tracking-wider text-emerald-400">
+                  Match In Progress · {liveFixturesWithoutStream[0].roundName}
+                </span>
+                {liveFixturesWithoutStream[0].location && (
+                  <span>{liveFixturesWithoutStream[0].location}</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <span className="font-display text-lg font-bold">
+                  {liveFixturesWithoutStream[0].teamAName}
+                </span>
+                <span className="text-xs font-bold uppercase text-slate-400">vs</span>
+                <span className="font-display text-lg font-bold">
+                  {liveFixturesWithoutStream[0].teamBName}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400">
+                Live scoreboard broadcast is initializing for this fixture.
+              </p>
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-slate-900">
+                  No match is broadcasting live at this moment
+                </p>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  {nextMatchEntries[0]
+                    ? `Up Next: ${nextMatchEntries[0].teamAName} vs ${nextMatchEntries[0].teamBName} (${nextMatchEntries[0].roundLabel})`
+                    : 'Check upcoming fixtures or recent match results below.'}
+                </p>
+              </div>
+              {nextMatchEntries[0]?.streamId && (
+                <Link
+                  to={`/live/${nextMatchEntries[0].streamId}`}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 shrink-0"
+                >
+                  <span>Open Next Match</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
+            </div>
+          )}
+
+          {/* 2 Tabs: Next Match (Fixture Order) & Prev Match */}
+          <div className="space-y-3 pt-1 border-t border-slate-200">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMatchScheduleTab('next')}
+                className={`min-h-[38px] inline-flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold border transition-colors ${
+                  matchScheduleTab === 'next'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>Next Match ({nextMatchEntries.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMatchScheduleTab('prev')}
+                className={`min-h-[38px] inline-flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold border transition-colors ${
+                  matchScheduleTab === 'prev'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>Prev Match ({prevMatchEntries.length})</span>
+              </button>
+            </div>
+
+            {matchScheduleTab === 'next' ? (
+              nextMatchEntries.length === 0 ? (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
+                  No upcoming matches left in the fixture schedule.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {nextMatchEntries.map((item, idx) => (
+                    <div
+                      key={item.key}
+                      className={`rounded-xl border p-3.5 space-y-2.5 ${
+                        idx === 0
+                          ? 'bg-orange-50/50 border-[#EA580C]/40'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-slate-800">
+                          {idx === 0 ? 'Up Next · ' : ''}
+                          {item.matchNumber ? `Match #${item.matchNumber} · ` : ''}
+                          {item.roundLabel}
+                          {item.groupName ? ` · Grp ${item.groupName}` : ''}
+                        </span>
+                        {item.scheduledAt && (
+                          <span className="text-slate-600 font-medium tabular-nums">
+                            {new Date(item.scheduledAt).toLocaleString([], {
+                              dateStyle: 'medium',
+                              timeStyle: 'short',
+                            })}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <TeamAvatar name={item.teamAName} logoUrl={item.teamALogo} size="sm" />
+                          <span className="text-sm font-bold text-slate-900 truncate">
+                            {item.teamAName}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-bold uppercase text-slate-400 px-1">
+                          vs
+                        </span>
+                        <div className="flex items-center justify-end gap-2 min-w-0 flex-1">
+                          <span className="text-sm font-bold text-slate-900 truncate text-right">
+                            {item.teamBName}
+                          </span>
+                          <TeamAvatar name={item.teamBName} logoUrl={item.teamBLogo} size="sm" />
+                        </div>
+                      </div>
+
+                      {(item.location || item.streamId) && (
+                        <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-slate-500">
+                          <span className="truncate">{item.location || ''}</span>
+                          {item.streamId && (
+                            <Link
+                              to={`/live/${item.streamId}`}
+                              className="inline-flex items-center gap-1 font-semibold text-[#EA580C] hover:underline shrink-0"
+                            >
+                              <span>Match Center</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </Link>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : prevMatchEntries.length === 0 ? (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
+                No completed matches recorded in this tournament yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {prevMatchEntries.map((item) => (
+                  <div
+                    key={item.key}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-slate-700">
+                        {item.matchNumber ? `Match #${item.matchNumber} · ` : ''}
+                        {item.roundLabel}
+                      </span>
+                      {item.playedAt && (
+                        <span className="text-slate-500 tabular-nums">
+                          {new Date(item.playedAt).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <TeamAvatar name={item.teamAName} logoUrl={item.teamALogo} size="sm" />
+                          <span className="text-sm font-bold text-slate-900 truncate">
+                            {item.teamAName}
+                          </span>
+                        </div>
+                        {item.teamAScore && (
+                          <span className="font-mono text-sm font-bold text-slate-900 tabular-nums shrink-0">
+                            {item.teamAScore}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <TeamAvatar name={item.teamBName} logoUrl={item.teamBLogo} size="sm" />
+                          <span className="text-sm font-bold text-slate-900 truncate">
+                            {item.teamBName}
+                          </span>
+                        </div>
+                        {item.teamBScore && (
+                          <span className="font-mono text-sm font-bold text-slate-900 tabular-nums shrink-0">
+                            {item.teamBScore}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {(item.resultSummary || item.winnerTeamName || item.streamId) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80 text-[11px]">
+                        <span className="font-semibold text-emerald-700 truncate">
+                          {item.resultSummary ||
+                            (item.winnerTeamName ? `Winner: ${item.winnerTeamName}` : 'Completed')}
+                        </span>
+                        {item.streamId && (
+                          <Link
+                            to={`/live/${item.streamId}`}
+                            className="inline-flex items-center gap-1 font-semibold text-[#EA580C] hover:underline shrink-0"
+                          >
+                            <span>{item.replayAvailable ? 'Replay & Scorecard' : 'Full Scorecard'}</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </Link>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
       {/* Navigation Tabs (Compact, mobile-friendly) */}
@@ -2362,6 +3015,147 @@ export function TournamentDetailPage() {
           )}
         </section>
       )}
+
+      <Modal
+        open={statusModalOpen}
+        onClose={() => setStatusModalOpen(false)}
+        title={`Tournament Status Control · ${tournament.name}`}
+        subtitle="Automatically follows start & end dates, or manually override with a reason."
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleSaveTournamentStatus} className="space-y-4">
+          {statusFeedback?.type === 'error' && (
+            <FeedbackBanner
+              type="error"
+              message={statusFeedback.text}
+              onDismiss={() => setStatusFeedback(null)}
+            />
+          )}
+
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+            <p>
+              <span className="font-semibold">Schedule Dates:</span>{' '}
+              {tournament.startDate
+                ? new Date(tournament.startDate).toLocaleDateString()
+                : 'No start date'}{' '}
+              {tournament.endDate ? `– ${new Date(tournament.endDate).toLocaleDateString()}` : ''}
+            </p>
+            <p>
+              <span className="font-semibold">Date-Computed Status:</span>{' '}
+              <span className="font-bold text-slate-900">
+                {computeDateDrivenTournamentStatus(tournament.startDate, tournament.endDate) ||
+                  'Not enough dates (keeps current)'}
+              </span>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setStatusMode('AUTO')}
+              className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 ${
+                statusMode === 'AUTO'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Auto (By Dates)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusMode('MANUAL')}
+              className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 ${
+                statusMode === 'MANUAL'
+                  ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Manual Override</span>
+            </button>
+          </div>
+
+          {statusMode === 'MANUAL' && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                New Tournament Status *
+              </label>
+              <select
+                value={statusValue}
+                onChange={(e) =>
+                  setStatusValue(e.target.value as 'UPCOMING' | 'ONGOING' | 'COMPLETED')
+                }
+                className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="UPCOMING">UPCOMING</option>
+                <option value="ONGOING">ONGOING (Running)</option>
+                <option value="COMPLETED">COMPLETED</option>
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {statusMode === 'MANUAL' ? 'Reason for Manual Change *' : 'Note (Optional)'}
+            </label>
+            <textarea
+              rows={2}
+              required={statusMode === 'MANUAL'}
+              value={statusReason}
+              onChange={(e) => setStatusReason(e.target.value)}
+              placeholder={
+                statusMode === 'MANUAL'
+                  ? 'e.g. Postponed due to rain, or started finals early'
+                  : 'e.g. Resuming automatic date-based schedule'
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+            />
+          </div>
+
+          {tournament.statusHistory && tournament.statusHistory.length > 0 && (
+            <div className="space-y-1.5 max-h-32 overflow-y-auto border-t border-slate-200 pt-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Recent Status History
+              </p>
+              {tournament.statusHistory
+                .slice()
+                .reverse()
+                .slice(0, 4)
+                .map((h, idx) => (
+                  <div
+                    key={`${h.changedAt}-${idx}`}
+                    className="text-[11px] bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-2"
+                  >
+                    <span className="min-w-0 truncate">
+                      <strong>{h.status}</strong> ({h.mode}) · {h.reason} — {h.actorName}
+                    </span>
+                    <span className="text-slate-400 shrink-0">
+                      {new Date(h.changedAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setStatusModalOpen(false)}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingStatus}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+            >
+              {savingStatus ? 'Saving...' : 'Save Status'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

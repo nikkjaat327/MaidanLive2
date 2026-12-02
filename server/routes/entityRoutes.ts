@@ -37,8 +37,18 @@ import {
   findDocByAnyId,
 } from '../utils/mongoNormalize.ts';
 import { isStreamVisibleToPublic } from '../utils/streamVisibility.ts';
-import { emitStreamEvent } from '../socket/index.ts';
+import { emitStreamEvent, emitTournamentEvent } from '../socket/index.ts';
 import { runBackgroundTask } from '../utils/scoreHotPath.ts';
+import {
+  isTournamentPubliclyVisible,
+  NON_PUBLIC_APPROVAL_STATUSES,
+  resolveTournamentPaymentInput,
+  sanitizeTournamentPrizes,
+  stripPrivateTournamentFields,
+  syncSingleTournamentStatus,
+  syncTournamentStatuses,
+} from '../utils/tournamentHelpers.ts';
+import { computeDateDrivenTournamentStatus } from '../../src/utils/tournamentStatus.ts';
 
 function dedupeDocsById<T extends { _id?: any; id?: string }>(docs: T[]): T[] {
   const seen = new Set<string>();
@@ -71,23 +81,6 @@ const router = Router();
 const VALID_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'];
 const VALID_FORMATS = ['KNOCKOUT', 'LEAGUE', 'GROUP_STAGE', 'GROUP_KNOCKOUT'];
 
-function sanitizeTournamentPrizes(raw: unknown) {
-  if (raw === undefined) return undefined;
-  if (!raw || typeof raw !== 'object') return {};
-  const src = raw as Record<string, any>;
-  const out: Record<string, { amount: string; label: string }> = {};
-  for (const key of ['first', 'second', 'third'] as const) {
-    const tier = src[key];
-    if (!tier || typeof tier !== 'object') continue;
-    const amount = sanitizeText(tier.amount, 80);
-    const label = sanitizeText(tier.label, 120);
-    if (amount || label) {
-      out[key] = { amount, label };
-    }
-  }
-  return out;
-}
-
 function sanitizePublicPlayer(p: any) {
   if (!p) return p;
   const id = p._id ? String(p._id) : p.id ? String(p.id) : '';
@@ -108,102 +101,6 @@ function sanitizePublicPlayer(p: any) {
     followersCount: Number(p.followersCount) || 0,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
-  };
-}
-
-function stripPrivateTournamentFields(t: any) {
-  if (!t || typeof t !== 'object') return t;
-  const clone = { ...t };
-  delete clone.applicantEmail;
-  delete clone.applicantPhone;
-  delete clone.aadhaarDocFileId;
-  delete clone.aadhaarDocMeta;
-  delete clone.aadhaarDriveLink;
-  delete clone.creationFeeProofFileId;
-  delete clone.creationFeeProofMeta;
-  delete clone.creationFeeProofLink;
-  delete clone.creationFeePaymentRef;
-  return clone;
-}
-
-function resolveTournamentPaymentInput(body: any, existing?: any): {
-  error?: string;
-  paymentMode: 'NONE' | 'ENTRY_FEE' | 'SECURITY_DEPOSIT';
-  registrationFee: number;
-  securityDepositAmount: number;
-  refundPolicy: string;
-  paymentInstructions: string;
-} {
-  const hasExplicitMode = ['NONE', 'ENTRY_FEE', 'SECURITY_DEPOSIT'].includes(body.paymentMode);
-  let paymentMode: 'NONE' | 'ENTRY_FEE' | 'SECURITY_DEPOSIT' = hasExplicitMode
-    ? body.paymentMode
-    : existing?.paymentMode || (Number(body.registrationFee) > 0 ? 'ENTRY_FEE' : 'NONE');
-
-  const rawFee =
-    body.registrationFee !== undefined
-      ? Math.max(0, Number(body.registrationFee) || 0)
-      : Math.max(0, Number(existing?.registrationFee) || 0);
-  const rawDeposit =
-    body.securityDepositAmount !== undefined
-      ? Math.max(0, Number(body.securityDepositAmount) || 0)
-      : Math.max(0, Number(existing?.securityDepositAmount) || 0);
-
-  if (
-    !hasExplicitMode &&
-    body.registrationFee !== undefined &&
-    Number(body.registrationFee) > 0 &&
-    body.securityDepositAmount !== undefined &&
-    Number(body.securityDepositAmount) > 0
-  ) {
-    return {
-      error: 'Entry fee and refundable security deposit are mutually exclusive. Choose only one.',
-      paymentMode: 'NONE',
-      registrationFee: 0,
-      securityDepositAmount: 0,
-      refundPolicy: '',
-      paymentInstructions: '',
-    };
-  }
-
-  if (!hasExplicitMode && body.securityDepositAmount !== undefined && Number(body.securityDepositAmount) > 0) {
-    paymentMode = 'SECURITY_DEPOSIT';
-  }
-
-  const refundPolicy =
-    body.refundPolicy !== undefined
-      ? sanitizeText(body.refundPolicy, 600)
-      : sanitizeText(existing?.refundPolicy, 600);
-  const paymentInstructions =
-    body.paymentInstructions !== undefined
-      ? sanitizeText(body.paymentInstructions, 600)
-      : sanitizeText(existing?.paymentInstructions, 600);
-
-  if (paymentMode === 'ENTRY_FEE') {
-    return {
-      paymentMode: 'ENTRY_FEE',
-      registrationFee: rawFee,
-      securityDepositAmount: 0,
-      refundPolicy: '',
-      paymentInstructions,
-    };
-  }
-  if (paymentMode === 'SECURITY_DEPOSIT') {
-    return {
-      paymentMode: 'SECURITY_DEPOSIT',
-      registrationFee: 0,
-      securityDepositAmount: rawDeposit,
-      refundPolicy:
-        refundPolicy ||
-        'Refundable security deposit is held during the tournament and returned after completion/compliance.',
-      paymentInstructions,
-    };
-  }
-  return {
-    paymentMode: 'NONE',
-    registrationFee: 0,
-    securityDepositAmount: 0,
-    refundPolicy: '',
-    paymentInstructions: '',
   };
 }
 
@@ -437,12 +334,11 @@ router.get('/tournaments', optionalAuthenticate, async (req: AuthenticatedReques
     if (typeof req.query.sportType === 'string' && VALID_SPORTS.includes(req.query.sportType)) {
       query.sportType = req.query.sportType;
     }
-    if (
+    const requestedStatus =
       typeof req.query.status === 'string' &&
       ['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.query.status)
-    ) {
-      query.status = req.query.status;
-    }
+        ? req.query.status
+        : '';
 
     const isAdminIncludeAll =
       req.query.includeAll === 'true' &&
@@ -460,15 +356,13 @@ router.get('/tournaments', optionalAuthenticate, async (req: AuthenticatedReques
     }
 
     const tournamentsRaw = await Tournament.find(query).sort({ createdAt: -1 }).lean();
-    const tournaments = tournamentsRaw.filter((t: any) => {
+    const tournamentsSynced = await syncTournamentStatuses(Tournament, tournamentsRaw as any[]);
+    const tournaments = tournamentsSynced.filter((t: any) => {
+      if (requestedStatus && t.status !== requestedStatus) return false;
       if (isAdminIncludeAll && req.query.publishedOnly !== 'true') {
-        return t.approvalStatus !== 'PENDING_VERIFICATION' && t.approvalStatus !== 'REJECTED';
+        return !NON_PUBLIC_APPROVAL_STATUSES.has(String(t.approvalStatus || 'APPROVED'));
       }
-      return (
-        t.isPublished !== false &&
-        t.approvalStatus !== 'PENDING_VERIFICATION' &&
-        t.approvalStatus !== 'REJECTED'
-      );
+      return isTournamentPubliclyVisible(t);
     });
     res.json({
       tournaments: tournaments.map((t) => ({
@@ -489,11 +383,12 @@ router.get('/tournaments/:id', optionalAuthenticate, async (req: AuthenticatedRe
       res.status(400).json({ message: 'Invalid tournament ID.' });
       return;
     }
-    const tournament = await findDocByAnyId(Tournament, id, { lean: true });
-    if (!tournament) {
+    const rawTournament = await findDocByAnyId(Tournament, id, { lean: true });
+    if (!rawTournament) {
       res.status(404).json({ message: 'Tournament not found.' });
       return;
     }
+    const tournament = (await syncSingleTournamentStatus(Tournament, rawTournament as any)) || rawTournament;
 
     const isAdminViewer = Boolean(req.user && ADMIN_PORTAL_ROLES.includes(req.user.role));
     const isApplicantViewer = Boolean(
@@ -501,10 +396,7 @@ router.get('/tournaments/:id', optionalAuthenticate, async (req: AuthenticatedRe
         ((tournament.applicantUserId && String(tournament.applicantUserId) === String(req.user._id)) ||
           (tournament.createdBy && String(tournament.createdBy) === String(req.user._id)))
     );
-    const isPubliclyApproved =
-      tournament.isPublished !== false &&
-      tournament.approvalStatus !== 'PENDING_VERIFICATION' &&
-      tournament.approvalStatus !== 'REJECTED';
+    const isPubliclyApproved = isTournamentPubliclyVisible(tournament);
 
     if (!isPubliclyApproved && !isAdminViewer && !isApplicantViewer) {
       res.status(404).json({ message: 'Tournament not found.' });
@@ -666,9 +558,26 @@ router.post(
       }
       const sportType = VALID_SPORTS.includes(req.body.sportType) ? req.body.sportType : 'Cricket';
       const format = VALID_FORMATS.includes(req.body.format) ? req.body.format : 'LEAGUE';
-      const status = ['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.body.status)
-        ? req.body.status
+      const startDate = req.body.startDate ? new Date(req.body.startDate) : null;
+      const endDate = req.body.endDate ? new Date(req.body.endDate) : null;
+      const requestedOverrideMode =
+        req.body.statusOverrideMode === 'MANUAL' ? 'MANUAL' : 'AUTO';
+      const overrideReason = sanitizeText(req.body.statusOverrideReason, 500);
+      if (requestedOverrideMode === 'MANUAL' && overrideReason.length < 3) {
+        res.status(400).json({
+          message: 'Please provide a reason (at least 3 characters) when manually setting tournament status.',
+        });
+        return;
+      }
+
+      const requestedStatus = ['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.body.status)
+        ? (req.body.status as 'UPCOMING' | 'ONGOING' | 'COMPLETED')
         : 'UPCOMING';
+      const dateSuggestedStatus = computeDateDrivenTournamentStatus(startDate, endDate);
+      const status =
+        requestedOverrideMode === 'MANUAL'
+          ? requestedStatus
+          : dateSuggestedStatus ?? requestedStatus;
 
       let venueId: mongoose.Types.ObjectId | null = null;
       let location = sanitizeText(req.body.location, 160);
@@ -707,9 +616,34 @@ router.post(
         location,
         googleMapsUrl: mapsCheck.url,
         venueId,
-        startDate: req.body.startDate ? new Date(req.body.startDate) : null,
-        endDate: req.body.endDate ? new Date(req.body.endDate) : null,
+        startDate,
+        endDate,
         status,
+        statusOverrideMode: requestedOverrideMode,
+        statusOverrideReason:
+          requestedOverrideMode === 'MANUAL'
+            ? overrideReason
+            : dateSuggestedStatus
+              ? 'Automatic date-based schedule'
+              : '',
+        statusChangedBy: req.user!._id,
+        statusChangedByName: req.user!.name,
+        statusChangedAt: new Date(),
+        statusHistory: [
+          {
+            status,
+            mode: requestedOverrideMode,
+            reason:
+              requestedOverrideMode === 'MANUAL'
+                ? overrideReason
+                : dateSuggestedStatus
+                  ? 'Initial automatic status from tournament dates'
+                  : 'Initial tournament status',
+            actorId: req.user!._id,
+            actorName: req.user!.name,
+            changedAt: new Date(),
+          },
+        ],
         description: sanitizeText(req.body.description, 1500),
         rules: sanitizeText(req.body.rules, 2000),
         groupCount: Math.max(1, Math.min(8, Number(req.body.groupCount) || 2)),
@@ -840,9 +774,6 @@ router.patch(
       if (req.body.format && VALID_FORMATS.includes(req.body.format)) {
         tournament.format = req.body.format;
       }
-      if (req.body.status && ['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.body.status)) {
-        tournament.status = req.body.status;
-      }
       if (req.body.logoUrl !== undefined) tournament.logoUrl = sanitizeImageUrl(req.body.logoUrl);
       if (req.body.location !== undefined) tournament.location = sanitizeText(req.body.location, 160);
       if (req.body.venueId !== undefined) {
@@ -881,7 +812,13 @@ router.patch(
       if (typeof req.body.registrationOpen === 'boolean') {
         tournament.registrationOpen = req.body.registrationOpen;
       }
-      if (typeof req.body.isPublished === 'boolean') tournament.isPublished = req.body.isPublished;
+      if (typeof req.body.isPublished === 'boolean') {
+        if (!tournament.approvalStatus || tournament.approvalStatus === 'APPROVED') {
+          tournament.isPublished = req.body.isPublished;
+        } else {
+          tournament.isPublished = false;
+        }
+      }
       if (Array.isArray(req.body.teamIds)) {
         tournament.teamIds = req.body.teamIds.filter((tid: string) =>
           mongoose.Types.ObjectId.isValid(tid)
@@ -893,6 +830,108 @@ router.patch(
       if (req.body.endDate !== undefined) {
         tournament.endDate = req.body.endDate ? new Date(req.body.endDate) : null;
       }
+
+      const prevMode = tournament.statusOverrideMode || 'AUTO';
+      const reqMode =
+        req.body.statusOverrideMode === 'MANUAL' || req.body.statusOverrideMode === 'AUTO'
+          ? (req.body.statusOverrideMode as 'AUTO' | 'MANUAL')
+          : null;
+      const reasonInput =
+        req.body.statusOverrideReason !== undefined
+          ? sanitizeText(req.body.statusOverrideReason, 500)
+          : undefined;
+
+      if (reqMode === 'MANUAL') {
+        const nextReason = reasonInput !== undefined ? reasonInput : tournament.statusOverrideReason || '';
+        if (nextReason.trim().length < 3) {
+          res.status(400).json({
+            message: 'Please provide a reason (at least 3 characters) for manual tournament status override.',
+          });
+          return;
+        }
+        const nextStatus = ['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.body.status)
+          ? (req.body.status as 'UPCOMING' | 'ONGOING' | 'COMPLETED')
+          : tournament.status;
+        if (nextStatus !== tournament.status || prevMode !== 'MANUAL' || nextReason !== tournament.statusOverrideReason) {
+          tournament.statusHistory = [
+            ...(tournament.statusHistory || []),
+            {
+              status: nextStatus,
+              mode: 'MANUAL',
+              reason: nextReason.trim(),
+              actorId: req.user!._id as mongoose.Types.ObjectId,
+              actorName: req.user!.name,
+              changedAt: new Date(),
+            },
+          ];
+          tournament.statusChangedBy = req.user!._id as mongoose.Types.ObjectId;
+          tournament.statusChangedByName = req.user!.name;
+          tournament.statusChangedAt = new Date();
+        }
+        tournament.statusOverrideMode = 'MANUAL';
+        tournament.statusOverrideReason = nextReason.trim();
+        tournament.status = nextStatus;
+      } else if (reqMode === 'AUTO') {
+        const autoStatus =
+          computeDateDrivenTournamentStatus(tournament.startDate, tournament.endDate) ??
+          (['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.body.status)
+            ? (req.body.status as 'UPCOMING' | 'ONGOING' | 'COMPLETED')
+            : tournament.status);
+        const autoReason = reasonInput || 'Switched to automatic date-based schedule';
+        if (autoStatus !== tournament.status || prevMode !== 'AUTO') {
+          tournament.statusHistory = [
+            ...(tournament.statusHistory || []),
+            {
+              status: autoStatus,
+              mode: 'AUTO',
+              reason: autoReason,
+              actorId: req.user!._id as mongoose.Types.ObjectId,
+              actorName: req.user!.name,
+              changedAt: new Date(),
+            },
+          ];
+          tournament.statusChangedBy = req.user!._id as mongoose.Types.ObjectId;
+          tournament.statusChangedByName = req.user!.name;
+          tournament.statusChangedAt = new Date();
+        }
+        tournament.statusOverrideMode = 'AUTO';
+        tournament.statusOverrideReason = reasonInput || '';
+        tournament.status = autoStatus;
+      } else if (req.body.status && ['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.body.status)) {
+        const dateSuggested = computeDateDrivenTournamentStatus(tournament.startDate, tournament.endDate);
+        if (req.body.status !== tournament.status) {
+          if (reasonInput && reasonInput.trim().length >= 3) {
+            tournament.statusOverrideMode = 'MANUAL';
+            tournament.statusOverrideReason = reasonInput.trim();
+          } else if (dateSuggested && req.body.status !== dateSuggested) {
+            tournament.statusOverrideMode = 'MANUAL';
+            tournament.statusOverrideReason = tournament.statusOverrideReason || 'Updated by admin setup';
+          }
+          tournament.status = req.body.status;
+          tournament.statusChangedBy = req.user!._id as mongoose.Types.ObjectId;
+          tournament.statusChangedByName = req.user!.name;
+          tournament.statusChangedAt = new Date();
+          tournament.statusHistory = [
+            ...(tournament.statusHistory || []),
+            {
+              status: tournament.status,
+              mode: tournament.statusOverrideMode || 'AUTO',
+              reason: tournament.statusOverrideReason || 'Updated via tournament edit',
+              actorId: req.user!._id as mongoose.Types.ObjectId,
+              actorName: req.user!.name,
+              changedAt: new Date(),
+            },
+          ];
+        } else if (prevMode === 'AUTO' && dateSuggested && dateSuggested !== tournament.status) {
+          tournament.status = dateSuggested;
+        }
+      } else if (prevMode === 'AUTO') {
+        const dateSuggested = computeDateDrivenTournamentStatus(tournament.startDate, tournament.endDate);
+        if (dateSuggested && dateSuggested !== tournament.status) {
+          tournament.status = dateSuggested;
+        }
+      }
+
       tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       await tournament.save();
 
@@ -908,14 +947,142 @@ router.patch(
             name: tournament.name,
             format: tournament.format,
             status: tournament.status,
+            statusOverrideMode: tournament.statusOverrideMode,
             isPublished: tournament.isPublished,
           },
         }
       );
-      res.json({ tournament: { ...tournament.toObject(), id: tournament._id.toString() } });
+      const outTournament = { ...stripPrivateTournamentFields(tournament.toObject()), id: tournament._id.toString() };
+      emitTournamentEvent(id, 'tournament:updated', { tournament: outTournament });
+      res.json({ tournament: outTournament });
     } catch (err) {
       console.error('[Tournaments] Update error:', err);
       res.status(500).json({ message: 'Failed to update tournament.' });
+    }
+  }
+);
+
+router.patch(
+  '/tournaments/:id/status',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid tournament ID.' });
+        return;
+      }
+      const tournament = await findDocByAnyId(Tournament, id);
+      if (!tournament) {
+        res.status(404).json({ message: 'Tournament not found.' });
+        return;
+      }
+
+      const isAdminPortalUser = ADMIN_PORTAL_ROLES.includes(req.user!.role);
+      const isApplicantOwner = Boolean(
+        tournament.isSubmittedByUser &&
+          ((tournament.applicantUserId &&
+            String(tournament.applicantUserId) === String(req.user!._id)) ||
+            (tournament.createdBy && String(tournament.createdBy) === String(req.user!._id)))
+      );
+      const allowed = isAdminPortalUser
+        ? await canManageTournament(req.user!, id)
+        : isApplicantOwner;
+
+      if (!allowed) {
+        res.status(403).json({
+          message: 'Forbidden: Only tournament admins or the organizer can change tournament status.',
+        });
+        return;
+      }
+
+      const mode: 'AUTO' | 'MANUAL' = req.body?.mode === 'AUTO' ? 'AUTO' : 'MANUAL';
+      const reason = sanitizeText(req.body?.reason, 500);
+
+      if (mode === 'MANUAL') {
+        const nextStatus = req.body?.status;
+        if (!['UPCOMING', 'ONGOING', 'COMPLETED'].includes(nextStatus)) {
+          res.status(400).json({ message: 'Status must be UPCOMING, ONGOING, or COMPLETED.' });
+          return;
+        }
+        if (!reason || reason.trim().length < 3) {
+          res.status(400).json({
+            message: 'Please provide a clear reason (at least 3 characters) when changing tournament status.',
+          });
+          return;
+        }
+
+        const prevStatus = tournament.status;
+        tournament.status = nextStatus;
+        tournament.statusOverrideMode = 'MANUAL';
+        tournament.statusOverrideReason = reason.trim();
+        tournament.statusChangedBy = req.user!._id as mongoose.Types.ObjectId;
+        tournament.statusChangedByName = req.user!.name;
+        tournament.statusChangedAt = new Date();
+        tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+        tournament.statusHistory = [
+          ...(tournament.statusHistory || []),
+          {
+            status: nextStatus,
+            mode: 'MANUAL',
+            reason: reason.trim(),
+            actorId: req.user!._id as mongoose.Types.ObjectId,
+            actorName: req.user!.name,
+            changedAt: new Date(),
+          },
+        ];
+        await tournament.save();
+
+        await recordActivity(
+          req.user!,
+          'CHANGE_TOURNAMENT_STATUS',
+          'Tournament',
+          id,
+          `${tournament.name}: ${prevStatus} -> ${nextStatus} (${reason.trim()})`
+        );
+      } else {
+        const computed = computeDateDrivenTournamentStatus(tournament.startDate, tournament.endDate);
+        const nextStatus = computed ?? tournament.status;
+        const autoReason = reason.trim() || 'Restored automatic date-based schedule';
+        const prevStatus = tournament.status;
+        tournament.status = nextStatus;
+        tournament.statusOverrideMode = 'AUTO';
+        tournament.statusOverrideReason = reason.trim();
+        tournament.statusChangedBy = req.user!._id as mongoose.Types.ObjectId;
+        tournament.statusChangedByName = req.user!.name;
+        tournament.statusChangedAt = new Date();
+        tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+        tournament.statusHistory = [
+          ...(tournament.statusHistory || []),
+          {
+            status: nextStatus,
+            mode: 'AUTO',
+            reason: autoReason,
+            actorId: req.user!._id as mongoose.Types.ObjectId,
+            actorName: req.user!.name,
+            changedAt: new Date(),
+          },
+        ];
+        await tournament.save();
+
+        await recordActivity(
+          req.user!,
+          'RESTORE_AUTO_TOURNAMENT_STATUS',
+          'Tournament',
+          id,
+          `${tournament.name}: ${prevStatus} -> ${nextStatus} (AUTO)`
+        );
+      }
+
+      const outTournament = {
+        ...stripPrivateTournamentFields(tournament.toObject()),
+        id: tournament._id.toString(),
+      };
+      emitTournamentEvent(id, 'tournament:updated', { tournament: outTournament });
+      res.json({ tournament: outTournament });
+    } catch (err) {
+      console.error('[Tournaments] Status update error:', err);
+      res.status(500).json({ message: 'Failed to update tournament status.' });
     }
   }
 );
@@ -956,7 +1123,28 @@ router.patch(
         tournament.customAwardFields = normalized.customAwardFields;
       }
       if (req.body.status && ['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.body.status)) {
-        tournament.status = req.body.status;
+        if (req.body.status !== tournament.status) {
+          const reason =
+            sanitizeText(req.body.statusOverrideReason, 500) ||
+            'Updated via Results & Awards';
+          tournament.status = req.body.status;
+          tournament.statusOverrideMode = 'MANUAL';
+          tournament.statusOverrideReason = reason;
+          tournament.statusChangedBy = req.user!._id as mongoose.Types.ObjectId;
+          tournament.statusChangedByName = req.user!.name;
+          tournament.statusChangedAt = new Date();
+          tournament.statusHistory = [
+            ...(tournament.statusHistory || []),
+            {
+              status: tournament.status,
+              mode: 'MANUAL',
+              reason,
+              actorId: req.user!._id as mongoose.Types.ObjectId,
+              actorName: req.user!.name,
+              changedAt: new Date(),
+            },
+          ];
+        }
       }
       tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       await tournament.save();

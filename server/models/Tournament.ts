@@ -41,7 +41,21 @@ export interface ITournamentPrizes {
   third?: ITournamentPrizeTier;
 }
 
-export type TournamentApprovalStatus = 'APPROVED' | 'PENDING_VERIFICATION' | 'REJECTED';
+export type TournamentApprovalStatus =
+  | 'APPROVED'
+  | 'PENDING_VERIFICATION'
+  | 'UNDER_REVIEW'
+  | 'REJECTED';
+export type TournamentStatusOverrideMode = 'AUTO' | 'MANUAL';
+
+export interface ITournamentStatusHistoryItem {
+  status: 'UPCOMING' | 'ONGOING' | 'COMPLETED';
+  mode: TournamentStatusOverrideMode;
+  reason: string;
+  actorId?: mongoose.Types.ObjectId | null;
+  actorName: string;
+  changedAt: Date;
+}
 export type TournamentCreationFeePaymentStatus =
   | 'NOT_REQUIRED'
   | 'PENDING'
@@ -65,6 +79,12 @@ export interface ITournament extends Document {
   startDate?: Date | null;
   endDate?: Date | null;
   status: 'UPCOMING' | 'ONGOING' | 'COMPLETED';
+  statusOverrideMode?: TournamentStatusOverrideMode;
+  statusOverrideReason?: string;
+  statusChangedBy?: mongoose.Types.ObjectId | null;
+  statusChangedByName?: string;
+  statusChangedAt?: Date | null;
+  statusHistory?: ITournamentStatusHistoryItem[];
   description: string;
   rules: string;
   volleyballRules?: Record<string, unknown> | null;
@@ -104,6 +124,7 @@ export interface ITournament extends Document {
   reviewedByName: string;
   reviewedAt?: Date | null;
   rejectionReason: string;
+  reviewNotes?: string;
   followersCount?: number;
   teamIds: mongoose.Types.ObjectId[];
   positions: ITournamentPosition[];
@@ -149,6 +170,25 @@ const tournamentSchema = new Schema<ITournament>(
       default: 'UPCOMING',
       index: true,
     },
+    statusOverrideMode: {
+      type: String,
+      enum: ['AUTO', 'MANUAL'],
+      default: 'AUTO',
+    },
+    statusOverrideReason: { type: String, trim: true, default: '', maxlength: 500 },
+    statusChangedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    statusChangedByName: { type: String, trim: true, default: '', maxlength: 120 },
+    statusChangedAt: { type: Date, default: null },
+    statusHistory: [
+      {
+        status: { type: String, enum: ['UPCOMING', 'ONGOING', 'COMPLETED'], required: true },
+        mode: { type: String, enum: ['AUTO', 'MANUAL'], default: 'AUTO' },
+        reason: { type: String, trim: true, default: '', maxlength: 500 },
+        actorId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+        actorName: { type: String, trim: true, default: '', maxlength: 120 },
+        changedAt: { type: Date, default: Date.now },
+      },
+    ],
     description: { type: String, trim: true, default: '', maxlength: 1500 },
     rules: { type: String, trim: true, default: '', maxlength: 2000 },
     volleyballRules: { type: Schema.Types.Mixed, default: null },
@@ -178,7 +218,7 @@ const tournamentSchema = new Schema<ITournament>(
     isPublished: { type: Boolean, default: true, index: true },
     approvalStatus: {
       type: String,
-      enum: ['APPROVED', 'PENDING_VERIFICATION', 'REJECTED'],
+      enum: ['APPROVED', 'PENDING_VERIFICATION', 'UNDER_REVIEW', 'REJECTED'],
       default: 'APPROVED',
       index: true,
     },
@@ -216,6 +256,7 @@ const tournamentSchema = new Schema<ITournament>(
     reviewedByName: { type: String, trim: true, default: '', maxlength: 120 },
     reviewedAt: { type: Date, default: null },
     rejectionReason: { type: String, trim: true, default: '', maxlength: 500 },
+    reviewNotes: { type: String, trim: true, default: '', maxlength: 500 },
     followersCount: { type: Number, default: 0, min: 0 },
     teamIds: [{ type: Schema.Types.ObjectId, ref: 'Team' }],
     positions: [

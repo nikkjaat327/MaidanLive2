@@ -324,7 +324,21 @@ export interface TournamentPrizesConfig {
   third?: TournamentPrizeTier;
 }
 
-export type TournamentApprovalStatus = 'APPROVED' | 'PENDING_VERIFICATION' | 'REJECTED';
+export type TournamentApprovalStatus =
+  | 'APPROVED'
+  | 'PENDING_VERIFICATION'
+  | 'UNDER_REVIEW'
+  | 'REJECTED';
+export type TournamentStatusOverrideMode = 'AUTO' | 'MANUAL';
+
+export interface TournamentStatusHistoryItem {
+  status: 'UPCOMING' | 'ONGOING' | 'COMPLETED';
+  mode: TournamentStatusOverrideMode;
+  reason: string;
+  actorId?: string | null;
+  actorName: string;
+  changedAt: string;
+}
 export type TournamentCreationFeePaymentStatus =
   | 'NOT_REQUIRED'
   | 'PENDING'
@@ -358,6 +372,11 @@ export interface TournamentData {
   startDate?: string | null;
   endDate?: string | null;
   status: 'UPCOMING' | 'ONGOING' | 'COMPLETED';
+  statusOverrideMode?: TournamentStatusOverrideMode;
+  statusOverrideReason?: string;
+  statusChangedByName?: string;
+  statusChangedAt?: string | null;
+  statusHistory?: TournamentStatusHistoryItem[];
   description: string;
   rules?: string;
   volleyballRules?: Record<string, unknown> | null;
@@ -399,6 +418,7 @@ export interface TournamentData {
   reviewedByName?: string;
   reviewedAt?: string | null;
   rejectionReason?: string;
+  reviewNotes?: string;
   followersCount?: number;
   teamIds?: string[];
   createdBy?: string;

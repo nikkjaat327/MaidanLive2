@@ -7,6 +7,7 @@ import scoreRoutes from './scoreRoutes.ts';
 import { LiveStream } from '../models/LiveStream.ts';
 import { User } from '../models/User.ts';
 import { Tournament } from '../models/Tournament.ts';
+import { Venue } from '../models/Venue.ts';
 import { Team } from '../models/Team.ts';
 import { Player } from '../models/Player.ts';
 import { Sponsor } from '../models/Sponsor.ts';
@@ -36,7 +37,7 @@ import {
 import type { AuthenticatedRequest } from '../middleware/auth.ts';
 import { sanitizeExternalUrl, sanitizeGoogleMapsUrl, sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
-import { emitBroadcastStudioEvent, emitStreamEvent } from '../socket/index.ts';
+import { emitBroadcastStudioEvent, emitStreamEvent, emitTournamentEvent } from '../socket/index.ts';
 import {
   deleteFromCloudinary,
   isCloudinaryConfigured,
@@ -48,6 +49,13 @@ import {
   notifyTournamentAdminsAndOrganizers,
   notifyUser,
 } from '../utils/notifications.ts';
+import {
+  resolveTournamentPaymentInput,
+  sanitizeTournamentPrizes,
+  stripPrivateTournamentFields,
+  syncTournamentStatuses,
+} from '../utils/tournamentHelpers.ts';
+import { computeDateDrivenTournamentStatus } from '../../src/utils/tournamentStatus.ts';
 
 function dedupeRosterEntries(entries: IRosterPlayerEntry[] = []): IRosterPlayerEntry[] {
   const seen = new Set<string>();
@@ -1018,6 +1026,12 @@ function serializeTournamentApplication(t: any) {
     reviewedByName: t.reviewedByName || '',
     reviewedAt: t.reviewedAt || null,
     rejectionReason: t.rejectionReason || '',
+    reviewNotes: t.reviewNotes || '',
+    statusOverrideMode: t.statusOverrideMode || 'AUTO',
+    statusOverrideReason: t.statusOverrideReason || '',
+    statusChangedByName: t.statusChangedByName || '',
+    statusChangedAt: t.statusChangedAt || null,
+    statusHistory: Array.isArray(t.statusHistory) ? t.statusHistory : [],
   };
 }
 
@@ -1151,19 +1165,64 @@ router.post(
         }
       }
 
+      let venueId: mongoose.Types.ObjectId | null = null;
+      if (req.body.venueId && mongoose.Types.ObjectId.isValid(req.body.venueId)) {
+        const venue = await Venue.findById(req.body.venueId);
+        if (venue) {
+          venueId = venue._id as mongoose.Types.ObjectId;
+        }
+      }
+
+      const payCfg = resolveTournamentPaymentInput(req.body);
+      if (payCfg.error) {
+        res.status(400).json({ message: payCfg.error });
+        return;
+      }
+
+      const startDate = req.body.startDate ? new Date(req.body.startDate) : null;
+      const endDate = req.body.endDate ? new Date(req.body.endDate) : null;
+      const initialStatus = computeDateDrivenTournamentStatus(startDate, endDate) ?? 'UPCOMING';
+
       const tournament = await Tournament.create({
         name,
         sportType,
         format,
+        logoUrl: sanitizeImageUrl(req.body.logoUrl),
+        venueId,
         location,
         googleMapsUrl: mapsCheck.url,
-        startDate: req.body.startDate ? new Date(req.body.startDate) : null,
-        endDate: req.body.endDate ? new Date(req.body.endDate) : null,
-        status: 'UPCOMING',
+        startDate,
+        endDate,
+        status: initialStatus,
+        statusOverrideMode: 'AUTO',
+        statusOverrideReason: computeDateDrivenTournamentStatus(startDate, endDate)
+          ? 'Automatic date-based schedule'
+          : '',
+        statusChangedBy: req.user!._id,
+        statusChangedByName: req.user!.name,
+        statusChangedAt: new Date(),
+        statusHistory: [
+          {
+            status: initialStatus,
+            mode: 'AUTO',
+            reason: 'Initial status on user tournament submission',
+            actorId: req.user!._id,
+            actorName: req.user!.name,
+            changedAt: new Date(),
+          },
+        ],
         description: sanitizeText(req.body.description, 1500),
         rules: sanitizeText(req.body.rules, 2000),
+        groupCount: Math.max(1, Math.min(8, Number(req.body.groupCount) || 2)),
+        qualificationRules: sanitizeText(req.body.qualificationRules, 400),
         prizeMoney: sanitizeText(req.body.prizeMoney, 120),
+        prizes: sanitizeTournamentPrizes(req.body.prizes) || {},
         registrationOpen: req.body.registrationOpen !== false,
+        paymentMode: payCfg.paymentMode,
+        registrationFee: payCfg.registrationFee,
+        securityDepositAmount: payCfg.securityDepositAmount,
+        refundPolicy: payCfg.refundPolicy,
+        paymentInstructions: payCfg.paymentInstructions,
         organizerName: sanitizeText(req.body.organizerName, 120) || req.user!.name,
         season: sanitizeText(req.body.season, 60),
         isPublished: false,
@@ -1257,8 +1316,10 @@ router.get(
         .sort({ createdAt: -1 })
         .lean();
 
+      const syncedDocs = await syncTournamentStatuses(Tournament, docs as any[]);
+
       res.json({
-        applications: docs.map((d) => serializeTournamentApplication(d)),
+        applications: syncedDocs.map((d) => serializeTournamentApplication(d)),
       });
     } catch (err) {
       console.error('[TournamentApply] My applications error:', err);
@@ -1349,11 +1410,61 @@ router.patch(
       if (req.body.endDate !== undefined) {
         tournament.endDate = req.body.endDate ? new Date(req.body.endDate) : null;
       }
+      if (tournament.statusOverrideMode !== 'MANUAL') {
+        const autoStatus = computeDateDrivenTournamentStatus(tournament.startDate, tournament.endDate);
+        if (autoStatus) tournament.status = autoStatus;
+      }
+      if (req.body.logoUrl !== undefined) {
+        tournament.logoUrl = sanitizeImageUrl(req.body.logoUrl);
+      }
+      if (req.body.venueId !== undefined) {
+        if (req.body.venueId && mongoose.Types.ObjectId.isValid(req.body.venueId)) {
+          const venue = await Venue.findById(req.body.venueId);
+          if (venue) {
+            tournament.venueId = venue._id as mongoose.Types.ObjectId;
+          }
+        } else {
+          tournament.venueId = null;
+        }
+      }
       if (req.body.organizerName !== undefined) {
         tournament.organizerName = sanitizeText(req.body.organizerName, 120) || tournament.organizerName;
       }
+      if (req.body.season !== undefined) {
+        tournament.season = sanitizeText(req.body.season, 60);
+      }
+      if (req.body.groupCount !== undefined) {
+        tournament.groupCount = Math.max(1, Math.min(8, Number(req.body.groupCount) || 2));
+      }
+      if (req.body.qualificationRules !== undefined) {
+        tournament.qualificationRules = sanitizeText(req.body.qualificationRules, 400);
+      }
+      if (typeof req.body.registrationOpen === 'boolean') {
+        tournament.registrationOpen = req.body.registrationOpen;
+      }
+      if (
+        req.body.paymentMode !== undefined ||
+        req.body.registrationFee !== undefined ||
+        req.body.securityDepositAmount !== undefined ||
+        req.body.refundPolicy !== undefined ||
+        req.body.paymentInstructions !== undefined
+      ) {
+        const payCfg = resolveTournamentPaymentInput(req.body, tournament);
+        if (payCfg.error) {
+          res.status(400).json({ message: payCfg.error });
+          return;
+        }
+        tournament.paymentMode = payCfg.paymentMode;
+        tournament.registrationFee = payCfg.registrationFee;
+        tournament.securityDepositAmount = payCfg.securityDepositAmount;
+        tournament.refundPolicy = payCfg.refundPolicy;
+        tournament.paymentInstructions = payCfg.paymentInstructions;
+      }
       if (req.body.prizeMoney !== undefined) {
         tournament.prizeMoney = sanitizeText(req.body.prizeMoney, 120);
+      }
+      if (req.body.prizes !== undefined) {
+        tournament.prizes = sanitizeTournamentPrizes(req.body.prizes) || {};
       }
       if (req.body.description !== undefined) {
         tournament.description = sanitizeText(req.body.description, 1500);
@@ -1503,7 +1614,9 @@ router.get(
       const query: Record<string, unknown> = { isSubmittedByUser: true };
       if (
         typeof req.query.approvalStatus === 'string' &&
-        ['PENDING_VERIFICATION', 'APPROVED', 'REJECTED'].includes(req.query.approvalStatus)
+        ['PENDING_VERIFICATION', 'UNDER_REVIEW', 'APPROVED', 'REJECTED'].includes(
+          req.query.approvalStatus
+        )
       ) {
         query.approvalStatus = req.query.approvalStatus;
       }
@@ -1515,8 +1628,10 @@ router.get(
         .sort({ createdAt: -1 })
         .lean();
 
+      const syncedDocs = await syncTournamentStatuses(Tournament, docs as any[]);
+
       res.json({
-        applications: docs.map((d) => serializeTournamentApplication(d)),
+        applications: syncedDocs.map((d) => serializeTournamentApplication(d)),
       });
     } catch (err) {
       console.error('[AdminTournamentApps] List error:', err);
@@ -1547,8 +1662,8 @@ router.post(
       }
 
       const decision = String(req.body?.decision || '').toUpperCase();
-      if (!['APPROVE', 'REJECT'].includes(decision)) {
-        res.status(400).json({ message: 'Decision must be APPROVE or REJECT.' });
+      if (!['APPROVE', 'UNDER_REVIEW', 'REJECT'].includes(decision)) {
+        res.status(400).json({ message: 'Decision must be APPROVE, UNDER_REVIEW, or REJECT.' });
         return;
       }
 
@@ -1577,6 +1692,7 @@ router.post(
         tournament.approvalStatus = 'APPROVED';
         tournament.isPublished = true;
         tournament.rejectionReason = '';
+        if (reason) tournament.reviewNotes = reason;
         if ((tournament.creationFeeAmount || 0) > 0) {
           tournament.creationFeePaymentStatus = 'VERIFIED';
           const requestedRefund = String(req.body?.refundStatus || '').toUpperCase();
@@ -1584,12 +1700,23 @@ router.post(
             requestedRefund
           )
             ? (requestedRefund as 'REFUND_INITIATED' | 'REFUNDED')
-            : 'REFUND_INITIATED';
+            : tournament.creationFeeRefundStatus === 'REFUNDED'
+              ? 'REFUNDED'
+              : 'REFUND_INITIATED';
+        }
+      } else if (decision === 'UNDER_REVIEW') {
+        tournament.approvalStatus = 'UNDER_REVIEW';
+        tournament.isPublished = false;
+        tournament.rejectionReason = '';
+        tournament.reviewNotes = reason || 'Currently under admin review.';
+        if ((tournament.creationFeeAmount || 0) > 0 && tournament.creationFeePaymentStatus === 'REJECTED') {
+          tournament.creationFeePaymentStatus = 'PROOF_SUBMITTED';
         }
       } else {
         tournament.approvalStatus = 'REJECTED';
         tournament.isPublished = false;
         tournament.rejectionReason = reason;
+        tournament.reviewNotes = reason;
         if ((tournament.creationFeeAmount || 0) > 0) {
           tournament.creationFeePaymentStatus = 'REJECTED';
         }
@@ -1599,7 +1726,11 @@ router.post(
 
       await recordActivity(
         req.user!,
-        decision === 'APPROVE' ? 'APPROVE_TOURNAMENT_APPLICATION' : 'REJECT_TOURNAMENT_APPLICATION',
+        decision === 'APPROVE'
+          ? 'APPROVE_TOURNAMENT_APPLICATION'
+          : decision === 'UNDER_REVIEW'
+            ? 'MARK_TOURNAMENT_APPLICATION_UNDER_REVIEW'
+            : 'REJECT_TOURNAMENT_APPLICATION',
         'Tournament',
         tournament._id.toString(),
         `${tournament.name} -> ${tournament.approvalStatus}`
@@ -1617,15 +1748,21 @@ router.post(
           type:
             decision === 'APPROVE'
               ? 'TOURNAMENT_APPLICATION_APPROVED'
-              : 'TOURNAMENT_APPLICATION_REJECTED',
+              : decision === 'UNDER_REVIEW'
+                ? 'TOURNAMENT_APPLICATION_UNDER_REVIEW'
+                : 'TOURNAMENT_APPLICATION_REJECTED',
           title:
             decision === 'APPROVE'
               ? `Tournament Approved & Live · ${tournament.name}`
-              : `Tournament Request Declined · ${tournament.name}`,
+              : decision === 'UNDER_REVIEW'
+                ? `Tournament Under Review · ${tournament.name}`
+                : `Tournament Request Declined · ${tournament.name}`,
           message:
             decision === 'APPROVE'
               ? `Congratulations! Your tournament "${tournament.name}" has been verified by Admin and is now public on MaidanLive.${feeRefundNote}`
-              : `Your request for "${tournament.name}" was declined by Admin: ${reason}`,
+              : decision === 'UNDER_REVIEW'
+                ? `Your tournament "${tournament.name}" is marked Under Review by Admin${reason ? `: ${reason}` : '.'}`
+                : `Your request for "${tournament.name}" was declined by Admin: ${reason}`,
           entityType: 'Tournament',
           entityId: tournament._id.toString(),
           link:
@@ -1649,17 +1786,24 @@ router.post(
           entityType: 'Tournament',
           entityId: tournament._id.toString(),
           link: `/tournaments/${tournament._id.toString()}`,
-          dedupeKey: `tournament-published-${tournament._id.toString()}`,
+          dedupeKey: `tournament-published-${tournament._id.toString()}-${Date.now()}`,
           includeAllSpectatorsIfNoFollowers: true,
         });
       }
 
+      const serialized = serializeTournamentApplication(tournament.toObject());
+      emitTournamentEvent(tournament._id.toString(), 'tournament:updated', {
+        tournament: stripPrivateTournamentFields(serialized),
+      });
+
       res.json({
-        tournament: serializeTournamentApplication(tournament.toObject()),
+        tournament: serialized,
         message:
           decision === 'APPROVE'
             ? 'Tournament verified, published publicly, and applicant notified in real time.'
-            : 'Tournament request declined and applicant notified in real time.',
+            : decision === 'UNDER_REVIEW'
+              ? 'Tournament marked Under Review and applicant notified.'
+              : 'Tournament request declined and applicant notified in real time.',
       });
     } catch (err) {
       console.error('[AdminTournamentApps] Review error:', err);

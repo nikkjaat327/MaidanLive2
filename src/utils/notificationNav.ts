@@ -39,6 +39,7 @@ export function resolveNotificationTarget(
   // Customer / Member portal
   if (
     n.type === 'TOURNAMENT_APPLICATION_REJECTED' ||
+    n.type === 'TOURNAMENT_APPLICATION_UNDER_REVIEW' ||
     n.type === 'TOURNAMENT_FEE_REFUNDED'
   ) {
     const appId = meta.applicationId || meta.tournamentId || n.entityId || '';
