@@ -24,6 +24,10 @@ function preferenceKeyForType(type: NotificationType): string {
     case 'MATCH_COMPLETED':
       return 'matchResults';
     case 'TOURNAMENT_PUBLISHED':
+    case 'TOURNAMENT_APPLICATION_SUBMITTED':
+    case 'TOURNAMENT_APPLICATION_APPROVED':
+    case 'TOURNAMENT_APPLICATION_REJECTED':
+    case 'TOURNAMENT_FEE_REFUNDED':
     case 'FIXTURE_PUBLISHED':
     case 'FIXTURE_UPDATED':
       return 'tournamentUpdates';

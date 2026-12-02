@@ -34,7 +34,7 @@ import {
   requireAdminPortal,
 } from '../middleware/auth.ts';
 import type { AuthenticatedRequest } from '../middleware/auth.ts';
-import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
+import { sanitizeExternalUrl, sanitizeGoogleMapsUrl, sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { emitBroadcastStudioEvent, emitStreamEvent } from '../socket/index.ts';
 import {
@@ -43,7 +43,11 @@ import {
   uploadBufferToCloudinary,
 } from '../services/cloudinaryService.ts';
 import { buildIdMatchFilter, deleteDocByAnyId } from '../utils/mongoNormalize.ts';
-import { notifyTournamentAdminsAndOrganizers, notifyUser } from '../utils/notifications.ts';
+import {
+  dispatchMatchNotifications,
+  notifyTournamentAdminsAndOrganizers,
+  notifyUser,
+} from '../utils/notifications.ts';
 
 function dedupeRosterEntries(entries: IRosterPlayerEntry[] = []): IRosterPlayerEntry[] {
   const seen = new Set<string>();
@@ -236,31 +240,25 @@ async function createStoredFileFromRequest(params: {
     return { error: validationError, status: 400 };
   }
 
-  if (!isCloudinaryConfigured()) {
-    return {
-      error:
-        'Cloudinary is not configured. Please add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET (or CLOUDINARY_URL) in Secrets.',
-      status: 503,
-    };
-  }
-
   let cloudinaryUrl = '';
   let cloudinaryPublicId = '';
-  try {
-    const uploaded = await uploadBufferToCloudinary({
-      buffer: fileBuffer,
-      fileName,
-      mimeType,
-      folder: `maidanlive/${purpose.toLowerCase()}`,
-    });
-    cloudinaryUrl = uploaded.url;
-    cloudinaryPublicId = uploaded.publicId;
-  } catch (err: any) {
-    console.error('[Cloudinary] Upload failed:', err);
-    return {
-      error: err?.message || 'Failed to upload file to Cloudinary.',
-      status: 502,
-    };
+  let fallbackDataBase64 = '';
+  if (isCloudinaryConfigured()) {
+    try {
+      const uploaded = await uploadBufferToCloudinary({
+        buffer: fileBuffer,
+        fileName,
+        mimeType,
+        folder: `maidanlive/${purpose.toLowerCase()}`,
+      });
+      cloudinaryUrl = uploaded.url;
+      cloudinaryPublicId = uploaded.publicId;
+    } catch (err: any) {
+      console.warn('[Cloudinary] Upload failed, storing inline encrypted-db fallback:', err?.message);
+      fallbackDataBase64 = fileBuffer.toString('base64');
+    }
+  } else {
+    fallbackDataBase64 = fileBuffer.toString('base64');
   }
 
   const stored = await StoredFile.create({
@@ -282,7 +280,7 @@ async function createStoredFileFromRequest(params: {
     driveWebViewLink,
     cloudinaryUrl,
     cloudinaryPublicId,
-    dataBase64: '',
+    dataBase64: fallbackDataBase64,
   });
 
   const meta: IStoredDocMeta = {
@@ -957,12 +955,10 @@ router.get(
 
       const isOwner = file.ownerUserId?.toString() === req.user!._id.toString();
       let isAuthorizedAdmin = false;
-      if (['SUPER_ADMIN', 'ADMIN', 'TOURNAMENT_ORGANIZER'].includes(req.user!.role)) {
-        if (file.tournamentId) {
-          isAuthorizedAdmin = await canManageTournament(req.user!, file.tournamentId.toString());
-        } else {
-          isAuthorizedAdmin = req.user!.role === 'SUPER_ADMIN' || req.user!.role === 'ADMIN';
-        }
+      if (['SUPER_ADMIN', 'ADMIN'].includes(req.user!.role)) {
+        isAuthorizedAdmin = true;
+      } else if (req.user!.role === 'TOURNAMENT_ORGANIZER' && file.tournamentId) {
+        isAuthorizedAdmin = await canManageTournament(req.user!, file.tournamentId.toString());
       }
 
       if (!isOwner && !isAuthorizedAdmin) {
@@ -978,7 +974,780 @@ router.get(
   }
 );
 
-// ==================== CAPTAIN TOURNAMENT REGISTRATION WORKFLOW ====================
+// ==================== COMMUNITY TOURNAMENT CREATION & ADMIN VERIFICATION ====================
+function getTournamentCreationFeeConfig() {
+  const raw = (process.env.TOURNAMENT_CREATE_FEE ?? process.env.VITE_TOURNAMENT_CREATE_FEE ?? '').trim();
+  const parsed = raw ? Number(raw) : 0;
+  const feeAmount = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 0;
+  const currency = (process.env.TOURNAMENT_CREATE_FEE_CURRENCY || 'INR').trim() || 'INR';
+  const paymentInfo = sanitizeText(process.env.TOURNAMENT_CREATE_FEE_PAYMENT_INFO || '', 600);
+  return {
+    feeEnabled: feeAmount > 0,
+    feeAmount,
+    currency,
+    paymentInfo,
+    refundableOnVerification: true,
+  };
+}
+
+function serializeTournamentApplication(t: any) {
+  if (!t) return null;
+  const id = t._id ? t._id.toString() : t.id || '';
+  return {
+    ...t,
+    id,
+    approvalStatus: t.approvalStatus || 'APPROVED',
+    isSubmittedByUser: Boolean(t.isSubmittedByUser),
+    applicantUserId: t.applicantUserId ? String(t.applicantUserId) : null,
+    applicantName: t.applicantName || t.organizerName || '',
+    applicantEmail: t.applicantEmail || '',
+    applicantPhone: t.applicantPhone || '',
+    aadhaarInputMode: t.aadhaarInputMode || '',
+    aadhaarDocFileId: t.aadhaarDocFileId ? String(t.aadhaarDocFileId) : null,
+    aadhaarDocMeta: t.aadhaarDocMeta || null,
+    aadhaarDriveLink: t.aadhaarDriveLink || '',
+    creationFeeAmount: Number(t.creationFeeAmount) || 0,
+    creationFeeCurrency: t.creationFeeCurrency || 'INR',
+    creationFeeRefundable: Boolean(t.creationFeeRefundable),
+    creationFeePaymentStatus: t.creationFeePaymentStatus || 'NOT_REQUIRED',
+    creationFeeRefundStatus: t.creationFeeRefundStatus || 'NOT_APPLICABLE',
+    creationFeeProofFileId: t.creationFeeProofFileId ? String(t.creationFeeProofFileId) : null,
+    creationFeeProofMeta: t.creationFeeProofMeta || null,
+    creationFeeProofLink: t.creationFeeProofLink || '',
+    creationFeePaymentRef: t.creationFeePaymentRef || '',
+    reviewedByName: t.reviewedByName || '',
+    reviewedAt: t.reviewedAt || null,
+    rejectionReason: t.rejectionReason || '',
+  };
+}
+
+router.get('/tournaments/creation-config', (_req: Request, res: Response) => {
+  res.json(getTournamentCreationFeeConfig());
+});
+
+router.post(
+  '/tournaments/apply',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const name = sanitizeText(req.body.name, 160);
+      if (!name || name.length < 3) {
+        res.status(400).json({ message: 'Tournament name must be at least 3 characters.' });
+        return;
+      }
+
+      const VALID_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'];
+      const VALID_FORMATS = ['KNOCKOUT', 'LEAGUE', 'GROUP_STAGE', 'GROUP_KNOCKOUT'];
+      const sportType = VALID_SPORTS.includes(req.body.sportType) ? req.body.sportType : 'Cricket';
+      const format = VALID_FORMATS.includes(req.body.format) ? req.body.format : 'KNOCKOUT';
+      const location = sanitizeText(req.body.location, 160);
+      if (!location) {
+        res.status(400).json({ message: 'Ground / city location is required.' });
+        return;
+      }
+
+      const mapsCheck = sanitizeGoogleMapsUrl(req.body.googleMapsUrl);
+      if (!mapsCheck.valid) {
+        res.status(400).json({ message: 'Invalid Google Maps link.' });
+        return;
+      }
+
+      const applicantPhone = sanitizeText(req.body.applicantPhone, 30);
+      const digitCount = applicantPhone.replace(/\D/g, '').length;
+      if (!applicantPhone || digitCount < 7) {
+        res.status(400).json({
+          message: 'A valid phone number is mandatory to apply for tournament creation.',
+        });
+        return;
+      }
+
+      // Mandatory Aadhaar verification (either uploaded StoredFile or valid http/https Drive link)
+      let aadhaarDocFileId: mongoose.Types.ObjectId | null = null;
+      let aadhaarDocMeta: IStoredDocMeta | null = null;
+      const aadhaarLinkRes = sanitizeExternalUrl(req.body.aadhaarDriveLink, 600);
+      if (!aadhaarLinkRes.valid) {
+        res.status(400).json({
+          message: 'Aadhaar Google Drive link must be a valid https:// or http:// URL.',
+        });
+        return;
+      }
+
+      if (req.body.aadhaarDocFileId && mongoose.Types.ObjectId.isValid(req.body.aadhaarDocFileId)) {
+        const storedAadhaar = await StoredFile.findById(req.body.aadhaarDocFileId);
+        if (!storedAadhaar || storedAadhaar.ownerUserId.toString() !== req.user!._id.toString()) {
+          res.status(400).json({ message: 'Uploaded Aadhaar document was not found or belongs to another user.' });
+          return;
+        }
+        aadhaarDocFileId = storedAadhaar._id as mongoose.Types.ObjectId;
+        aadhaarDocMeta = {
+          fileId: storedAadhaar._id.toString(),
+          fileName: storedAadhaar.fileName,
+          mimeType: storedAadhaar.mimeType,
+          sizeBytes: storedAadhaar.sizeBytes,
+          source: storedAadhaar.source,
+          driveFileId: storedAadhaar.driveFileId || '',
+          url: storedAadhaar.cloudinaryUrl || '',
+          cloudinaryPublicId: storedAadhaar.cloudinaryPublicId || '',
+          uploadedAt: storedAadhaar.createdAt || new Date(),
+        };
+      }
+
+      if (!aadhaarDocFileId && !aadhaarLinkRes.url) {
+        res.status(400).json({
+          message: 'Aadhaar Card upload or Google Drive link is mandatory.',
+        });
+        return;
+      }
+
+      const aadhaarInputMode: 'UPLOAD' | 'LINK' = aadhaarDocFileId ? 'UPLOAD' : 'LINK';
+
+      // Server-authoritative .env tournament creation fee check
+      const feeCfg = getTournamentCreationFeeConfig();
+      let creationFeeProofFileId: mongoose.Types.ObjectId | null = null;
+      let creationFeeProofMeta: IStoredDocMeta | null = null;
+      const feeProofLinkRes = sanitizeExternalUrl(req.body.creationFeeProofLink, 600);
+      if (!feeProofLinkRes.valid) {
+        res.status(400).json({
+          message: 'Payment proof link must be a valid https:// or http:// URL.',
+        });
+        return;
+      }
+      const creationFeePaymentRef = sanitizeText(req.body.creationFeePaymentRef, 200);
+
+      if (feeCfg.feeEnabled) {
+        if (
+          req.body.creationFeeProofFileId &&
+          mongoose.Types.ObjectId.isValid(req.body.creationFeeProofFileId)
+        ) {
+          const storedFeeProof = await StoredFile.findById(req.body.creationFeeProofFileId);
+          if (
+            !storedFeeProof ||
+            storedFeeProof.ownerUserId.toString() !== req.user!._id.toString()
+          ) {
+            res.status(400).json({
+              message: 'Uploaded payment proof was not found or belongs to another user.',
+            });
+            return;
+          }
+          creationFeeProofFileId = storedFeeProof._id as mongoose.Types.ObjectId;
+          creationFeeProofMeta = {
+            fileId: storedFeeProof._id.toString(),
+            fileName: storedFeeProof.fileName,
+            mimeType: storedFeeProof.mimeType,
+            sizeBytes: storedFeeProof.sizeBytes,
+            source: storedFeeProof.source,
+            driveFileId: storedFeeProof.driveFileId || '',
+            url: storedFeeProof.cloudinaryUrl || '',
+            cloudinaryPublicId: storedFeeProof.cloudinaryPublicId || '',
+            uploadedAt: storedFeeProof.createdAt || new Date(),
+          };
+        }
+
+        if (!creationFeeProofFileId && !feeProofLinkRes.url && !creationFeePaymentRef) {
+          res.status(400).json({
+            message: `Please upload payment proof or enter a transaction reference / Drive link for the ${feeCfg.currency} ${feeCfg.feeAmount} verification deposit (100% refundable after verification).`,
+          });
+          return;
+        }
+      }
+
+      const tournament = await Tournament.create({
+        name,
+        sportType,
+        format,
+        location,
+        googleMapsUrl: mapsCheck.url,
+        startDate: req.body.startDate ? new Date(req.body.startDate) : null,
+        endDate: req.body.endDate ? new Date(req.body.endDate) : null,
+        status: 'UPCOMING',
+        description: sanitizeText(req.body.description, 1500),
+        rules: sanitizeText(req.body.rules, 2000),
+        prizeMoney: sanitizeText(req.body.prizeMoney, 120),
+        registrationOpen: req.body.registrationOpen !== false,
+        organizerName: sanitizeText(req.body.organizerName, 120) || req.user!.name,
+        season: sanitizeText(req.body.season, 60),
+        isPublished: false,
+        approvalStatus: 'PENDING_VERIFICATION',
+        isSubmittedByUser: true,
+        applicantUserId: req.user!._id,
+        applicantName: sanitizeText(req.body.applicantName, 120) || req.user!.name,
+        applicantEmail: req.user!.email,
+        applicantPhone,
+        aadhaarInputMode,
+        aadhaarDocFileId,
+        aadhaarDocMeta,
+        aadhaarDriveLink: aadhaarLinkRes.url,
+        creationFeeAmount: feeCfg.feeEnabled ? feeCfg.feeAmount : 0,
+        creationFeeCurrency: feeCfg.currency,
+        creationFeeRefundable: feeCfg.feeEnabled,
+        creationFeePaymentStatus: feeCfg.feeEnabled
+          ? creationFeeProofFileId || feeProofLinkRes.url || creationFeePaymentRef
+            ? 'PROOF_SUBMITTED'
+            : 'PENDING'
+          : 'NOT_REQUIRED',
+        creationFeeRefundStatus: feeCfg.feeEnabled ? 'HELD' : 'NOT_APPLICABLE',
+        creationFeeProofFileId,
+        creationFeeProofMeta,
+        creationFeeProofLink: feeCfg.feeEnabled ? feeProofLinkRes.url : '',
+        creationFeePaymentRef: feeCfg.feeEnabled ? creationFeePaymentRef : '',
+        createdBy: req.user!._id,
+        updatedBy: req.user!._id,
+      });
+
+      if (aadhaarDocFileId) {
+        await StoredFile.updateOne(
+          { _id: aadhaarDocFileId },
+          { $set: { tournamentId: tournament._id } }
+        );
+      }
+      if (creationFeeProofFileId) {
+        await StoredFile.updateOne(
+          { _id: creationFeeProofFileId },
+          { $set: { tournamentId: tournament._id } }
+        );
+      }
+
+      await recordActivity(
+        req.user!,
+        'SUBMIT_TOURNAMENT_APPLICATION',
+        'Tournament',
+        tournament._id.toString(),
+        `${name} (Pending Admin Verification)`
+      );
+
+      await notifyTournamentAdminsAndOrganizers({
+        type: 'TOURNAMENT_APPLICATION_SUBMITTED',
+        title: `New Tournament Request · ${name}`,
+        message: `${req.user!.name} (${applicantPhone}) applied to host "${name}" (${sportType}, ${location}). Review Aadhaar & verify to publish.`,
+        entityType: 'Tournament',
+        entityId: tournament._id.toString(),
+        link: `/admin/tournaments?tab=applications&highlight=${tournament._id.toString()}`,
+        dedupeKeyPrefix: `tour-app-${tournament._id.toString()}`,
+        metadata: {
+          tournamentId: tournament._id.toString(),
+          view: 'applications',
+        },
+      });
+
+      res.status(201).json({
+        tournament: serializeTournamentApplication(tournament.toObject()),
+        message: 'Tournament request submitted! It will go live publicly after admin verification.',
+      });
+    } catch (err) {
+      console.error('[TournamentApply] Submit error:', err);
+      res.status(500).json({ message: 'Failed to submit tournament application.' });
+    }
+  }
+);
+
+router.get(
+  '/tournaments/my-applications',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const docs = await Tournament.find({
+        $or: [
+          { applicantUserId: req.user!._id },
+          { isSubmittedByUser: true, createdBy: req.user!._id },
+        ],
+      })
+        .select(
+          '+applicantEmail +applicantPhone +aadhaarDocFileId +aadhaarDocMeta +aadhaarDriveLink +creationFeeProofFileId +creationFeeProofMeta +creationFeeProofLink +creationFeePaymentRef'
+        )
+        .sort({ createdAt: -1 })
+        .lean();
+
+      res.json({
+        applications: docs.map((d) => serializeTournamentApplication(d)),
+      });
+    } catch (err) {
+      console.error('[TournamentApply] My applications error:', err);
+      res.status(500).json({ message: 'Failed to load your tournament applications.' });
+    }
+  }
+);
+
+router.patch(
+  '/tournaments/my-applications/:id',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid tournament ID.' });
+        return;
+      }
+
+      const tournament = await Tournament.findById(id).select(
+        '+applicantEmail +applicantPhone +aadhaarDocFileId +aadhaarDocMeta +aadhaarDriveLink +creationFeeProofFileId +creationFeeProofMeta +creationFeeProofLink +creationFeePaymentRef'
+      );
+      if (!tournament) {
+        res.status(404).json({ message: 'Tournament application not found.' });
+        return;
+      }
+
+      const isOwner =
+        (tournament.applicantUserId &&
+          tournament.applicantUserId.toString() === req.user!._id.toString()) ||
+        tournament.createdBy.toString() === req.user!._id.toString();
+      if (!isOwner) {
+        res.status(403).json({ message: 'Forbidden: You can only edit your own applications.' });
+        return;
+      }
+
+      if (tournament.approvalStatus === 'APPROVED') {
+        res.status(409).json({
+          message: 'This tournament has already been approved and published.',
+        });
+        return;
+      }
+
+      if (req.body.name !== undefined) {
+        const cleanName = sanitizeText(req.body.name, 160);
+        if (cleanName.length < 3) {
+          res.status(400).json({ message: 'Tournament name must be at least 3 characters.' });
+          return;
+        }
+        tournament.name = cleanName;
+      }
+
+      if (req.body.sportType !== undefined) {
+        const VALID_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'];
+        if (VALID_SPORTS.includes(req.body.sportType)) {
+          tournament.sportType = req.body.sportType;
+        }
+      }
+
+      if (req.body.format !== undefined) {
+        const VALID_FORMATS = ['KNOCKOUT', 'LEAGUE', 'GROUP_STAGE', 'GROUP_KNOCKOUT'];
+        if (VALID_FORMATS.includes(req.body.format)) {
+          tournament.format = req.body.format;
+        }
+      }
+
+      if (req.body.location !== undefined) {
+        const cleanLoc = sanitizeText(req.body.location, 160);
+        if (!cleanLoc) {
+          res.status(400).json({ message: 'Ground / city location is required.' });
+          return;
+        }
+        tournament.location = cleanLoc;
+      }
+
+      if (req.body.googleMapsUrl !== undefined) {
+        const mapsCheck = sanitizeGoogleMapsUrl(req.body.googleMapsUrl);
+        if (!mapsCheck.valid) {
+          res.status(400).json({ message: 'Invalid Google Maps link.' });
+          return;
+        }
+        tournament.googleMapsUrl = mapsCheck.url;
+      }
+
+      if (req.body.startDate !== undefined) {
+        tournament.startDate = req.body.startDate ? new Date(req.body.startDate) : null;
+      }
+      if (req.body.endDate !== undefined) {
+        tournament.endDate = req.body.endDate ? new Date(req.body.endDate) : null;
+      }
+      if (req.body.organizerName !== undefined) {
+        tournament.organizerName = sanitizeText(req.body.organizerName, 120) || tournament.organizerName;
+      }
+      if (req.body.prizeMoney !== undefined) {
+        tournament.prizeMoney = sanitizeText(req.body.prizeMoney, 120);
+      }
+      if (req.body.description !== undefined) {
+        tournament.description = sanitizeText(req.body.description, 1500);
+      }
+      if (req.body.rules !== undefined) {
+        tournament.rules = sanitizeText(req.body.rules, 2000);
+      }
+
+      if (req.body.applicantPhone !== undefined) {
+        const cleanPhone = sanitizeText(req.body.applicantPhone, 30);
+        if (cleanPhone.replace(/\D/g, '').length < 7) {
+          res.status(400).json({ message: 'Please provide a valid phone number.' });
+          return;
+        }
+        tournament.applicantPhone = cleanPhone;
+      }
+
+      if (req.body.aadhaarDriveLink !== undefined) {
+        const linkRes = sanitizeExternalUrl(req.body.aadhaarDriveLink, 600);
+        if (!linkRes.valid) {
+          res.status(400).json({ message: 'Invalid Aadhaar Drive link.' });
+          return;
+        }
+        tournament.aadhaarDriveLink = linkRes.url;
+        if (linkRes.url) tournament.aadhaarInputMode = 'LINK';
+      }
+
+      if (req.body.aadhaarDocFileId && mongoose.Types.ObjectId.isValid(req.body.aadhaarDocFileId)) {
+        const stored = await StoredFile.findById(req.body.aadhaarDocFileId);
+        if (stored && stored.ownerUserId.toString() === req.user!._id.toString()) {
+          tournament.aadhaarDocFileId = stored._id as mongoose.Types.ObjectId;
+          tournament.aadhaarDocMeta = {
+            fileId: stored._id.toString(),
+            fileName: stored.fileName,
+            mimeType: stored.mimeType,
+            sizeBytes: stored.sizeBytes,
+            source: stored.source,
+            driveFileId: stored.driveFileId || '',
+            url: stored.cloudinaryUrl || '',
+            cloudinaryPublicId: stored.cloudinaryPublicId || '',
+            uploadedAt: stored.createdAt || new Date(),
+          };
+          tournament.aadhaarInputMode = 'UPLOAD';
+          stored.tournamentId = tournament._id as mongoose.Types.ObjectId;
+          await stored.save();
+        }
+      }
+
+      if (req.body.creationFeeProofLink !== undefined) {
+        const linkRes = sanitizeExternalUrl(req.body.creationFeeProofLink, 600);
+        if (!linkRes.valid) {
+          res.status(400).json({ message: 'Invalid payment proof link.' });
+          return;
+        }
+        tournament.creationFeeProofLink = linkRes.url;
+        if (linkRes.url && tournament.creationFeeAmount > 0) {
+          tournament.creationFeePaymentStatus = 'PROOF_SUBMITTED';
+        }
+      }
+
+      if (req.body.creationFeePaymentRef !== undefined) {
+        tournament.creationFeePaymentRef = sanitizeText(req.body.creationFeePaymentRef, 200);
+        if (tournament.creationFeePaymentRef && tournament.creationFeeAmount > 0) {
+          tournament.creationFeePaymentStatus = 'PROOF_SUBMITTED';
+        }
+      }
+
+      if (
+        req.body.creationFeeProofFileId &&
+        mongoose.Types.ObjectId.isValid(req.body.creationFeeProofFileId)
+      ) {
+        const storedProof = await StoredFile.findById(req.body.creationFeeProofFileId);
+        if (storedProof && storedProof.ownerUserId.toString() === req.user!._id.toString()) {
+          tournament.creationFeeProofFileId = storedProof._id as mongoose.Types.ObjectId;
+          tournament.creationFeeProofMeta = {
+            fileId: storedProof._id.toString(),
+            fileName: storedProof.fileName,
+            mimeType: storedProof.mimeType,
+            sizeBytes: storedProof.sizeBytes,
+            source: storedProof.source,
+            driveFileId: storedProof.driveFileId || '',
+            url: storedProof.cloudinaryUrl || '',
+            cloudinaryPublicId: storedProof.cloudinaryPublicId || '',
+            uploadedAt: storedProof.createdAt || new Date(),
+          };
+          if (tournament.creationFeeAmount > 0) {
+            tournament.creationFeePaymentStatus = 'PROOF_SUBMITTED';
+          }
+          storedProof.tournamentId = tournament._id as mongoose.Types.ObjectId;
+          await storedProof.save();
+        }
+      }
+
+      const wasRejected = tournament.approvalStatus === 'REJECTED';
+      if (wasRejected) {
+        tournament.approvalStatus = 'PENDING_VERIFICATION';
+        tournament.rejectionReason = '';
+      }
+      tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+      await tournament.save();
+
+      if (wasRejected) {
+        await notifyTournamentAdminsAndOrganizers({
+          type: 'TOURNAMENT_APPLICATION_SUBMITTED',
+          title: `Tournament Application Resubmitted · ${tournament.name}`,
+          message: `${req.user!.name} updated & resubmitted "${tournament.name}" for verification.`,
+          entityType: 'Tournament',
+          entityId: tournament._id.toString(),
+          link: `/admin/tournaments?tab=applications&highlight=${tournament._id.toString()}`,
+          dedupeKeyPrefix: `tour-resub-${tournament._id.toString()}-${Date.now()}`,
+          metadata: {
+            tournamentId: tournament._id.toString(),
+            view: 'applications',
+          },
+        });
+      }
+
+      res.json({
+        tournament: serializeTournamentApplication(tournament.toObject()),
+        message: wasRejected
+          ? 'Application updated and resubmitted for verification.'
+          : 'Application updated.',
+      });
+    } catch (err) {
+      console.error('[TournamentApply] Update error:', err);
+      res.status(500).json({ message: 'Failed to update tournament application.' });
+    }
+  }
+);
+
+router.get(
+  '/admin/tournament-applications',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const canApprove =
+        req.user!.role === 'SUPER_ADMIN' ||
+        req.user!.role === 'ADMIN' ||
+        (await hasGranularPermission(req.user!, 'tournaments:approve')) ||
+        Boolean(req.user!.permissions?.manageTournaments);
+      if (!canApprove) {
+        res.status(403).json({ message: 'Forbidden: Tournament approval permission required.' });
+        return;
+      }
+
+      const query: Record<string, unknown> = { isSubmittedByUser: true };
+      if (
+        typeof req.query.approvalStatus === 'string' &&
+        ['PENDING_VERIFICATION', 'APPROVED', 'REJECTED'].includes(req.query.approvalStatus)
+      ) {
+        query.approvalStatus = req.query.approvalStatus;
+      }
+
+      const docs = await Tournament.find(query)
+        .select(
+          '+applicantEmail +applicantPhone +aadhaarDocFileId +aadhaarDocMeta +aadhaarDriveLink +creationFeeProofFileId +creationFeeProofMeta +creationFeeProofLink +creationFeePaymentRef'
+        )
+        .sort({ createdAt: -1 })
+        .lean();
+
+      res.json({
+        applications: docs.map((d) => serializeTournamentApplication(d)),
+      });
+    } catch (err) {
+      console.error('[AdminTournamentApps] List error:', err);
+      res.status(500).json({ message: 'Failed to load tournament applications.' });
+    }
+  }
+);
+
+router.post(
+  '/admin/tournament-applications/:id/review',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const canApprove =
+        req.user!.role === 'SUPER_ADMIN' ||
+        req.user!.role === 'ADMIN' ||
+        (await hasGranularPermission(req.user!, 'tournaments:approve'));
+      if (!canApprove) {
+        res.status(403).json({ message: 'Forbidden: Admin approval permission required.' });
+        return;
+      }
+
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid tournament ID.' });
+        return;
+      }
+
+      const decision = String(req.body?.decision || '').toUpperCase();
+      if (!['APPROVE', 'REJECT'].includes(decision)) {
+        res.status(400).json({ message: 'Decision must be APPROVE or REJECT.' });
+        return;
+      }
+
+      const tournament = await Tournament.findById(id).select(
+        '+applicantEmail +applicantPhone +aadhaarDocFileId +aadhaarDocMeta +aadhaarDriveLink +creationFeeProofFileId +creationFeeProofMeta +creationFeeProofLink +creationFeePaymentRef'
+      );
+      if (!tournament) {
+        res.status(404).json({ message: 'Tournament application not found.' });
+        return;
+      }
+
+      const reason = sanitizeText(req.body?.rejectionReason || req.body?.notes, 500);
+      if (decision === 'REJECT' && !reason) {
+        res.status(400).json({
+          message: 'Please provide a rejection reason so the applicant knows what to fix.',
+        });
+        return;
+      }
+
+      tournament.reviewedBy = req.user!._id as mongoose.Types.ObjectId;
+      tournament.reviewedByName = req.user!.name;
+      tournament.reviewedAt = new Date();
+      tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+
+      if (decision === 'APPROVE') {
+        tournament.approvalStatus = 'APPROVED';
+        tournament.isPublished = true;
+        tournament.rejectionReason = '';
+        if ((tournament.creationFeeAmount || 0) > 0) {
+          tournament.creationFeePaymentStatus = 'VERIFIED';
+          const requestedRefund = String(req.body?.refundStatus || '').toUpperCase();
+          tournament.creationFeeRefundStatus = ['REFUND_INITIATED', 'REFUNDED'].includes(
+            requestedRefund
+          )
+            ? (requestedRefund as 'REFUND_INITIATED' | 'REFUNDED')
+            : 'REFUND_INITIATED';
+        }
+      } else {
+        tournament.approvalStatus = 'REJECTED';
+        tournament.isPublished = false;
+        tournament.rejectionReason = reason;
+        if ((tournament.creationFeeAmount || 0) > 0) {
+          tournament.creationFeePaymentStatus = 'REJECTED';
+        }
+      }
+
+      await tournament.save();
+
+      await recordActivity(
+        req.user!,
+        decision === 'APPROVE' ? 'APPROVE_TOURNAMENT_APPLICATION' : 'REJECT_TOURNAMENT_APPLICATION',
+        'Tournament',
+        tournament._id.toString(),
+        `${tournament.name} -> ${tournament.approvalStatus}`
+      );
+
+      const targetUserId = tournament.applicantUserId || tournament.createdBy;
+      if (targetUserId) {
+        const feeRefundNote =
+          decision === 'APPROVE' && (tournament.creationFeeAmount || 0) > 0
+            ? ` Your 100% refundable deposit (${tournament.creationFeeCurrency} ${tournament.creationFeeAmount}) refund has been initiated.`
+            : '';
+
+        await notifyUser({
+          userId: targetUserId,
+          type:
+            decision === 'APPROVE'
+              ? 'TOURNAMENT_APPLICATION_APPROVED'
+              : 'TOURNAMENT_APPLICATION_REJECTED',
+          title:
+            decision === 'APPROVE'
+              ? `Tournament Approved & Live · ${tournament.name}`
+              : `Tournament Request Declined · ${tournament.name}`,
+          message:
+            decision === 'APPROVE'
+              ? `Congratulations! Your tournament "${tournament.name}" has been verified by Admin and is now public on MaidanLive.${feeRefundNote}`
+              : `Your request for "${tournament.name}" was declined by Admin: ${reason}`,
+          entityType: 'Tournament',
+          entityId: tournament._id.toString(),
+          link:
+            decision === 'APPROVE'
+              ? `/tournaments/${tournament._id.toString()}`
+              : `/tournaments?tab=my-applications&highlight=${tournament._id.toString()}`,
+          dedupeKey: `tour-review-${tournament._id.toString()}-${decision}-${Date.now()}`,
+          metadata: {
+            tournamentId: tournament._id.toString(),
+            applicationId: tournament._id.toString(),
+            decision,
+          },
+        });
+      }
+
+      if (decision === 'APPROVE') {
+        await dispatchMatchNotifications({
+          type: 'TOURNAMENT_PUBLISHED',
+          title: 'New Tournament Published',
+          message: `${tournament.name} (${tournament.sportType} · ${tournament.format}) is now live on MaidanLive.`,
+          entityType: 'Tournament',
+          entityId: tournament._id.toString(),
+          link: `/tournaments/${tournament._id.toString()}`,
+          dedupeKey: `tournament-published-${tournament._id.toString()}`,
+          includeAllSpectatorsIfNoFollowers: true,
+        });
+      }
+
+      res.json({
+        tournament: serializeTournamentApplication(tournament.toObject()),
+        message:
+          decision === 'APPROVE'
+            ? 'Tournament verified, published publicly, and applicant notified in real time.'
+            : 'Tournament request declined and applicant notified in real time.',
+      });
+    } catch (err) {
+      console.error('[AdminTournamentApps] Review error:', err);
+      res.status(500).json({ message: 'Failed to review tournament application.' });
+    }
+  }
+);
+
+router.patch(
+  '/admin/tournament-applications/:id/refund',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const canApprove =
+        req.user!.role === 'SUPER_ADMIN' ||
+        req.user!.role === 'ADMIN' ||
+        (await hasGranularPermission(req.user!, 'tournaments:approve'));
+      if (!canApprove) {
+        res.status(403).json({ message: 'Forbidden: Admin approval permission required.' });
+        return;
+      }
+
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid tournament ID.' });
+        return;
+      }
+
+      const nextStatus = String(req.body?.refundStatus || '').toUpperCase();
+      if (!['HELD', 'REFUND_INITIATED', 'REFUNDED'].includes(nextStatus)) {
+        res.status(400).json({ message: 'Invalid refund status.' });
+        return;
+      }
+
+      const tournament = await Tournament.findById(id).select(
+        '+applicantEmail +applicantPhone +aadhaarDocFileId +aadhaarDocMeta +aadhaarDriveLink +creationFeeProofFileId +creationFeeProofMeta +creationFeeProofLink +creationFeePaymentRef'
+      );
+      if (!tournament) {
+        res.status(404).json({ message: 'Tournament application not found.' });
+        return;
+      }
+      if ((tournament.creationFeeAmount || 0) <= 0) {
+        res.status(400).json({ message: 'No refundable creation fee applies to this application.' });
+        return;
+      }
+
+      tournament.creationFeeRefundStatus = nextStatus as 'HELD' | 'REFUND_INITIATED' | 'REFUNDED';
+      tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+      await tournament.save();
+
+      const targetUserId = tournament.applicantUserId || tournament.createdBy;
+      if (targetUserId && (nextStatus === 'REFUND_INITIATED' || nextStatus === 'REFUNDED')) {
+        await notifyUser({
+          userId: targetUserId,
+          type: 'TOURNAMENT_FEE_REFUNDED',
+          title:
+            nextStatus === 'REFUNDED'
+              ? `100% Fee Refund Completed · ${tournament.name}`
+              : `Fee Refund Initiated · ${tournament.name}`,
+          message:
+            nextStatus === 'REFUNDED'
+              ? `Your 100% refundable tournament deposit (${tournament.creationFeeCurrency} ${tournament.creationFeeAmount}) for "${tournament.name}" has been refunded.`
+              : `Your 100% refundable tournament deposit (${tournament.creationFeeCurrency} ${tournament.creationFeeAmount}) for "${tournament.name}" refund has been initiated.`,
+          entityType: 'Tournament',
+          entityId: tournament._id.toString(),
+          link: `/tournaments?tab=my-applications&highlight=${tournament._id.toString()}`,
+          dedupeKey: `tour-refund-${tournament._id.toString()}-${nextStatus}-${Date.now()}`,
+          metadata: {
+            tournamentId: tournament._id.toString(),
+            applicationId: tournament._id.toString(),
+            refundStatus: nextStatus,
+          },
+        });
+      }
+
+      res.json({
+        tournament: serializeTournamentApplication(tournament.toObject()),
+        message: `Refund status updated to ${nextStatus.replace(/_/g, ' ')}.`,
+      });
+    } catch (err) {
+      console.error('[AdminTournamentApps] Refund error:', err);
+      res.status(500).json({ message: 'Failed to update refund status.' });
+    }
+  }
+);
+
+// ==================== TEAM TOURNAMENT REGISTRATION WORKFLOW ====================
 router.post(
   '/tournaments/:id/register',
   authenticate,
@@ -1054,12 +1823,7 @@ router.post(
         }
       }
 
-      // Auto-upgrade SPECTATOR account to CAPTAIN on first tournament registration
-      if (req.user!.role === 'SPECTATOR') {
-        await User.findByIdAndUpdate(req.user!._id, { role: 'CAPTAIN' });
-        req.user!.role = 'CAPTAIN';
-        invalidateAuthUserCache(req.user!._id.toString());
-      }
+      // Unified member accounts retain full team registration privileges without separate Captain role mutation.
 
       const payCfg = resolveTournamentPaymentConfig(tournament);
       const paymentStatus: PaymentVerificationStatus =

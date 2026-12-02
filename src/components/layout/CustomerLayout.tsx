@@ -32,6 +32,7 @@ import { OfflineIndicator } from '../common/OfflineIndicator.tsx';
 import { ServerWakeupBanner } from '../common/ServerWakeupBanner.tsx';
 import { GlobalSearchModal } from '../common/GlobalSearchModal.tsx';
 import { MatchStartAlertManager } from '../common/MatchStartAlertManager.tsx';
+import { LiveNotificationToast } from '../common/LiveNotificationToast.tsx';
 import { EnvBrandLogoImg } from '../obs/ObsBrandMark.tsx';
 
 export function CustomerLayout() {
@@ -608,6 +609,7 @@ export function CustomerLayout() {
 
       <MatchStartAlertManager />
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <LiveNotificationToast portal="customer" />
     </div>
   );
 }

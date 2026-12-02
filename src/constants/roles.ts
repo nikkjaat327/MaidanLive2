@@ -24,8 +24,8 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   BROADCASTER: 'Broadcaster',
   MODERATOR: 'Moderator',
   SCORER: 'Scorer',
-  CAPTAIN: 'Team Captain',
-  SPECTATOR: 'Player',
+  CAPTAIN: 'Member',
+  SPECTATOR: 'Member',
 };
 
 export const ALL_GRANULAR_PERMISSIONS = [

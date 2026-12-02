@@ -9,6 +9,10 @@ export function resolveNotificationTarget(
 
   if (portal === 'admin') {
     if (link.startsWith('/admin/')) return link;
+    if (n.type === 'TOURNAMENT_APPLICATION_SUBMITTED' || meta.view === 'applications') {
+      const tid = meta.tournamentId || n.entityId || '';
+      return `/admin/tournaments?tab=applications${tid ? `&highlight=${tid}` : ''}`;
+    }
     if (n.type === 'PAYMENT_SUBMITTED') {
       return meta.registrationId
         ? `/admin/payments?registrationId=${meta.registrationId}`
@@ -32,7 +36,18 @@ export function resolveNotificationTarget(
     return '/admin/dashboard';
   }
 
-  // Customer / Captain / Spectator portal
+  // Customer / Member portal
+  if (
+    n.type === 'TOURNAMENT_APPLICATION_REJECTED' ||
+    n.type === 'TOURNAMENT_FEE_REFUNDED'
+  ) {
+    const appId = meta.applicationId || meta.tournamentId || n.entityId || '';
+    return `/tournaments?tab=my-applications${appId ? `&highlight=${appId}` : ''}`;
+  }
+  if (n.type === 'TOURNAMENT_APPLICATION_APPROVED') {
+    const tid = meta.tournamentId || n.entityId || '';
+    return tid ? `/tournaments/${tid}` : '/tournaments';
+  }
   if (link.startsWith('/')) {
     if (
       n.type === 'FIXTURE_UPDATED' &&

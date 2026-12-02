@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
-import { LogOut } from 'lucide-react';
+import { Link, Navigate } from 'react-router-dom';
+import { ArrowRight, LogOut, Trophy } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -71,6 +71,29 @@ export function ProfilePage() {
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+
+      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="h-10 w-10 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C] flex items-center justify-center shrink-0">
+            <Trophy className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-slate-900">Host a Tournament &amp; Track Applications</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Submit a new tournament for Admin verification or check status &amp; refund updates.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            to="/tournaments?tab=my-applications"
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+          >
+            <span>My Applications</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </div>
 
       <form
         onSubmit={handleSave}

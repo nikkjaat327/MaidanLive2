@@ -59,3 +59,18 @@ export function sanitizeGoogleMapsUrl(value: unknown): { valid: boolean; url: st
   }
   return { valid: true, url: trimmed };
 }
+
+export function sanitizeExternalUrl(value: unknown, maxLen = 600): { valid: boolean; url: string } {
+  if (typeof value !== 'string') return { valid: true, url: '' };
+  const trimmed = value.trim().slice(0, maxLen);
+  if (!trimmed) return { valid: true, url: '' };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { valid: false, url: '' };
+    }
+    return { valid: true, url: parsed.toString() };
+  } catch {
+    return { valid: false, url: '' };
+  }
+}

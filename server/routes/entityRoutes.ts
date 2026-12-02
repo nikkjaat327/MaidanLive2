@@ -111,6 +111,21 @@ function sanitizePublicPlayer(p: any) {
   };
 }
 
+function stripPrivateTournamentFields(t: any) {
+  if (!t || typeof t !== 'object') return t;
+  const clone = { ...t };
+  delete clone.applicantEmail;
+  delete clone.applicantPhone;
+  delete clone.aadhaarDocFileId;
+  delete clone.aadhaarDocMeta;
+  delete clone.aadhaarDriveLink;
+  delete clone.creationFeeProofFileId;
+  delete clone.creationFeeProofMeta;
+  delete clone.creationFeeProofLink;
+  delete clone.creationFeePaymentRef;
+  return clone;
+}
+
 function resolveTournamentPaymentInput(body: any, existing?: any): {
   error?: string;
   paymentMode: 'NONE' | 'ENTRY_FEE' | 'SECURITY_DEPOSIT';
@@ -416,7 +431,7 @@ router.get(
 );
 
 // ==================== TOURNAMENTS ====================
-router.get('/tournaments', async (req: Request, res: Response) => {
+router.get('/tournaments', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const query: Record<string, unknown> = {};
     if (typeof req.query.sportType === 'string' && VALID_SPORTS.includes(req.query.sportType)) {
@@ -428,7 +443,12 @@ router.get('/tournaments', async (req: Request, res: Response) => {
     ) {
       query.status = req.query.status;
     }
-    if (req.query.publishedOnly === 'true') {
+
+    const isAdminIncludeAll =
+      req.query.includeAll === 'true' &&
+      Boolean(req.user && ADMIN_PORTAL_ROLES.includes(req.user.role));
+
+    if (!isAdminIncludeAll || req.query.publishedOnly === 'true') {
       query.isPublished = true;
     }
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
@@ -439,9 +459,22 @@ router.get('/tournaments', async (req: Request, res: Response) => {
       query.$or = [{ name: regex }, { location: regex }, { organizerName: regex }];
     }
 
-    const tournaments = await Tournament.find(query).sort({ createdAt: -1 }).lean();
+    const tournamentsRaw = await Tournament.find(query).sort({ createdAt: -1 }).lean();
+    const tournaments = tournamentsRaw.filter((t: any) => {
+      if (isAdminIncludeAll && req.query.publishedOnly !== 'true') {
+        return t.approvalStatus !== 'PENDING_VERIFICATION' && t.approvalStatus !== 'REJECTED';
+      }
+      return (
+        t.isPublished !== false &&
+        t.approvalStatus !== 'PENDING_VERIFICATION' &&
+        t.approvalStatus !== 'REJECTED'
+      );
+    });
     res.json({
-      tournaments: tournaments.map((t) => ({ ...t, id: t._id.toString() })),
+      tournaments: tournaments.map((t) => ({
+        ...stripPrivateTournamentFields(t),
+        id: t._id.toString(),
+      })),
     });
   } catch (err) {
     console.error('[Tournaments] List error:', err);
@@ -458,6 +491,22 @@ router.get('/tournaments/:id', optionalAuthenticate, async (req: AuthenticatedRe
     }
     const tournament = await findDocByAnyId(Tournament, id, { lean: true });
     if (!tournament) {
+      res.status(404).json({ message: 'Tournament not found.' });
+      return;
+    }
+
+    const isAdminViewer = Boolean(req.user && ADMIN_PORTAL_ROLES.includes(req.user.role));
+    const isApplicantViewer = Boolean(
+      req.user &&
+        ((tournament.applicantUserId && String(tournament.applicantUserId) === String(req.user._id)) ||
+          (tournament.createdBy && String(tournament.createdBy) === String(req.user._id)))
+    );
+    const isPubliclyApproved =
+      tournament.isPublished !== false &&
+      tournament.approvalStatus !== 'PENDING_VERIFICATION' &&
+      tournament.approvalStatus !== 'REJECTED';
+
+    if (!isPubliclyApproved && !isAdminViewer && !isApplicantViewer) {
       res.status(404).json({ message: 'Tournament not found.' });
       return;
     }
@@ -487,7 +536,6 @@ router.get('/tournaments/:id', optionalAuthenticate, async (req: AuthenticatedRe
         .lean(),
     ]);
 
-    const isAdminViewer = Boolean(req.user && ADMIN_PORTAL_ROLES.includes(req.user.role));
     const streams = dedupeDocsById(streamsRaw).filter(
       (s) => isAdminViewer || isStreamVisibleToPublic(s)
     );
@@ -583,7 +631,10 @@ router.get('/tournaments/:id', optionalAuthenticate, async (req: AuthenticatedRe
     }
 
     res.json({
-      tournament: { ...tournament, id: tournament._id.toString() },
+      tournament: {
+        ...stripPrivateTournamentFields(tournament),
+        id: tournament._id.toString(),
+      },
       streams: enrichedStreams,
       teams: teams.map((t) => ({
         ...t,

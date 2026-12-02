@@ -1559,7 +1559,7 @@ export function TournamentDetailPage() {
           {!customerUser ? (
             <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-center space-y-3">
               <p className="text-sm font-semibold text-slate-900">
-                Sign in or create a Team Captain account to register your squad.
+                Sign in or create an account to register your squad.
               </p>
               <div className="flex flex-wrap justify-center gap-2.5">
                 <Link
@@ -1572,7 +1572,7 @@ export function TournamentDetailPage() {
                   to="/register"
                   className="min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-semibold"
                 >
-                  Register as Captain
+                  Create Account
                 </Link>
               </div>
             </div>

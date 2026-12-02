@@ -779,7 +779,7 @@ export function HomePage() {
             <EmptyState
               icon={<Lock className="w-6 h-6 text-[#EA580C]" />}
               title="Sign in to watch Match Replays & Highlights"
-              description="Live video streams, match highlights, and full replays are available to signed-in MaidanLive players."
+              description="Live video streams, match highlights, and full replays are available to signed-in MaidanLive members."
               action={
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <Link
@@ -792,7 +792,7 @@ export function HomePage() {
                     to="/register?next=%2Freplays"
                     className="min-h-[40px] inline-flex items-center px-4 py-2 text-sm font-semibold text-slate-900 bg-slate-100 rounded-lg hover:bg-slate-200"
                   >
-                    Create Player Account
+                    Create Account
                   </Link>
                 </div>
               }

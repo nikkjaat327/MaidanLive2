@@ -102,8 +102,8 @@ export function CustomerLoginPage() {
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             {mode === 'login'
-              ? 'Access your player profile, live streams, highlights, replays, and team registrations.'
-              : 'Recover access to your MaidanLive player account securely.'}
+              ? 'Access your profile, live streams, highlights, replays, team registrations, and tournament requests.'
+              : 'Recover access to your MaidanLive account securely.'}
           </p>
         </div>
 
@@ -258,7 +258,7 @@ export function CustomerLoginPage() {
             to={rawNext ? `/register?next=${encodeURIComponent(rawNext)}` : '/register'}
             className="font-semibold text-[#EA580C] hover:underline"
           >
-            Create a player account
+            Create an account
           </Link>
         </p>
       </div>

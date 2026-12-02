@@ -39,7 +39,6 @@ interface AuthContextValue {
     password: string;
     phone?: string;
     favoriteSport?: string;
-    role?: 'SPECTATOR' | 'CAPTAIN';
   }) => Promise<AuthUser>;
   logoutCustomer: () => void;
   refreshCustomer: () => Promise<void>;
@@ -279,18 +278,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     joinCustomerRoom();
 
-    const onNewNotification = (payload: { notification?: NotificationData }) => {
+    const onNewNotification = (payload: NotificationData | { notification?: NotificationData }) => {
+      const notif =
+        payload && 'notification' in payload && payload.notification
+          ? payload.notification
+          : (payload as NotificationData);
+
       setUnreadNotifications((c) => c + 1);
+      refreshNotifications();
+
+      if (typeof window !== 'undefined' && notif?.title) {
+        window.dispatchEvent(
+          new CustomEvent('maidanlive:notification', {
+            detail: { portal: 'customer', notification: notif },
+          })
+        );
+      }
+
       if (
-        payload?.notification &&
+        notif?.title &&
         customerUser.notificationPreferences?.browserPushEnabled &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
         window.Notification.permission === 'granted'
       ) {
         try {
-          new window.Notification(payload.notification.title, {
-            body: payload.notification.message,
+          new window.Notification(notif.title, {
+            body: notif.message,
           });
         } catch {
           // Ignore browser notification restrictions
@@ -304,7 +318,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       socket.off('connect', joinCustomerRoom);
       socket.off('notification:new', onNewNotification);
     };
-  }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled]);
+  }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled, refreshNotifications]);
 
   useEffect(() => {
     if (!adminUser) return;
@@ -320,8 +334,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     joinAdminRoom();
 
-    const onNewAdminNotification = () => {
+    const onNewAdminNotification = (
+      payload?: NotificationData | { notification?: NotificationData }
+    ) => {
+      const notif =
+        payload && 'notification' in payload && payload.notification
+          ? payload.notification
+          : (payload as NotificationData | undefined);
+
       refreshAdminNotifications();
+
+      if (typeof window !== 'undefined' && notif?.title) {
+        window.dispatchEvent(
+          new CustomEvent('maidanlive:notification', {
+            detail: { portal: 'admin', notification: notif },
+          })
+        );
+      }
     };
 
     socket.on('connect', joinAdminRoom);
@@ -360,7 +389,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string;
       phone?: string;
       favoriteSport?: string;
-      role?: 'SPECTATOR' | 'CAPTAIN';
     }) => {
       const res = await authService.registerCustomer(payload);
       authService.saveCustomerToken(res.token);

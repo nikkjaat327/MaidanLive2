@@ -148,8 +148,8 @@ export function ReplaysPage() {
       ) : !isAuthenticated ? (
         <EmptyState
           icon={<Lock className="w-6 h-6 text-[#EA580C]" />}
-          title="Player login required for Match Replays"
-          description="Sign in with your MaidanLive player account to watch full-match replays and jump to timestamped match highlights."
+          title="Sign in required for Match Replays"
+          description="Sign in with your MaidanLive account to watch full-match replays and jump to timestamped match highlights."
           action={
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               <Link
@@ -162,7 +162,7 @@ export function ReplaysPage() {
                 to="/register?next=%2Freplays"
                 className="min-h-[42px] inline-flex items-center px-5 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
               >
-                Create Player Account
+                Create Account
               </Link>
             </div>
           }

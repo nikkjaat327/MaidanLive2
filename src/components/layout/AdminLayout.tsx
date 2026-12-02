@@ -55,6 +55,7 @@ import {
   setStickyMatchId,
 } from '../../utils/activeMatchSelection.ts';
 import { EnvBrandLogoImg } from '../obs/ObsBrandMark.tsx';
+import { LiveNotificationToast } from '../common/LiveNotificationToast.tsx';
 
 const ADMIN_SIDEBAR_STORAGE_KEY = 'maidanlive_admin_sidebar_collapsed';
 
@@ -1125,6 +1126,7 @@ export function AdminLayout() {
         theme={theme}
         onToggleTheme={toggleTheme}
       />
+      <LiveNotificationToast portal="admin" />
     </div>
   );
 }

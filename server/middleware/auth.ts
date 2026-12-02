@@ -212,7 +212,7 @@ export function getEffectiveGranularPermissions(user: IUser): Set<string> {
   if (user.role === 'MODERATOR') {
     set.add('audit_logs:view');
   }
-  if (user.role === 'CAPTAIN') {
+  if (user.role === 'CAPTAIN' || user.role === 'SPECTATOR') {
     set.add('teams:register');
   }
   return set;

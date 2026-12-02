@@ -132,7 +132,7 @@ export function serializeUser(user: any) {
   };
 }
 
-// Customer Registration (SPECTATOR or CAPTAIN)
+// Customer Registration (Single unified member account with team & tournament capabilities)
 router.post('/register', async (req: Request, res: Response) => {
   try {
     const name = sanitizeText(req.body.name, 120);
@@ -140,7 +140,7 @@ router.post('/register', async (req: Request, res: Response) => {
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     const phone = sanitizeText(req.body.phone, 30);
     const favoriteSport = sanitizeText(req.body.favoriteSport, 40);
-    const role = req.body.role === 'CAPTAIN' ? 'CAPTAIN' : 'SPECTATOR';
+    const role = 'SPECTATOR';
 
     if (!name || !email || password.length < 6) {
       res.status(400).json({
@@ -178,7 +178,7 @@ router.post('/register', async (req: Request, res: Response) => {
         manageVenues: false,
         declareResults: false,
       },
-      granularPermissions: role === 'CAPTAIN' ? ['teams:register'] : [],
+      granularPermissions: ['teams:register'],
       phone,
       favoriteSport,
       lastLoginAt: new Date(),
@@ -193,7 +193,7 @@ router.post('/register', async (req: Request, res: Response) => {
     });
   } catch (err) {
     console.error('[Auth] Register error:', err);
-    res.status(500).json({ message: 'Failed to register player account.' });
+    res.status(500).json({ message: 'Failed to create account.' });
   }
 });
 

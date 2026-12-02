@@ -39,7 +39,6 @@ export const authService = {
     password: string;
     phone?: string;
     favoriteSport?: string;
-    role?: 'SPECTATOR' | 'CAPTAIN';
   }): Promise<AuthResponse> {
     const { data } = await publicApi.post<AuthResponse>('/auth/register', payload);
     if (data.refreshToken) this.saveCustomerRefreshToken(data.refreshToken);

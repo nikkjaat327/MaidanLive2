@@ -1195,7 +1195,7 @@ export function LiveBroadcastView({
                 {authLoading ? (
                   <div className="flex flex-col items-center gap-2 text-slate-300">
                     <Loader2 className="w-7 h-7 animate-spin text-[#EA580C]" />
-                    <span className="text-xs font-medium">Checking player session...</span>
+                    <span className="text-xs font-medium">Checking session...</span>
                   </div>
                 ) : (
                   <div className="max-w-md space-y-3">
@@ -1204,11 +1204,11 @@ export function LiveBroadcastView({
                     </div>
                     <h2 className="font-display text-lg sm:text-xl font-bold text-white">
                       {wantsReplay && broadcast.replayPublished
-                        ? 'Player Login Required to Watch Replay'
-                        : 'Player Login Required for Live Stream'}
+                        ? 'Sign In Required to Watch Replay'
+                        : 'Sign In Required for Live Stream'}
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                      Sign in with your MaidanLive player account to watch live video streams, match highlights, and full-match replays.
+                      Sign in with your MaidanLive account to watch live video streams, match highlights, and full-match replays.
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                       <Link
@@ -1221,7 +1221,7 @@ export function LiveBroadcastView({
                         to={`/register?next=${encodeURIComponent(returnPath)}`}
                         className="min-h-[40px] inline-flex items-center px-4 py-2 rounded-lg bg-white/10 border border-white/20 text-white text-xs sm:text-sm font-semibold hover:bg-white/20 transition-colors"
                       >
-                        Create Player Account
+                        Create Account
                       </Link>
                     </div>
                   </div>

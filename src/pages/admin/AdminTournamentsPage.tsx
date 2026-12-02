@@ -3,15 +3,23 @@ import { Link, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import {
   Award,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
   Edit3,
+  ExternalLink,
+  Eye,
   GitBranch,
   MapPin,
   Medal,
+  Phone,
   Plus,
   Trash2,
   Trophy,
+  XCircle,
 } from 'lucide-react';
 import {
+  NotificationData,
   PlayerData,
   TeamData,
   TournamentBestPlayerEntry,
@@ -26,11 +34,13 @@ import {
 import { entityService } from '../../services/entities/entityService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { safeExternalUrl } from '../../utils/safeUrl.ts';
 import { Modal } from '../../components/common/Modal.tsx';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import {
   TournamentSetupWizardModal,
   type TournamentWizardFormState,
@@ -110,22 +120,41 @@ export function AdminTournamentsPage() {
   const [customAwardFields, setCustomAwardFields] = useState<TournamentCustomAwardField[]>([]);
   const [savingAwards, setSavingAwards] = useState(false);
 
+  const [applications, setApplications] = useState<TournamentData[]>([]);
+  const [adminTab, setAdminTab] = useState<'directory' | 'applications'>(() =>
+    searchParams.get('tab') === 'applications' ? 'applications' : 'directory'
+  );
+  const [appStatusFilter, setAppStatusFilter] = useState<string>('PENDING_VERIFICATION');
+  const [reviewingAppId, setReviewingAppId] = useState<string | null>(null);
+  const [rejectModalApp, setRejectModalApp] = useState<TournamentData | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [docPreview, setDocPreview] = useState<{
+    title: string;
+    fileUrlPath: string;
+    fileName: string;
+    mimeTypeHint?: string;
+  } | null>(null);
+
   const [deleteTarget, setDeleteTarget] = useState<TournamentData | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const highlightAppId = searchParams.get('highlight') || '';
 
   const loadTournaments = useCallback(async () => {
     try {
       setError(null);
-      const [data, allVenues, allTeams, allTemplates] = await Promise.all([
-        entityService.listTournaments(),
+      const [data, allVenues, allTeams, allTemplates, allApplications] = await Promise.all([
+        entityService.listTournaments({ adminView: true }),
         platformOpsService.listVenues().catch(() => [] as VenueData[]),
         entityService.listTeams().catch(() => [] as TeamData[]),
         entityService.listTournamentTemplates().catch(() => [] as TournamentTemplateData[]),
+        platformOpsService.listAdminTournamentApplications().catch(() => [] as TournamentData[]),
       ]);
       setTournaments(data);
       setVenues(allVenues);
       setTeams(allTeams);
       setTemplates(allTemplates);
+      setApplications(allApplications);
     } catch (err) {
       setError(extractApiError(err, 'Failed to load tournaments.'));
     } finally {
@@ -137,6 +166,20 @@ export function AdminTournamentsPage() {
     loadTournaments();
   }, [loadTournaments]);
 
+  useEffect(() => {
+    const onRealtimeAdminNotif = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{ portal?: string; notification?: NotificationData | null }>
+      ).detail;
+      if (detail?.portal !== 'admin' || !detail.notification) return;
+      if (detail.notification.type === 'TOURNAMENT_APPLICATION_SUBMITTED') {
+        loadTournaments();
+      }
+    };
+    window.addEventListener('maidanlive:notification', onRealtimeAdminNotif);
+    return () => window.removeEventListener('maidanlive:notification', onRealtimeAdminNotif);
+  }, [loadTournaments]);
+
   const openCreate = useCallback(() => {
     setEditing(null);
     setSelectedTemplateId('');
@@ -146,6 +189,11 @@ export function AdminTournamentsPage() {
   }, []);
 
   useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'applications') {
+      setAdminTab('applications');
+      setAppStatusFilter('');
+    }
     if (searchParams.get('create') === '1') {
       openCreate();
       const next = new URLSearchParams(searchParams);
@@ -466,6 +514,88 @@ export function AdminTournamentsPage() {
     }
   }
 
+  async function handleApproveApplication(app: TournamentData) {
+    try {
+      setReviewingAppId(app.id);
+      setError(null);
+      const res = await platformOpsService.reviewTournamentApplication(app.id, {
+        decision: 'APPROVE',
+      });
+      setSuccess(res.message || `Approved "${app.name}".`);
+      await loadTournaments();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to approve tournament application.'));
+    } finally {
+      setReviewingAppId(null);
+    }
+  }
+
+  async function handleConfirmReject(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rejectModalApp) return;
+    const trimmedReason = rejectReason.trim();
+    if (!trimmedReason) {
+      setError('Please enter a rejection reason.');
+      return;
+    }
+    try {
+      setReviewingAppId(rejectModalApp.id);
+      setError(null);
+      const res = await platformOpsService.reviewTournamentApplication(rejectModalApp.id, {
+        decision: 'REJECT',
+        rejectionReason: trimmedReason,
+      });
+      setRejectModalApp(null);
+      setRejectReason('');
+      setSuccess(res.message || 'Application rejected.');
+      await loadTournaments();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to reject tournament application.'));
+    } finally {
+      setReviewingAppId(null);
+    }
+  }
+
+  async function handleUpdateAppRefund(
+    appId: string,
+    refundStatus: 'HELD' | 'REFUND_INITIATED' | 'REFUNDED'
+  ) {
+    try {
+      setReviewingAppId(appId);
+      setError(null);
+      const res = await platformOpsService.updateTournamentApplicationRefund(appId, {
+        refundStatus,
+      });
+      setSuccess(res.message || 'Refund status updated.');
+      await loadTournaments();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update refund status.'));
+    } finally {
+      setReviewingAppId(null);
+    }
+  }
+
+  const switchAdminTab = (nextTab: 'directory' | 'applications') => {
+    setAdminTab(nextTab);
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === 'applications') {
+      next.set('tab', 'applications');
+    } else {
+      next.delete('tab');
+      next.delete('highlight');
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const pendingAppsCount = applications.filter(
+    (a) => (a.approvalStatus || 'PENDING_VERIFICATION') === 'PENDING_VERIFICATION'
+  ).length;
+
+  const filteredApplications = applications.filter((a) => {
+    if (!appStatusFilter) return true;
+    return (a.approvalStatus || 'PENDING_VERIFICATION') === appStatusFilter;
+  });
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -474,7 +604,7 @@ export function AdminTournamentsPage() {
             Tournaments
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Manage leagues, cups, and tournament brackets stored in MongoDB.
+            Manage leagues, cups, brackets, and verify user-submitted tournament requests.
           </p>
         </div>
         <button
@@ -487,11 +617,325 @@ export function AdminTournamentsPage() {
         </button>
       </div>
 
+      {/* Tabs: Directory vs User Verification Requests */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-1">
+        <button
+          type="button"
+          onClick={() => switchAdminTab('directory')}
+          className={`min-h-[38px] inline-flex items-center gap-2 px-3.5 py-1.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors ${
+            adminTab === 'directory'
+              ? 'border-[#EA580C] text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Trophy className="w-4 h-4" />
+          <span>Tournaments Directory ({tournaments.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => switchAdminTab('applications')}
+          className={`min-h-[38px] inline-flex items-center gap-2 px-3.5 py-1.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors ${
+            adminTab === 'applications'
+              ? 'border-[#EA580C] text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <ClipboardCheck className="w-4 h-4" />
+          <span>Verification Requests</span>
+          {pendingAppsCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-[#EA580C] text-white font-mono text-[11px] font-bold">
+              {pendingAppsCount}
+            </span>
+          )}
+        </button>
+      </div>
+
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {loading ? (
         <TableSkeleton rows={4} />
+      ) : adminTab === 'applications' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'PENDING_VERIFICATION', label: `Pending (${pendingAppsCount})` },
+              { id: '', label: `All (${applications.length})` },
+              { id: 'APPROVED', label: 'Approved' },
+              { id: 'REJECTED', label: 'Rejected' },
+            ].map((opt) => (
+              <button
+                key={opt.id || 'all'}
+                type="button"
+                onClick={() => setAppStatusFilter(opt.id)}
+                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  appStatusFilter === opt.id
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {filteredApplications.length === 0 ? (
+            <EmptyState
+              icon={<ClipboardCheck className="w-6 h-6" />}
+              title="No matching tournament requests"
+              description="User-submitted tournament requests with Aadhaar verification will appear here in real time."
+            />
+          ) : (
+            <div className="space-y-3">
+              {filteredApplications.map((app) => {
+                const status = app.approvalStatus || 'PENDING_VERIFICATION';
+                const isBusy = reviewingAppId === app.id;
+                const isHighlighted = highlightAppId === app.id;
+                const aadhaarFileId = app.aadhaarDocFileId || app.aadhaarDocMeta?.fileId;
+                const safeAadhaarDrive = safeExternalUrl(app.aadhaarDriveLink);
+                const feeProofFileId =
+                  app.creationFeeProofFileId || app.creationFeeProofMeta?.fileId;
+                const safeFeeProofLink = safeExternalUrl(app.creationFeeProofLink);
+
+                return (
+                  <div
+                    key={app.id}
+                    className={`bg-white rounded-xl border p-4 sm:p-5 space-y-4 ${
+                      isHighlighted
+                        ? 'border-[#EA580C] ring-2 ring-orange-200'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className="font-bold uppercase text-[#EA580C]">
+                            {app.sportType}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{(app.format || 'KNOCKOUT').replace(/_/g, ' ')}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{app.location}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            {new Date(app.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <h2 className="font-display text-lg font-bold text-slate-900">
+                          {app.name}
+                        </h2>
+                        {app.description && (
+                          <p className="text-xs text-slate-600 line-clamp-2">{app.description}</p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {status === 'PENDING_VERIFICATION' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>Pending Verification</span>
+                          </span>
+                        )}
+                        {status === 'APPROVED' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Approved &amp; Live</span>
+                          </span>
+                        )}
+                        {status === 'REJECTED' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Rejected</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs">
+                      <div className="space-y-1">
+                        <p className="text-slate-500 font-semibold uppercase tracking-wide text-[11px]">
+                          Applicant Contact
+                        </p>
+                        <p className="font-bold text-slate-900">{app.applicantName || 'Member'}</p>
+                        {app.applicantEmail && (
+                          <p className="text-slate-600 truncate">{app.applicantEmail}</p>
+                        )}
+                        <p className="inline-flex items-center gap-1 font-semibold text-slate-800 tabular-nums">
+                          <Phone className="w-3 h-3 text-[#EA580C]" />
+                          <span>{app.applicantPhone || '—'}</span>
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-slate-500 font-semibold uppercase tracking-wide text-[11px]">
+                          Aadhaar Verification
+                        </p>
+                        {aadhaarFileId && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDocPreview({
+                                  title: `Aadhaar Card · ${app.applicantName || app.name}`,
+                                  fileUrlPath: `/v1/documents/${aadhaarFileId}`,
+                                  fileName: app.aadhaarDocMeta?.fileName || 'aadhaar-card',
+                                  mimeTypeHint: app.aadhaarDocMeta?.mimeType || '',
+                                })
+                              }
+                              className="min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-slate-300 text-blue-700 font-semibold hover:bg-blue-50"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>View Uploaded Aadhaar</span>
+                            </button>
+                          </div>
+                        )}
+                        {safeAadhaarDrive && (
+                          <div>
+                            <a
+                              href={safeAadhaarDrive}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-blue-700 font-semibold hover:underline"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Open Aadhaar Drive Link</span>
+                            </a>
+                          </div>
+                        )}
+                        {!aadhaarFileId && !safeAadhaarDrive && (
+                          <p className="text-slate-500">Not attached</p>
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-slate-500 font-semibold uppercase tracking-wide text-[11px]">
+                          Creation Fee &amp; Refund
+                        </p>
+                        {(app.creationFeeAmount || 0) > 0 ? (
+                          <>
+                            <p className="font-bold text-slate-900 tabular-nums">
+                              {app.creationFeeCurrency || 'INR'} {app.creationFeeAmount} ·{' '}
+                              <span className="text-emerald-700">100% Refundable</span>
+                            </p>
+                            {app.creationFeePaymentRef && (
+                              <p className="text-slate-600 font-mono text-[11px]">
+                                Ref: {app.creationFeePaymentRef}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center gap-2">
+                              {feeProofFileId && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDocPreview({
+                                      title: `Payment Proof · ${app.name}`,
+                                      fileUrlPath: `/v1/documents/${feeProofFileId}`,
+                                      fileName:
+                                        app.creationFeeProofMeta?.fileName || 'payment-proof',
+                                      mimeTypeHint: app.creationFeeProofMeta?.mimeType || '',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 text-blue-700 font-semibold hover:underline"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>View Proof</span>
+                                </button>
+                              )}
+                              {safeFeeProofLink && (
+                                <a
+                                  href={safeFeeProofLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-blue-700 font-semibold hover:underline"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  <span>Proof Link</span>
+                                </a>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <span className="text-[11px] text-slate-500">Refund:</span>
+                              <select
+                                disabled={isBusy}
+                                value={app.creationFeeRefundStatus || 'HELD'}
+                                onChange={(e) =>
+                                  handleUpdateAppRefund(
+                                    app.id,
+                                    e.target.value as 'HELD' | 'REFUND_INITIATED' | 'REFUNDED'
+                                  )
+                                }
+                                className="min-h-[28px] px-2 py-0.5 text-[11px] font-semibold border border-slate-300 rounded bg-white"
+                              >
+                                <option value="HELD">Held</option>
+                                <option value="REFUND_INITIATED">Refund Initiated</option>
+                                <option value="REFUNDED">Refunded</option>
+                              </select>
+                            </div>
+                          </>
+                        ) : (
+                          <p className="text-slate-600">No creation fee required</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {app.rejectionReason && status === 'REJECTED' && (
+                      <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+                        <span className="font-bold">Rejection Reason:</span> {app.rejectionReason}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {status !== 'APPROVED' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleApproveApplication(app)}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{isBusy ? 'Processing...' : 'Approve & Publish'}</span>
+                        </button>
+                      )}
+                      {status === 'PENDING_VERIFICATION' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setRejectModalApp(app);
+                            setRejectReason('');
+                          }}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Reject</span>
+                        </button>
+                      )}
+                      {status === 'APPROVED' && (
+                        <>
+                          <Link
+                            to={`/admin/tournaments/${app.id}/fixtures`}
+                            className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg"
+                          >
+                            <GitBranch className="w-3.5 h-3.5" />
+                            <span>Fixtures</span>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(app)}
+                            className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       ) : tournaments.length === 0 ? (
         <EmptyState
           icon={<Trophy className="w-6 h-6" />}
@@ -1006,6 +1450,56 @@ export function AdminTournamentsPage() {
         title="Delete Tournament"
         message={`Delete "${deleteTarget?.name}" from MongoDB? Existing live streams will remain preserved.`}
         confirmLabel="Delete"
+      />
+
+      <Modal
+        open={Boolean(rejectModalApp)}
+        onClose={() => setRejectModalApp(null)}
+        title={`Reject Application · ${rejectModalApp?.name || ''}`}
+        subtitle="The applicant will be notified in real time and can edit & resubmit."
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleConfirmReject} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Rejection Reason *
+            </label>
+            <textarea
+              required
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="e.g. Aadhaar image is blurry or Drive link is private..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRejectModalApp(null)}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={Boolean(reviewingAppId)}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
+            >
+              {reviewingAppId ? 'Rejecting...' : 'Confirm Reject'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <PaymentProofViewerModal
+        open={Boolean(docPreview)}
+        onClose={() => setDocPreview(null)}
+        title={docPreview?.title || 'Document Verification'}
+        fileUrlPath={docPreview?.fileUrlPath || ''}
+        fileName={docPreview?.fileName}
+        mimeTypeHint={docPreview?.mimeTypeHint}
+        portal="admin"
       />
     </div>
   );

@@ -23,7 +23,6 @@ export function CustomerRegisterPage() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [favoriteSport, setFavoriteSport] = useState('');
-  const [role, setRole] = useState<'SPECTATOR' | 'CAPTAIN'>('SPECTATOR');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,7 +41,6 @@ export function CustomerRegisterPage() {
         password,
         phone: phone.trim() || undefined,
         favoriteSport,
-        role,
       });
       navigate(nextPath, { replace: true });
     } catch (err) {
@@ -56,37 +54,15 @@ export function CustomerRegisterPage() {
     <div className="max-w-md mx-auto px-4 py-12">
       <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900">Create Player Account</h1>
+          <h1 className="font-display text-2xl font-bold text-slate-900">Create Account</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Join as a player or team captain to watch live matches, highlights, replays, and register squads.
+            Create an account to watch live matches, highlights, replays, register teams, and submit tournaments.
           </p>
         </div>
 
         <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Account Type</label>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { val: 'SPECTATOR' as const, label: 'Player' },
-                { val: 'CAPTAIN' as const, label: 'Team Captain' },
-              ].map((opt) => (
-                <button
-                  key={opt.val}
-                  type="button"
-                  onClick={() => setRole(opt.val)}
-                  className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-bold border transition-colors ${
-                    role === opt.val
-                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Full Name</label>
@@ -113,7 +89,7 @@ export function CustomerRegisterPage() {
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
-              Phone {role === 'CAPTAIN' ? '(Recommended)' : '(Optional)'}
+              Phone (Optional)
             </label>
             <input
               type="tel"

@@ -41,6 +41,19 @@ export interface ITournamentPrizes {
   third?: ITournamentPrizeTier;
 }
 
+export type TournamentApprovalStatus = 'APPROVED' | 'PENDING_VERIFICATION' | 'REJECTED';
+export type TournamentCreationFeePaymentStatus =
+  | 'NOT_REQUIRED'
+  | 'PENDING'
+  | 'PROOF_SUBMITTED'
+  | 'VERIFIED'
+  | 'REJECTED';
+export type TournamentCreationFeeRefundStatus =
+  | 'NOT_APPLICABLE'
+  | 'HELD'
+  | 'REFUND_INITIATED'
+  | 'REFUNDED';
+
 export interface ITournament extends Document {
   name: string;
   sportType: SportType;
@@ -68,6 +81,29 @@ export interface ITournament extends Document {
   organizerName: string;
   season: string;
   isPublished: boolean;
+  approvalStatus: TournamentApprovalStatus;
+  isSubmittedByUser: boolean;
+  applicantUserId?: mongoose.Types.ObjectId | null;
+  applicantName: string;
+  applicantEmail: string;
+  applicantPhone: string;
+  aadhaarInputMode: 'UPLOAD' | 'LINK' | '';
+  aadhaarDocFileId?: mongoose.Types.ObjectId | null;
+  aadhaarDocMeta?: Record<string, any> | null;
+  aadhaarDriveLink: string;
+  creationFeeAmount: number;
+  creationFeeCurrency: string;
+  creationFeeRefundable: boolean;
+  creationFeePaymentStatus: TournamentCreationFeePaymentStatus;
+  creationFeeRefundStatus: TournamentCreationFeeRefundStatus;
+  creationFeeProofFileId?: mongoose.Types.ObjectId | null;
+  creationFeeProofMeta?: Record<string, any> | null;
+  creationFeeProofLink: string;
+  creationFeePaymentRef: string;
+  reviewedBy?: mongoose.Types.ObjectId | null;
+  reviewedByName: string;
+  reviewedAt?: Date | null;
+  rejectionReason: string;
   followersCount?: number;
   teamIds: mongoose.Types.ObjectId[];
   positions: ITournamentPosition[];
@@ -140,6 +176,46 @@ const tournamentSchema = new Schema<ITournament>(
     organizerName: { type: String, trim: true, default: '', maxlength: 120 },
     season: { type: String, trim: true, default: '', maxlength: 60 },
     isPublished: { type: Boolean, default: true, index: true },
+    approvalStatus: {
+      type: String,
+      enum: ['APPROVED', 'PENDING_VERIFICATION', 'REJECTED'],
+      default: 'APPROVED',
+      index: true,
+    },
+    isSubmittedByUser: { type: Boolean, default: false, index: true },
+    applicantUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    applicantName: { type: String, trim: true, default: '', maxlength: 120 },
+    applicantEmail: { type: String, trim: true, default: '', maxlength: 160, select: false },
+    applicantPhone: { type: String, trim: true, default: '', maxlength: 30, select: false },
+    aadhaarInputMode: {
+      type: String,
+      enum: ['UPLOAD', 'LINK', ''],
+      default: '',
+    },
+    aadhaarDocFileId: { type: Schema.Types.ObjectId, ref: 'StoredFile', default: null, select: false },
+    aadhaarDocMeta: { type: Schema.Types.Mixed, default: null, select: false },
+    aadhaarDriveLink: { type: String, trim: true, default: '', maxlength: 600, select: false },
+    creationFeeAmount: { type: Number, default: 0, min: 0 },
+    creationFeeCurrency: { type: String, trim: true, default: 'INR', maxlength: 10 },
+    creationFeeRefundable: { type: Boolean, default: false },
+    creationFeePaymentStatus: {
+      type: String,
+      enum: ['NOT_REQUIRED', 'PENDING', 'PROOF_SUBMITTED', 'VERIFIED', 'REJECTED'],
+      default: 'NOT_REQUIRED',
+    },
+    creationFeeRefundStatus: {
+      type: String,
+      enum: ['NOT_APPLICABLE', 'HELD', 'REFUND_INITIATED', 'REFUNDED'],
+      default: 'NOT_APPLICABLE',
+    },
+    creationFeeProofFileId: { type: Schema.Types.ObjectId, ref: 'StoredFile', default: null, select: false },
+    creationFeeProofMeta: { type: Schema.Types.Mixed, default: null, select: false },
+    creationFeeProofLink: { type: String, trim: true, default: '', maxlength: 600, select: false },
+    creationFeePaymentRef: { type: String, trim: true, default: '', maxlength: 200, select: false },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    reviewedByName: { type: String, trim: true, default: '', maxlength: 120 },
+    reviewedAt: { type: Date, default: null },
+    rejectionReason: { type: String, trim: true, default: '', maxlength: 500 },
     followersCount: { type: Number, default: 0, min: 0 },
     teamIds: [{ type: Schema.Types.ObjectId, ref: 'Team' }],
     positions: [

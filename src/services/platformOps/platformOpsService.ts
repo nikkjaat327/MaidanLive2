@@ -14,6 +14,9 @@ import {
   SponsorPlacement,
   StoredDocMeta,
   SubscriptionPlanData,
+  TournamentCreationConfig,
+  TournamentCreationFeeRefundStatus,
+  TournamentData,
   TournamentRegistrationData,
   VenueData,
   ViewerAnalyticsSummary,
@@ -494,5 +497,69 @@ export const platformOpsService = {
       payload
     );
     return data.record;
+  },
+
+  // Community Tournament Application & Admin Verification
+  async getTournamentCreationConfig(): Promise<TournamentCreationConfig> {
+    const { data } = await publicApi.get<TournamentCreationConfig>('/v1/tournaments/creation-config');
+    return data;
+  },
+  async applyForTournament(
+    payload: Record<string, unknown>
+  ): Promise<{ tournament: TournamentData; message: string }> {
+    const { data } = await customerApi.post<{ tournament: TournamentData; message: string }>(
+      '/v1/tournaments/apply',
+      payload
+    );
+    return data;
+  },
+  async listMyTournamentApplications(): Promise<TournamentData[]> {
+    const { data } = await customerApi.get<{ applications: TournamentData[] }>(
+      '/v1/tournaments/my-applications'
+    );
+    return dedupeEntitiesById(data.applications || []);
+  },
+  async updateMyTournamentApplication(
+    id: string,
+    payload: Record<string, unknown>
+  ): Promise<{ tournament: TournamentData; message: string }> {
+    const { data } = await customerApi.patch<{ tournament: TournamentData; message: string }>(
+      `/v1/tournaments/my-applications/${id}`,
+      payload
+    );
+    return data;
+  },
+  async listAdminTournamentApplications(params?: {
+    approvalStatus?: string;
+  }): Promise<TournamentData[]> {
+    const { data } = await adminApi.get<{ applications: TournamentData[] }>(
+      '/v1/admin/tournament-applications',
+      { params }
+    );
+    return dedupeEntitiesById(data.applications || []);
+  },
+  async reviewTournamentApplication(
+    id: string,
+    payload: {
+      decision: 'APPROVE' | 'REJECT';
+      rejectionReason?: string;
+      refundStatus?: TournamentCreationFeeRefundStatus;
+    }
+  ): Promise<{ tournament: TournamentData; message: string }> {
+    const { data } = await adminApi.post<{ tournament: TournamentData; message: string }>(
+      `/v1/admin/tournament-applications/${id}/review`,
+      payload
+    );
+    return data;
+  },
+  async updateTournamentApplicationRefund(
+    id: string,
+    payload: { refundStatus: 'HELD' | 'REFUND_INITIATED' | 'REFUNDED' }
+  ): Promise<{ tournament: TournamentData; message: string }> {
+    const { data } = await adminApi.patch<{ tournament: TournamentData; message: string }>(
+      `/v1/admin/tournament-applications/${id}/refund`,
+      payload
+    );
+    return data;
   },
 };

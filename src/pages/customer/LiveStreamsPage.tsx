@@ -330,7 +330,7 @@ export function LiveStreamsPage() {
           <div className="flex items-start gap-2.5">
             <Lock className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
             <p className="text-xs sm:text-sm text-slate-200">
-              Player sign-in is required to play live streams, match highlights, and full replays.
+              Sign in is required to play live streams, match highlights, and full replays.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -344,7 +344,7 @@ export function LiveStreamsPage() {
               to="/register?next=%2Flive"
               className="min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-lg bg-white/10 border border-white/20 text-white text-xs font-semibold hover:bg-white/20"
             >
-              Create Player Account
+              Create Account
             </Link>
           </div>
         </div>

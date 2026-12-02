@@ -46,9 +46,20 @@ export const entityService = {
     status?: string;
     search?: string;
     publishedOnly?: boolean;
+    adminView?: boolean;
   }): Promise<TournamentData[]> {
-    const { data } = await publicApi.get<{ tournaments: TournamentData[] }>('/tournaments', {
-      params,
+    const client = params?.adminView ? adminApi : publicApi;
+    const queryParams = params?.adminView
+      ? {
+          sportType: params.sportType,
+          status: params.status,
+          search: params.search,
+          publishedOnly: params.publishedOnly,
+          includeAll: 'true',
+        }
+      : params;
+    const { data } = await client.get<{ tournaments: TournamentData[] }>('/tournaments', {
+      params: queryParams,
     });
     return dedupeEntitiesById(data.tournaments || []);
   },

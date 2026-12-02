@@ -310,7 +310,7 @@ export function AdminUsersPage() {
             Users &amp; Role Permissions
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Manage staff, captains, 2FA enrollment, lockouts, and stream-level scoring permissions.
+            Manage staff, members, 2FA enrollment, lockouts, and stream-level scoring permissions.
           </p>
         </div>
 
@@ -350,8 +350,8 @@ export function AdminUsersPage() {
           <option value="BROADCASTER">Broadcaster</option>
           <option value="MODERATOR">Moderator</option>
           <option value="SCORER">Scorer</option>
-          <option value="CAPTAIN">Team Captain</option>
-          <option value="SPECTATOR">Player</option>
+          <option value="CAPTAIN">Member (Legacy Captain)</option>
+          <option value="SPECTATOR">Member</option>
         </select>
       </div>
 
@@ -406,9 +406,7 @@ export function AdminUsersPage() {
                       {u.role === 'SUPER_ADMIN'
                         ? 'Full Access'
                         : u.role === 'SPECTATOR' || u.role === 'CAPTAIN'
-                          ? u.role === 'CAPTAIN'
-                            ? 'Team Registration & Roster Portal'
-                            : 'Read-Only'
+                          ? 'Team, Tournament & Viewing Portal'
                           : [
                               u.permissions?.manageStreams && 'Streams',
                               u.permissions?.manageScores && 'Scores',
@@ -486,7 +484,7 @@ export function AdminUsersPage() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="Create Staff / Captain Account"
+        title="Create Staff Account"
       >
         <form onSubmit={handleCreate} className="space-y-4">
           <div>
@@ -536,7 +534,7 @@ export function AdminUsersPage() {
               <option value="TOURNAMENT_ORGANIZER">Tournament Organizer</option>
               <option value="ADMIN">Admin</option>
               <option value="SUPER_ADMIN">Super Admin</option>
-              <option value="CAPTAIN">Team Captain</option>
+              <option value="SPECTATOR">Member</option>
             </select>
           </div>
 
@@ -614,8 +612,8 @@ export function AdminUsersPage() {
                   <option value="TOURNAMENT_ORGANIZER">Tournament Organizer</option>
                   <option value="ADMIN">Admin</option>
                   <option value="SUPER_ADMIN">Super Admin</option>
-                  <option value="CAPTAIN">Team Captain</option>
-                  <option value="SPECTATOR">Player</option>
+                  <option value="CAPTAIN">Member (Legacy Captain)</option>
+                  <option value="SPECTATOR">Member</option>
                 </select>
               </div>
               <div>

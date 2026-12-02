@@ -324,6 +324,27 @@ export interface TournamentPrizesConfig {
   third?: TournamentPrizeTier;
 }
 
+export type TournamentApprovalStatus = 'APPROVED' | 'PENDING_VERIFICATION' | 'REJECTED';
+export type TournamentCreationFeePaymentStatus =
+  | 'NOT_REQUIRED'
+  | 'PENDING'
+  | 'PROOF_SUBMITTED'
+  | 'VERIFIED'
+  | 'REJECTED';
+export type TournamentCreationFeeRefundStatus =
+  | 'NOT_APPLICABLE'
+  | 'HELD'
+  | 'REFUND_INITIATED'
+  | 'REFUNDED';
+
+export interface TournamentCreationConfig {
+  feeEnabled: boolean;
+  feeAmount: number;
+  currency: string;
+  paymentInfo: string;
+  refundableOnVerification: boolean;
+}
+
 export interface TournamentData {
   id: string;
   _id?: string;
@@ -356,6 +377,28 @@ export interface TournamentData {
   bestPlayer?: TournamentBestPlayerEntry | null;
   customAwardFields?: TournamentCustomAwardField[];
   isPublished?: boolean;
+  approvalStatus?: TournamentApprovalStatus;
+  isSubmittedByUser?: boolean;
+  applicantUserId?: string | null;
+  applicantName?: string;
+  applicantEmail?: string;
+  applicantPhone?: string;
+  aadhaarInputMode?: 'UPLOAD' | 'LINK' | '';
+  aadhaarDocFileId?: string | null;
+  aadhaarDocMeta?: StoredDocMeta | null;
+  aadhaarDriveLink?: string;
+  creationFeeAmount?: number;
+  creationFeeCurrency?: string;
+  creationFeeRefundable?: boolean;
+  creationFeePaymentStatus?: TournamentCreationFeePaymentStatus;
+  creationFeeRefundStatus?: TournamentCreationFeeRefundStatus;
+  creationFeeProofFileId?: string | null;
+  creationFeeProofMeta?: StoredDocMeta | null;
+  creationFeeProofLink?: string;
+  creationFeePaymentRef?: string;
+  reviewedByName?: string;
+  reviewedAt?: string | null;
+  rejectionReason?: string;
   followersCount?: number;
   teamIds?: string[];
   createdBy?: string;
