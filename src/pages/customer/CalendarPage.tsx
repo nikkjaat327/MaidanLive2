@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, Filter } from 'lucide-react';
 import { LiveStreamData, TournamentData } from '../../types/index.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { resolveMatchStatus, STANDARD_MATCH_STATUSES, StandardMatchStatus } from '../../utils/matchStatus.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
@@ -25,6 +27,7 @@ export function CalendarPage() {
   const [tournaments, setTournaments] = useState<TournamentData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const lastSyncAtRef = useRef<number>(0);
 
   const [dateTab, setDateTab] = useState<DateRangeTab>('all');
   const [customDate, setCustomDate] = useState(() => toLocalDateKey(new Date()));
@@ -32,18 +35,138 @@ export function CalendarPage() {
   const [tournamentFilter, setTournamentFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<StandardMatchStatus | ''>('');
 
-  useEffect(() => {
-    Promise.all([
-      liveStreamService.listStreams({ limit: 100 }),
-      entityService.listTournaments().catch(() => [] as TournamentData[]),
-    ])
-      .then(([sList, tList]) => {
-        setStreams(sList);
-        setTournaments(tList);
-      })
-      .catch((err) => setError(extractApiError(err, 'Unable to load match schedule.')))
-      .finally(() => setLoading(false));
+  const loadCalendar = useCallback(async () => {
+    try {
+      setError(null);
+      const [sList, tList] = await Promise.all([
+        liveStreamService.listStreams({ limit: 100 }),
+        entityService.listTournaments().catch(() => [] as TournamentData[]),
+      ]);
+      lastSyncAtRef.current = Date.now();
+      setStreams(sList);
+      setTournaments(tList);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to load match schedule.'));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  usePullToRefresh(loadCalendar);
+
+  useEffect(() => {
+    void loadCalendar();
+    const socket = getSocketClient();
+    const releaseFeed = retainFeedRoom();
+
+    const matchStreamId = (s: LiveStreamData, targetId?: string) =>
+      Boolean(targetId && (s.id === targetId || s._id === targetId));
+
+    const handleStarted = (started: LiveStreamData & { streamId?: string }) => {
+      const targetId = started?.id || started?._id || started?.streamId;
+      if (!targetId) {
+        void loadCalendar();
+        return;
+      }
+      setStreams((prev) => {
+        const exists = prev.some((s) => matchStreamId(s, targetId));
+        if (!exists) {
+          void loadCalendar();
+          return started.broadcastPublished === false ? prev : [{ ...started, id: targetId }, ...prev];
+        }
+        return prev.map((s) =>
+          matchStreamId(s, targetId) ? { ...s, ...started, score: started.score ?? s.score } : s
+        );
+      });
+    };
+
+    const handleUpdated = (updated: LiveStreamData & { streamId?: string }) => {
+      const targetId = updated?.id || updated?._id || updated?.streamId;
+      if (!targetId) return;
+      setStreams((prev) =>
+        prev.map((s) =>
+          matchStreamId(s, targetId) ? { ...s, ...updated, score: updated.score ?? s.score } : s
+        )
+      );
+    };
+
+    const handleEnded = (ended: LiveStreamData & { streamId?: string }) => {
+      const targetId = ended?.id || ended?._id || ended?.streamId;
+      if (!targetId) return;
+      setStreams((prev) =>
+        prev.map((s) =>
+          matchStreamId(s, targetId)
+            ? {
+                ...s,
+                ...ended,
+                status: 'ENDED',
+                broadcastPublished: false,
+                broadcastPhase: 'BROADCAST_ENDED',
+                score:
+                  ended.score ??
+                  (s.score && s.score.matchStatus === 'Live'
+                    ? { ...s.score, matchStatus: 'Completed' }
+                    : s.score),
+              }
+            : s
+        )
+      );
+    };
+
+    const handleDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
+      const targetId = deleted?.id || deleted?._id || deleted?.streamId;
+      if (!targetId) return;
+      setStreams((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+    };
+
+    const updateScore = (payload: { streamId?: string; score?: any }) => {
+      if (!payload?.streamId || !payload?.score) return;
+      setStreams((prev) =>
+        prev.map((s) => (matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s))
+      );
+    };
+
+    let hasConnectedOnce = socket.connected;
+    const handleConnect = () => {
+      if (hasConnectedOnce) void loadCalendar();
+      hasConnectedOnce = true;
+    };
+
+    const handleVisibility = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        Date.now() - lastSyncAtRef.current > 2500
+      ) {
+        void loadCalendar();
+      }
+    };
+
+    socket.on('connect', handleConnect);
+    socket.on('live:started', handleStarted);
+    socket.on('live:updated', handleUpdated);
+    socket.on('live:ended', handleEnded);
+    socket.on('live:deleted', handleDeleted);
+    socket.on('score:updated', updateScore);
+    socket.on('match:result:declared', updateScore);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      releaseFeed();
+      socket.off('connect', handleConnect);
+      socket.off('live:started', handleStarted);
+      socket.off('live:updated', handleUpdated);
+      socket.off('live:ended', handleEnded);
+      socket.off('live:deleted', handleDeleted);
+      socket.off('score:updated', updateScore);
+      socket.off('match:result:declared', updateScore);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
+  }, [loadCalendar]);
 
   const filteredStreams = useMemo(() => {
     const now = new Date();

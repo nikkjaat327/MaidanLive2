@@ -220,7 +220,7 @@ export const GraphicsTimelinePanel: React.FC<GraphicsTimelinePanelProps> = ({
       </div>
 
       {/* Ruler & Layer Bars */}
-      <div className="p-3 overflow-x-auto">
+      <div className="p-3 overflow-x-auto" data-no-pull-refresh="true">
         <div className="min-w-[640px] space-y-1.5">
           {/* Top Ruler */}
           <div className="flex items-center gap-2">

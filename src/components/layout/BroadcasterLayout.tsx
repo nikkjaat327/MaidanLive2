@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { ROLE_LABELS } from '../../constants/roles.ts';
+import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx';
 import { AdminCommandPalette } from '../admin/AdminCommandPalette.tsx';
 import {
   ACTIVE_MATCH_CHANGED_EVENT,
@@ -49,7 +50,8 @@ export interface ControlRoomSidebarTelemetry {
 }
 
 const MemoBroadcasterOutlet = memo(function MemoBroadcasterOutlet() {
-  return <Outlet />;
+  const routeRefreshKey = usePullToRefreshRouteKey();
+  return <Outlet key={routeRefreshKey} />;
 });
 
 interface BroadcasterNavItem {
@@ -346,6 +348,7 @@ export function BroadcasterLayout() {
   const { adminUser, logoutAdmin, adminUnreadNotifications } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const routeRefreshKey = usePullToRefreshRouteKey();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [telemetry, setTelemetry] = useState<ControlRoomSidebarTelemetry | null>(null);
@@ -415,7 +418,7 @@ export function BroadcasterLayout() {
       const dest = matchTail && !matchTail.includes('/') ? `/broadcaster/${matchTail}` : '/broadcaster';
       return <Navigate to={dest} replace />;
     }
-    return <Outlet />;
+    return <Outlet key={routeRefreshKey} />;
   }
 
   const canAccessAdminPortal =

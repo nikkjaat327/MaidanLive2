@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Award, BarChart3, BellPlus, Check } from 'lucide-react';
 import { PlayerData, PlayerMatchStatRecord } from '../../types/index.ts';
@@ -6,6 +6,7 @@ import { entityService } from '../../services/entities/entityService.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
@@ -21,19 +22,29 @@ export function PlayerDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!id) return;
-    setLoading(true);
-    entityService
-      .getPlayerProfile(id)
-      .then((res) => {
+  const loadPlayerProfile = useCallback(
+    async (quiet = false) => {
+      if (!id) return;
+      if (!quiet) setLoading(true);
+      try {
+        const res = await entityService.getPlayerProfile(id);
         setPlayer(res.player);
         setTotals(res.totals || {});
         setMatchStats(res.matchStats || []);
-      })
-      .catch((err) => setError(extractApiError(err, 'Unable to load player profile.')))
-      .finally(() => setLoading(false));
-  }, [id]);
+      } catch (err) {
+        setError(extractApiError(err, 'Unable to load player profile.'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [id]
+  );
+
+  usePullToRefresh(() => loadPlayerProfile(true));
+
+  useEffect(() => {
+    void loadPlayerProfile(false);
+  }, [loadPlayerProfile]);
 
   async function handleToggleFollow() {
     if (!player) return;

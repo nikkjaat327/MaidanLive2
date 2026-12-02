@@ -68,6 +68,7 @@ import {
   setStickyMatchId,
   subscribeStickyMatchId,
 } from '../../utils/activeMatchSelection.ts';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 
 type CameraTab = 'connected' | 'disconnected';
 type MultiCamLayoutType =
@@ -229,6 +230,8 @@ function LiveCameraScoreboardLayer({
             score={score}
             config={tileConfig}
             isPortrait={false}
+            activeEventItem={activeEventItem}
+            isEventExiting={isEventExiting}
           />
         )}
         <JioHotstarFullScoreboard
@@ -646,6 +649,12 @@ export function BroadcasterStudioPage() {
     clearLiveErrorToast,
     refetch,
   } = useObsStudio(activeMatchId || undefined);
+
+  const refreshBroadcasterStudio = useCallback(async () => {
+    await Promise.all([loadAssignedMatches(), refetch()]);
+  }, [loadAssignedMatches, refetch]);
+
+  usePullToRefresh(refreshBroadcasterStudio);
 
   const {
     stream: overlayStream,

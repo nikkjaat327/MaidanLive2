@@ -164,6 +164,8 @@ function ScaledScoreboardOverlayLayer({
             score={score}
             config={previewConfig}
             isPortrait={false}
+            activeEventItem={activeEventItem}
+            isEventExiting={isEventExiting}
           />
         )}
         <JioHotstarFullScoreboard

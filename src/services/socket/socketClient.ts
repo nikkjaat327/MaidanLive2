@@ -1,9 +1,11 @@
 import { io, Socket } from 'socket.io-client';
-import { API_ORIGIN } from '../api/httpClient.ts';
+import { API_ORIGIN, markServerAwake } from '../api/httpClient.ts';
 import { updateSocketDiagState } from '../../utils/realtimeDiagnostics.ts';
+import { syncStreamLifecycleInViewerCache } from '../../utils/viewerCache.ts';
 
 let socketInstance: Socket | null = null;
 let lifecycleListenersAttached = false;
+let feedRoomRefCount = 0;
 
 export function getSocketTransportName(socket: Socket | null = socketInstance): string {
   try {
@@ -13,6 +15,23 @@ export function getSocketTransportName(socket: Socket | null = socketInstance): 
   } catch {
     return socket?.connected ? 'connected' : 'disconnected';
   }
+}
+
+export function retainFeedRoom(): () => void {
+  const sock = getSocketClient();
+  feedRoomRefCount += 1;
+  if (feedRoomRefCount === 1 && sock.connected) {
+    sock.emit('feed:join');
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    feedRoomRefCount = Math.max(0, feedRoomRefCount - 1);
+    if (feedRoomRefCount === 0 && socketInstance?.connected) {
+      socketInstance.emit('feed:leave');
+    }
+  };
 }
 
 export function getSocketClient(): Socket {
@@ -46,7 +65,11 @@ export function getSocketClient(): Socket {
       };
 
       sock.on('connect', () => {
+        markServerAwake();
         syncTransport();
+        if (feedRoomRefCount > 0) {
+          sock.emit('feed:join');
+        }
         try {
           const engine = (sock as unknown as {
             io?: { engine?: { on?: (ev: string, cb: () => void) => void } };
@@ -65,6 +88,12 @@ export function getSocketClient(): Socket {
           transport: 'disconnected',
         });
       });
+
+      // Keep local viewer caches in sync whenever broadcast lifecycle events arrive
+      sock.on('live:started', (payload: any) => syncStreamLifecycleInViewerCache('started', payload));
+      sock.on('live:updated', (payload: any) => syncStreamLifecycleInViewerCache('updated', payload));
+      sock.on('live:ended', (payload: any) => syncStreamLifecycleInViewerCache('ended', payload));
+      sock.on('live:deleted', (payload: any) => syncStreamLifecycleInViewerCache('deleted', payload));
 
       try {
         sock.io?.on?.('reconnect', () => {

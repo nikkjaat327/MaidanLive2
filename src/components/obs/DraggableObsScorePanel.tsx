@@ -656,6 +656,7 @@ export function DraggableObsScorePanel({
     <aside
       ref={panelRef}
       aria-label="Draggable OBS Score Control Panel"
+      data-no-pull-refresh="true"
       style={{
         transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
         width: size.width,

@@ -49,6 +49,8 @@ import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { QuickLiveScoreControls } from '../../components/obs/QuickLiveScoreControls.tsx';
 import { RealtimeDiagnosticsDrawer } from '../../components/admin/RealtimeDiagnosticsDrawer.tsx';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
+import { useBroadcastEventQueue } from '../../hooks/useBroadcastEventQueue.ts';
 
 export function AdminScoreboardPage() {
   const { id } = useParams<{ id: string }>();
@@ -65,22 +67,28 @@ export function AdminScoreboardPage() {
   const [highlights, setHighlights] = useState<MatchHighlightData[]>([]);
   const [playerStats, setPlayerStats] = useState<PlayerMatchStatRecord[]>([]);
 
-  // Live OBS Overlay state (read-only status synced from Overlay Studio)
+  // Live OBS Overlay state (synced from Overlay Studio)
   const [obsOverlayConfig, setObsOverlayConfig] = useState<BroadcastOverlayConfig>(DEFAULT_OVERLAY_CONFIG);
 
   const selectedId = id || streams[0]?.id || '';
+  const { activeItem: activeEventItem, isExiting: isEventExiting } = useBroadcastEventQueue({
+    matchId: selectedId || undefined,
+    overlayConfig: obsOverlayConfig,
+  });
 
   const {
     stream,
     loading: streamLoading,
     notFound: streamNotFound,
     clearError: clearStreamError,
+    refetch: refetchStream,
   } = useLiveStream(selectedId || undefined);
   const {
     score,
     setScore,
     history,
     connected,
+    refetch: refetchScore,
     refreshHistoryOnly,
     addHistoryItem,
     applyUndoHistory,
@@ -92,29 +100,34 @@ export function AdminScoreboardPage() {
     }
   }, [id, streams]);
 
-  useEffect(() => {
-    liveStreamService
-      .listStreams()
-      .then((data) => {
-        setStreams(data);
-        const hasExact = Boolean(id && data.some((s) => s.id === id));
-        if (data.length > 0 && (!id || !hasExact)) {
-          clearStickyMatchId();
-          clearStreamError();
-          const targetId = resolveStickyOrPreferredMatch(undefined, data);
-          if (targetId) {
-            setStickyMatchId(targetId);
-            navigate(`/admin/scoreboard/${targetId}`, { replace: true });
-          }
-        } else if (data.length === 0 && id) {
-          clearStickyMatchId();
-          clearStreamError();
-          navigate('/admin/scoreboard', { replace: true });
+  const loadStreams = useCallback(async () => {
+    try {
+      const data = await liveStreamService.listStreams();
+      setStreams(data);
+      const hasExact = Boolean(id && data.some((s) => s.id === id));
+      if (data.length > 0 && (!id || !hasExact)) {
+        clearStickyMatchId();
+        clearStreamError();
+        const targetId = resolveStickyOrPreferredMatch(undefined, data);
+        if (targetId) {
+          setStickyMatchId(targetId);
+          navigate(`/admin/scoreboard/${targetId}`, { replace: true });
         }
-      })
-      .catch((err) => setListError(extractApiError(err, 'Failed to load streams.')))
-      .finally(() => setListLoading(false));
+      } else if (data.length === 0 && id) {
+        clearStickyMatchId();
+        clearStreamError();
+        navigate('/admin/scoreboard', { replace: true });
+      }
+    } catch (err) {
+      setListError(extractApiError(err, 'Failed to load streams.'));
+    } finally {
+      setListLoading(false);
+    }
   }, [id, navigate, clearStreamError]);
+
+  useEffect(() => {
+    void loadStreams();
+  }, [loadStreams]);
 
   useEffect(() => {
     if (!streamNotFound || streamLoading || listLoading) return;
@@ -148,6 +161,18 @@ export function AdminScoreboardPage() {
       // Non-blocking
     }
   }, [selectedId]);
+
+  const refreshScoreboardPage = useCallback(async () => {
+    await Promise.all([
+      loadStreams(),
+      refetchStream(),
+      refetchScore(),
+      loadHighlights(),
+      loadPlayerStats(),
+    ]);
+  }, [loadStreams, refetchStream, refetchScore, loadHighlights, loadPlayerStats]);
+
+  usePullToRefresh(refreshScoreboardPage);
 
   useEffect(() => {
     if (!stream?.id) return;
@@ -381,7 +406,13 @@ export function AdminScoreboardPage() {
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Live Video Overlay Preview ({score.sportType} · {stream.scoreboardPosition || 'BOTTOM'})
               </p>
-              <BroadcastScoreboardOverlay stream={stream} score={score} />
+              <BroadcastScoreboardOverlay
+                stream={stream}
+                score={score}
+                activeEventItem={activeEventItem}
+                isEventExiting={isEventExiting}
+                overlayConfig={obsOverlayConfig}
+              />
             </div>
           )}
 

@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx';
+import { retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { PWAInstallButton } from '../common/PWAInstallButton.tsx';
 import { OfflineIndicator } from '../common/OfflineIndicator.tsx';
 import { ServerWakeupBanner } from '../common/ServerWakeupBanner.tsx';
@@ -39,6 +41,11 @@ export function CustomerLayout() {
   const headerInnerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const requiredWidthRef = useRef<number>(0);
+  const routeRefreshKey = usePullToRefreshRouteKey();
+
+  useEffect(() => {
+    return retainFeedRoom();
+  }, []);
 
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
@@ -469,7 +476,7 @@ export function CustomerLayout() {
 
       {/* Main Content */}
       <main className="flex-1 w-full">
-        <Outlet />
+        <Outlet key={routeRefreshKey} />
       </main>
 
       {/* Quiet Footer (Desktop & Tablet) */}

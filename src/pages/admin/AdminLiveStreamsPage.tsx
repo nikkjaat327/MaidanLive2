@@ -55,6 +55,8 @@ import { useLiveMonitor } from '../../context/LiveMonitorContext.tsx';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { getStickyMatchId, setStickyMatchId } from '../../utils/activeMatchSelection.ts';
 import { dispatchTabChangedEvent } from '../../context/BroadcastPreviewContext.tsx';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
+import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 
 type AdminStreamTab = 'ACTIVE' | 'UPCOMING' | 'HISTORY' | 'REPLAYS';
 
@@ -138,6 +140,71 @@ export function AdminLiveStreamsPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const refreshStreamsPage = useCallback(async () => {
+    await Promise.all([loadAll(), refreshStreams()]);
+  }, [loadAll, refreshStreams]);
+
+  usePullToRefresh(refreshStreamsPage);
+
+  useEffect(() => {
+    const releaseFeed = retainFeedRoom();
+    const socket = getSocketClient();
+
+    const handleStreamPatch = (payload: any) => {
+      const updated = payload?.stream || payload;
+      const targetId = updated?.id || payload?.streamId;
+      if (!targetId) return;
+      setStreams((prev) => {
+        const idx = prev.findIndex((item) => item.id === targetId);
+        if (idx === -1) {
+          return updated?.matchTitle ? [updated as LiveStreamData, ...prev] : prev;
+        }
+        return prev.map((item) =>
+          item.id === targetId
+            ? { ...item, ...(typeof updated === 'object' ? updated : {}), id: targetId }
+            : item
+        );
+      });
+    };
+
+    const handleStreamEnded = (payload: any) => {
+      const targetId = payload?.streamId || payload?.stream?.id || payload?.id;
+      if (!targetId) return;
+      setStreams((prev) =>
+        prev.map((item) =>
+          item.id === targetId
+            ? {
+                ...item,
+                ...(payload?.stream && typeof payload.stream === 'object' ? payload.stream : {}),
+                id: targetId,
+                status: 'ENDED',
+                broadcastPublished: false,
+                broadcastPhase: 'BROADCAST_ENDED',
+              }
+            : item
+        )
+      );
+    };
+
+    const handleStreamDeleted = (payload: { streamId?: string; id?: string }) => {
+      const targetId = payload?.streamId || payload?.id;
+      if (!targetId) return;
+      setStreams((prev) => prev.filter((item) => item.id !== targetId));
+    };
+
+    socket.on('live:started', handleStreamPatch);
+    socket.on('live:updated', handleStreamPatch);
+    socket.on('live:ended', handleStreamEnded);
+    socket.on('live:deleted', handleStreamDeleted);
+    return () => {
+      socket.off('live:started', handleStreamPatch);
+      socket.off('live:updated', handleStreamPatch);
+      socket.off('live:ended', handleStreamEnded);
+      socket.off('live:deleted', handleStreamDeleted);
+      releaseFeed();
+    };
+  }, []);
 
   function openNewStreamModal() {
     setEditingStream(null);

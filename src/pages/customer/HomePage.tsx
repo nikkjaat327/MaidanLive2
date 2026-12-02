@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -21,9 +21,10 @@ import { entityService } from '../../services/entities/entityService.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
@@ -62,6 +63,7 @@ export function HomePage() {
   const [followedMatches, setFollowedMatches] = useState<LiveStreamData[]>([]);
   const [loading, setLoading] = useState(() => !initialStreams);
   const [error, setError] = useState<string | null>(null);
+  const lastSyncAtRef = useRef<number>(0);
 
   const loadData = useCallback(async () => {
     try {
@@ -76,6 +78,7 @@ export function HomePage() {
           platformOpsService.listPublicSponsors({ placement: 'home_feed' }).catch(() => []),
           customerUser ? engagementService.getFollowingFeed().catch(() => null) : Promise.resolve(null),
         ]);
+      lastSyncAtRef.current = Date.now();
       setStreams((prev) => {
         if (prev.length === 0) return allStreams;
         const prevMap = new Map(prev.map((s) => [s.id || s._id, s]));
@@ -110,22 +113,18 @@ export function HomePage() {
     }
   }, [isAuthenticated, customerUser]);
 
+  usePullToRefresh(loadData);
+
   useEffect(() => {
     loadData();
     const socket = getSocketClient();
-
-    const joinFeed = () => {
-      socket.emit('feed:join');
-    };
-    if (socket.connected) {
-      joinFeed();
-    }
+    const releaseFeed = retainFeedRoom();
 
     const matchStreamId = (s: LiveStreamData, targetId?: string) =>
       Boolean(targetId && (s.id === targetId || s._id === targetId));
 
-    const handleStreamStarted = (started: LiveStreamData) => {
-      const targetId = started?.id || started?._id;
+    const handleStreamStarted = (started: LiveStreamData & { streamId?: string }) => {
+      const targetId = started?.id || started?._id || started?.streamId;
       if (!targetId) {
         void loadData();
         return;
@@ -134,7 +133,7 @@ export function HomePage() {
         const exists = prev.some((s) => matchStreamId(s, targetId));
         if (!exists) {
           void loadData();
-          return prev;
+          return started.broadcastPublished === false ? prev : [{ ...started, id: targetId }, ...prev];
         }
         return prev.map((s) =>
           matchStreamId(s, targetId)
@@ -142,45 +141,85 @@ export function HomePage() {
             : s
         );
       });
-    };
-
-    const handleStreamUpdated = (updated: LiveStreamData) => {
-      const targetId = updated?.id || updated?._id;
-      if (!targetId) return;
-      setStreams((prev) =>
-        prev.map((s) =>
-          matchStreamId(s, targetId)
-            ? { ...s, ...updated, score: updated.score ?? s.score }
-            : s
+      setFollowedMatches((prev) =>
+        prev.map((m) =>
+          matchStreamId(m, targetId)
+            ? { ...m, ...started, score: started.score ?? m.score }
+            : m
         )
       );
     };
 
-    const handleStreamEnded = (ended: LiveStreamData) => {
-      const targetId = ended?.id || ended?._id;
+    const handleStreamUpdated = (updated: LiveStreamData & { streamId?: string }) => {
+      const targetId = updated?.id || updated?._id || updated?.streamId;
       if (!targetId) return;
-      setStreams((prev) =>
-        prev.map((s) =>
-          matchStreamId(s, targetId)
-            ? { ...s, ...ended, status: 'ENDED', score: ended.score ?? s.score }
-            : s
-        )
-      );
+      const patch = (s: LiveStreamData) =>
+        matchStreamId(s, targetId) ? { ...s, ...updated, score: updated.score ?? s.score } : s;
+      setStreams((prev) => prev.map(patch));
+      setFollowedMatches((prev) => prev.map(patch));
+    };
+
+    const handleStreamEnded = (ended: LiveStreamData & { streamId?: string }) => {
+      const targetId = ended?.id || ended?._id || ended?.streamId;
+      if (!targetId) return;
+      const patchEnded = (s: LiveStreamData): LiveStreamData =>
+        matchStreamId(s, targetId)
+          ? {
+              ...s,
+              ...ended,
+              status: 'ENDED',
+              broadcastPublished: false,
+              broadcastPhase: 'BROADCAST_ENDED',
+              score:
+                ended.score ??
+                (s.score && s.score.matchStatus === 'Live'
+                  ? { ...s.score, matchStatus: 'Completed' }
+                  : s.score),
+            }
+          : s;
+      setStreams((prev) => prev.map(patchEnded));
+      setFollowedMatches((prev) => prev.map(patchEnded));
+    };
+
+    const handleStreamDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
+      const targetId = deleted?.id || deleted?._id || deleted?.streamId;
+      if (!targetId) return;
+      setStreams((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+      setFollowedMatches((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+      setReplays((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
     };
 
     const updateScore = (payload: { streamId: string; score: any }) => {
       if (!payload?.streamId || !payload?.score) return;
-      setStreams((prev) =>
-        prev.map((s) =>
-          matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s
-        )
-      );
+      const patchScore = (s: LiveStreamData) =>
+        matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s;
+      setStreams((prev) => prev.map(patchScore));
+      setFollowedMatches((prev) => prev.map(patchScore));
     };
 
-    socket.on('connect', joinFeed);
+    let hasConnectedOnce = socket.connected;
+    const handleConnect = () => {
+      if (hasConnectedOnce) {
+        void loadData();
+      }
+      hasConnectedOnce = true;
+    };
+
+    const handleVisibility = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        Date.now() - lastSyncAtRef.current > 2000
+      ) {
+        void loadData();
+      }
+    };
+
+    socket.on('connect', handleConnect);
     socket.on('live:started', handleStreamStarted);
     socket.on('live:updated', handleStreamUpdated);
     socket.on('live:ended', handleStreamEnded);
+    socket.on('live:deleted', handleStreamDeleted);
     socket.on('score:updated', updateScore);
     socket.on('score:event:created', updateScore);
     socket.on('kabaddi:state', updateScore);
@@ -188,13 +227,17 @@ export function HomePage() {
     socket.on('score:reset', updateScore);
     socket.on('match:result:declared', updateScore);
     socket.on('match:result:updated', updateScore);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
 
     return () => {
-      socket.emit('feed:leave');
-      socket.off('connect', joinFeed);
+      releaseFeed();
+      socket.off('connect', handleConnect);
       socket.off('live:started', handleStreamStarted);
       socket.off('live:updated', handleStreamUpdated);
       socket.off('live:ended', handleStreamEnded);
+      socket.off('live:deleted', handleStreamDeleted);
       socket.off('score:updated', updateScore);
       socket.off('score:event:created', updateScore);
       socket.off('kabaddi:state', updateScore);
@@ -202,6 +245,9 @@ export function HomePage() {
       socket.off('score:reset', updateScore);
       socket.off('match:result:declared', updateScore);
       socket.off('match:result:updated', updateScore);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
     };
   }, [loadData]);
 
@@ -238,9 +284,12 @@ export function HomePage() {
     })
     .slice(0, 4);
 
-  const streamScoreMap = new Map(streams.map((s) => [s.id || s._id, s.score]));
+  const streamByIdMap = new Map(streams.map((s) => [s.id || s._id, s]));
   const visibleFollowedTicker = followedMatches
-    .map((m) => ({ ...m, score: streamScoreMap.get(m.id || m._id) || m.score }))
+    .map((m) => {
+      const latest = streamByIdMap.get(m.id || m._id);
+      return latest ? { ...m, ...latest, score: latest.score || m.score } : m;
+    })
     .filter(filterItem)
     .slice(0, 8);
 

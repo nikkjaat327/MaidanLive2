@@ -11,6 +11,7 @@ import {
   normalizeEventAnimationsConfig,
   resolveEventStyleOption,
 } from '../../utils/eventAnimations.ts';
+import { shouldShowFloatingEventOverlay } from '../../utils/overlayConfig.ts';
 import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
 
 interface BroadcastEventAnimationLayerProps {
@@ -20,6 +21,7 @@ interface BroadcastEventAnimationLayerProps {
   variant?: 'canvas' | 'responsive';
   isPortrait?: boolean;
   zIndex?: number;
+  forceFloating?: boolean;
   /** Admin-only stage guide marker when calibrating position (never shown to viewers) */
   stagePositionGuide?: {
     eventKey: BroadcastEventKey;
@@ -42,7 +44,7 @@ const SPARK_VECTORS: readonly { x: string; y: string; delay: string; size: numbe
   { x: '-248px', y: '-18px', delay: '45ms', size: 7 },
 ];
 
-const EMBER_OFFSETS: readonly { left: string; dx: string; delay: string; size: number }[] = [
+export const EMBER_OFFSETS: readonly { left: string; dx: string; delay: string; size: number }[] = [
   { left: '12%', dx: '-18px', delay: '80ms', size: 5 },
   { left: '24%', dx: '14px', delay: '220ms', size: 4 },
   { left: '38%', dx: '-10px', delay: '140ms', size: 6 },
@@ -52,7 +54,7 @@ const EMBER_OFFSETS: readonly { left: string; dx: string; delay: string; size: n
   { left: '90%', dx: '-12px', delay: '110ms', size: 4 },
 ];
 
-function hexToRgba(hex: string, alpha: number): string {
+export function hexToRgba(hex: string, alpha: number): string {
   const clean = (hex || '#0f172a').replace('#', '').trim();
   const full =
     clean.length === 3
@@ -69,7 +71,7 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`;
 }
 
-function getEntryTransitionCss(transition: EventEntryTransition): string {
+export function getEntryTransitionCss(transition: EventEntryTransition): string {
   switch (transition) {
     case 'ribbon_wipe':
       return 'mlEventRibbonSweep 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards';
@@ -95,7 +97,7 @@ function getEntryTransitionCss(transition: EventEntryTransition): string {
   }
 }
 
-function getExitTransitionCss(transition: EventExitTransition): string {
+export function getExitTransitionCss(transition: EventExitTransition): string {
   switch (transition) {
     case 'fade_out':
       return 'mlGfxFadeOut 400ms ease-in forwards';
@@ -121,7 +123,7 @@ function getExitTransitionCss(transition: EventExitTransition): string {
   }
 }
 
-function getIdleAnimationCss(idle: EventIdleAnimation): string {
+export function getIdleAnimationCss(idle: EventIdleAnimation): string {
   switch (idle) {
     case 'badge_float':
       return 'mlEventBadgeFloat 2.1s ease-in-out infinite';
@@ -141,7 +143,7 @@ function getIdleAnimationCss(idle: EventIdleAnimation): string {
   }
 }
 
-function renderPatternBackdrop(
+export function renderPatternBackdrop(
   pattern: EventPatternStyle,
   primaryHex: string,
   accentHex: string
@@ -272,16 +274,16 @@ function renderPatternBackdrop(
   }
 }
 
-function EventSportEmblemSvg({
+export function EventSportEmblemSvg({
   eventKey,
   accentHex,
   primaryHex,
-  sizePx,
+  sizePx = 46,
 }: {
   eventKey: BroadcastEventKey;
   accentHex: string;
   primaryHex: string;
-  sizePx: number;
+  sizePx?: number;
 }) {
   const iconStyle = {
     width: sizePx,
@@ -484,6 +486,7 @@ export function BroadcastEventAnimationLayer({
   variant = 'canvas',
   isPortrait = false,
   zIndex = 42,
+  forceFloating = false,
   stagePositionGuide = null,
 }: BroadcastEventAnimationLayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -513,7 +516,9 @@ export function BroadcastEventAnimationLayer({
     return Math.max(0.32, Math.min(1.05, containerWidth / 1280));
   }, [variant, isPortrait, containerWidth]);
 
-  if (!activeItem && !stagePositionGuide?.active) {
+  const floatingEnabled = forceFloating || shouldShowFloatingEventOverlay(overlayConfig);
+
+  if ((!activeItem || !floatingEnabled) && !stagePositionGuide?.active) {
     return (
       <div
         ref={containerRef}
@@ -612,7 +617,7 @@ export function BroadcastEventAnimationLayer({
         </div>
       )}
 
-      {activeItem && payload && eventKey && rule && meta && styleOpt && (
+      {floatingEnabled && activeItem && payload && eventKey && rule && meta && styleOpt && (
         <div
           key={activeItem.instanceKey}
           style={{

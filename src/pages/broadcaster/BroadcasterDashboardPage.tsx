@@ -21,6 +21,7 @@ import type {
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 
 function MatchRowCard({ item }: { item: BroadcasterDashboardMatchItem }) {
   const obsConnected = item.obsConnectionStatus === 'CONNECTED';
@@ -131,6 +132,12 @@ export function BroadcasterDashboardPage() {
   useEffect(() => {
     loadDashboard(false);
   }, [loadDashboard]);
+
+  const refreshBroadcasterDashboard = useCallback(async () => {
+    await loadDashboard(true);
+  }, [loadDashboard]);
+
+  usePullToRefresh(refreshBroadcasterDashboard);
 
   const liveMatches = (data?.matches || []).filter((m) => m.status === 'LIVE');
   const upcomingMatches = (data?.matches || []).filter((m) => m.status === 'UPCOMING');

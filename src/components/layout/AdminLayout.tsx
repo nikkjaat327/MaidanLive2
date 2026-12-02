@@ -45,6 +45,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useAdminTheme } from '../../context/AdminThemeContext.tsx';
+import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx';
 import { ROLE_LABELS } from '../../constants/roles.ts';
 import { HeaderYouTubePreviewControl } from '../streaming/HeaderYouTubePreviewControl.tsx';
 import { AdminCommandPalette } from '../admin/AdminCommandPalette.tsx';
@@ -58,7 +59,8 @@ import { EnvBrandLogoImg } from '../obs/ObsBrandMark.tsx';
 const ADMIN_SIDEBAR_STORAGE_KEY = 'maidanlive_admin_sidebar_collapsed';
 
 const MemoAdminOutlet = memo(function MemoAdminOutlet() {
-  return <Outlet />;
+  const routeRefreshKey = usePullToRefreshRouteKey();
+  return <Outlet key={routeRefreshKey} />;
 });
 
 interface AdminNavChild {

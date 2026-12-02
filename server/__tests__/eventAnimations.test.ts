@@ -10,7 +10,13 @@ import {
   normalizeEventAnimationsConfig,
   resolveEventStyleOption,
 } from '../../src/utils/eventAnimations.ts';
-import { normalizeOverlayConfig } from '../../src/utils/overlayConfig.ts';
+import {
+  applyOverlayQueryParams,
+  DEFAULT_OVERLAY_CONFIG,
+  normalizeOverlayConfig,
+  shouldShowFloatingEventOverlay,
+  shouldShowScoreboardTakeover,
+} from '../../src/utils/overlayConfig.ts';
 
 test('Every required sport event has 10 distinct broadcast animation presets', () => {
   assert.equal(BROADCAST_EVENT_KEYS.length, 11);
@@ -148,3 +154,30 @@ test('normalizeOverlayConfig retains and merges granular eventAnimations safely'
   assert.equal(cfg.eventAnimations.GOAL.containerWidthPx, 780);
   assert.equal(cfg.eventAnimations.SUPER_RAID.enabled, true);
 });
+
+test('normalizeOverlayConfig and display-mode helpers support scoreboard_takeover, floating_overlay, and both', () => {
+  const defaultCfg = normalizeOverlayConfig({});
+  assert.equal(defaultCfg.eventAnimationDisplayMode, 'scoreboard_takeover');
+  assert.equal(shouldShowScoreboardTakeover(defaultCfg), true);
+  assert.equal(shouldShowFloatingEventOverlay(defaultCfg), false);
+
+  const floatingCfg = normalizeOverlayConfig({ eventAnimationDisplayMode: 'floating_overlay' });
+  assert.equal(floatingCfg.eventAnimationDisplayMode, 'floating_overlay');
+  assert.equal(shouldShowScoreboardTakeover(floatingCfg), false);
+  assert.equal(shouldShowFloatingEventOverlay(floatingCfg), true);
+
+  const bothCfg = normalizeOverlayConfig({ eventAnimationDisplayMode: 'both' });
+  assert.equal(bothCfg.eventAnimationDisplayMode, 'both');
+  assert.equal(shouldShowScoreboardTakeover(bothCfg), true);
+  assert.equal(shouldShowFloatingEventOverlay(bothCfg), true);
+
+  const invalidCfg = normalizeOverlayConfig({ eventAnimationDisplayMode: 'unknown_mode' as any });
+  assert.equal(invalidCfg.eventAnimationDisplayMode, 'scoreboard_takeover');
+
+  const queryParsed = applyOverlayQueryParams(
+    DEFAULT_OVERLAY_CONFIG,
+    '?eventAnimationDisplayMode=floating_overlay'
+  );
+  assert.equal(queryParsed.eventAnimationDisplayMode, 'floating_overlay');
+});
+

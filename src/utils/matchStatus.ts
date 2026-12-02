@@ -110,6 +110,9 @@ export function resolveMatchStatus(
   if (score?.resultStatus && score.resultStatus !== 'NOT_DECLARED') {
     return 'COMPLETED';
   }
+  if (stream?.status === 'ENDED') {
+    return 'COMPLETED';
+  }
   if (rawStatus.includes('INNINGS BREAK') || rawStatus === 'INNINGS_BREAK') {
     return 'INNINGS BREAK';
   }
@@ -140,7 +143,6 @@ export function resolveMatchStatus(
     return 'LIVE';
   }
 
-  if (stream?.status === 'ENDED') return 'COMPLETED';
   if (stream?.status === 'UPCOMING') return 'UPCOMING';
   if (stream?.status === 'LIVE') return 'LIVE';
   return 'UPCOMING';

@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell, Calendar, Heart, MapPin, Radio, Trophy, UserCheck, Users, X } from 'lucide-react';
 import { LiveStreamData, PlayerData, TeamData, TournamentData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
@@ -21,15 +23,17 @@ export function FollowingPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const lastSyncAtRef = useRef<number>(0);
 
-  const loadFeed = useCallback(async () => {
+  const loadFeed = useCallback(async (quiet = false) => {
     if (!customerUser) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const res = await engagementService.getFollowingFeed();
+      lastSyncAtRef.current = Date.now();
       setTeams(res.teams || []);
       setPlayers(res.players || []);
       setTournaments(res.tournaments || []);
@@ -43,9 +47,140 @@ export function FollowingPage() {
     }
   }, [customerUser]);
 
+  usePullToRefresh(() => loadFeed(true));
+
   useEffect(() => {
-    loadFeed();
+    void loadFeed(false);
   }, [loadFeed]);
+
+  useEffect(() => {
+    if (!customerUser) return;
+    const socket = getSocketClient();
+    const releaseFeed = retainFeedRoom();
+
+    const matchStreamId = (s: LiveStreamData, targetId?: string) =>
+      Boolean(targetId && (s.id === targetId || s._id === targetId));
+
+    const handleEnded = (ended: LiveStreamData & { streamId?: string }) => {
+      const targetId = ended?.id || ended?._id || ended?.streamId;
+      if (!targetId) return;
+      let capturedItem: LiveStreamData | null = null;
+      setLiveMatches((prev) => {
+        const hit = prev.find((s) => matchStreamId(s, targetId));
+        if (hit) capturedItem = hit;
+        return prev.filter((s) => !matchStreamId(s, targetId));
+      });
+      setUpcomingMatches((prev) => {
+        const hit = prev.find((s) => matchStreamId(s, targetId));
+        if (hit && !capturedItem) capturedItem = hit;
+        return prev.filter((s) => !matchStreamId(s, targetId));
+      });
+      setRecentResults((prev) => {
+        const already = prev.some((s) => matchStreamId(s, targetId));
+        const applyPatch = (base: LiveStreamData): LiveStreamData => ({
+          ...base,
+          ...ended,
+          status: 'ENDED',
+          broadcastPublished: false,
+          broadcastPhase: 'BROADCAST_ENDED',
+          score:
+            ended.score ??
+            (base.score && base.score.matchStatus === 'Live'
+              ? { ...base.score, matchStatus: 'Completed' }
+              : base.score),
+        });
+        if (already) {
+          return prev.map((s) => (matchStreamId(s, targetId) ? applyPatch(s) : s));
+        }
+        if (capturedItem) {
+          return [applyPatch(capturedItem), ...prev];
+        }
+        return prev;
+      });
+    };
+
+    const handleUpdated = (updated: LiveStreamData & { streamId?: string }) => {
+      const targetId = updated?.id || updated?._id || updated?.streamId;
+      if (!targetId) return;
+      const patch = (s: LiveStreamData) =>
+        matchStreamId(s, targetId) ? { ...s, ...updated, score: updated.score ?? s.score } : s;
+      setLiveMatches((prev) => prev.map(patch));
+      setUpcomingMatches((prev) => prev.map(patch));
+      setRecentResults((prev) => prev.map(patch));
+    };
+
+    const handleStarted = (started: LiveStreamData & { streamId?: string }) => {
+      const targetId = started?.id || started?._id || started?.streamId;
+      if (!targetId) {
+        void loadFeed(true);
+        return;
+      }
+      setUpcomingMatches((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+      void loadFeed(true);
+    };
+
+    const handleDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
+      const targetId = deleted?.id || deleted?._id || deleted?.streamId;
+      if (!targetId) return;
+      setLiveMatches((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+      setUpcomingMatches((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+      setRecentResults((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+    };
+
+    const updateScore = (payload: { streamId?: string; score?: any }) => {
+      if (!payload?.streamId || !payload?.score) return;
+      const patch = (s: LiveStreamData) =>
+        matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s;
+      setLiveMatches((prev) => prev.map(patch));
+      setUpcomingMatches((prev) => prev.map(patch));
+      setRecentResults((prev) => prev.map(patch));
+    };
+
+    let hasConnectedOnce = socket.connected;
+    const handleConnect = () => {
+      if (hasConnectedOnce) {
+        void loadFeed(true);
+      }
+      hasConnectedOnce = true;
+    };
+
+    const handleVisibility = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        Date.now() - lastSyncAtRef.current > 2500
+      ) {
+        void loadFeed(true);
+      }
+    };
+
+    socket.on('connect', handleConnect);
+    socket.on('live:started', handleStarted);
+    socket.on('live:updated', handleUpdated);
+    socket.on('live:ended', handleEnded);
+    socket.on('live:deleted', handleDeleted);
+    socket.on('score:updated', updateScore);
+    socket.on('match:result:declared', updateScore);
+    socket.on('match:result:updated', updateScore);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      releaseFeed();
+      socket.off('connect', handleConnect);
+      socket.off('live:started', handleStarted);
+      socket.off('live:updated', handleUpdated);
+      socket.off('live:ended', handleEnded);
+      socket.off('live:deleted', handleDeleted);
+      socket.off('score:updated', updateScore);
+      socket.off('match:result:declared', updateScore);
+      socket.off('match:result:updated', updateScore);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
+  }, [customerUser, loadFeed]);
 
   async function handleUnfollowTeam(teamId: string) {
     if (!customerUser) return;

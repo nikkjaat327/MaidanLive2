@@ -6834,6 +6834,8 @@ export async function switchMatchBroadcastInObs(
   let matchDetailsUpdated = false;
   let scoreUpdated = false;
   let overlayUpdated = false;
+  let becameLive = false;
+  let becameEnded = false;
 
   // Apply any inline match/broadcast/scoreboard detail edits alongside the OBS switch
   if (options.matchDetails && typeof options.matchDetails === 'object') {
@@ -6863,12 +6865,26 @@ export async function switchMatchBroadcastInObs(
       matchDetailsUpdated = true;
     }
     if (d.status && ['UPCOMING', 'LIVE', 'ENDED'].includes(d.status)) {
+      const prevStatus = stream.status;
       stream.status = d.status;
-      if (d.status === 'LIVE' && !stream.startedAt) {
-        stream.startedAt = new Date();
+      if (d.status === 'LIVE') {
+        if (!stream.startedAt) stream.startedAt = new Date();
+        if (prevStatus !== 'LIVE') {
+          stream.broadcastPublished = true;
+          stream.wasPublished = true;
+          stream.broadcastPhase = 'BROADCAST_ACTIVE';
+          if (!stream.activatedAt) stream.activatedAt = new Date();
+          becameLive = true;
+        }
       }
-      if (d.status === 'ENDED' && !stream.endedAt) {
-        stream.endedAt = new Date();
+      if (d.status === 'ENDED') {
+        if (!stream.endedAt) stream.endedAt = new Date();
+        stream.endedBy = actor._id as mongoose.Types.ObjectId;
+        if (prevStatus !== 'ENDED') {
+          stream.broadcastPublished = false;
+          stream.broadcastPhase = 'BROADCAST_ENDED';
+          becameEnded = true;
+        }
       }
       matchDetailsUpdated = true;
     }
@@ -6959,6 +6975,17 @@ export async function switchMatchBroadcastInObs(
         liveScore.sportType = nextSport;
         dirtyScore = true;
       }
+      if (becameEnded && liveScore.matchStatus !== 'Completed') {
+        liveScore.matchStatus = 'Completed';
+        liveScore.lastUpdatedAt = new Date();
+        liveScore.lastUpdatedBy = actor._id as mongoose.Types.ObjectId;
+        dirtyScore = true;
+      } else if (becameLive && liveScore.matchStatus !== 'Live') {
+        liveScore.matchStatus = 'Live';
+        liveScore.lastUpdatedAt = new Date();
+        liveScore.lastUpdatedBy = actor._id as mongoose.Types.ObjectId;
+        dirtyScore = true;
+      }
       if (dirtyScore) {
         await liveScore.save();
         scoreUpdated = true;
@@ -6971,11 +6998,21 @@ export async function switchMatchBroadcastInObs(
         ? liveScore.toObject()
         : liveScore
       : undefined;
-    emitStreamEvent(targetMatchId, 'live:updated', {
+    const streamPayload = {
       ...updatedObj,
       id: String(stream._id),
+      streamId: String(stream._id),
       ...(liveScoreObj ? { score: liveScoreObj } : {}),
-    });
+    };
+    if (becameEnded) {
+      emitStreamEvent(targetMatchId, 'live:ended', streamPayload);
+      clearLiveGraphics(targetMatchId, actor).catch(() => {});
+      handleMatchSessionEndedForSchedules(targetMatchId).catch(() => {});
+    } else if (becameLive) {
+      emitStreamEvent(targetMatchId, 'live:started', streamPayload);
+    } else {
+      emitStreamEvent(targetMatchId, 'live:updated', streamPayload);
+    }
     if (overlayUpdated) {
       const normalized = normalizeOverlayConfig((stream as any).overlayConfig);
       emitStreamEvent(targetMatchId, 'overlay:config_updated', {

@@ -2929,11 +2929,15 @@ router.post(
       score.lastUpdatedAt = new Date();
       await score.save();
 
+      let becameEnded = false;
       if (score.sportType === 'Volleyball' && stream.status !== 'ENDED') {
         stream.status = 'ENDED';
+        stream.broadcastPublished = false;
+        stream.broadcastPhase = 'BROADCAST_ENDED';
         stream.endedAt = new Date();
         stream.endedBy = req.user!._id as mongoose.Types.ObjectId;
         await stream.save();
+        becameEnded = true;
       }
 
       if (mvpPlayerId) {
@@ -3032,6 +3036,17 @@ router.post(
         payload
       );
       emitStreamEvent(id, 'match:timeline:updated', { streamId: id, historyItem: populatedHistory });
+      if (becameEnded) {
+        const streamObj = stream.toObject ? stream.toObject() : (stream as any);
+        emitStreamEvent(id, 'live:ended', {
+          ...streamObj,
+          id,
+          status: 'ENDED',
+          broadcastPublished: false,
+          broadcastPhase: 'BROADCAST_ENDED',
+          score: payload.score,
+        });
+      }
       if (stream.tournamentId) {
         emitTournamentEvent(stream.tournamentId.toString(), 'tournament:points_updated', {
           tournamentId: stream.tournamentId.toString(),

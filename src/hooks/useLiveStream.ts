@@ -69,19 +69,43 @@ export function useLiveStream(
     if (!streamId) return;
     const socket = getSocketClient();
 
-    const handleUpdated = (updated: LiveStreamData) => {
-      if (updated.id === streamId || updated._id === streamId) {
+    const handleUpdated = (updated: LiveStreamData & { streamId?: string }) => {
+      const targetId = updated?.id || updated?._id || updated?.streamId;
+      if (targetId === streamId) {
         setStream((prev) =>
           prev ? { ...prev, ...updated, score: updated.score ?? prev.score } : updated
         );
       }
     };
 
-    const handleEnded = (ended: LiveStreamData) => {
-      if (ended.id === streamId || ended._id === streamId) {
+    const handleEnded = (ended: LiveStreamData & { streamId?: string }) => {
+      const targetId = ended?.id || ended?._id || ended?.streamId;
+      if (targetId === streamId) {
         setStream((prev) =>
-          prev ? { ...prev, ...ended, status: 'ENDED', score: ended.score ?? prev.score } : ended
+          prev
+            ? {
+                ...prev,
+                ...ended,
+                status: 'ENDED',
+                broadcastPublished: false,
+                broadcastPhase: 'BROADCAST_ENDED',
+                score:
+                  ended.score ??
+                  (prev.score && prev.score.matchStatus === 'Live'
+                    ? { ...prev.score, matchStatus: 'Completed' }
+                    : prev.score),
+              }
+            : ended
         );
+      }
+    };
+
+    const handleDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
+      const targetId = deleted?.id || deleted?._id || deleted?.streamId;
+      if (targetId === streamId) {
+        setStream(null);
+        setErrorStatus(404);
+        setError('This match stream was removed.');
       }
     };
 
@@ -170,7 +194,7 @@ export function useLiveStream(
     };
 
     const handleVisibility = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && !socket.connected) {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         void fetchStreamRef.current();
       }
     };
@@ -178,6 +202,7 @@ export function useLiveStream(
     socket.on('live:updated', handleUpdated);
     socket.on('live:started', handleUpdated);
     socket.on('live:ended', handleEnded);
+    socket.on('live:deleted', handleDeleted);
     socket.on('overlay:config_updated', handleOverlayConfigUpdated);
     socket.on('streaming_provider_changed', handleProviderChanged);
     socket.on('mediamtx:status_changed', handleHealthUpdated);
@@ -193,6 +218,7 @@ export function useLiveStream(
       socket.off('live:updated', handleUpdated);
       socket.off('live:started', handleUpdated);
       socket.off('live:ended', handleEnded);
+      socket.off('live:deleted', handleDeleted);
       socket.off('overlay:config_updated', handleOverlayConfigUpdated);
       socket.off('streaming_provider_changed', handleProviderChanged);
       socket.off('mediamtx:status_changed', handleHealthUpdated);

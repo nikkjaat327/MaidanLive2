@@ -19,6 +19,8 @@ import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
+import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 
 type SearchTab = 'all' | 'matches' | 'tournaments' | 'teams' | 'players' | 'venues' | 'organizers';
 
@@ -117,6 +119,98 @@ export function SearchPage() {
     runSearch(trimmed, activeTab, controller.signal);
     return () => controller.abort();
   }, [debouncedInput, activeTab, runSearch, setSearchParams]);
+
+  const refreshSearch = useCallback(async () => {
+    if (!activeQuery.trim()) return;
+    await runSearch(activeQuery, activeTab);
+  }, [activeQuery, activeTab, runSearch]);
+
+  usePullToRefresh(refreshSearch);
+
+  useEffect(() => {
+    const releaseFeed = retainFeedRoom();
+    const socket = getSocketClient();
+
+    const handleStreamUpdated = (payload: any) => {
+      const updated = payload?.stream || payload;
+      const targetId = updated?.id || payload?.streamId;
+      if (!targetId) return;
+      setResults((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          matches: prev.matches.map((m) =>
+            m.id === targetId
+              ? { ...m, ...(typeof updated === 'object' ? updated : {}), id: targetId }
+              : m
+          ),
+        };
+      });
+    };
+
+    const handleStreamEnded = (payload: any) => {
+      const targetId = payload?.streamId || payload?.stream?.id || payload?.id;
+      if (!targetId) return;
+      setResults((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          matches: prev.matches.map((m) =>
+            m.id === targetId
+              ? {
+                  ...m,
+                  ...(payload?.stream && typeof payload.stream === 'object' ? payload.stream : {}),
+                  id: targetId,
+                  status: 'ENDED',
+                  broadcastPublished: false,
+                  broadcastPhase: 'BROADCAST_ENDED',
+                  score: payload?.score
+                    ? { ...m.score, ...payload.score, matchStatus: 'Completed' }
+                    : m.score
+                      ? { ...m.score, matchStatus: 'Completed' }
+                      : m.score,
+                }
+              : m
+          ),
+        };
+      });
+    };
+
+    const handleStreamDeleted = (payload: { streamId?: string; id?: string }) => {
+      const targetId = payload?.streamId || payload?.id;
+      if (!targetId) return;
+      setResults((prev) =>
+        prev ? { ...prev, matches: prev.matches.filter((m) => m.id !== targetId) } : prev
+      );
+    };
+
+    const handleScoreUpdated = (payload: { streamId?: string; score?: any }) => {
+      if (!payload?.streamId || !payload.score) return;
+      setResults((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          matches: prev.matches.map((m) =>
+            m.id === payload.streamId ? { ...m, score: payload.score } : m
+          ),
+        };
+      });
+    };
+
+    socket.on('live:updated', handleStreamUpdated);
+    socket.on('live:started', handleStreamUpdated);
+    socket.on('live:ended', handleStreamEnded);
+    socket.on('live:deleted', handleStreamDeleted);
+    socket.on('score:updated', handleScoreUpdated);
+    return () => {
+      socket.off('live:updated', handleStreamUpdated);
+      socket.off('live:started', handleStreamUpdated);
+      socket.off('live:ended', handleStreamEnded);
+      socket.off('live:deleted', handleStreamDeleted);
+      socket.off('score:updated', handleScoreUpdated);
+      releaseFeed();
+    };
+  }, []);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

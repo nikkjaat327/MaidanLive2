@@ -876,6 +876,7 @@ export const GraphicsCanvas: React.FC<GraphicsCanvasProps> = ({
         >
           <div
             ref={stageRef}
+            data-no-pull-refresh="true"
             onMouseDown={startMarqueeSelection}
             className={`relative overflow-hidden ${
               previewBg === 'checkerboard' ? 'obs-checkerboard' : 'bg-slate-950'

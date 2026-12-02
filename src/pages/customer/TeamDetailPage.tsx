@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, BadgeCheck, BellPlus, Calendar, Check, Trophy, Users } from 'lucide-react';
 import { FixtureData, LiveStreamData, PlayerData, TeamData } from '../../types/index.ts';
@@ -6,6 +6,8 @@ import { entityService } from '../../services/entities/entityService.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
@@ -30,12 +32,12 @@ export function TeamDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!id) return;
-    setLoading(true);
-    entityService
-      .getTeamProfile(id)
-      .then((res) => {
+  const loadTeamProfile = useCallback(
+    async (quiet = false) => {
+      if (!id) return;
+      if (!quiet) setLoading(true);
+      try {
+        const res = await entityService.getTeamProfile(id);
         setTeam(res.team);
         setPlayers(res.players || []);
         setStreams(res.streams || []);
@@ -49,10 +51,98 @@ export function TeamDetailPage() {
             logoUrl: res.team.logoUrl,
           });
         }
-      })
-      .catch((err) => setError(extractApiError(err, 'Unable to load team profile.')))
-      .finally(() => setLoading(false));
-  }, [id]);
+      } catch (err) {
+        setError(extractApiError(err, 'Unable to load team profile.'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [id]
+  );
+
+  usePullToRefresh(() => loadTeamProfile(true));
+
+  useEffect(() => {
+    void loadTeamProfile(false);
+  }, [loadTeamProfile]);
+
+  useEffect(() => {
+    if (!id) return;
+    const socket = getSocketClient();
+    const releaseFeed = retainFeedRoom();
+
+    const matchStreamId = (s: LiveStreamData, targetId?: string) =>
+      Boolean(targetId && (s.id === targetId || s._id === targetId));
+
+    const handleUpdated = (updated: LiveStreamData & { streamId?: string }) => {
+      const targetId = updated?.id || updated?._id || updated?.streamId;
+      if (!targetId) return;
+      setStreams((prev) =>
+        prev.map((s) =>
+          matchStreamId(s, targetId) ? { ...s, ...updated, score: updated.score ?? s.score } : s
+        )
+      );
+    };
+
+    const handleEnded = (ended: LiveStreamData & { streamId?: string }) => {
+      const targetId = ended?.id || ended?._id || ended?.streamId;
+      if (!targetId) return;
+      setStreams((prev) =>
+        prev.map((s) =>
+          matchStreamId(s, targetId)
+            ? {
+                ...s,
+                ...ended,
+                status: 'ENDED',
+                broadcastPublished: false,
+                broadcastPhase: 'BROADCAST_ENDED',
+                score:
+                  ended.score ??
+                  (s.score && s.score.matchStatus === 'Live'
+                    ? { ...s.score, matchStatus: 'Completed' }
+                    : s.score),
+              }
+            : s
+        )
+      );
+    };
+
+    const handleDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
+      const targetId = deleted?.id || deleted?._id || deleted?.streamId;
+      if (!targetId) return;
+      setStreams((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+    };
+
+    const handleScoreUpdated = (payload: { streamId?: string; score?: any }) => {
+      if (!payload?.streamId || !payload?.score) return;
+      setStreams((prev) =>
+        prev.map((s) => (matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s))
+      );
+    };
+
+    let hasConnectedOnce = socket.connected;
+    const handleConnect = () => {
+      if (hasConnectedOnce) void loadTeamProfile(true);
+      hasConnectedOnce = true;
+    };
+
+    socket.on('connect', handleConnect);
+    socket.on('live:started', handleUpdated);
+    socket.on('live:updated', handleUpdated);
+    socket.on('live:ended', handleEnded);
+    socket.on('live:deleted', handleDeleted);
+    socket.on('score:updated', handleScoreUpdated);
+
+    return () => {
+      releaseFeed();
+      socket.off('connect', handleConnect);
+      socket.off('live:started', handleUpdated);
+      socket.off('live:updated', handleUpdated);
+      socket.off('live:ended', handleEnded);
+      socket.off('live:deleted', handleDeleted);
+      socket.off('score:updated', handleScoreUpdated);
+    };
+  }, [id, loadTeamProfile]);
 
   async function handleToggleFollow() {
     if (!team) return;

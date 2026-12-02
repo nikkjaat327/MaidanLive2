@@ -211,6 +211,7 @@ export function FloatingScoreboardLogoPreview() {
   return (
     <aside
       ref={panelRef}
+      data-no-pull-refresh="true"
       data-floating-overlay-preview="true"
       aria-label="Live Scoreboard and Brand Logo Floating Preview"
       style={{ transform: `translate3d(${pos.x}px, ${pos.y}px, 0)` }}

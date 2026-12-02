@@ -138,6 +138,7 @@ import { ConfirmDialog } from '../../components/common/ConfirmDialog.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { RealtimeDiagnosticsDrawer } from '../../components/admin/RealtimeDiagnosticsDrawer.tsx';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 
 const LazyGraphicsStudioEditor = React.lazy(
   () => import('../../components/obsGraphics/GraphicsStudioEditor.tsx')
@@ -281,6 +282,12 @@ export function AdminObsBroadcastStudioPage() {
   } = useObsStudio(matchId);
   const resolvedStudioMatchIdRef = useRef<string | undefined>(undefined);
   resolvedStudioMatchIdRef.current = studio?.match?.id;
+
+  const refreshStudioPage = useCallback(async () => {
+    await Promise.all([refetch(), refetchLiveMatchScore(), refreshStreams()]);
+  }, [refetch, refetchLiveMatchScore, refreshStreams]);
+
+  usePullToRefresh(refreshStudioPage);
 
   // Busy states
   const [switchingKey, setSwitchingKey] = useState<string | null>(null);

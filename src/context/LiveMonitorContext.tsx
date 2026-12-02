@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { LiveStreamData } from '../types/index.ts';
 import { liveStreamService } from '../services/liveStream/liveStreamService.ts';
 import { useAuth } from '../hooks/useAuth.ts';
-import { getSocketClient } from '../services/socket/socketClient.ts';
+import { getSocketClient, retainFeedRoom } from '../services/socket/socketClient.ts';
 import {
   getStickyMatchId,
   resolveStickyOrPreferredMatch,
@@ -114,6 +114,7 @@ export function LiveMonitorProvider({ children }: { children: React.ReactNode })
 
     refreshStreams();
 
+    const releaseFeed = retainFeedRoom();
     const socket = getSocketClient();
     const handleStreamSync = (payload: any) => {
       if (payload && typeof payload === 'object' && (payload.id || payload._id)) {
@@ -123,14 +124,59 @@ export function LiveMonitorProvider({ children }: { children: React.ReactNode })
       }
     };
 
+    const handleStreamEnded = (payload: any) => {
+      const targetId = String(payload?.id || payload?._id || payload?.streamId || '');
+      if (!targetId) {
+        refreshStreams();
+        return;
+      }
+      setStreams((prev) =>
+        upsertStreamSnapshot(prev, {
+          ...payload,
+          id: targetId,
+          status: 'ENDED',
+          broadcastPublished: false,
+          broadcastPhase: 'BROADCAST_ENDED',
+        } as LiveStreamData)
+      );
+    };
+
+    const handleStreamDeleted = (payload: any) => {
+      const targetId = String(payload?.id || payload?._id || payload?.streamId || '');
+      if (!targetId) {
+        refreshStreams();
+        return;
+      }
+      setStreams((prev) => prev.filter((s) => String(s.id || s._id || '') !== targetId));
+    };
+
+    let hasConnected = socket.connected;
+    const handleReconnect = () => {
+      if (hasConnected) {
+        void refreshStreams();
+      }
+      hasConnected = true;
+    };
+
+    socket.on('live:started', handleStreamSync);
+    socket.on('live:updated', handleStreamSync);
+    socket.on('live:ended', handleStreamEnded);
+    socket.on('live:deleted', handleStreamDeleted);
     socket.on('stream:updated', handleStreamSync);
     socket.on('stream:created', handleStreamSync);
     socket.on('streaming_provider_changed', handleStreamSync);
+    socket.on('connect', handleReconnect);
 
     return () => {
+      releaseFeed();
+      socket.off('live:started', handleStreamSync);
+      socket.off('live:updated', handleStreamSync);
+      socket.off('live:ended', handleStreamEnded);
+      socket.off('live:deleted', handleStreamDeleted);
       socket.off('stream:updated', handleStreamSync);
       socket.off('stream:created', handleStreamSync);
       socket.off('streaming_provider_changed', handleStreamSync);
+      socket.off('connect', handleReconnect);
     };
   }, [hasAdminSession, refreshStreams]);
 

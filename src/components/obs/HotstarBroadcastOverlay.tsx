@@ -1,5 +1,6 @@
 import { motion } from 'motion/react';
 import type { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../types/index.ts';
+import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
 import {
   DEFAULT_OBS_BOX,
   clampScoreboardGeometryBox,
@@ -8,6 +9,7 @@ import {
 } from '../../utils/overlayConfig.ts';
 import { resolveObsTheme } from './obsTheme.ts';
 import { ScoreboardStyleRenderer } from './ScoreboardStyleRenderer.tsx';
+import { ScoreboardEventTakeoverOverlay } from './ScoreboardEventTakeoverOverlay.tsx';
 
 interface HotstarBroadcastOverlayProps {
   stream: LiveStreamData;
@@ -16,6 +18,8 @@ interface HotstarBroadcastOverlayProps {
   isPortrait?: boolean;
   serverClockOffsetMs?: number;
   className?: string;
+  activeEventItem?: ActiveBroadcastEventItem | null;
+  isEventExiting?: boolean;
 }
 
 const POSITION_CLASSES: Record<OverlayPosition, string> = {
@@ -34,6 +38,8 @@ export function HotstarBroadcastOverlay({
   isPortrait = false,
   serverClockOffsetMs = 0,
   className = '',
+  activeEventItem = null,
+  isEventExiting = false,
 }: HotstarBroadcastOverlayProps) {
   const isVisible = Boolean(config.visible) && config.mode !== 'hidden';
   const position = config.position || 'bottom-center';
@@ -91,16 +97,26 @@ export function HotstarBroadcastOverlay({
           style={wrapperStyle}
           className={`pointer-events-auto min-w-0 transition-[width,max-width] duration-200 ease-out ${wrapperWidthClass}`}
         >
-          <ScoreboardStyleRenderer
-            stream={stream}
-            score={score}
-            config={config}
-            theme={theme}
-            isPortrait={isPortrait}
-            serverClockOffsetMs={serverClockOffsetMs}
-          />
+          <div className="relative overflow-hidden rounded-xl w-full">
+            <ScoreboardStyleRenderer
+              stream={stream}
+              score={score}
+              config={config}
+              theme={theme}
+              isPortrait={isPortrait}
+              serverClockOffsetMs={serverClockOffsetMs}
+            />
+            <ScoreboardEventTakeoverOverlay
+              activeItem={activeEventItem}
+              isExiting={isEventExiting}
+              overlayConfig={config}
+              compact={config.mode === 'compact' || config.mode === 'score_only'}
+              isPortrait={isPortrait}
+            />
+          </div>
         </motion.div>
       )}
     </div>
   );
 }
+

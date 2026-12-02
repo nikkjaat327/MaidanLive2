@@ -1924,6 +1924,7 @@ router.patch(
       }
 
       let becameLive = false;
+      let becameEnded = false;
       if (req.body.status === 'LIVE' && stream.status === 'UPCOMING') {
         const effectiveProvider = stream.activeStreamingProvider || stream.streamingProvider || 'youtube';
         if (effectiveProvider === 'youtube' && !stream.youtubeVideoId) {
@@ -1940,6 +1941,13 @@ router.patch(
         stream.activatedAt = stream.activatedAt || new Date();
         stream.startedAt = stream.startedAt || new Date();
         becameLive = true;
+      } else if (req.body.status === 'ENDED' && stream.status !== 'ENDED') {
+        stream.status = 'ENDED';
+        stream.broadcastPublished = false;
+        stream.broadcastPhase = 'BROADCAST_ENDED';
+        stream.endedAt = stream.endedAt || new Date();
+        stream.endedBy = req.user!._id as mongoose.Types.ObjectId;
+        becameEnded = true;
       }
 
       if (typeof req.body.scoreboardVisibleByDefault === 'boolean') {
@@ -2054,12 +2062,26 @@ router.patch(
           { liveStreamId: stream._id },
           { matchStatus: 'Live', lastUpdatedAt: new Date() }
         );
+      } else if (becameEnded) {
+        await LiveScore.findOneAndUpdate(
+          { liveStreamId: stream._id },
+          { matchStatus: 'Completed', lastUpdatedAt: new Date(), lastUpdatedBy: req.user!._id }
+        );
       }
 
       const score = await LiveScore.findOne({ liveStreamId: stream._id }).lean();
       const payload = formatPublicStream(stream.toObject(), { score }, true);
 
-      emitStreamEvent(stream._id.toString(), becameLive ? 'live:started' : 'live:updated', payload);
+      emitStreamEvent(
+        stream._id.toString(),
+        becameEnded ? 'live:ended' : becameLive ? 'live:started' : 'live:updated',
+        { ...payload, streamId: stream._id.toString() }
+      );
+      if (becameEnded) {
+        runBackgroundTask('endClearGraphicsPatch', clearLiveGraphics(id, req.user!));
+        runBackgroundTask('endMatchSchedulesPatch', handleMatchSessionEndedForSchedules(id));
+        runBackgroundTask('updateStreamEndStudioState', emitFullStudioState(id));
+      }
       if (showOnYoutubeUpdated) {
         emitRoomOnlyEvent(id, 'overlay:config_updated', {
           streamId: id,
@@ -2078,7 +2100,7 @@ router.patch(
         'updateStreamAudit',
         recordActivity(
           req.user!,
-          becameLive ? 'START_STREAM' : 'UPDATE_STREAM',
+          becameEnded ? 'END_STREAM' : becameLive ? 'START_STREAM' : 'UPDATE_STREAM',
           'LiveStream',
           stream._id.toString(),
           stream.matchTitle || stream.youtubeVideoId || stream.mediamtxStreamPath,
@@ -2486,7 +2508,10 @@ router.patch(
       ).lean();
 
       const payload = formatPublicStream(stream.toObject(), { score }, true);
-      emitStreamEvent(stream._id.toString(), 'live:ended', payload);
+      emitStreamEvent(stream._id.toString(), 'live:ended', {
+        ...payload,
+        streamId: stream._id.toString(),
+      });
       runBackgroundTask(
         'endStreamAudit',
         recordActivity(

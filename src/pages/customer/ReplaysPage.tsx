@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, EyeOff, Lock, PlaySquare, Search } from 'lucide-react';
 import { LiveStreamData } from '../../types/index.ts';
 import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
@@ -24,21 +25,33 @@ export function ReplaysPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const loadReplays = useCallback(
+    async (quiet = false) => {
+      if (authLoading) return;
+      if (!isAuthenticated) {
+        setReplays([]);
+        setLoading(false);
+        return;
+      }
+      if (!quiet) setLoading(true);
+      setError(null);
+      try {
+        const list = await liveStreamService.listReplays(false, sportFilter || undefined);
+        setReplays(list);
+      } catch (err) {
+        setError(extractApiError(err, 'Unable to load replays.'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [sportFilter, isAuthenticated, authLoading]
+  );
+
+  usePullToRefresh(() => loadReplays(true));
+
   useEffect(() => {
-    if (authLoading) return;
-    if (!isAuthenticated) {
-      setReplays([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    liveStreamService
-      .listReplays(false, sportFilter || undefined)
-      .then(setReplays)
-      .catch((err) => setError(extractApiError(err, 'Unable to load replays.')))
-      .finally(() => setLoading(false));
-  }, [sportFilter, isAuthenticated, authLoading]);
+    void loadReplays(false);
+  }, [loadReplays]);
 
   const filtered = replays.filter((r) => {
     if (!search.trim()) return true;

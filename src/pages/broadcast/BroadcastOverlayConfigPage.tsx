@@ -1264,6 +1264,8 @@ export function BroadcastOverlayConfigPage() {
                             config={previewOverlayConfig}
                             isPortrait={isPreviewPortrait}
                             serverClockOffsetMs={serverClockOffsetMs}
+                            activeEventItem={activeEventItem}
+                            isEventExiting={isEventExiting}
                           />
                         )}
                         <JioHotstarFullScoreboard
@@ -2074,6 +2076,19 @@ export function BroadcastOverlayConfigPage() {
                 eventAnimations={normalizeEventAnimationsConfig(
                   effectiveOverlayConfig.eventAnimations
                 )}
+                eventAnimationDisplayMode={effectiveOverlayConfig.eventAnimationDisplayMode}
+                onChangeEventAnimationDisplayMode={async (nextMode) => {
+                  const label =
+                    nextMode === 'scoreboard_takeover'
+                      ? 'Inside Scoreboard Area (Sony / JioHotstar)'
+                      : nextMode === 'floating_overlay'
+                        ? 'Floating Screen Overlay'
+                        : 'Both (Scoreboard Area + Floating Overlay)';
+                  await persistOverlayPatch(
+                    { eventAnimationDisplayMode: nextMode },
+                    `User Panel & Broadcast events set to: ${label}`
+                  );
+                }}
                 hasUnsavedChanges={eventAnimationsDraft !== null}
                 saving={saving}
                 selectedEventKey={selectedEventKey}

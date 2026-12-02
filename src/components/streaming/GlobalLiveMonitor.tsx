@@ -102,6 +102,7 @@ export function GlobalLiveMonitor() {
 
   return (
     <aside
+      data-no-pull-refresh="true"
       aria-label="Live Video Preview Monitor"
       style={{
         transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,

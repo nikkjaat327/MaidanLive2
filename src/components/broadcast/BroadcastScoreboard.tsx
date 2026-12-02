@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { NormalizedBroadcast } from '../../types/index.ts';
+import { BroadcastOverlayConfig, NormalizedBroadcast } from '../../types/index.ts';
+import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
 import { BroadcastTeamWing } from './BroadcastTeamWing.tsx';
 import { BroadcastCenterShield } from './BroadcastCenterShield.tsx';
+import { ScoreboardEventTakeoverOverlay } from '../obs/ScoreboardEventTakeoverOverlay.tsx';
 import { normalizeOverlayConfig, resolveBrandLogoUrl } from '../../utils/overlayConfig.ts';
 import { useEnvBrandLogo } from '../../hooks/useEnvBrandLogo.ts';
 
@@ -11,6 +13,9 @@ interface BroadcastScoreboardProps {
   layoutMode?: 'auto' | 'portrait' | 'landscape';
   hideSubStrip?: boolean;
   className?: string;
+  activeEventItem?: ActiveBroadcastEventItem | null;
+  isEventExiting?: boolean;
+  overlayConfig?: BroadcastOverlayConfig;
 }
 
 function useScoreChangePulse(primaryA: string, primaryB: string) {
@@ -72,8 +77,11 @@ export function BroadcastScoreboard({
   layoutMode = 'auto',
   hideSubStrip = false,
   className = '',
+  activeEventItem = null,
+  isEventExiting = false,
+  overlayConfig,
 }: BroadcastScoreboardProps) {
-  const cfg = normalizeOverlayConfig(broadcast.raw?.overlayConfig);
+  const cfg = normalizeOverlayConfig(overlayConfig || broadcast.raw?.overlayConfig);
   const envLogo = useEnvBrandLogo();
   const logoUrl = resolveBrandLogoUrl(cfg, envLogo);
   const [logoFailed, setLogoFailed] = useState(false);
@@ -93,7 +101,7 @@ export function BroadcastScoreboard({
       <section
         aria-label={`${broadcast.sport} Portrait Live Scoreboard`}
         data-scoreboard-layout="portrait"
-        className={`bg-[#0A1120] border border-slate-700/85 rounded-t-xl sm:rounded-xl overflow-hidden shadow-2xl text-white ${className}`}
+        className={`relative bg-[#0A1120] border border-slate-700/85 rounded-t-xl sm:rounded-xl overflow-hidden shadow-2xl text-white ${className}`}
       >
         {/* Symmetrical Equal-Width Portrait Score Strip */}
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch">
@@ -175,6 +183,13 @@ export function BroadcastScoreboard({
             ))}
           </div>
         )}
+        <ScoreboardEventTakeoverOverlay
+          activeItem={activeEventItem}
+          isExiting={isEventExiting}
+          overlayConfig={cfg}
+          compact={compact}
+          isPortrait
+        />
       </section>
     );
   }
@@ -182,7 +197,7 @@ export function BroadcastScoreboard({
   return (
     <div
       data-scoreboard-layout="landscape"
-      className={`bg-[#0A1120] border border-slate-700/80 rounded-xl overflow-hidden shadow-2xl ${className}`}
+      className={`relative bg-[#0A1120] border border-slate-700/80 rounded-xl overflow-hidden shadow-2xl ${className}`}
     >
       {cfg.showBrandLogo && logoUrl && !logoFailed && (
         <div className="flex items-center justify-between px-3 py-1 bg-slate-950/90 border-b border-slate-800/80">
@@ -242,6 +257,13 @@ export function BroadcastScoreboard({
           pulseScore={pulseB}
         />
       </div>
+      <ScoreboardEventTakeoverOverlay
+        activeItem={activeEventItem}
+        isExiting={isEventExiting}
+        overlayConfig={cfg}
+        compact={compact}
+        isPortrait={false}
+      />
     </div>
   );
 }

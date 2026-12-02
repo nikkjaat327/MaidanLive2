@@ -384,6 +384,9 @@ export function BroadcastPlayerShell({
                     score={score}
                     compact={layout.isCompactStage}
                     layoutMode={layout.stageOrientation}
+                    activeEventItem={activeEventItem}
+                    isEventExiting={isEventExiting}
+                    overlayConfig={normalizedOverlayConfig}
                   />
                 </div>
               </div>
@@ -401,6 +404,9 @@ export function BroadcastPlayerShell({
                     score={score}
                     compact={layout.isCompactStage}
                     layoutMode={layout.stageOrientation}
+                    activeEventItem={activeEventItem}
+                    isEventExiting={isEventExiting}
+                    overlayConfig={normalizedOverlayConfig}
                   />
                 </div>
               </div>

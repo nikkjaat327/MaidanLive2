@@ -1374,6 +1374,9 @@ export function LiveBroadcastView({
                           score={score}
                           compact={layout.isCompactStage}
                           layoutMode={layout.stageOrientation}
+                          activeEventItem={activeEventItem}
+                          isEventExiting={isEventExiting}
+                          overlayConfig={normalizedOverlayConfig}
                         />
                       ) : (
                         <BroadcastScoreboard
@@ -1381,6 +1384,9 @@ export function LiveBroadcastView({
                           compact
                           layoutMode={layout.stageOrientation}
                           className="w-full"
+                          activeEventItem={activeEventItem}
+                          isEventExiting={isEventExiting}
+                          overlayConfig={normalizedOverlayConfig}
                         />
                       )}
                     </div>
@@ -1410,12 +1416,18 @@ export function LiveBroadcastView({
                           score={score}
                           compact={layout.isCompactStage}
                           layoutMode={layout.stageOrientation}
+                          activeEventItem={activeEventItem}
+                          isEventExiting={isEventExiting}
+                          overlayConfig={normalizedOverlayConfig}
                         />
                       ) : (
                         <BroadcastScoreboard
                           broadcast={broadcast}
                           compact
                           layoutMode={layout.stageOrientation}
+                          activeEventItem={activeEventItem}
+                          isEventExiting={isEventExiting}
+                          overlayConfig={normalizedOverlayConfig}
                         />
                       )}
                     </div>
@@ -1451,6 +1463,9 @@ export function LiveBroadcastView({
                         score={score}
                         compact={layout.isCompactStage}
                         layoutMode={layout.stageOrientation}
+                        activeEventItem={activeEventItem}
+                        isEventExiting={isEventExiting}
+                        overlayConfig={normalizedOverlayConfig}
                       />
                     ) : (
                       <BroadcastScoreboard
@@ -1458,6 +1473,9 @@ export function LiveBroadcastView({
                         compact
                         layoutMode={layout.stageOrientation}
                         className="w-full"
+                        activeEventItem={activeEventItem}
+                        isEventExiting={isEventExiting}
+                        overlayConfig={normalizedOverlayConfig}
                       />
                     )}
                   </div>
@@ -1471,6 +1489,9 @@ export function LiveBroadcastView({
                         score={score}
                         compact
                         layoutMode="landscape"
+                        activeEventItem={activeEventItem}
+                        isEventExiting={isEventExiting}
+                        overlayConfig={normalizedOverlayConfig}
                       />
                     ) : (
                       <BroadcastScoreboard
@@ -1478,6 +1499,9 @@ export function LiveBroadcastView({
                         compact
                         layoutMode={layout.stageOrientation}
                         className="w-full"
+                        activeEventItem={activeEventItem}
+                        isEventExiting={isEventExiting}
+                        overlayConfig={normalizedOverlayConfig}
                       />
                     )}
                   </div>
@@ -1628,6 +1652,9 @@ export function LiveBroadcastView({
                 broadcast={broadcast}
                 layoutMode={layout.scoreboardMode}
                 hideSubStrip
+                activeEventItem={activeEventItem}
+                isEventExiting={isEventExiting}
+                overlayConfig={normalizedOverlayConfig}
               />
             )}
             <BroadcastSportStrip broadcast={broadcast} />

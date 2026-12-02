@@ -16,6 +16,7 @@ import { ActivityLogItem, DashboardStats } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 
 export function AdminDashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -39,6 +40,8 @@ export function AdminDashboardPage() {
   useEffect(() => {
     loadStats();
   }, [loadStats]);
+
+  usePullToRefresh(loadStats);
 
   const cards = [
     { label: 'Total Streams', value: stats?.totalStreams ?? 0, icon: Radio, accent: 'text-slate-900' },

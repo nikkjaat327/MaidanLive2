@@ -236,6 +236,9 @@ function attachColdStartGetRetry(instance: typeof publicApi) {
 
       if (isGet && isColdStartTransient && cfg && !cfg._coldStartRetried) {
         cfg._coldStartRetried = true;
+        if (!hasServerResponded && !wakeupDismissed) {
+          dispatchWakeupEvent(true);
+        }
         await new Promise((r) => setTimeout(r, 800));
         return instance(cfg);
       }
@@ -246,30 +249,83 @@ function attachColdStartGetRetry(instance: typeof publicApi) {
 
 let activeSlowGets = 0;
 let wakeupVisible = false;
+let hasServerResponded = false;
+let wakeupDismissed = false;
+const activeWakeupTimers = new Set<number>();
+
+const INITIAL_COLD_START_DELAY_MS = 6000;
 
 function dispatchWakeupEvent(active: boolean) {
-  if (typeof window === 'undefined' || wakeupVisible === active) return;
-  wakeupVisible = active;
-  window.dispatchEvent(new CustomEvent('maidanlive:server-wakeup', { detail: { active } }));
+  if (typeof window === 'undefined') return;
+  const nextActive = Boolean(active && !wakeupDismissed && !hasServerResponded);
+  if (wakeupVisible === nextActive) return;
+  wakeupVisible = nextActive;
+  window.dispatchEvent(new CustomEvent('maidanlive:server-wakeup', { detail: { active: nextActive } }));
+}
+
+export function markServerAwake() {
+  if (hasServerResponded) return;
+  hasServerResponded = true;
+  activeSlowGets = 0;
+  if (typeof window !== 'undefined') {
+    activeWakeupTimers.forEach((id) => window.clearTimeout(id));
+    activeWakeupTimers.clear();
+  }
+  if (wakeupVisible) {
+    wakeupVisible = false;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('maidanlive:server-wakeup', { detail: { active: false } }));
+    }
+  }
+}
+
+export function dismissServerWakeupBanner() {
+  wakeupDismissed = true;
+  if (typeof window !== 'undefined') {
+    activeWakeupTimers.forEach((id) => window.clearTimeout(id));
+    activeWakeupTimers.clear();
+  }
+  activeSlowGets = 0;
+  if (wakeupVisible) {
+    wakeupVisible = false;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('maidanlive:server-wakeup', { detail: { active: false } }));
+    }
+  }
 }
 
 function attachSlowWakeupTracker(instance: typeof publicApi) {
   instance.interceptors.request.use((config) => {
-    if (typeof window !== 'undefined' && String(config.method || 'get').toLowerCase() === 'get') {
+    if (
+      typeof window !== 'undefined' &&
+      !hasServerResponded &&
+      !wakeupDismissed &&
+      (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+      String(config.method || 'get').toLowerCase() === 'get'
+    ) {
       const meta = config as Record<string, any>;
-      meta._wakeupTimer = window.setTimeout(() => {
+      const timerId = window.setTimeout(() => {
+        activeWakeupTimers.delete(timerId);
+        if (hasServerResponded || wakeupDismissed || meta.signal?.aborted) return;
         meta._wakeupCounted = true;
         activeSlowGets += 1;
         dispatchWakeupEvent(true);
-      }, 2500);
+      }, INITIAL_COLD_START_DELAY_MS);
+      meta._wakeupTimer = timerId;
+      activeWakeupTimers.add(timerId);
     }
     return config;
   });
 
-  const finalize = (cfg: any) => {
-    if (typeof window === 'undefined' || !cfg) return;
+  const finalize = (cfg: any, serverAlive: boolean) => {
+    if (typeof window === 'undefined') return;
+    if (serverAlive) {
+      markServerAwake();
+    }
+    if (!cfg) return;
     if (cfg._wakeupTimer) {
       window.clearTimeout(cfg._wakeupTimer);
+      activeWakeupTimers.delete(cfg._wakeupTimer);
       cfg._wakeupTimer = undefined;
     }
     if (cfg._wakeupCounted) {
@@ -283,11 +339,14 @@ function attachSlowWakeupTracker(instance: typeof publicApi) {
 
   instance.interceptors.response.use(
     (response) => {
-      finalize(response?.config);
+      finalize(response?.config, true);
       return response;
     },
     (error) => {
-      finalize(error?.config);
+      const status = error?.response?.status as number | undefined;
+      // Any non-gateway response (< 502) proves the Node backend process is awake
+      const serverAlive = Boolean(error?.response && (typeof status !== 'number' || (status !== 502 && status !== 503 && status !== 504)));
+      finalize(error?.config, serverAlive);
       return Promise.reject(error);
     }
   );

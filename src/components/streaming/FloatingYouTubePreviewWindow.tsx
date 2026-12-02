@@ -156,6 +156,7 @@ export function FloatingYouTubePreviewWindow() {
 
   return (
     <aside
+      data-no-pull-refresh="true"
       aria-label="Floating Admin Broadcast Video Preview"
       style={{
         left: youtubePreview.x,

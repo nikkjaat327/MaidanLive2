@@ -15,6 +15,7 @@ import { LanguageProvider } from "./context/LanguageContext.tsx";
 import { AdminThemeProvider } from "./context/AdminThemeContext.tsx";
 import { LiveMonitorProvider } from "./context/LiveMonitorContext.tsx";
 import { BroadcastPreviewProvider } from "./context/BroadcastPreviewContext.tsx";
+import { PullToRefreshProvider } from "./context/PullToRefreshContext.tsx";
 
 import { RouteErrorBoundary } from "./components/common/RouteErrorBoundary.tsx";
 import { GlobalLiveMonitor } from "./components/streaming/GlobalLiveMonitor.tsx";
@@ -199,9 +200,10 @@ export default function App() {
           <LiveMonitorProvider>
             <BroadcastPreviewProvider>
               <BrowserRouter>
-                <AndroidBackButtonHandler />
+                <PullToRefreshProvider>
+                  <AndroidBackButtonHandler />
 
-                <RouteErrorBoundary>
+                  <RouteErrorBoundary>
                   <Suspense fallback={<RouteLoadingFallback />}>
                     <Routes>
                       {/* Isolated Public OBS Studio Browser Source Route */}
@@ -389,9 +391,10 @@ export default function App() {
                   </Suspense>
                 </RouteErrorBoundary>
 
-                <GlobalLiveMonitor />
-                <FloatingScoreboardLogoPreview />
-                <FloatingYouTubePreviewWindow />
+                  <GlobalLiveMonitor />
+                  <FloatingScoreboardLogoPreview />
+                  <FloatingYouTubePreviewWindow />
+                </PullToRefreshProvider>
               </BrowserRouter>
             </BroadcastPreviewProvider>
           </LiveMonitorProvider>

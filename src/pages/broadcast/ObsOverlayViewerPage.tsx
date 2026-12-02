@@ -296,6 +296,8 @@ export function ObsOverlayViewerPage() {
             config={effectiveConfig}
             isPortrait={isPortrait}
             serverClockOffsetMs={serverClockOffsetMs}
+            activeEventItem={activeEventItem}
+            isEventExiting={isEventExiting}
           />
         )}
 

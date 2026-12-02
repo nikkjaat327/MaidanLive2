@@ -599,6 +599,7 @@ export function FloatingOverlayScorePanel({
     <aside
       aria-label="Quick Score Control Panel"
       data-quick-score-panel="true"
+      data-no-pull-refresh="true"
       style={{
         transform: `translate3d(${geometry.x}px, ${geometry.y}px, 0)`,
         width: geometry.width,

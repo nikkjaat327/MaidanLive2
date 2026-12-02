@@ -44,9 +44,10 @@ import { engagementService } from '../../services/engagement/engagementService.t
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getEntityId } from '../../utils/dedupe.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
@@ -405,19 +406,114 @@ export function TournamentDetailPage() {
     }
   }, [loading, myRegLoaded, tournament, myRegistration, activeTab]);
 
-  // Real-time tournament points/bracket socket updates
+  usePullToRefresh(async () => {
+    await Promise.all([loadTournament(), loadMyRegistration()]);
+  });
+
+  // Real-time tournament points/bracket & stream lifecycle socket updates
   useEffect(() => {
     if (!id) return;
     const socket = getSocketClient();
+    const releaseFeed = retainFeedRoom();
     socket.emit('tournament:join', id);
+
+    const matchStreamId = (s: LiveStreamData, targetId?: string) =>
+      Boolean(targetId && (s.id === targetId || s._id === targetId));
+
     const handlePointsUpdated = (payload: { tournamentId?: string }) => {
       if (payload?.tournamentId === id) {
         loadTournament();
       }
     };
+
+    const handleStreamStarted = (started: LiveStreamData & { streamId?: string }) => {
+      const targetId = started?.id || started?._id || started?.streamId;
+      if (!targetId) return;
+      setStreams((prev) =>
+        prev.map((s) =>
+          matchStreamId(s, targetId) ? { ...s, ...started, score: started.score ?? s.score } : s
+        )
+      );
+      if (String(started?.tournamentId || '') === id) {
+        void loadTournament();
+      }
+    };
+
+    const handleStreamUpdated = (updated: LiveStreamData & { streamId?: string }) => {
+      const targetId = updated?.id || updated?._id || updated?.streamId;
+      if (!targetId) return;
+      setStreams((prev) =>
+        prev.map((s) =>
+          matchStreamId(s, targetId) ? { ...s, ...updated, score: updated.score ?? s.score } : s
+        )
+      );
+    };
+
+    const handleStreamEnded = (ended: LiveStreamData & { streamId?: string }) => {
+      const targetId = ended?.id || ended?._id || ended?.streamId;
+      if (!targetId) return;
+      let matchedHere = false;
+      setStreams((prev) =>
+        prev.map((s) => {
+          if (!matchStreamId(s, targetId)) return s;
+          matchedHere = true;
+          return {
+            ...s,
+            ...ended,
+            status: 'ENDED',
+            broadcastPublished: false,
+            broadcastPhase: 'BROADCAST_ENDED',
+            score:
+              ended.score ??
+              (s.score && s.score.matchStatus === 'Live'
+                ? { ...s.score, matchStatus: 'Completed' }
+                : s.score),
+          };
+        })
+      );
+      if (matchedHere || String(ended?.tournamentId || '') === id) {
+        void loadTournament();
+      }
+    };
+
+    const handleStreamDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
+      const targetId = deleted?.id || deleted?._id || deleted?.streamId;
+      if (!targetId) return;
+      setStreams((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+    };
+
+    const handleScoreUpdated = (payload: { streamId?: string; score?: any }) => {
+      if (!payload?.streamId || !payload?.score) return;
+      setStreams((prev) =>
+        prev.map((s) => (matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s))
+      );
+    };
+
+    let hasConnectedOnce = socket.connected;
+    const handleConnect = () => {
+      socket.emit('tournament:join', id);
+      if (hasConnectedOnce) {
+        void loadTournament();
+      }
+      hasConnectedOnce = true;
+    };
+
+    socket.on('connect', handleConnect);
     socket.on('tournament:points_updated', handlePointsUpdated);
+    socket.on('live:started', handleStreamStarted);
+    socket.on('live:updated', handleStreamUpdated);
+    socket.on('live:ended', handleStreamEnded);
+    socket.on('live:deleted', handleStreamDeleted);
+    socket.on('score:updated', handleScoreUpdated);
     return () => {
+      releaseFeed();
+      socket.off('connect', handleConnect);
       socket.off('tournament:points_updated', handlePointsUpdated);
+      socket.off('live:started', handleStreamStarted);
+      socket.off('live:updated', handleStreamUpdated);
+      socket.off('live:ended', handleStreamEnded);
+      socket.off('live:deleted', handleStreamDeleted);
+      socket.off('score:updated', handleScoreUpdated);
     };
   }, [id, loadTournament]);
 

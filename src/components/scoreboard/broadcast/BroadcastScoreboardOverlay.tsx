@@ -1,12 +1,14 @@
-import { useMemo } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { Trophy } from 'lucide-react';
-import { LiveScoreData, LiveStreamData } from '../../../types/index.ts';
+import { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../../types/index.ts';
+import type { ActiveBroadcastEventItem } from '../../../hooks/useBroadcastEventQueue.ts';
 import { CricketBroadcastBar } from './CricketBroadcastBar.tsx';
 import { KabaddiBroadcastBar } from './KabaddiBroadcastBar.tsx';
 import { VolleyballBroadcastBar } from './VolleyballBroadcastBar.tsx';
 import { FootballBroadcastBar } from './FootballBroadcastBar.tsx';
 import { GenericBroadcastBar } from './GenericBroadcastBar.tsx';
 import { BroadcastScoreboard } from '../../broadcast/BroadcastScoreboard.tsx';
+import { ScoreboardEventTakeoverOverlay } from '../../obs/ScoreboardEventTakeoverOverlay.tsx';
 import { normalizeBroadcast } from '../../../utils/normalizeBroadcast.ts';
 import { normalizeOverlayConfig } from '../../../utils/overlayConfig.ts';
 
@@ -15,6 +17,9 @@ interface BroadcastScoreboardOverlayProps {
   score: LiveScoreData;
   compact?: boolean;
   layoutMode?: 'portrait' | 'landscape';
+  activeEventItem?: ActiveBroadcastEventItem | null;
+  isEventExiting?: boolean;
+  overlayConfig?: BroadcastOverlayConfig;
 }
 
 export function BroadcastScoreboardOverlay({
@@ -22,11 +27,14 @@ export function BroadcastScoreboardOverlay({
   score,
   compact = false,
   layoutMode = 'landscape',
+  activeEventItem = null,
+  isEventExiting = false,
+  overlayConfig,
 }: BroadcastScoreboardOverlayProps) {
   const resultDeclared = Boolean(score.resultStatus && score.resultStatus !== 'NOT_DECLARED');
   const overlayCfg = useMemo(
-    () => normalizeOverlayConfig(stream.overlayConfig),
-    [stream.overlayConfig]
+    () => normalizeOverlayConfig(overlayConfig || stream.overlayConfig),
+    [overlayConfig, stream.overlayConfig]
   );
   const portraitNormalized = useMemo(
     () => (layoutMode === 'portrait' ? normalizeBroadcast(stream, score) : null),
@@ -41,15 +49,20 @@ export function BroadcastScoreboardOverlay({
           compact
           layoutMode="portrait"
           className="w-full"
+          activeEventItem={activeEventItem}
+          isEventExiting={isEventExiting}
+          overlayConfig={overlayCfg}
         />
       );
     }
 
+    let barContent: ReactNode;
     switch (score.sportType) {
       case 'Cricket':
-        return <CricketBroadcastBar stream={stream} score={score} compact={compact} />;
+        barContent = <CricketBroadcastBar stream={stream} score={score} compact={compact} />;
+        break;
       case 'Kabaddi':
-        return (
+        barContent = (
           <KabaddiBroadcastBar
             stream={stream}
             score={score}
@@ -57,13 +70,30 @@ export function BroadcastScoreboardOverlay({
             isPortrait={false}
           />
         );
+        break;
       case 'Volleyball':
-        return <VolleyballBroadcastBar stream={stream} score={score} compact={compact} />;
+        barContent = <VolleyballBroadcastBar stream={stream} score={score} compact={compact} />;
+        break;
       case 'Football':
-        return <FootballBroadcastBar stream={stream} score={score} />;
+        barContent = <FootballBroadcastBar stream={stream} score={score} />;
+        break;
       default:
-        return <GenericBroadcastBar stream={stream} score={score} />;
+        barContent = <GenericBroadcastBar stream={stream} score={score} />;
+        break;
     }
+
+    return (
+      <div className="relative w-full rounded-md overflow-hidden">
+        {barContent}
+        <ScoreboardEventTakeoverOverlay
+          activeItem={activeEventItem}
+          isExiting={isEventExiting}
+          overlayConfig={overlayCfg}
+          compact={compact}
+          isPortrait={false}
+        />
+      </div>
+    );
   };
 
   return (

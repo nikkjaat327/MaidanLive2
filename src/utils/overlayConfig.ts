@@ -74,6 +74,28 @@ export type TimeoutAdPosition = 'center' | OverlayPosition;
 
 export type TimeoutAdLayout = 'fullscreen_card' | 'floating_showcase' | 'banner_strip';
 
+export type EventAnimationDisplayMode = 'scoreboard_takeover' | 'floating_overlay' | 'both';
+
+export const EVENT_ANIMATION_DISPLAY_MODES: readonly EventAnimationDisplayMode[] = [
+  'scoreboard_takeover',
+  'floating_overlay',
+  'both',
+];
+
+export function shouldShowScoreboardTakeover(
+  config?: Pick<BroadcastOverlayConfig, 'eventAnimationDisplayMode'> | null
+): boolean {
+  const mode = config?.eventAnimationDisplayMode || 'scoreboard_takeover';
+  return mode === 'scoreboard_takeover' || mode === 'both';
+}
+
+export function shouldShowFloatingEventOverlay(
+  config?: Pick<BroadcastOverlayConfig, 'eventAnimationDisplayMode'> | null
+): boolean {
+  const mode = config?.eventAnimationDisplayMode || 'scoreboard_takeover';
+  return mode === 'floating_overlay' || mode === 'both';
+}
+
 export type FullScoreboardSportCategory =
   | 'Cricket'
   | 'Kabaddi'
@@ -710,6 +732,7 @@ export interface BroadcastOverlayConfig {
   fullScoreboardStyle: FullScoreboardStyleId;
   customScoreboardDesign: CustomScoreboardDesign;
   eventAnimations: EventAnimationConfigMap;
+  eventAnimationDisplayMode: EventAnimationDisplayMode;
   liveMvpVisible: boolean;
   liveMvpPlayerName: string;
   liveMvpTeamName: string;
@@ -838,6 +861,7 @@ export const DEFAULT_OVERLAY_CONFIG: BroadcastOverlayConfig = {
   fullScoreboardStyle: 'multisport_jiohotstar_prime',
   customScoreboardDesign: { ...DEFAULT_CUSTOM_SCOREBOARD_DESIGN },
   eventAnimations: normalizeEventAnimationsConfig(DEFAULT_EVENT_ANIMATIONS),
+  eventAnimationDisplayMode: 'scoreboard_takeover',
   liveMvpVisible: false,
   liveMvpPlayerName: '',
   liveMvpTeamName: '',
@@ -1129,6 +1153,12 @@ export function normalizeOverlayConfig(
     ? (src.liveMvpPosition as OverlayPosition)
     : DEFAULT_OVERLAY_CONFIG.liveMvpPosition;
 
+  const eventAnimationDisplayMode: EventAnimationDisplayMode = EVENT_ANIMATION_DISPLAY_MODES.includes(
+    src.eventAnimationDisplayMode as EventAnimationDisplayMode
+  )
+    ? (src.eventAnimationDisplayMode as EventAnimationDisplayMode)
+    : DEFAULT_OVERLAY_CONFIG.eventAnimationDisplayMode;
+
   const bool = (val: unknown, def: boolean): boolean =>
     typeof val === 'boolean' ? val : def;
 
@@ -1333,6 +1363,7 @@ export function normalizeOverlayConfig(
     fullScoreboardStyle,
     customScoreboardDesign: normalizeCustomScoreboardDesign(src.customScoreboardDesign),
     eventAnimations: normalizeEventAnimationsConfig(src.eventAnimations),
+    eventAnimationDisplayMode,
     liveMvpVisible: bool(src.liveMvpVisible, DEFAULT_OVERLAY_CONFIG.liveMvpVisible),
     liveMvpPlayerName:
       typeof src.liveMvpPlayerName === 'string' ? src.liveMvpPlayerName.trim().slice(0, 120) : '',
@@ -1467,6 +1498,14 @@ export function applyOverlayQueryParams(
     VALID_FULL_SCOREBOARD_STYLES.includes(fullScoreboardStyle as FullScoreboardStyleId)
   ) {
     next.fullScoreboardStyle = fullScoreboardStyle as FullScoreboardStyleId;
+  }
+
+  const eventAnimationDisplayMode = params.get('eventAnimationDisplayMode');
+  if (
+    eventAnimationDisplayMode &&
+    EVENT_ANIMATION_DISPLAY_MODES.includes(eventAnimationDisplayMode as EventAnimationDisplayMode)
+  ) {
+    next.eventAnimationDisplayMode = eventAnimationDisplayMode as EventAnimationDisplayMode;
   }
 
   const boolKeys = [

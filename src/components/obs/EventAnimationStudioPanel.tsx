@@ -8,6 +8,8 @@ import {
   Download,
   Eye,
   Flame,
+  Layers,
+  Monitor,
   Palette,
   Pin,
   PinOff,
@@ -17,6 +19,7 @@ import {
   Save,
   Sliders,
   Sparkles,
+  Tv,
   Type,
   Upload,
 } from 'lucide-react';
@@ -49,6 +52,7 @@ import {
   resolveEventStyleOption,
   saveGlobalEventAnimationDefaults,
 } from '../../utils/eventAnimations.ts';
+import type { EventAnimationDisplayMode } from '../../utils/overlayConfig.ts';
 
 type InspectorTab = 'motion' | 'typography' | 'colors' | 'layout';
 
@@ -59,6 +63,8 @@ interface EventAnimationStudioPanelProps {
   teamBName?: string;
   teamColorOverride?: string;
   eventAnimations: EventAnimationConfigMap;
+  eventAnimationDisplayMode: EventAnimationDisplayMode;
+  onChangeEventAnimationDisplayMode: (mode: EventAnimationDisplayMode) => Promise<void> | void;
   hasUnsavedChanges: boolean;
   saving: boolean;
   selectedEventKey: BroadcastEventKey;
@@ -108,6 +114,8 @@ export function EventAnimationStudioPanel({
   teamAName,
   teamColorOverride,
   eventAnimations,
+  eventAnimationDisplayMode,
+  onChangeEventAnimationDisplayMode,
   hasUnsavedChanges,
   saving,
   selectedEventKey,
@@ -369,6 +377,89 @@ export function EventAnimationStudioPanel({
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset All</span>
           </button>
+        </div>
+      </div>
+
+      {/* Admin Display Mode Option for User Panel & Broadcast Overlays */}
+      <div className="rounded-xl border border-slate-800 bg-slate-950/90 p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Tv className="w-4 h-4 text-[#EA580C] shrink-0" />
+            <span className="text-xs font-extrabold uppercase tracking-wider text-white">
+              User Panel &amp; Scoreboard Animation Display Mode
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            Choose where SIX, FOUR, WICKET &amp; all 11 events appear for viewers
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          {(
+            [
+              {
+                id: 'scoreboard_takeover',
+                title: 'Inside Scoreboard Area',
+                subtitle: 'Sony / JioHotstar style — replaces scoreboard data during event',
+                icon: Monitor,
+              },
+              {
+                id: 'floating_overlay',
+                title: 'Floating Screen Overlay',
+                subtitle: 'Full animated card over video at custom X / Y coordinates',
+                icon: Layers,
+              },
+              {
+                id: 'both',
+                title: 'Both Modes Together',
+                subtitle: 'Scoreboard area takeover + floating video overlay card',
+                icon: Sparkles,
+              },
+            ] as const
+          ).map((opt) => {
+            const Icon = opt.icon;
+            const selected = eventAnimationDisplayMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={saving}
+                aria-pressed={selected}
+                onClick={async () => {
+                  await onChangeEventAnimationDisplayMode(opt.id);
+                  if (autoPreviewOnEdit) {
+                    onPreviewOnStage(
+                      buildSamplePayload(selectedEventKey, activeRule),
+                      normalizedMap,
+                      { replayEntry: true, sticky: pinPreview }
+                    );
+                  }
+                }}
+                className={`text-left p-2.5 rounded-xl border transition-all flex items-start gap-2.5 ${
+                  selected
+                    ? 'border-[#EA580C] bg-[#EA580C]/15 shadow-[0_0_16px_rgba(234,88,12,0.2)]'
+                    : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+                }`}
+              >
+                <span
+                  className={`mt-0.5 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    selected ? 'bg-[#EA580C] text-white' : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-white truncate">{opt.title}</span>
+                    {selected && <Check className="w-3.5 h-3.5 text-orange-400 shrink-0" />}
+                  </span>
+                  <span className="block text-[10px] leading-snug text-slate-400 mt-0.5">
+                    {opt.subtitle}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1106,7 +1197,7 @@ export function EventAnimationStudioPanel({
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                  Screen Position &amp; Manual X / Y
+                  Floating Card Position &amp; Manual X / Y
                 </label>
                 <button
                   type="button"
@@ -1121,6 +1212,11 @@ export function EventAnimationStudioPanel({
                   <span>{stagePickActive ? 'Click Stage Preview Now' : 'Pick on Stage Preview'}</span>
                 </button>
               </div>
+              {eventAnimationDisplayMode === 'scoreboard_takeover' && (
+                <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-400/30 rounded-lg px-2.5 py-1.5">
+                  Currently in Inside Scoreboard Area mode — animation fills the scoreboard bar automatically. Switch to Floating Screen Overlay above to position on X/Y stage.
+                </p>
+              )}
 
               <div className="flex flex-wrap gap-1.5">
                 {EVENT_POSITION_PRESETS.map((p) => {

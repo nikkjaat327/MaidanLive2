@@ -12,6 +12,7 @@ import {
 import { useLiveStream } from '../../hooks/useLiveStream.ts';
 import { useScoreboard } from '../../hooks/useScoreboard.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import {
@@ -146,6 +147,21 @@ export function LiveMatchDetailPage() {
       cancelled = true;
     };
   }, [id, authKey, detailCacheKey, applyBundle]);
+
+  const refreshMatchDetail = useCallback(async () => {
+    if (!id) return;
+    try {
+      const bundle = await liveStreamService.getMatchDetail(id);
+      applyBundle(bundle, false);
+      if (detailCacheKey) {
+        setCachedViewerData(detailCacheKey, bundle);
+      }
+    } catch {
+      // Keep active broadcast view on transient refresh failure
+    }
+  }, [id, detailCacheKey, applyBundle]);
+
+  usePullToRefresh(refreshMatchDetail);
 
   useEffect(() => {
     if (!id) return;
