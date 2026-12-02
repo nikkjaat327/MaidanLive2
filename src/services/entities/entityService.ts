@@ -13,7 +13,7 @@ import {
   TournamentTemplateData,
   VenueData,
 } from '../../types/index.ts';
-import { adminApi, getViewerApi, publicApi } from '../api/httpClient.ts';
+import { adminApi, customerApi, getViewerApi, publicApi } from '../api/httpClient.ts';
 import { dedupeEntitiesById } from '../../utils/dedupe.ts';
 
 export const entityService = {
@@ -91,6 +91,23 @@ export const entityService = {
   async updateTournament(id: string, payload: Partial<TournamentData>): Promise<TournamentData> {
     const { data } = await adminApi.patch<{ tournament: TournamentData }>(
       `/tournaments/${id}`,
+      payload
+    );
+    return data.tournament;
+  },
+
+  async updateTournamentStatus(
+    id: string,
+    payload: {
+      mode?: 'MANUAL' | 'AUTO';
+      status?: 'UPCOMING' | 'ONGOING' | 'COMPLETED';
+      reason: string;
+    },
+    portal: 'admin' | 'customer' = 'admin'
+  ): Promise<TournamentData> {
+    const client = portal === 'customer' ? customerApi : adminApi;
+    const { data } = await client.patch<{ tournament: TournamentData }>(
+      `/tournaments/${id}/status`,
       payload
     );
     return data.tournament;
