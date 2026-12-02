@@ -88,6 +88,7 @@ import {
 } from '../../utils/sportPositions.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { PreMatchTossSetupPanel } from './PreMatchTossSetupPanel.tsx';
+import { triggerScorerHaptic } from '../../utils/haptics.ts';
 
 interface ScoreControlPanelProps {
   stream: LiveStreamData;
@@ -126,7 +127,13 @@ export function ScoreControlPanel({
   const [pendingOps, setPendingOps] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [quickConfirmPill, setQuickConfirmPill] = useState<string | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
+
+  const flashQuickConfirm = useCallback((label: string) => {
+    setQuickConfirmPill(label);
+    window.setTimeout(() => setQuickConfirmPill((cur) => (cur === label ? null : cur)), 1400);
+  }, []);
   const [undoOpen, setUndoOpen] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
   const [correctionItem, setCorrectionItem] = useState<ScoreHistoryItem | null>(null);
@@ -271,6 +278,15 @@ export function ScoreControlPanel({
     action: string;
   }) {
     const baseScore = scoreRef.current || score;
+    const actionUpper = payload.action.toUpperCase();
+    triggerScorerHaptic(
+      actionUpper.includes('GOAL') || actionUpper.includes('SET')
+        ? 'boundary'
+        : actionUpper.includes('CARD') || actionUpper.includes('-1')
+          ? 'wicket'
+          : 'tap'
+    );
+    flashQuickConfirm(payload.action);
     const clientEventId = makeClientEventId('patch');
     const traceId = clientEventId;
     const apiStartAtMs = Date.now();
@@ -355,6 +371,19 @@ export function ScoreControlPanel({
     const traceId = payload.clientEventId || makeClientEventId('evt');
     const apiStartAtMs = Date.now();
     const actionName = String(payload.action?.type || 'Structured Event');
+    if (payload.sportType !== 'Cricket') {
+      const evUpper = `${actionName} ${String(payload.action?.eventType || '')}`.toUpperCase();
+      triggerScorerHaptic(
+        evUpper.includes('RED_CARD') || evUpper.includes('WICKET')
+          ? 'wicket'
+          : evUpper.includes('GOAL') || evUpper.includes('COMPLETE_SET') || evUpper.includes('ACE')
+            ? 'boundary'
+            : 'tap'
+      );
+      flashQuickConfirm(
+        String(payload.action?.eventType || actionName).replace(/_/g, ' ')
+      );
+    }
     startScoreTrace(traceId, `${payload.sportType}: ${actionName}`, apiStartAtMs);
     const optimistic = applyOptimisticStructuredEvent(baseScore, payload.sportType, payload.action);
     if (optimistic && optimistic !== baseScore) {
@@ -473,6 +502,8 @@ export function ScoreControlPanel({
   }
 
   async function handleUndo() {
+    triggerScorerHaptic('undo');
+    flashQuickConfirm('Undoing last action...');
     const traceId = makeClientEventId('undo');
     const apiStartAtMs = Date.now();
     startScoreTrace(traceId, 'Undo Last Action', apiStartAtMs);
@@ -971,6 +1002,11 @@ export function ScoreControlPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {quickConfirmPill && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 text-[11px] font-bold">
+                <span>✓ {quickConfirmPill}</span>
+              </span>
+            )}
             <button
               type="button"
               disabled={terminalBusy || controlLocked}

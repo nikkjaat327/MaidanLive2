@@ -9,11 +9,13 @@ import {
   Home,
   Languages,
   Menu,
+  Moon,
   PlaySquare,
   Radio,
   RefreshCw,
   Search,
   Shield,
+  Sun,
   Trophy,
   User,
   UserCheck,
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx';
 import { retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { PWAInstallButton } from '../common/PWAInstallButton.tsx';
@@ -34,6 +37,8 @@ import { EnvBrandLogoImg } from '../obs/ObsBrandMark.tsx';
 export function CustomerLayout() {
   const { customerUser, adminUser, unreadNotifications } = useAuth();
   const { language, toggleLanguage, t } = useLanguage();
+  const { theme, toggleTheme } = useCustomerTheme();
+  const isDarkArena = theme === 'dark';
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
@@ -46,6 +51,14 @@ export function CustomerLayout() {
   useEffect(() => {
     return retainFeedRoom();
   }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.customerTheme = theme;
+    return () => {
+      delete document.documentElement.dataset.customerTheme;
+    };
+  }, [theme]);
 
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
@@ -161,7 +174,11 @@ export function CustomerLayout() {
   }, [navCollapsed, language, customerUser?.name, desktopLinks.length]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 pb-16 md:pb-0">
+    <div
+      className={`min-h-screen flex flex-col pb-16 md:pb-0 transition-colors ${
+        isDarkArena ? 'bg-[#060A14] text-slate-100' : 'bg-slate-50 text-slate-900'
+      }`}
+    >
       <OfflineIndicator />
       <ServerWakeupBanner />
 
@@ -251,6 +268,20 @@ export function CustomerLayout() {
               <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono text-[10px] text-slate-400">
                 ⌘K
               </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={isDarkArena ? 'Switch to Light Mode' : 'Switch to Dark Arena'}
+              aria-label={isDarkArena ? 'Switch to Light Mode' : 'Switch to Dark Arena'}
+              className="min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              {isDarkArena ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-slate-700" />
+              )}
             </button>
 
             <button
@@ -454,6 +485,23 @@ export function CustomerLayout() {
               </nav>
 
               <div className="p-4 border-t border-slate-200 space-y-2.5 bg-slate-50">
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="w-full min-h-[42px] flex items-center justify-between px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {isDarkArena ? (
+                      <Sun className="w-4 h-4 text-amber-400" />
+                    ) : (
+                      <Moon className="w-4 h-4 text-[#EA580C]" />
+                    )}
+                    <span>Appearance</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-900">
+                    {isDarkArena ? 'Dark Arena' : 'Light Mode'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={toggleLanguage}

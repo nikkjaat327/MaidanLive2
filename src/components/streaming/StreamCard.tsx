@@ -6,7 +6,7 @@ import { TeamAvatar } from '../common/TeamAvatar.tsx';
 import { MatchStatusBadge } from '../common/MatchStatusBadge.tsx';
 import { ShareButton } from '../common/ShareButton.tsx';
 import { ShareCardPayload } from '../common/ShareCardModal.tsx';
-import { formatCricketOvers, getCricketCreaseSummary } from '../../utils/cricketScoring.ts';
+import { formatCricketOvers, getCricketCreaseSummary, computeCricketChaseState, normalizeCricketDetails } from '../../utils/cricketScoring.ts';
 import { buildMatchUrl } from '../../utils/shareUrl.ts';
 import { useMatchReminders, useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 
@@ -166,11 +166,56 @@ export const StreamCard = memo(function StreamCard({
             shareUrl: canonicalUrl,
           };
 
+  let matchContextPill: string | null = null;
+  if (!spoilerProtected && !hasResult && score) {
+    if (isCricket && cricketDetails) {
+      const chase = computeCricketChaseState(
+        normalizeCricketDetails(cricketDetails),
+        stream.teamAName || 'Team A',
+        stream.teamBName || 'Team B'
+      );
+      if (chase.target > 0 && !chase.isMatchCompleted) {
+        matchContextPill = `${chase.chaseSummaryText}${chase.rrr !== null ? ` · RRR ${chase.rrr}` : ''}`;
+      } else if (chase.isInningsBreak) {
+        matchContextPill = `Innings Break · Target ${chase.target}`;
+      } else if (stream.status === 'LIVE') {
+        matchContextPill = `CRR ${chase.crr} · ${cricketDetails.battingTeam === 'B' ? stream.teamBName || 'Team B' : stream.teamAName || 'Team A'} batting`;
+      }
+    } else if (score.sportType === 'Kabaddi' && score.sportSpecificDetails) {
+      const kd = score.sportSpecificDetails;
+      const halfLabel = kd.clock?.halfLabel || kd.half || '';
+      const raiderSide =
+        kd.activeRaidingTeam === 'A'
+          ? stream.teamAName
+          : kd.activeRaidingTeam === 'B'
+            ? stream.teamBName
+            : '';
+      matchContextPill = [halfLabel, raiderSide ? `Raid: ${raiderSide}` : ''].filter(Boolean).join(' · ') || null;
+    } else if (score.sportType === 'Football' && score.sportSpecificDetails) {
+      const fd = score.sportSpecificDetails;
+      const mins = String(fd.timerMinutes ?? 0).padStart(2, '0');
+      const secs = String(fd.timerSeconds ?? 0).padStart(2, '0');
+      matchContextPill = [fd.half || 'Live', `${mins}:${secs}`].filter(Boolean).join(' · ');
+    } else if (score.sportType === 'Volleyball' && score.sportSpecificDetails) {
+      const vd = score.sportSpecificDetails;
+      matchContextPill = `Sets ${vd.teamASetsWon ?? 0}-${vd.teamBSetsWon ?? 0} · Set ${vd.currentSet ?? 1}/${vd.bestOfSets ?? 3}`;
+    } else if (score.matchStatus && score.matchStatus !== 'Live') {
+      matchContextPill = score.matchStatus;
+    }
+  }
+
   const showWatchingPill =
     typeof stream.activeViewers === 'number' && stream.viewerCountVisibility === 'public';
 
+  const statusBorderClass =
+    stream.status === 'LIVE'
+      ? 'border-l-4 border-l-red-500'
+      : stream.status === 'UPCOMING'
+        ? 'border-l-4 border-l-amber-400'
+        : '';
+
   const content = (
-    <article className="group bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-slate-300 transition-colors flex flex-col h-full">
+    <article className={`group bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-slate-300 transition-colors flex flex-col h-full ${statusBorderClass}`}>
       <div className="relative aspect-video bg-slate-900 overflow-hidden">
         {isLocked ? (
           <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-slate-900 text-slate-300">
@@ -271,15 +316,21 @@ export const StreamCard = memo(function StreamCard({
               <span className="font-semibold text-[#EA580C]">Tap Reveal</span>
             </div>
           ) : (
-            score?.resultStatus &&
-            score.resultStatus !== 'NOT_DECLARED' && (
-              <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800">
-                <Trophy className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span className="truncate">
-                  {score.resultDescription || score.winnerTeamName}
-                </span>
-              </div>
-            )
+            <>
+              {score?.resultStatus && score.resultStatus !== 'NOT_DECLARED' && (
+                <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                  <Trophy className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span className="truncate">
+                    {score.resultDescription || score.winnerTeamName}
+                  </span>
+                </div>
+              )}
+              {matchContextPill && (
+                <div className="mt-2 px-2.5 py-1 rounded-md bg-orange-50/90 border border-orange-200/80 text-[11px] font-semibold text-[#C2410C] truncate">
+                  {matchContextPill}
+                </div>
+              )}
+            </>
           )}
 
           {!spoilerProtected && hasCricketCrease && cricketCrease && (

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Clock, Trophy } from 'lucide-react';
 import { LiveScoreData, LiveStreamData } from '../../types/index.ts';
 import { TeamAvatar } from '../common/TeamAvatar.tsx';
@@ -160,6 +160,33 @@ export function LiveScoreboardView({
   );
 }
 
+function useScoreDeltaPulse(sigA: string | number, sigB: string | number) {
+  const prevRef = useRef<{ a: string | number; b: string | number }>({ a: sigA, b: sigB });
+  const [pulseA, setPulseA] = useState(false);
+  const [pulseB, setPulseB] = useState(false);
+
+  useEffect(() => {
+    let tA: number | undefined;
+    let tB: number | undefined;
+    if (prevRef.current.a !== sigA) {
+      prevRef.current.a = sigA;
+      setPulseA(true);
+      tA = window.setTimeout(() => setPulseA(false), 950);
+    }
+    if (prevRef.current.b !== sigB) {
+      prevRef.current.b = sigB;
+      setPulseB(true);
+      tB = window.setTimeout(() => setPulseB(false), 950);
+    }
+    return () => {
+      if (tA) window.clearTimeout(tA);
+      if (tB) window.clearTimeout(tB);
+    };
+  }, [sigA, sigB]);
+
+  return { pulseA, pulseB };
+}
+
 function CricketBoard({
   teamA,
   teamB,
@@ -173,6 +200,10 @@ function CricketBoard({
   logoB: string;
   details: CricketDetails;
 }) {
+  const { pulseA, pulseB } = useScoreDeltaPulse(
+    `${details.teamARuns}/${details.teamAWickets}`,
+    `${details.teamBRuns}/${details.teamBWickets}`
+  );
   const chase = computeCricketChaseState(details, teamA, teamB);
   const crease = getCricketCreaseSummary(details, teamA, teamB);
   const flash = usePlayerChangeFlash(
@@ -189,10 +220,12 @@ function CricketBoard({
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div
-          className={`p-3.5 rounded-lg border ${
-            isBattingA && activePlay
-              ? 'bg-slate-900 border-emerald-500/60'
-              : 'bg-slate-900/50 border-slate-800'
+          className={`p-3.5 rounded-lg border transition-all duration-300 ${
+            pulseA
+              ? 'bg-emerald-950/35 border-emerald-400 ring-1 ring-emerald-400/70'
+              : isBattingA && activePlay
+                ? 'bg-slate-900 border-emerald-500/60'
+                : 'bg-slate-900/50 border-slate-800'
           }`}
         >
           <div className="flex items-center justify-between gap-3">
@@ -208,7 +241,11 @@ function CricketBoard({
               </div>
             </div>
             <div className="text-right font-mono tabular-nums shrink-0">
-              <p className="text-2xl font-bold text-white leading-none">
+              <p
+                className={`text-2xl font-bold text-white leading-none ${
+                  pulseA ? 'obs-score-pop text-emerald-300' : ''
+                }`}
+              >
                 {details.teamARuns}/{details.teamAWickets}
               </p>
               <p className="text-xs text-slate-400 mt-1">
@@ -219,10 +256,12 @@ function CricketBoard({
         </div>
 
         <div
-          className={`p-3.5 rounded-lg border ${
-            !isBattingA && activePlay
-              ? 'bg-slate-900 border-emerald-500/60'
-              : 'bg-slate-900/50 border-slate-800'
+          className={`p-3.5 rounded-lg border transition-all duration-300 ${
+            pulseB
+              ? 'bg-emerald-950/35 border-emerald-400 ring-1 ring-emerald-400/70'
+              : !isBattingA && activePlay
+                ? 'bg-slate-900 border-emerald-500/60'
+                : 'bg-slate-900/50 border-slate-800'
           }`}
         >
           <div className="flex items-center justify-between gap-3">
@@ -238,7 +277,11 @@ function CricketBoard({
               </div>
             </div>
             <div className="text-right font-mono tabular-nums shrink-0">
-              <p className="text-2xl font-bold text-white leading-none">
+              <p
+                className={`text-2xl font-bold text-white leading-none ${
+                  pulseB ? 'obs-score-pop text-emerald-300' : ''
+                }`}
+              >
                 {details.teamBRuns}/{details.teamBWickets}
               </p>
               <p className="text-xs text-slate-400 mt-1">
@@ -416,6 +459,7 @@ function KabaddiBoard({
 
   const eff = computeEffectiveKabaddiClock(details, nowMs);
   const vis = details.viewerDisplaySettings;
+  const { pulseA, pulseB } = useScoreDeltaPulse(scoreA, scoreB);
 
   return (
     <div className="space-y-4">
@@ -449,8 +493,14 @@ function KabaddiBoard({
         </div>
         <div className="text-center font-mono tabular-nums">
           {vis.showScores && (
-            <div className="text-3xl sm:text-4xl font-bold tracking-tight">
-              {scoreA} <span className="text-slate-600">-</span> {scoreB}
+            <div className="text-3xl sm:text-4xl font-bold tracking-tight inline-flex items-center gap-2">
+              <span className={`inline-block transition-colors ${pulseA ? 'obs-score-pop text-emerald-300' : ''}`}>
+                {scoreA}
+              </span>
+              <span className="text-slate-600">-</span>
+              <span className={`inline-block transition-colors ${pulseB ? 'obs-score-pop text-emerald-300' : ''}`}>
+                {scoreB}
+              </span>
             </div>
           )}
           <div className="text-xs text-emerald-400 mt-1 flex items-center justify-center gap-1.5 flex-wrap">
@@ -561,6 +611,7 @@ function FootballBoard({
   const timer = `${String(details.timerMinutes).padStart(2, '0')}:${String(
     details.timerSeconds
   ).padStart(2, '0')}`;
+  const { pulseA, pulseB } = useScoreDeltaPulse(scoreA, scoreB);
 
   return (
     <div className="space-y-4">
@@ -575,8 +626,14 @@ function FootballBoard({
           </div>
         </div>
         <div className="text-center font-mono tabular-nums">
-          <div className="text-3xl sm:text-4xl font-bold tracking-tight">
-            {scoreA} <span className="text-slate-600">-</span> {scoreB}
+          <div className="text-3xl sm:text-4xl font-bold tracking-tight inline-flex items-center gap-2">
+            <span className={`inline-block transition-colors ${pulseA ? 'obs-score-pop text-emerald-300' : ''}`}>
+              {scoreA}
+            </span>
+            <span className="text-slate-600">-</span>
+            <span className={`inline-block transition-colors ${pulseB ? 'obs-score-pop text-emerald-300' : ''}`}>
+              {scoreB}
+            </span>
           </div>
           <div className="text-xs text-emerald-400 mt-1">
             {details.half} · {timer}
@@ -619,6 +676,7 @@ function VolleyballBoard({
   scoreB: number;
   details: VolleyballDetails;
 }) {
+  const { pulseA, pulseB } = useScoreDeltaPulse(scoreA, scoreB);
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 items-center gap-3">
@@ -640,8 +698,14 @@ function VolleyballBoard({
           </div>
         </div>
         <div className="text-center font-mono tabular-nums">
-          <div className="text-3xl sm:text-4xl font-bold tracking-tight">
-            {scoreA} <span className="text-slate-600">-</span> {scoreB}
+          <div className="text-3xl sm:text-4xl font-bold tracking-tight inline-flex items-center gap-2">
+            <span className={`inline-block transition-colors ${pulseA ? 'obs-score-pop text-emerald-300' : ''}`}>
+              {scoreA}
+            </span>
+            <span className="text-slate-600">-</span>
+            <span className={`inline-block transition-colors ${pulseB ? 'obs-score-pop text-emerald-300' : ''}`}>
+              {scoreB}
+            </span>
           </div>
           <div className="text-xs text-slate-300 mt-1">
             Set {details.currentSet}/{details.bestOfSets}
@@ -710,6 +774,7 @@ function GenericBoard({
   periodLabel: string;
   notes: string;
 }) {
+  const { pulseA, pulseB } = useScoreDeltaPulse(scoreA, scoreB);
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-3 items-center gap-3">
@@ -718,8 +783,14 @@ function GenericBoard({
           <span className="text-sm sm:text-base font-semibold truncate">{teamA}</span>
         </div>
         <div className="text-center font-mono tabular-nums">
-          <div className="text-3xl sm:text-4xl font-bold tracking-tight">
-            {scoreA} <span className="text-slate-600">-</span> {scoreB}
+          <div className="text-3xl sm:text-4xl font-bold tracking-tight inline-flex items-center gap-2">
+            <span className={`inline-block transition-colors ${pulseA ? 'obs-score-pop text-emerald-300' : ''}`}>
+              {scoreA}
+            </span>
+            <span className="text-slate-600">-</span>
+            <span className={`inline-block transition-colors ${pulseB ? 'obs-score-pop text-emerald-300' : ''}`}>
+              {scoreB}
+            </span>
           </div>
           {periodLabel && <div className="text-xs text-emerald-400 mt-1">{periodLabel}</div>}
         </div>

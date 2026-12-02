@@ -66,19 +66,26 @@ export function setStickyMatchId(matchId: string | undefined | null): string {
   }
 
   if (typeof window !== 'undefined' && previous !== normalized) {
-    try {
-      window.dispatchEvent(
-        new CustomEvent(ACTIVE_MATCH_CHANGED_EVENT, {
-          detail: { matchId: normalized },
-        })
-      );
-    } catch {
-      // Ignore event dispatch errors
-    }
-    try {
-      getMatchBroadcastChannel()?.postMessage({ matchId: normalized });
-    } catch {
-      // Ignore BroadcastChannel post errors
+    const notify = () => {
+      try {
+        window.dispatchEvent(
+          new CustomEvent(ACTIVE_MATCH_CHANGED_EVENT, {
+            detail: { matchId: normalized },
+          })
+        );
+      } catch {
+        // Ignore event dispatch errors
+      }
+      try {
+        getMatchBroadcastChannel()?.postMessage({ matchId: normalized });
+      } catch {
+        // Ignore BroadcastChannel post errors
+      }
+    };
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(notify);
+    } else {
+      Promise.resolve().then(notify).catch(() => {});
     }
   }
 
@@ -96,19 +103,26 @@ export function clearStickyMatchId(): void {
   }
 
   if (typeof window !== 'undefined' && previous) {
-    try {
-      window.dispatchEvent(
-        new CustomEvent(ACTIVE_MATCH_CHANGED_EVENT, {
-          detail: { matchId: '' },
-        })
-      );
-    } catch {
-      // Ignore event dispatch errors
-    }
-    try {
-      getMatchBroadcastChannel()?.postMessage({ matchId: '' });
-    } catch {
-      // Ignore BroadcastChannel post errors
+    const notify = () => {
+      try {
+        window.dispatchEvent(
+          new CustomEvent(ACTIVE_MATCH_CHANGED_EVENT, {
+            detail: { matchId: '' },
+          })
+        );
+      } catch {
+        // Ignore event dispatch errors
+      }
+      try {
+        getMatchBroadcastChannel()?.postMessage({ matchId: '' });
+      } catch {
+        // Ignore BroadcastChannel post errors
+      }
+    };
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(notify);
+    } else {
+      Promise.resolve().then(notify).catch(() => {});
     }
   }
 }

@@ -65,6 +65,7 @@ import {
   mergeMatchRoster,
   type UnifiedMatchPlayer,
 } from '../../../utils/sportPositions.ts';
+import { triggerScorerHaptic } from '../../../utils/haptics.ts';
 
 interface KabaddiScorerConsoleProps {
   stream: LiveStreamData;
@@ -126,6 +127,12 @@ export function KabaddiScorerConsole({
   const [completeOpen, setCompleteOpen] = useState(false);
   const [winnerOpen, setWinnerOpen] = useState(false);
   const [correctionItem, setCorrectionItem] = useState<ScoreHistoryItem | null>(null);
+  const [toastConfirm, setToastConfirm] = useState<string | null>(null);
+
+  const flashToast = (label: string) => {
+    setToastConfirm(label);
+    window.setTimeout(() => setToastConfirm((cur) => (cur === label ? null : cur)), 1400);
+  };
 
   const details = useMemo(
     () => normalizeKabaddiDetails(score?.sportSpecificDetails),
@@ -248,6 +255,19 @@ export function KabaddiScorerConsole({
     const traceId = makeClientEventId('kbd');
     const apiStartAtMs = Date.now();
     const actionType = String(action?.type || 'Kabaddi Event');
+    if (
+      actionType === 'SUPER_TACKLE' ||
+      actionType === 'MULTI_POINT_RAID' ||
+      actionType === 'DO_OR_DIE_TRIGGER' ||
+      actionType === 'ALL_OUT'
+    ) {
+      triggerScorerHaptic('boundary');
+    } else if (actionType !== 'SYNC_ROSTER') {
+      triggerScorerHaptic('tap');
+    }
+    if (successFallback) {
+      flashToast(successFallback);
+    }
     startScoreTrace(traceId, `Kabaddi: ${actionType}`, apiStartAtMs);
     if (baseScore && actionType !== 'SYNC_ROSTER') {
       const optimistic = applyOptimisticKabaddiEngineEvent(baseScore, action as any);
@@ -319,6 +339,8 @@ export function KabaddiScorerConsole({
   }
 
   async function handleUndoLast() {
+    triggerScorerHaptic('undo');
+    flashToast('Undoing last raid...');
     const traceId = makeClientEventId('undo');
     const apiStartAtMs = Date.now();
     startScoreTrace(traceId, 'Kabaddi: Undo', apiStartAtMs);
@@ -841,6 +863,11 @@ export function KabaddiScorerConsole({
 
         {/* Mode toggle + Quick actions */}
         <div className="flex flex-wrap items-center gap-2">
+          {toastConfirm && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/50 text-emerald-300 text-[11px] font-bold">
+              <span>✓ {toastConfirm}</span>
+            </span>
+          )}
           <div className="inline-flex p-0.5 rounded-lg bg-slate-950 border border-slate-800">
             <button
               type="button"

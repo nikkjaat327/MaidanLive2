@@ -5,6 +5,7 @@ import {
 } from '../utils/mediaPlayerUtils.ts';
 
 export const EXIT_FULLSCREEN_EVENT = 'maidanlive:exit-fullscreen';
+export const UNLOCK_TOUCH_EVENT = 'maidanlive:unlock-touch';
 
 function canUseNativeFullscreen(el: HTMLElement | null): boolean {
   if (!el || typeof document === 'undefined') return false;
@@ -224,7 +225,7 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
     };
   }, []);
 
-  // Sync html data attribute for global app-nav hiding + scroll lock during fullscreen
+  // Sync html data attributes for global app-nav hiding, touch-lock back handling & scroll lock
   useEffect(() => {
     if (isFullscreenActive) {
       document.documentElement.dataset.broadcastFullscreen = 'true';
@@ -235,6 +236,28 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
       delete document.documentElement.dataset.broadcastFullscreen;
     };
   }, [isFullscreenActive]);
+
+  useEffect(() => {
+    if (touchLocked) {
+      document.documentElement.dataset.playerTouchLocked = 'true';
+    } else {
+      delete document.documentElement.dataset.playerTouchLocked;
+    }
+    return () => {
+      delete document.documentElement.dataset.playerTouchLocked;
+    };
+  }, [touchLocked]);
+
+  useEffect(() => {
+    const onUnlockTouch = () => {
+      setTouchLocked(false);
+      setLockedHintVisible(false);
+      setControlsVisible(true);
+      scheduleAutoHide();
+    };
+    window.addEventListener(UNLOCK_TOUCH_EVENT, onUnlockTouch);
+    return () => window.removeEventListener(UNLOCK_TOUCH_EVENT, onUnlockTouch);
+  }, [scheduleAutoHide]);
 
   // Listen to native fullscreenchange & Android Capacitor hardware back exit event
   useEffect(() => {

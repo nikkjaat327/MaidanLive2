@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRightLeft,
+  ArrowUp,
   Award,
   Bell,
   BellPlus,
@@ -12,6 +13,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FastForward,
   Flag,
   Loader2,
   Lock,
@@ -19,6 +21,7 @@ import {
   Maximize2,
   Minimize2,
   Radio,
+  Rewind,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -49,7 +52,17 @@ import { platformOpsService } from '../../services/platformOps/platformOpsServic
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { tournamentWorkflowService } from '../../services/tournaments/tournamentWorkflowService.ts';
-import { LiveStreamPlayer, type PlayerPlaybackSignal } from './LiveStreamPlayer.tsx';
+import {
+  LiveStreamPlayer,
+  type LiveStreamPlayerController,
+  type PlayerPlaybackSignal,
+  type PlayerPlaybackState,
+} from './LiveStreamPlayer.tsx';
+import { BroadcastPlayerControlsBar } from './BroadcastPlayerControlsBar.tsx';
+import { FullscreenStatsDrawer } from './FullscreenStatsDrawer.tsx';
+import { RecentEventsStrip } from './RecentEventsStrip.tsx';
+import { PostMatchSummaryHero } from './PostMatchSummaryHero.tsx';
+import { LiveMatchesQuickStrip } from './LiveMatchesQuickStrip.tsx';
 import { StreamStatusIndicator } from './StreamStatusIndicator.tsx';
 import { BroadcastScoreboard } from './BroadcastScoreboard.tsx';
 import { BroadcastScoreboardOverlay } from '../scoreboard/broadcast/BroadcastScoreboardOverlay.tsx';
@@ -66,6 +79,7 @@ import { MatchStatusBadge } from '../common/MatchStatusBadge.tsx';
 import { StartingSoonGraphic } from '../streaming/StartingSoonGraphic.tsx';
 import { SponsorOverlayBanner } from '../streaming/SponsorOverlayBanner.tsx';
 import { LiveChatAndPollsPanel } from '../engagement/LiveChatAndPollsPanel.tsx';
+import { LiveFanCheerBar } from '../engagement/LiveFanCheerBar.tsx';
 import { ShareButton } from '../common/ShareButton.tsx';
 import { TeamAvatar } from '../common/TeamAvatar.tsx';
 import { formatTimestamp } from '../scoreboard/MatchHighlightsManager.tsx';
@@ -173,11 +187,25 @@ export function LiveBroadcastView({
 }: LiveBroadcastViewProps) {
   const { t } = useLanguage();
   const location = useLocation();
+  const navigate = useNavigate();
   const { customerUser, adminUser, updateCustomerUser } = useAuth();
   const resolvedAuth = isAuthenticated ?? Boolean(customerUser || adminUser);
   const canPlayVideo = resolvedAuth && !stream.playbackLocked;
   const returnPath = `${location.pathname}${location.search}`;
   const [fullscreenNotice, setFullscreenNotice] = useState<string | null>(null);
+  const playerControllerRef = useRef<LiveStreamPlayerController | null>(null);
+  const [playbackState, setPlaybackState] = useState<PlayerPlaybackState>({
+    playing: false,
+    muted: false,
+    currentTime: 0,
+    duration: 0,
+    ready: false,
+  });
+  const [useNativeYtControls, setUseNativeYtControls] = useState(false);
+  const [fullscreenDrawerOpen, setFullscreenDrawerOpen] = useState(false);
+  const [seekPulseSide, setSeekPulseSide] = useState<'left' | 'right' | null>(null);
+  const lastStageTapRef = useRef<{ time: number; side: 'left' | 'center' | 'right' } | null>(null);
+  const singleTapTimerRef = useRef<number | null>(null);
 
   const {
     stageRef,
@@ -200,6 +228,35 @@ export function LiveBroadcastView({
     initiallyVisible: true,
     onFullscreenFallbackNotice: setFullscreenNotice,
   });
+
+  useEffect(() => {
+    if (!isFullscreenActive) {
+      setFullscreenDrawerOpen(false);
+    }
+  }, [isFullscreenActive]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (fullscreenDrawerOpen && isFullscreenActive) {
+      document.documentElement.dataset.fullscreenDrawerOpen = 'true';
+    } else {
+      delete document.documentElement.dataset.fullscreenDrawerOpen;
+    }
+    return () => {
+      delete document.documentElement.dataset.fullscreenDrawerOpen;
+    };
+  }, [fullscreenDrawerOpen, isFullscreenActive]);
+
+  useEffect(() => {
+    const onCloseDrawer = () => setFullscreenDrawerOpen(false);
+    window.addEventListener('maidanlive:close-fullscreen-drawer', onCloseDrawer);
+    return () => {
+      window.removeEventListener('maidanlive:close-fullscreen-drawer', onCloseDrawer);
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+      }
+    };
+  }, []);
 
   const kabaddiDetails = useMemo<KabaddiDetails | null>(() => {
     const sport = score?.sportType || stream.gameName;
@@ -919,23 +976,115 @@ export function LiveBroadcastView({
     wantsReplay && broadcast.replayPublished ? 'youtube' : broadcast.activeProvider;
   const hasReconnectingAlert =
     !connected || playerSignal === 'error' || playerSignal === 'reconnecting';
-  const showMobileMiniPlayer =
+  const showDockedMiniPlayer =
     isScrolledPastStage && !miniDismissed && !isFullscreenActive && canPlayVideo && !videoDisabled;
-  const showHud = controlsVisible && !touchLocked && !showMobileMiniPlayer;
+  const showHud = controlsVisible && !touchLocked && !showDockedMiniPlayer;
   const isReplaySpoilerHidden = Boolean(
     (wantsReplay || broadcast.status === 'ENDED') && spoilerFree && !revealedSpoiler
   );
   const matchReminded = isReminded(broadcast.id);
+  const hasBottomScoreboardOverlay = Boolean(
+    !broadcast.showScoreboardOnYoutube &&
+      scoreboardVisible &&
+      canPlayVideo &&
+      !videoDisabled &&
+      (!activeViewerBox.enabled && (!stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM'))
+  );
+
+  const postMatchTopPerformer = useMemo(() => {
+    if (broadcast.sport === 'Cricket' && cricketPlayerStatRows.length > 0) {
+      const top = cricketPlayerStatRows[0];
+      return {
+        name: top.name,
+        summary: top.wickets > 0 ? `${top.runs} (${top.balls}) · ${top.wickets}w` : `${top.runs} runs (${top.balls}b)`,
+      };
+    }
+    if (broadcast.sport === 'Kabaddi' && kabaddiStatRows.length > 0) {
+      const top = kabaddiStatRows[0];
+      const totalPts = top.raidPoints + top.tacklePoints + top.bonusPoints;
+      return {
+        name: top.name,
+        summary: `${totalPts} pts (${top.raidPoints}R · ${top.tacklePoints}T)`,
+      };
+    }
+    if (generalSportStatRows.length > 0) {
+      const top = generalSportStatRows[0];
+      const detail =
+        broadcast.sport === 'Football'
+          ? `${top.goals}G · ${top.assists}A`
+          : broadcast.sport === 'Volleyball'
+            ? `${top.attackPoints} Atk · ${top.serveAces} Ace`
+            : `${top.pointsScored} pts`;
+      return { name: top.name, summary: detail };
+    }
+    return { name: undefined, summary: undefined };
+  }, [broadcast.sport, cricketPlayerStatRows, kabaddiStatRows, generalSportStatRows]);
+
+  const handleStageGestureClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      if (touchLocked) {
+        showLockedHintBriefly();
+        return;
+      }
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+      const side: 'left' | 'center' | 'right' =
+        ratio < 0.35 ? 'left' : ratio > 0.65 ? 'right' : 'center';
+      const now = Date.now();
+      const prev = lastStageTapRef.current;
+
+      if (
+        (side === 'left' || side === 'right') &&
+        prev &&
+        prev.side === side &&
+        now - prev.time < 290
+      ) {
+        if (singleTapTimerRef.current) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        lastStageTapRef.current = null;
+        const delta = side === 'left' ? -10 : 10;
+        playerControllerRef.current?.seekBy(delta);
+        setSeekPulseSide(side);
+        notifyUserInteraction();
+        window.setTimeout(() => setSeekPulseSide((cur) => (cur === side ? null : cur)), 650);
+        return;
+      }
+
+      lastStageTapRef.current = { time: now, side };
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+      }
+      if (side === 'center') {
+        toggleControls();
+      } else {
+        singleTapTimerRef.current = window.setTimeout(() => {
+          toggleControls();
+          singleTapTimerRef.current = null;
+        }, 230);
+      }
+    },
+    [notifyUserInteraction, showLockedHintBriefly, toggleControls, touchLocked]
+  );
 
   return (
     <div className="space-y-4">
       {/* 1. PERSISTENT VIDEO STAGE (NEVER REMOUNTS ON ORIENTATION / FULLSCREEN / MINI-PLAYER / SCORE TOGGLE) */}
       <div className="bg-slate-950 sm:rounded-xl overflow-hidden border border-slate-800 shadow-lg">
         <div ref={stageSentinelRef} className="relative w-full aspect-video bg-slate-950">
-          {showMobileMiniPlayer && (
-            <div className="lg:hidden absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-400 text-xs px-4 text-center">
+          {showDockedMiniPlayer && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-300 text-xs px-4 text-center bg-slate-950">
               <Radio className="w-5 h-5 text-[#EA580C]" />
-              <span>Playing in compact mini-player</span>
+              <span className="font-semibold">Playing in corner mini-player</span>
+              <button
+                type="button"
+                onClick={() => stageSentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer"
+              >
+                Dock Video Back Here
+              </button>
             </div>
           )}
           <div
@@ -957,38 +1106,58 @@ export function LiveBroadcastView({
                 ? 'fixed inset-0 z-50 bg-black flex items-center justify-center'
                 : isNativeFullscreen
                   ? 'relative w-full h-full bg-black flex items-center justify-center'
-                  : showMobileMiniPlayer
-                    ? 'fixed bottom-[4.75rem] right-3 z-40 w-44 sm:w-56 aspect-video bg-black rounded-xl overflow-hidden shadow-2xl border border-slate-700 lg:relative lg:bottom-auto lg:right-auto lg:z-auto lg:w-full lg:h-full lg:rounded-none lg:border-0 lg:shadow-none'
+                  : showDockedMiniPlayer
+                    ? 'fixed bottom-[4.75rem] lg:bottom-5 right-3 sm:right-5 z-40 w-[236px] sm:w-[288px] lg:w-[340px] aspect-video bg-black rounded-xl overflow-hidden shadow-2xl ring-2 ring-[#EA580C]/85 border border-slate-700'
                     : 'relative w-full h-full bg-black'
             }
           >
-            {showMobileMiniPlayer && (
-              <div className="lg:hidden absolute top-1.5 right-1.5 z-45 flex items-center gap-1">
-                <button
-                  type="button"
+            {showDockedMiniPlayer && (
+              <>
+                <div className="absolute top-1.5 right-1.5 z-45 flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      stageSentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    aria-label="Return to full video player"
+                    title="Return to player"
+                    className="h-7 w-7 rounded-md bg-slate-950/85 hover:bg-slate-900 text-white border border-white/20 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMiniDismissed(true);
+                    }}
+                    aria-label="Minimize video dock"
+                    title="Hide mini-player"
+                    className="h-7 w-7 rounded-md bg-slate-950/85 hover:bg-slate-900 text-white border border-white/20 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div
                   onClick={(e) => {
                     e.stopPropagation();
                     stageSentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
-                  aria-label="Return to full video player"
-                  title="Return to player"
-                  className="h-7 w-7 rounded-md bg-slate-950/85 text-white border border-white/20 inline-flex items-center justify-center"
+                  className="absolute inset-x-0 bottom-0 z-40 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-white cursor-pointer"
                 >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setMiniDismissed(true);
-                  }}
-                  aria-label="Minimize video dock"
-                  title="Hide mini-player"
-                  className="h-7 w-7 rounded-md bg-slate-950/85 text-white border border-white/20 inline-flex items-center justify-center"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                  <span className="inline-flex items-center gap-1 truncate">
+                    <span className="h-1.5 w-1.5 rounded-full bg-red-500 shrink-0" />
+                    <span className="truncate font-sans font-bold">
+                      {broadcast.teamA.shortName || broadcast.teamA.name} {broadcast.teamA.primaryText}
+                    </span>
+                  </span>
+                  <span className="text-slate-400">vs</span>
+                  <span className="truncate font-sans font-bold text-right">
+                    {broadcast.teamB.shortName || broadcast.teamB.name} {broadcast.teamB.primaryText}
+                  </span>
+                </div>
+              </>
             )}
             <div className="relative w-full h-full">
             {canPlayVideo ? (
@@ -1004,9 +1173,14 @@ export function LiveBroadcastView({
                   lowDataMode={lowDataMode}
                   videoDisabled={videoDisabled}
                   controlsVisible={showHud}
+                  useNativeYtControls={useNativeYtControls}
                   onEnableVideo={() => setVideoDisabled(false)}
                   switchingBanner={switchingBanner}
                   onPlaybackHealthChange={setPlayerSignal}
+                  onPlaybackStateChange={setPlaybackState}
+                  onControllerReady={(ctrl) => {
+                    playerControllerRef.current = ctrl;
+                  }}
                 />
 
                 {broadcast.status === 'UPCOMING' && !showUpcomingPreview && !videoDisabled && (
@@ -1055,21 +1229,56 @@ export function LiveBroadcastView({
               </div>
             )}
 
-            {/* Tap-to-Hide Backdrop when Unified Controls are Visible (leaves buttons unobstructed) */}
-            {canPlayVideo && showHud && (
-              <div
-                data-player-backdrop="true"
-                aria-hidden="true"
+            {/* Interactive Tap & Double-Tap ±10s Seek Layer (active when custom HUD controller is enabled) */}
+            {canPlayVideo &&
+              !touchLocked &&
+              !videoDisabled &&
+              !showDockedMiniPlayer &&
+              !useNativeYtControls &&
+              !(broadcast.status === 'UPCOMING' && !showUpcomingPreview) && (
+                <div
+                  data-player-gesture-layer="true"
+                  aria-hidden="true"
+                  onClick={handleStageGestureClick}
+                  className="absolute inset-0 z-15 cursor-pointer select-none"
+                >
+                  {seekPulseSide === 'left' && (
+                    <div className="pointer-events-none absolute inset-y-0 left-0 w-1/3 flex items-center justify-center bg-white/10 animate-pulse">
+                      <div className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-black/75 text-white font-mono text-xs font-bold">
+                        <Rewind className="w-4 h-4" />
+                        <span>10s</span>
+                      </div>
+                    </div>
+                  )}
+                  {seekPulseSide === 'right' && (
+                    <div className="pointer-events-none absolute inset-y-0 right-0 w-1/3 flex items-center justify-center bg-white/10 animate-pulse">
+                      <div className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-black/75 text-white font-mono text-xs font-bold">
+                        <span>10s</span>
+                        <FastForward className="w-4 h-4" />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+            {/* Quick Toggle to Return from Native YT Controls or Wake Controls */}
+            {canPlayVideo && useNativeYtControls && !touchLocked && !showDockedMiniPlayer && (
+              <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  hideControls();
+                  setUseNativeYtControls(false);
+                  showControlsTemporarily();
                 }}
-                className="absolute inset-0 z-25 cursor-pointer"
-              />
+                className="absolute top-2.5 right-2.5 z-35 min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/85 hover:bg-slate-900 text-white border border-white/20 text-[11px] font-semibold backdrop-blur-md cursor-pointer safe-pt"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#EA580C]" />
+                <span>MaidanLive HUD</span>
+              </button>
             )}
 
-            {/* Non-Blocking Top Wake Strip & Corner Toggle when Controls are Hidden (keeps YouTube native center/bottom clickable) */}
-            {canPlayVideo && !controlsVisible && !touchLocked && (
+            {/* Non-Blocking Top Wake Strip & Corner Toggle when Controls are Hidden */}
+            {canPlayVideo && !controlsVisible && !touchLocked && !useNativeYtControls && !showDockedMiniPlayer && (
               <>
                 <div
                   data-player-wake-strip="true"
@@ -1581,6 +1790,37 @@ export function LiveBroadcastView({
                 />
               </>
             )}
+
+            {/* Custom YouTube / MediaMTX Auto-Hide Player Bottom Controls Bar */}
+            {canPlayVideo && !videoDisabled && !touchLocked && !showDockedMiniPlayer && (
+              <BroadcastPlayerControlsBar
+                visible={showHud}
+                isLiveStream={broadcast.status === 'LIVE' && !wantsReplay}
+                isFullscreenActive={isFullscreenActive}
+                useNativeControls={useNativeYtControls}
+                playbackState={playbackState}
+                controller={playerControllerRef.current}
+                hasScoreboardBottomOverlay={hasBottomScoreboardOverlay}
+                onToggleNativeControls={() => setUseNativeYtControls((v) => !v)}
+                onToggleFullscreen={toggleFullscreen}
+                onOpenStatsDrawer={
+                  isFullscreenActive ? () => setFullscreenDrawerOpen(true) : undefined
+                }
+                onUserInteraction={notifyUserInteraction}
+              />
+            )}
+
+            {/* Fullscreen Quick-Stats & Live Chat Slide-Out Drawer */}
+            {isFullscreenActive && (
+              <FullscreenStatsDrawer
+                open={fullscreenDrawerOpen}
+                onClose={() => setFullscreenDrawerOpen(false)}
+                stream={stream}
+                score={score}
+                history={history}
+                chatEnabled={broadcast.chatEnabled}
+              />
+            )}
             </div>
           </div>
         </div>
@@ -1593,8 +1833,8 @@ export function LiveBroadcastView({
                 (broadcast.activeProvider === 'mediamtx'
                   ? 'Streaming via MaidanLive Direct Feed (Low-Latency HLS / WebRTC).'
                   : !broadcast.showScoreboardOnYoutube
-                    ? 'YouTube Live playback · Live scoreboard active inside MaidanLive embedded video.'
-                    : 'Adaptive YouTube Live playback · Tap video for controls or open landscape fullscreen.')}
+                    ? 'YouTube Live playback · Double-tap sides for ±10s · Live scoreboard active.'
+                    : 'Adaptive YouTube Live playback · Double-tap sides for ±10s or open fullscreen.')}
             </span>
           </div>
           <div className="flex items-center gap-3 shrink-0">
@@ -1621,7 +1861,44 @@ export function LiveBroadcastView({
         </div>
       </div>
 
-      {/* 2. CONTAINER/ORIENTATION-AWARE SCOREBOARD -> SPORT STRIP -> SUMMARY -> RESULT BAR */}
+      {/* Sticky Top Score Strip when scrolled far down past video player */}
+      {isScrolledPastStage && !isFullscreenActive && !isReplaySpoilerHidden && (
+        <div className="sticky top-14 md:top-16 z-25 mx-3 sm:mx-0 rounded-xl bg-slate-950/95 backdrop-blur-md border border-slate-800 px-3.5 py-2 text-white shadow-lg flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 text-xs">
+            <MatchStatusBadge stream={stream} score={score} dark compact />
+            <span className="font-display font-bold truncate">
+              {broadcast.teamA.shortName || broadcast.teamA.name}{' '}
+              <span className="font-mono text-orange-300">{broadcast.teamA.primaryText}</span>
+            </span>
+            <span className="text-slate-500">vs</span>
+            <span className="font-display font-bold truncate">
+              {broadcast.teamB.shortName || broadcast.teamB.name}{' '}
+              <span className="font-mono text-orange-300">{broadcast.teamB.primaryText}</span>
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {miniDismissed && canPlayVideo && !videoDisabled && (
+              <button
+                type="button"
+                onClick={() => setMiniDismissed(false)}
+                className="min-h-[30px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer"
+              >
+                Mini Player
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => stageSentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-[11px] font-bold text-white cursor-pointer"
+            >
+              <ArrowUp className="w-3 h-3" />
+              <span>Video</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2. CONTAINER/ORIENTATION-AWARE SCOREBOARD -> SPORT STRIP -> RECENT -> FAN CHEERS -> SUMMARY */}
       <div className="px-3 sm:px-0 space-y-3">
         {isReplaySpoilerHidden ? (
           <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -1658,6 +1935,25 @@ export function LiveBroadcastView({
               />
             )}
             <BroadcastSportStrip broadcast={broadcast} />
+            <RecentEventsStrip stream={stream} score={score} history={history} />
+            <LiveFanCheerBar streamId={broadcast.id} sport={broadcast.sport} />
+            <LiveMatchesQuickStrip
+              currentMatchId={broadcast.id}
+              onOpenModal={() => setSwitcherOpen(true)}
+            />
+            <PostMatchSummaryHero
+              broadcast={broadcast}
+              highlights={highlights}
+              history={history}
+              topScorerName={postMatchTopPerformer.name}
+              topScorerSummary={postMatchTopPerformer.summary}
+              onJumpHighlight={onJumpHighlight}
+              onWatchReplay={
+                broadcast.replayPublished && !wantsReplay
+                  ? () => navigate(`/live/${broadcast.id}?replay=1`)
+                  : undefined
+              }
+            />
             <ScoreboardSummary stream={stream} score={score} variant="detail" />
             <BroadcastResultBar broadcast={broadcast} />
             {broadcast.sport === 'Kabaddi' && kabaddiDetails?.matchCompleted && (

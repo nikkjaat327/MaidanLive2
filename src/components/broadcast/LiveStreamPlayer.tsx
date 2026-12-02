@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
   AlertTriangle,
@@ -19,6 +19,26 @@ import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export type PlayerPlaybackSignal = 'ok' | 'buffering' | 'reconnecting' | 'error' | 'idle';
 
+export interface PlayerPlaybackState {
+  playing: boolean;
+  muted: boolean;
+  currentTime: number;
+  duration: number;
+  ready: boolean;
+}
+
+export interface LiveStreamPlayerController {
+  play: () => void;
+  pause: () => void;
+  togglePlay: () => void;
+  mute: () => void;
+  unMute: () => void;
+  toggleMute: () => void;
+  seekBy: (deltaSeconds: number) => void;
+  seekTo: (seconds: number) => void;
+  jumpToLive: () => void;
+}
+
 interface LiveStreamPlayerProps {
   provider: StreamingProvider;
   youtubeVideoId: string;
@@ -31,9 +51,12 @@ interface LiveStreamPlayerProps {
   lowDataMode?: boolean;
   videoDisabled?: boolean;
   controlsVisible?: boolean;
+  useNativeYtControls?: boolean;
   onEnableVideo?: () => void;
   switchingBanner?: boolean;
   onPlaybackHealthChange?: (signal: PlayerPlaybackSignal) => void;
+  onPlaybackStateChange?: (state: PlayerPlaybackState) => void;
+  onControllerReady?: (controller: LiveStreamPlayerController | null) => void;
 }
 
 const VALID_YT_ID = /^[a-zA-Z0-9_-]{11}$/;
@@ -51,9 +74,12 @@ export const LiveStreamPlayer = React.memo(
     lowDataMode = false,
     videoDisabled = false,
     controlsVisible = true,
+    useNativeYtControls = false,
     onEnableVideo,
     switchingBanner = false,
     onPlaybackHealthChange,
+    onPlaybackStateChange,
+    onControllerReady,
   }: LiveStreamPlayerProps) {
     const { t } = useLanguage();
     const [ytLoaded, setYtLoaded] = useState(false);
@@ -64,14 +90,37 @@ export const LiveStreamPlayer = React.memo(
     const [mtxMode, setMtxMode] = useState<'hls' | 'webrtc'>('hls');
     const [mtxRetrySeed, setMtxRetrySeed] = useState(0);
     const [muted, setMuted] = useState(false);
+    const [playing, setPlaying] = useState(Boolean(autoplay));
+    const [currentTime, setCurrentTime] = useState(0);
+    const [duration, setDuration] = useState(0);
     const [isOnline, setIsOnline] = useState(
       typeof navigator !== 'undefined' ? navigator.onLine : true
     );
     const [pipSupported, setPipSupported] = useState(false);
+
     const videoRef = useRef<HTMLVideoElement | null>(null);
+    const iframeRef = useRef<HTMLIFrameElement | null>(null);
+    const widgetIdRef = useRef<number>(Math.floor(Math.random() * 100000) + 1);
     const autoRetryCountRef = useRef(0);
+    const playbackRef = useRef({ playing: Boolean(autoplay), muted: false, currentTime: 0, duration: 0 });
+    playbackRef.current = { playing, muted, currentTime, duration };
+
     const onHealthChangeRef = useRef(onPlaybackHealthChange);
     onHealthChangeRef.current = onPlaybackHealthChange;
+    const onStateChangeRef = useRef(onPlaybackStateChange);
+    onStateChangeRef.current = onPlaybackStateChange;
+    const onControllerReadyRef = useRef(onControllerReady);
+    onControllerReadyRef.current = onControllerReady;
+
+    useEffect(() => {
+      onStateChangeRef.current?.({
+        playing,
+        muted,
+        currentTime,
+        duration,
+        ready: provider === 'mediamtx' ? Boolean(videoRef.current) : ytLoaded,
+      });
+    }, [playing, muted, currentTime, duration, provider, ytLoaded]);
 
     useEffect(() => {
       const onOnline = () => {
@@ -98,10 +147,10 @@ export const LiveStreamPlayer = React.memo(
       }
     }, [lowDataMode]);
 
-    // Reset YouTube loaded spinner only when videoId / start jump changes
+    // Reset YouTube loaded spinner only when videoId / start jump / controls mode changes
     useEffect(() => {
       setYtLoaded(false);
-    }, [youtubeVideoId, startSeconds, jumpKey]);
+    }, [youtubeVideoId, startSeconds, jumpKey, useNativeYtControls]);
 
     useEffect(() => {
       setPipSupported(
@@ -121,6 +170,223 @@ export const LiveStreamPlayer = React.memo(
       }
     }, [muted]);
 
+    const postYouTubeCommand = useCallback((func: string, args: unknown[] = []) => {
+      const targetWindow = iframeRef.current?.contentWindow;
+      if (!targetWindow) return;
+      try {
+        targetWindow.postMessage(
+          JSON.stringify({
+            event: 'command',
+            func,
+            args,
+          }),
+          '*'
+        );
+      } catch {
+        // Ignore cross-origin postMessage errors before iframe readiness
+      }
+    }, []);
+
+    const sendYouTubeListeningHandshake = useCallback(() => {
+      const targetWindow = iframeRef.current?.contentWindow;
+      if (!targetWindow) return;
+      try {
+        targetWindow.postMessage(
+          JSON.stringify({
+            event: 'listening',
+            id: widgetIdRef.current,
+            channel: 'widget',
+          }),
+          '*'
+        );
+        postYouTubeCommand('addEventListener', ['onStateChange']);
+      } catch {
+        // Ignore handshake failure
+      }
+    }, [postYouTubeCommand]);
+
+    // Listen to YouTube IFrame JS API infoDelivery / initialDelivery events
+    useEffect(() => {
+      if (provider !== 'youtube' || videoDisabled || typeof window === 'undefined') return;
+
+      const onWindowMessage = (event: MessageEvent) => {
+        if (
+          event.origin !== 'https://www.youtube-nocookie.com' &&
+          event.origin !== 'https://www.youtube.com'
+        ) {
+          return;
+        }
+        let parsed: any = event.data;
+        if (typeof parsed === 'string') {
+          try {
+            parsed = JSON.parse(parsed);
+          } catch {
+            return;
+          }
+        }
+        if (!parsed || typeof parsed !== 'object') return;
+        const info = parsed.info;
+        if (!info || typeof info !== 'object') return;
+
+        if (typeof info.playerState === 'number') {
+          setPlaying(info.playerState === 1 || info.playerState === 3);
+        }
+        if (typeof info.muted === 'boolean') {
+          setMuted(info.muted);
+        }
+        if (typeof info.currentTime === 'number' && Number.isFinite(info.currentTime)) {
+          setCurrentTime(info.currentTime);
+        }
+        if (typeof info.duration === 'number' && Number.isFinite(info.duration)) {
+          setDuration(info.duration);
+        }
+      };
+
+      window.addEventListener('message', onWindowMessage);
+      return () => window.removeEventListener('message', onWindowMessage);
+    }, [provider, videoDisabled]);
+
+    const controller = useMemo<LiveStreamPlayerController>(
+      () => ({
+        play: () => {
+          if (provider === 'mediamtx') {
+            videoRef.current?.play().catch(() => {});
+            setPlaying(true);
+          } else {
+            if (!posterUnlocked) setPosterUnlocked(true);
+            postYouTubeCommand('playVideo');
+            setPlaying(true);
+          }
+        },
+        pause: () => {
+          if (provider === 'mediamtx') {
+            videoRef.current?.pause();
+            setPlaying(false);
+          } else {
+            postYouTubeCommand('pauseVideo');
+            setPlaying(false);
+          }
+        },
+        togglePlay: () => {
+          if (provider === 'mediamtx') {
+            const vid = videoRef.current;
+            if (!vid) return;
+            if (vid.paused) {
+              vid.play().catch(() => {});
+              setPlaying(true);
+            } else {
+              vid.pause();
+              setPlaying(false);
+            }
+          } else {
+            if (!posterUnlocked) {
+              setPosterUnlocked(true);
+              setPlaying(true);
+              return;
+            }
+            if (playbackRef.current.playing) {
+              postYouTubeCommand('pauseVideo');
+              setPlaying(false);
+            } else {
+              postYouTubeCommand('playVideo');
+              setPlaying(true);
+            }
+          }
+        },
+        mute: () => {
+          if (provider === 'mediamtx' && videoRef.current) {
+            videoRef.current.muted = true;
+          } else {
+            postYouTubeCommand('mute');
+          }
+          setMuted(true);
+        },
+        unMute: () => {
+          if (provider === 'mediamtx' && videoRef.current) {
+            videoRef.current.muted = false;
+          } else {
+            postYouTubeCommand('unMute');
+          }
+          setMuted(false);
+        },
+        toggleMute: () => {
+          const next = !playbackRef.current.muted;
+          if (provider === 'mediamtx' && videoRef.current) {
+            videoRef.current.muted = next;
+          } else {
+            postYouTubeCommand(next ? 'mute' : 'unMute');
+          }
+          setMuted(next);
+        },
+        seekBy: (deltaSeconds: number) => {
+          if (provider === 'mediamtx') {
+            const vid = videoRef.current;
+            if (!vid) return;
+            const target = Math.max(0, vid.currentTime + deltaSeconds);
+            vid.currentTime = Number.isFinite(vid.duration)
+              ? Math.min(vid.duration, target)
+              : target;
+            setCurrentTime(vid.currentTime);
+          } else {
+            const base = playbackRef.current.currentTime;
+            const maxDur = playbackRef.current.duration;
+            const target = Math.max(0, base + deltaSeconds);
+            const clamped = maxDur > 0 ? Math.min(maxDur, target) : target;
+            postYouTubeCommand('seekTo', [clamped, true]);
+            setCurrentTime(clamped);
+          }
+        },
+        seekTo: (seconds: number) => {
+          const target = Math.max(0, seconds);
+          if (provider === 'mediamtx' && videoRef.current) {
+            videoRef.current.currentTime = target;
+            setCurrentTime(target);
+          } else {
+            postYouTubeCommand('seekTo', [target, true]);
+            postYouTubeCommand('playVideo');
+            setCurrentTime(target);
+            setPlaying(true);
+          }
+        },
+        jumpToLive: () => {
+          if (provider === 'mediamtx') {
+            const vid = videoRef.current;
+            if (!vid) return;
+            try {
+              if (vid.seekable && vid.seekable.length > 0) {
+                const liveEdge = vid.seekable.end(vid.seekable.length - 1);
+                vid.currentTime = Math.max(0, liveEdge - 0.5);
+              }
+              vid.play().catch(() => {});
+              setPlaying(true);
+            } catch {
+              // ignore seek error on live streams
+            }
+          } else {
+            const maxDur = playbackRef.current.duration;
+            if (maxDur > 0) {
+              postYouTubeCommand('seekTo', [Math.max(0, maxDur - 1), true]);
+              setCurrentTime(Math.max(0, maxDur - 1));
+            }
+            postYouTubeCommand('playVideo');
+            setPlaying(true);
+          }
+        },
+      }),
+      [provider, posterUnlocked, postYouTubeCommand]
+    );
+
+    useEffect(() => {
+      if (videoDisabled) {
+        onControllerReadyRef.current?.(null);
+      } else {
+        onControllerReadyRef.current?.(controller);
+      }
+      return () => {
+        onControllerReadyRef.current?.(null);
+      };
+    }, [controller, videoDisabled]);
+
     // MediaMTX HLS + WebRTC WHEP playback handler
     useEffect(() => {
       if (provider !== 'mediamtx' || videoDisabled) return;
@@ -137,12 +403,22 @@ export const LiveStreamPlayer = React.memo(
       const handlePlaying = () => {
         setMtxBuffering(false);
         setMtxReconnecting(false);
+        setPlaying(true);
         autoRetryCountRef.current = 0;
       };
+      const handlePause = () => setPlaying(false);
       const handleWaiting = () => setMtxBuffering(true);
+      const handleTimeUpdate = () => {
+        setCurrentTime(videoEl.currentTime || 0);
+        if (Number.isFinite(videoEl.duration)) setDuration(videoEl.duration);
+      };
+      const handleVolumeChange = () => setMuted(Boolean(videoEl.muted));
 
       videoEl.addEventListener('playing', handlePlaying);
+      videoEl.addEventListener('pause', handlePause);
       videoEl.addEventListener('waiting', handleWaiting);
+      videoEl.addEventListener('timeupdate', handleTimeUpdate);
+      videoEl.addEventListener('volumechange', handleVolumeChange);
 
       async function startWebrtc() {
         if (!mediamtxWebrtcUrl || typeof RTCPeerConnection === 'undefined') {
@@ -191,7 +467,6 @@ export const LiveStreamPlayer = React.memo(
         if (mtxMode === 'webrtc' && mediamtxWebrtcUrl) {
           const ok = await startWebrtc();
           if (ok || cancelled) return;
-          // Fall back automatically to HLS if WebRTC fails
           setMtxMode('hls');
         }
 
@@ -246,13 +521,12 @@ export const LiveStreamPlayer = React.memo(
         cancelled = true;
         if (retryTimer) window.clearTimeout(retryTimer);
         videoEl.removeEventListener('playing', handlePlaying);
+        videoEl.removeEventListener('pause', handlePause);
         videoEl.removeEventListener('waiting', handleWaiting);
-        if (hls) {
-          hls.destroy();
-        }
-        if (pc) {
-          pc.close();
-        }
+        videoEl.removeEventListener('timeupdate', handleTimeUpdate);
+        videoEl.removeEventListener('volumechange', handleVolumeChange);
+        if (hls) hls.destroy();
+        if (pc) pc.close();
       };
     }, [provider, mediamtxPlaybackUrl, mediamtxWebrtcUrl, mtxMode, mtxRetrySeed, videoDisabled]);
 
@@ -310,12 +584,17 @@ export const LiveStreamPlayer = React.memo(
         : '';
     const shouldAutoplay = autoplay || startParam !== '';
     const validYouTube = Boolean(youtubeVideoId && VALID_YT_ID.test(youtubeVideoId));
+    const originParam =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `&origin=${encodeURIComponent(window.location.origin)}`
+        : '';
+    const controlsParam = useNativeYtControls ? '1' : '0';
     const embedSrc = validYouTube
-      ? `https://www.youtube-nocookie.com/embed/${youtubeVideoId}?enablejsapi=1&rel=0&modestbranding=1&playsinline=1${
+      ? `https://www.youtube-nocookie.com/embed/${youtubeVideoId}?enablejsapi=1&controls=${controlsParam}&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${originParam}${
           shouldAutoplay ? '&autoplay=1' : ''
         }${startParam}`
       : '';
-    const iframeKey = `yt-${youtubeVideoId}-${startSeconds ?? 'live'}-${jumpKey}`;
+    const iframeKey = `yt-${youtubeVideoId}-${startSeconds ?? 'live'}-${jumpKey}-${controlsParam}`;
 
     if (videoDisabled) {
       return (
@@ -360,7 +639,10 @@ export const LiveStreamPlayer = React.memo(
           ) : !posterUnlocked ? (
             <button
               type="button"
-              onClick={() => setPosterUnlocked(true)}
+              onClick={() => {
+                setPosterUnlocked(true);
+                setPlaying(true);
+              }}
               className="absolute inset-0 w-full h-full group flex flex-col items-center justify-center bg-slate-950 text-white cursor-pointer"
             >
               <img
@@ -387,10 +669,15 @@ export const LiveStreamPlayer = React.memo(
                 </div>
               )}
               <iframe
+                ref={iframeRef}
                 key={iframeKey}
                 src={embedSrc}
                 title={title}
-                onLoad={() => setYtLoaded(true)}
+                onLoad={() => {
+                  setYtLoaded(true);
+                  sendYouTubeListeningHandshake();
+                  window.setTimeout(sendYouTubeListeningHandshake, 500);
+                }}
                 className="absolute inset-0 w-full h-full border-0 z-10"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 referrerPolicy="strict-origin-when-cross-origin"
@@ -402,7 +689,7 @@ export const LiveStreamPlayer = React.memo(
           <div className="relative w-full h-full bg-black">
             <video
               ref={videoRef}
-              controls
+              controls={useNativeYtControls}
               playsInline
               autoPlay
               muted={muted}
@@ -508,5 +795,6 @@ export const LiveStreamPlayer = React.memo(
     prev.lowDataMode === next.lowDataMode &&
     prev.videoDisabled === next.videoDisabled &&
     prev.controlsVisible === next.controlsVisible &&
+    prev.useNativeYtControls === next.useNativeYtControls &&
     prev.switchingBanner === next.switchingBanner
 );

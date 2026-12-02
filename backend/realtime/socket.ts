@@ -65,6 +65,26 @@ interface TrackedViewerSession {
 const activeViewerSessions = new Map<string, Map<string, TrackedViewerSession>>();
 const visibilityCache = new Map<string, { value: 'public' | 'admin_only' | 'hidden'; cachedAt: number }>();
 
+export type FanCheerReaction = 'FIRE' | 'SIX' | 'CLAP' | 'TROPHY';
+export type FanCheerCounts = Record<FanCheerReaction, number>;
+const ALLOWED_FAN_CHEERS: ReadonlySet<FanCheerReaction> = new Set([
+  'FIRE',
+  'SIX',
+  'CLAP',
+  'TROPHY',
+]);
+const matchCheerTotals = new Map<string, FanCheerCounts>();
+const socketCheerTimestamps = new Map<string, number[]>();
+
+function getOrInitCheerCounts(streamId: string): FanCheerCounts {
+  let entry = matchCheerTotals.get(streamId);
+  if (!entry) {
+    entry = { FIRE: 0, SIX: 0, CLAP: 0, TROPHY: 0 };
+    matchCheerTotals.set(streamId, entry);
+  }
+  return entry;
+}
+
 function nextMetadata(logicalEventId?: string) {
   eventSequence += 1;
   return {
@@ -341,6 +361,66 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       socket.leave(`stream:${cleanId}`);
     });
 
+    socket.on(
+      'match:get_cheers',
+      (payload: string | { streamId?: string }, ack?: (res: any) => void) => {
+        const cleanId =
+          typeof payload === 'string'
+            ? payload.trim()
+            : typeof payload?.streamId === 'string'
+              ? payload.streamId.trim()
+              : '';
+        if (!cleanId) return;
+        const counts = { ...getOrInitCheerCounts(cleanId) };
+        if (typeof ack === 'function') {
+          ack({ ok: true, streamId: cleanId, counts });
+        } else {
+          socket.emit('match:cheer_totals', attachMeta({ streamId: cleanId, counts }));
+        }
+      }
+    );
+
+    socket.on(
+      'match:cheer',
+      (
+        payload: { streamId?: string; reaction?: string } | undefined,
+        ack?: (res: any) => void
+      ) => {
+        const cleanId = typeof payload?.streamId === 'string' ? payload.streamId.trim() : '';
+        const reactionRaw = typeof payload?.reaction === 'string' ? payload.reaction.trim().toUpperCase() : '';
+        if (!cleanId || !ALLOWED_FAN_CHEERS.has(reactionRaw as FanCheerReaction)) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'Invalid cheer payload' });
+          return;
+        }
+        const reaction = reactionRaw as FanCheerReaction;
+        const now = Date.now();
+        const recent = (socketCheerTimestamps.get(socket.id) || []).filter(
+          (ts) => now - ts < 2000
+        );
+        if (recent.length >= 6) {
+          socketCheerTimestamps.set(socket.id, recent);
+          if (typeof ack === 'function') ack({ ok: false, rateLimited: true });
+          return;
+        }
+        recent.push(now);
+        socketCheerTimestamps.set(socket.id, recent);
+
+        const counts = getOrInitCheerCounts(cleanId);
+        counts[reaction] = (counts[reaction] || 0) + 1;
+        const snapshot = { ...counts };
+        const burstPayload = attachMeta({
+          streamId: cleanId,
+          reaction,
+          counts: snapshot,
+          senderSocketId: socket.id,
+        });
+        io?.to([`stream:${cleanId}`, `match:${cleanId}`]).emit('match:cheer_burst', burstPayload);
+        if (typeof ack === 'function') {
+          ack({ ok: true, streamId: cleanId, reaction, counts: snapshot });
+        }
+      }
+    );
+
     socket.on('stream:join', (streamId: string) => {
       if (typeof streamId !== 'string' || !streamId.trim()) return;
       const cleanId = streamId.trim();
@@ -574,6 +654,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     });
 
     socket.on('disconnecting', () => {
+      socketCheerTimestamps.delete(socket.id);
       const touchedTargets: Array<{ targetType: 'match' | 'stream'; targetId: string }> = [];
       for (const [bucketKey, sessions] of activeViewerSessions.entries()) {
         let changed = false;

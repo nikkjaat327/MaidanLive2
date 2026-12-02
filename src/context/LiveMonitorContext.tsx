@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { LiveStreamData } from '../types/index.ts';
 import { liveStreamService } from '../services/liveStream/liveStreamService.ts';
 import { useAuth } from '../hooks/useAuth.ts';
@@ -50,10 +50,13 @@ export function LiveMonitorProvider({ children }: { children: React.ReactNode })
   const [minimized, setMinimized] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [selectedStreamId, setSelectedStreamIdState] = useState(() => getStickyMatchId());
+  const selectedStreamIdRef = useRef(selectedStreamId);
+  selectedStreamIdRef.current = selectedStreamId;
   const [streams, setStreams] = useState<LiveStreamData[]>([]);
   const [loadingStreams, setLoadingStreams] = useState(false);
 
   const setSelectedStreamId = useCallback((streamId: string) => {
+    selectedStreamIdRef.current = streamId;
     setSelectedStreamIdState(streamId);
     if (streamId) setStickyMatchId(streamId);
   }, []);
@@ -79,19 +82,20 @@ export function LiveMonitorProvider({ children }: { children: React.ReactNode })
         return (order[a.status] ?? 3) - (order[b.status] ?? 3);
       });
       setStreams(liveFirst);
-      setSelectedStreamIdState((prev) => {
-        const normalizedList = liveFirst.map((s) => ({
-          id: String(s.id || s._id || ''),
-          status: s.status,
-          broadcastPublished: s.broadcastPublished,
-        }));
-        if (prev && normalizedList.some((s) => s.id === prev)) {
-          return prev;
-        }
+      const normalizedList = liveFirst.map((s) => ({
+        id: String(s.id || s._id || ''),
+        status: s.status,
+        broadcastPublished: s.broadcastPublished,
+      }));
+      const currentSelected = selectedStreamIdRef.current;
+      if (!currentSelected || !normalizedList.some((s) => s.id === currentSelected)) {
         const resolved = resolveStickyOrPreferredMatch(undefined, normalizedList);
-        if (resolved) setStickyMatchId(resolved);
-        return resolved || prev;
-      });
+        if (resolved) {
+          selectedStreamIdRef.current = resolved;
+          setSelectedStreamIdState(resolved);
+          setStickyMatchId(resolved);
+        }
+      }
     } catch {
       // Keep prior snapshot cleanly on transient fetch failure
     } finally {

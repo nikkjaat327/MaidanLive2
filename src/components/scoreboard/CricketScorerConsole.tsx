@@ -28,6 +28,7 @@ import { Modal } from '../common/Modal.tsx';
 import { CricketScorecardPanel } from './CricketScorecardPanel.tsx';
 import { PlayerPickerField } from './PlayerPickerField.tsx';
 import { mergeMatchRoster, UnifiedMatchPlayer } from '../../utils/sportPositions.ts';
+import { triggerScorerHaptic } from '../../utils/haptics.ts';
 
 interface CricketScorerConsoleProps {
   stream: LiveStreamData;
@@ -150,6 +151,12 @@ export function CricketScorerConsole({
   const [subPlayerOut, setSubPlayerOut] = useState('');
   const [subPlayerIn, setSubPlayerIn] = useState('');
   const [subReason, setSubReason] = useState('');
+  const [toastConfirm, setToastConfirm] = useState<string | null>(null);
+
+  const flashToast = (label: string) => {
+    setToastConfirm(label);
+    window.setTimeout(() => setToastConfirm((cur) => (cur === label ? null : cur)), 1400);
+  };
 
   useEffect(() => {
     setBatsman1(details.batsman1 || '');
@@ -279,6 +286,35 @@ export function CricketScorerConsole({
 
     const pId = findPlayerIdByName(opts?.dismissedOverride || strikerName, battingRoster);
     const bId = findPlayerIdByName(bowlerName, bowlingRoster);
+
+    if (action.type === 'WICKET') {
+      triggerScorerHaptic('wicket');
+      flashToast('WICKET Recorded');
+    } else if (
+      (action.type === 'RUNS' && (action.runs === 4 || action.runs === 6)) ||
+      (action.type === 'NO_BALL' && (action.batRuns === 4 || action.batRuns === 6))
+    ) {
+      triggerScorerHaptic('boundary');
+      const r = action.type === 'RUNS' ? action.runs : action.batRuns;
+      flashToast(r === 6 ? 'SIX (+6)!' : 'FOUR (+4)!');
+    } else {
+      triggerScorerHaptic('tap');
+      const label =
+        action.type === 'RUNS'
+          ? action.runs === 0
+            ? 'Dot Ball'
+            : `+${action.runs} Run${action.runs === 1 ? '' : 's'}`
+          : action.type === 'WIDE'
+            ? `Wide (+${(action.extraRuns || 0) + 1})`
+            : action.type === 'NO_BALL'
+              ? 'No Ball'
+              : action.type === 'BYE'
+                ? `Bye (+${action.runs || 0})`
+                : action.type === 'LEG_BYE'
+                  ? `Leg Bye (+${action.runs || 0})`
+                  : 'Delivery Logged';
+      flashToast(label);
+    }
 
     await onSubmitCricketEvent({
       clientEventId: makeClientEventId('cric'),
@@ -623,6 +659,12 @@ export function CricketScorerConsole({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {toastConfirm && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 text-[11px] font-bold animate-pulse">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span>{toastConfirm}</span>
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setShowLiveScorecard((v) => !v)}

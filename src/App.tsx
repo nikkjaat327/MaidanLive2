@@ -13,6 +13,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { AuthProvider } from "./context/AuthContext.tsx";
 import { LanguageProvider } from "./context/LanguageContext.tsx";
 import { AdminThemeProvider } from "./context/AdminThemeContext.tsx";
+import { CustomerThemeProvider } from "./context/CustomerThemeContext.tsx";
 import { LiveMonitorProvider } from "./context/LiveMonitorContext.tsx";
 import { BroadcastPreviewProvider } from "./context/BroadcastPreviewContext.tsx";
 import { PullToRefreshProvider } from "./context/PullToRefreshContext.tsx";
@@ -122,6 +123,14 @@ function AndroidBackButtonHandler() {
     let listenerHandle: any;
 
     CapacitorApp.addListener("backButton", () => {
+      if (document.documentElement.dataset.fullscreenDrawerOpen === "true") {
+        window.dispatchEvent(new CustomEvent("maidanlive:close-fullscreen-drawer"));
+        return;
+      }
+      if (document.documentElement.dataset.playerTouchLocked === "true") {
+        window.dispatchEvent(new CustomEvent("maidanlive:unlock-touch"));
+        return;
+      }
       if (document.documentElement.dataset.broadcastFullscreen === "true") {
         window.dispatchEvent(new CustomEvent("maidanlive:exit-fullscreen"));
         return;
@@ -196,7 +205,8 @@ export default function App() {
   return (
     <LanguageProvider>
       <AdminThemeProvider>
-        <AuthProvider>
+        <CustomerThemeProvider>
+          <AuthProvider>
           <LiveMonitorProvider>
             <BroadcastPreviewProvider>
               <BrowserRouter>
@@ -399,6 +409,7 @@ export default function App() {
             </BroadcastPreviewProvider>
           </LiveMonitorProvider>
         </AuthProvider>
+      </CustomerThemeProvider>
       </AdminThemeProvider>
     </LanguageProvider>
   );
