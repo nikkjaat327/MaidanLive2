@@ -18,6 +18,7 @@ import { ActivityLogItem, DashboardStats } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { AdminQuickStatsWidget } from '../../components/admin/AdminQuickStatsWidget.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 
 export function AdminDashboardPage() {
@@ -167,6 +168,14 @@ export function AdminDashboardPage() {
       </div>
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+
+      {/* Quick Stats Widget: Active Tournament Registrations & Participating Teams */}
+      <AdminQuickStatsWidget
+        quickStats={stats?.quickStats}
+        loading={loading}
+        fallbackTeamsCount={stats?.teamsCount ?? 0}
+        fallbackTournamentsCount={stats?.tournamentsCount ?? 0}
+      />
 
       {/* Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

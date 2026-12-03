@@ -1,6 +1,7 @@
 import type { UserRole } from '../constants/roles.ts';
 import type { SportOption } from '../constants/sports.ts';
 import type { BroadcastOverlayConfig } from '../utils/overlayConfig.ts';
+import type { AdminQuickStatsSummary } from '../utils/adminQuickStats.ts';
 
 export type { BroadcastOverlayConfig };
 
@@ -905,6 +906,7 @@ export interface DashboardStats {
   playersCount: number;
   openReportsCount?: number;
   totalPlatformViews?: number;
+  quickStats?: AdminQuickStatsSummary;
 }
 
 export interface ActivityLogItem {
@@ -1230,7 +1232,7 @@ export interface AcademySportProgram {
   batchCapacity?: number | null;
   coachCount?: number | null;
   coachQualifications?: string;
-  feeMode?: 'inherit' | 'exact' | 'starting' | 'contact';
+  feeMode?: 'inherit' | 'exact' | 'starting' | 'contact' | '';
   admissionFee?: number | null;
   monthlyFee?: number | null;
   quarterlyFee?: number | null;

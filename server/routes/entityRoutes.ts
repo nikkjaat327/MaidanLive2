@@ -53,6 +53,7 @@ import {
   syncSingleTournamentStatus,
   syncTournamentStatuses,
 } from '../utils/tournamentHelpers.ts';
+import { computeAdminQuickStats } from '../../src/utils/adminQuickStats.ts';
 import { computeDateDrivenTournamentStatus } from '../../src/utils/tournamentStatus.ts';
 
 function dedupeDocsById<T extends { _id?: any; id?: string }>(docs: T[]): T[] {
@@ -256,9 +257,10 @@ router.get(
         upcomingStreams,
         availableReplays,
         publishedReplays,
-        tournamentsCountRaw,
-        teamsCountRaw,
+        tournamentsRaw,
+        teamsRaw,
         playersCountRaw,
+        registrationsRaw,
         recentActivity,
       ] = await Promise.all([
         LiveStream.countDocuments(),
@@ -267,15 +269,33 @@ router.get(
         LiveStream.countDocuments({ status: 'UPCOMING' }),
         LiveStream.countDocuments({ replayAvailable: true, replayVideoId: { $ne: '' } }),
         LiveStream.countDocuments({ replayPublished: true, replayAvailable: true }),
-        Tournament.find().select('_id').lean(),
-        Team.find().select('_id').lean(),
+        Tournament.find()
+          .select(
+            '_id name sportType status statusOverrideMode startDate endDate registrationOpen approvalStatus teamIds'
+          )
+          .lean(),
+        Team.find().select('_id tournamentId').lean(),
         Player.find().select('_id').lean(),
+        TournamentRegistration.find()
+          .select('_id tournamentId teamId status createdAt')
+          .lean(),
         ActivityLog.find().sort({ createdAt: -1 }).limit(15).lean(),
       ]);
 
-      const tournamentsCount = dedupeDocsById(tournamentsCountRaw).length;
-      const teamsCount = dedupeDocsById(teamsCountRaw).length;
+      const syncedTournaments = await syncTournamentStatuses(
+        Tournament,
+        dedupeDocsById(tournamentsRaw) as any[]
+      );
+      const dedupedTeams = dedupeDocsById(teamsRaw);
+      const tournamentsCount = syncedTournaments.length;
+      const teamsCount = dedupedTeams.length;
       const playersCount = dedupeDocsById(playersCountRaw).length;
+
+      const quickStats = computeAdminQuickStats({
+        tournaments: syncedTournaments,
+        teams: dedupedTeams,
+        registrations: dedupeDocsById(registrationsRaw),
+      });
 
       res.json({
         stats: {
@@ -288,6 +308,7 @@ router.get(
           tournamentsCount,
           teamsCount,
           playersCount,
+          quickStats,
         },
         recentActivity,
       });

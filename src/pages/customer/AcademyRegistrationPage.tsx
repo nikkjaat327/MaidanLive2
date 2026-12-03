@@ -30,6 +30,7 @@ import {
   normalizeGenderBatchList,
   SportProgramEditorCard,
 } from '../../components/academies/SportProgramEditorCard.tsx';
+import { createEmptySportProgram } from '../../utils/sportProgram.ts';
 
 const DEFAULT_FACILITIES: AcademyFacilities = {
   hostelAvailable: false,
@@ -323,28 +324,7 @@ export function AcademyRegistrationPage() {
   };
 
   const addSportProgram = () => {
-    setSports((prev) => [
-      {
-        id: `sp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        sportName: 'Cricket',
-        skillLevels: ['Beginner', 'Intermediate'],
-        ageGroups: ['U-14', 'U-19'],
-        genderBatches: ['Boys', 'Girls'],
-        coachingAvailable: true,
-        trainingDays: 'Mon – Sat',
-        trainingTimings: '6:00 AM – 8:30 AM & 4:00 PM – 6:30 PM',
-        batchCapacity: 25,
-        coachCount: 2,
-        coachQualifications: '',
-        feeMode: 'inherit',
-        admissionFee: null,
-        monthlyFee: null,
-        quarterlyFee: null,
-        annualFee: null,
-        feeNotes: '',
-      },
-      ...prev,
-    ]);
+    setSports((prev) => [createEmptySportProgram(), ...prev]);
   };
 
   const handleCoachPhotoUpload = async (idx: number, file: File | null) => {

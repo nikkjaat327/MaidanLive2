@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Calendar, Clock, IndianRupee, Plus, Trash2, X } from 'lucide-react';
 import type { AcademySportProgram } from '../../types/index.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
+import { parseSelectedTrainingDays } from '../../utils/sportProgram.ts';
 
 interface SportProgramEditorCardProps {
   program: AcademySportProgram;
@@ -47,25 +48,7 @@ function buildTimeOptions(): string[] {
 
 const TIME_OPTIONS = buildTimeOptions();
 
-function parseSelectedDays(trainingDays?: string): string[] {
-  const raw = String(trainingDays || '').trim();
-  if (!raw) return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const lower = raw.toLowerCase();
-  if (lower.includes('all day') || lower === 'daily' || lower.includes('mon – sun') || lower.includes('mon - sun')) {
-    return [...WEEK_DAYS];
-  }
-  if (lower.includes('mon – sat') || lower.includes('mon - sat') || lower.includes('mon to sat')) {
-    return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  }
-  if (lower.includes('weekday') || lower.includes('mon – fri') || lower.includes('mon - fri')) {
-    return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-  }
-  if (lower.includes('weekend')) {
-    return ['Sat', 'Sun'];
-  }
-  const matched = WEEK_DAYS.filter((d) => new RegExp(`\\b${d}\\b`, 'i').test(raw));
-  return matched.length > 0 ? matched : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-}
+const parseSelectedDays = parseSelectedTrainingDays;
 
 function serializeDays(days: string[]): string {
   const ordered = WEEK_DAYS.filter((d) => days.includes(d));
@@ -110,8 +93,8 @@ export function SportProgramEditorCard({
   onChange,
   onRemove,
 }: SportProgramEditorCardProps) {
-  const [startTime, setStartTime] = useState('6:00 AM');
-  const [endTime, setEndTime] = useState('8:30 AM');
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
   const [customAgeInput, setCustomAgeInput] = useState('');
 
   const selectedDays = useMemo(() => parseSelectedDays(program.trainingDays), [program.trainingDays]);
@@ -121,7 +104,7 @@ export function SportProgramEditorCard({
     [program.genderBatches]
   );
 
-  const feeMode = program.feeMode || 'inherit';
+  const feeMode = program.feeMode || '';
 
   const toggleDay = (day: string) => {
     const exists = selectedDays.includes(day);
@@ -142,6 +125,7 @@ export function SportProgramEditorCard({
   };
 
   const handleAddCustomSlot = () => {
+    if (!startTime || !endTime) return;
     const slot = `${startTime} – ${endTime}`;
     if (!activeSlots.includes(slot)) {
       onChange({
@@ -149,6 +133,8 @@ export function SportProgramEditorCard({
         trainingTimings: [...activeSlots, slot].join(' & '),
       });
     }
+    setStartTime('');
+    setEndTime('');
   };
 
   const toggleAgeGroup = (ag: string) => {
@@ -216,6 +202,7 @@ export function SportProgramEditorCard({
             onChange={(e) => onChange({ ...program, sportName: e.target.value })}
             className="w-full min-h-[44px] px-3 py-2 text-sm font-medium bg-white border border-slate-300 rounded-xl"
           >
+            <option value="">Select Sport</option>
             {SPORT_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
                 {opt}
@@ -441,6 +428,7 @@ export function SportProgramEditorCard({
               onChange={(e) => setStartTime(e.target.value)}
               className="min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl"
             >
+              <option value="">From: Select time</option>
               {TIME_OPTIONS.map((t) => (
                 <option key={`start-${t}`} value={t}>
                   From: {t}
@@ -454,6 +442,7 @@ export function SportProgramEditorCard({
               onChange={(e) => setEndTime(e.target.value)}
               className="min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl"
             >
+              <option value="">To: Select time</option>
               {TIME_OPTIONS.map((t) => (
                 <option key={`end-${t}`} value={t}>
                   To: {t}
@@ -464,7 +453,8 @@ export function SportProgramEditorCard({
             <button
               type="button"
               onClick={handleAddCustomSlot}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+              disabled={!startTime || !endTime}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>Add Slot</span>
