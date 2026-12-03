@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import express from 'express';
+import { io as ioClient, type Socket as ClientSocket } from 'socket.io-client';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maidanlive-player-academy-'));
 process.env.SQLITE_DB_PATH = path.join(tmpDir, 'test.db');
@@ -517,7 +518,49 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     assert.equal(approveUpdates.status, 200);
     assert.equal(approveUpdates.json.academy.name, 'Haryana Pro Warriors Academy');
 
-    // Real-Time Admission Enquiry Chat
+    // Real-Time Admission Enquiry Chat (REST + live Socket.IO verification)
+    const connectAndJoin = (tok: string, expectedUid?: string) =>
+      new Promise<ClientSocket>((resolve, reject) => {
+        const client = ioClient(baseUrl, {
+          path: '/socket.io',
+          transports: ['websocket'],
+          forceNew: true,
+        });
+        const timer = setTimeout(() => {
+          client.disconnect();
+          reject(new Error('Timed out waiting for socket user:joined'));
+        }, 4000);
+        client.on('connect', () => {
+          client.emit('user:join', tok);
+        });
+        client.on('user:joined', (ack: any) => {
+          clearTimeout(timer);
+          if (expectedUid) assert.equal(ack?.userId, expectedUid);
+          resolve(client);
+        });
+        client.on('connect_error', (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+      });
+
+    const ownerSock = await connectAndJoin(academyOwnerToken, academyOwnerId);
+    const enquirerSock = await connectAndJoin(enquirerToken);
+    const thirdSock = await connectAndJoin(thirdPartyToken);
+
+    let thirdPartyReceivedCount = 0;
+    thirdSock.on('enquiry:message', () => {
+      thirdPartyReceivedCount += 1;
+    });
+
+    const ownerFirstMsgPromise = new Promise<any>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Owner did not receive enquiry:message')), 4000);
+      ownerSock.once('enquiry:message', (payload: any) => {
+        clearTimeout(timer);
+        resolve(payload);
+      });
+    });
+
     const startEnq = await apiJson('POST', `/api/academies/${academyId}/enquiries`, enquirerToken, {
       message: 'Are morning batches open for U-16 Kabaddi?',
       sportInterest: 'Kabaddi',
@@ -527,16 +570,68 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     const threadId = startEnq.json.thread.id;
     assert.equal(startEnq.json.thread.unreadForOwner, 1);
 
-    // Third party blocked from reading enquiry thread
+    const ownerReceivedFirst = await ownerFirstMsgPromise;
+    assert.equal(ownerReceivedFirst.threadId, threadId);
+    assert.equal(ownerReceivedFirst.academyId, academyId);
+    assert.equal(ownerReceivedFirst.thread?.id, threadId);
+    assert.equal(ownerReceivedFirst.thread?.lastMessagePreview, 'Are morning batches open for U-16 Kabaddi?');
+    assert.equal(typeof ownerReceivedFirst.thread?.academyOwnerUserId, 'string');
+    assert.equal(ownerReceivedFirst.message?.message, 'Are morning batches open for U-16 Kabaddi?');
+    assert.equal(typeof ownerReceivedFirst.message?.senderUserId, 'string');
+
+    // Third party blocked from reading enquiry thread or joining enquiry room
     const thirdRead = await apiJson('GET', `/api/enquiries/${threadId}/messages`, thirdPartyToken);
     assert.equal(thirdRead.status, 403);
 
-    // Owner replies and unread flips to enquirer
+    const thirdRoomRejected = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Expected enquiry:error for unauthorized user')), 3000);
+      thirdSock.once('enquiry:error', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    thirdSock.emit('enquiry:join', { token: thirdPartyToken, threadId });
+    await thirdRoomRejected;
+
+    // Enquirer joins dedicated enquiry room too; Socket.IO must deduplicate and deliver exactly once
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Enquirer enquiry:joined timed out')), 3000);
+      enquirerSock.once('enquiry:joined', (ack: any) => {
+        clearTimeout(timer);
+        assert.equal(ack?.threadId, threadId);
+        resolve();
+      });
+      enquirerSock.emit('enquiry:join', { token: enquirerToken, threadId });
+    });
+
+    let enquirerDeliveryCount = 0;
+    const enquirerReplyPromise = new Promise<any>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Enquirer did not receive owner reply')), 4000);
+      enquirerSock.on('enquiry:message', (payload: any) => {
+        enquirerDeliveryCount += 1;
+        clearTimeout(timer);
+        resolve(payload);
+      });
+    });
+
+    // Owner replies and unread flips to enquirer + live delivery to enquirer socket
     const ownerReply = await apiJson('POST', `/api/enquiries/${threadId}/messages`, academyOwnerToken, {
       message: 'Yes! Morning batch runs 6:00 AM to 8:00 AM daily.',
     });
     assert.equal(ownerReply.status, 201);
     assert.equal(ownerReply.json.thread.unreadForEnquirer, 1);
+
+    const enquirerReceivedReply = await enquirerReplyPromise;
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(enquirerDeliveryCount, 1);
+    assert.equal(enquirerReceivedReply.threadId, threadId);
+    assert.equal(enquirerReceivedReply.thread?.unreadForEnquirer, 1);
+    assert.equal(enquirerReceivedReply.message?.message, 'Yes! Morning batch runs 6:00 AM to 8:00 AM daily.');
+    assert.equal(thirdPartyReceivedCount, 0);
+
+    ownerSock.disconnect();
+    enquirerSock.disconnect();
+    thirdSock.disconnect();
 
     // Owner admission toggle
     const toggle = await apiJson('PATCH', `/api/academies/${academyId}/admission`, academyOwnerToken, {

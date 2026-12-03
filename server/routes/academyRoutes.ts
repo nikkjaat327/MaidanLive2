@@ -30,7 +30,7 @@ import {
 import { triggerApprovalCelebration } from '../utils/celebrations.ts';
 import { notifyTournamentAdminsAndOrganizers, notifyUser } from '../utils/notifications.ts';
 import { sanitizeExternalUrl, sanitizeGoogleMapsUrl, sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
-import { emitUserEnquiryEvent } from '../socket/index.ts';
+import { emitEnquiryRealtimeEvent } from '../socket/index.ts';
 
 const router = Router();
 
@@ -1097,6 +1097,34 @@ router.post(
 
 // ==================== ACADEMY ADMISSION ENQUIRY REAL-TIME CHAT ====================
 
+function serializeEnquiryThread(t: any) {
+  const plain = typeof t?.toObject === 'function' ? t.toObject() : t || {};
+  const id = String(plain._id || plain.id || '');
+  return {
+    ...plain,
+    _id: id,
+    id,
+    academyId: String(plain.academyId || ''),
+    academyOwnerUserId: String(plain.academyOwnerUserId || ''),
+    enquirerUserId: String(plain.enquirerUserId || ''),
+    lastMessageAt: plain.lastMessageAt ? new Date(plain.lastMessageAt).toISOString() : new Date().toISOString(),
+  };
+}
+
+function serializeEnquiryMessage(m: any) {
+  const plain = typeof m?.toObject === 'function' ? m.toObject() : m || {};
+  const id = String(plain._id || plain.id || '');
+  return {
+    ...plain,
+    _id: id,
+    id,
+    threadId: String(plain.threadId || ''),
+    academyId: String(plain.academyId || ''),
+    senderUserId: String(plain.senderUserId || ''),
+    createdAt: plain.createdAt ? new Date(plain.createdAt).toISOString() : new Date().toISOString(),
+  };
+}
+
 router.post(
   '/academies/:id/enquiries',
   authenticate,
@@ -1169,14 +1197,21 @@ router.post(
         isRead: false,
       });
 
-      const msgPayload = { ...msg.toObject(), id: msg._id.toString() };
-      const ownerId = academy.ownerUserId.toString();
+      const threadPayload = serializeEnquiryThread(thread);
+      const msgPayload = serializeEnquiryMessage(msg);
+      const ownerId = threadPayload.academyOwnerUserId;
+      const enquirerId = threadPayload.enquirerUserId;
 
-      emitUserEnquiryEvent(ownerId, 'enquiry:message', {
-        threadId: thread._id.toString(),
-        academyId: academy._id.toString(),
-        message: msgPayload,
-      });
+      emitEnquiryRealtimeEvent(
+        { userIds: [ownerId, enquirerId], threadId: threadPayload.id },
+        'enquiry:message',
+        {
+          threadId: threadPayload.id,
+          academyId: threadPayload.academyId,
+          thread: threadPayload,
+          message: msgPayload,
+        }
+      );
 
       await notifyUser({
         userId: ownerId,
@@ -1184,13 +1219,13 @@ router.post(
         title: `New Admission Enquiry · ${academy.name}`,
         message: `${req.user!.name}: "${initialMessage.slice(0, 120)}"`,
         entityType: 'AcademyEnquiryThread',
-        entityId: thread._id.toString(),
-        link: `/my-academy?tab=enquiries&thread=${thread._id.toString()}`,
-        dedupeKey: `acad-enq-${msg._id.toString()}`,
+        entityId: threadPayload.id,
+        link: `/my-academy?tab=enquiries&thread=${threadPayload.id}`,
+        dedupeKey: `acad-enq-${msgPayload.id}`,
       });
 
       res.status(201).json({
-        thread: { ...thread.toObject(), id: thread._id.toString() },
+        thread: threadPayload,
         message: msgPayload,
       });
     } catch (err) {
@@ -1216,8 +1251,8 @@ router.get(
         received.reduce((sum, t: any) => sum + Number(t.unreadForOwner || 0), 0);
 
       res.json({
-        sentThreads: sent.map((t: any) => ({ ...t, id: t._id.toString() })),
-        receivedThreads: received.map((t: any) => ({ ...t, id: t._id.toString() })),
+        sentThreads: sent.map((t: any) => serializeEnquiryThread(t)),
+        receivedThreads: received.map((t: any) => serializeEnquiryThread(t)),
         totalUnread,
       });
     } catch (err) {
@@ -1256,8 +1291,8 @@ router.get(
         .lean();
 
       res.json({
-        thread: { ...thread, id: thread._id.toString() },
-        messages: messages.map((m: any) => ({ ...m, id: m._id.toString() })),
+        thread: serializeEnquiryThread(thread),
+        messages: messages.map((m: any) => serializeEnquiryMessage(m)),
       });
     } catch {
       res.status(500).json({ message: 'Failed to load enquiry conversation.' });
@@ -1315,16 +1350,22 @@ router.post(
       }
       await thread.save();
 
-      const msgPayload = { ...msg.toObject(), id: msg._id.toString() };
+      const threadPayload = serializeEnquiryThread(thread);
+      const msgPayload = serializeEnquiryMessage(msg);
       const recipientId = isOwner
-        ? thread.enquirerUserId.toString()
-        : thread.academyOwnerUserId.toString();
+        ? threadPayload.enquirerUserId
+        : threadPayload.academyOwnerUserId;
 
-      emitUserEnquiryEvent(recipientId, 'enquiry:message', {
-        threadId: thread._id.toString(),
-        academyId: thread.academyId.toString(),
-        message: msgPayload,
-      });
+      emitEnquiryRealtimeEvent(
+        { userIds: [recipientId, uid], threadId: threadPayload.id },
+        'enquiry:message',
+        {
+          threadId: threadPayload.id,
+          academyId: threadPayload.academyId,
+          thread: threadPayload,
+          message: msgPayload,
+        }
+      );
 
       await notifyUser({
         userId: recipientId,
@@ -1332,16 +1373,16 @@ router.post(
         title: `New Message · ${thread.academyName}`,
         message: `${req.user!.name}: "${text.slice(0, 120)}"`,
         entityType: 'AcademyEnquiryThread',
-        entityId: thread._id.toString(),
+        entityId: threadPayload.id,
         link: isOwner
-          ? `/academies/${thread.academyId.toString()}?enquiry=${thread._id.toString()}`
-          : `/my-academy?tab=enquiries&thread=${thread._id.toString()}`,
-        dedupeKey: `acad-msg-${msg._id.toString()}`,
+          ? `/academies/${threadPayload.academyId}?enquiry=${threadPayload.id}`
+          : `/my-academy?tab=enquiries&thread=${threadPayload.id}`,
+        dedupeKey: `acad-msg-${msgPayload.id}`,
       });
 
       res.status(201).json({
         message: msgPayload,
-        thread: { ...thread.toObject(), id: thread._id.toString() },
+        thread: threadPayload,
       });
     } catch (err) {
       console.error('[EnquiryMessageSend] Error:', err);
@@ -1387,7 +1428,21 @@ router.post(
         { $set: { isRead: true, readAt: new Date() } }
       );
 
-      res.json({ ok: true });
+      const threadPayload = serializeEnquiryThread(thread);
+      emitEnquiryRealtimeEvent(
+        {
+          userIds: [threadPayload.academyOwnerUserId, threadPayload.enquirerUserId],
+          threadId: threadPayload.id,
+        },
+        'enquiry:read',
+        {
+          threadId: threadPayload.id,
+          thread: threadPayload,
+          readByUserId: uid,
+        }
+      );
+
+      res.json({ ok: true, thread: threadPayload });
     } catch {
       res.status(500).json({ message: 'Failed to mark enquiry as read.' });
     }

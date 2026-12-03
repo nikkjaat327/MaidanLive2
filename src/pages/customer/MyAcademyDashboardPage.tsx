@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Building2,
   Clock,
@@ -20,13 +20,35 @@ import {
 } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { authService } from '../../services/auth/authService.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 
+function sortThreadsByLatest(list: AcademyEnquiryThread[]): AcademyEnquiryThread[] {
+  return [...list].sort(
+    (a, b) => new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime()
+  );
+}
+
+function upsertSortedThread(
+  list: AcademyEnquiryThread[],
+  incoming: AcademyEnquiryThread
+): AcademyEnquiryThread[] {
+  const filtered = list.filter((t) => t.id !== incoming.id);
+  return sortThreadsByLatest([incoming, ...filtered]);
+}
+
 export function MyAcademyDashboardPage() {
   const { customerUser } = useAuth();
-  const [tab, setTab] = useState<'academies' | 'enquiries'>('academies');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTabParam = searchParams.get('tab');
+  const threadParam = searchParams.get('thread');
+
+  const [tab, setTab] = useState<'academies' | 'enquiries'>(
+    initialTabParam === 'enquiries' || Boolean(threadParam) ? 'enquiries' : 'academies'
+  );
   const [academies, setAcademies] = useState<AcademyData[]>([]);
   const [receivedThreads, setReceivedThreads] = useState<AcademyEnquiryThread[]>([]);
   const [sentThreads, setSentThreads] = useState<AcademyEnquiryThread[]>([]);
@@ -49,8 +71,37 @@ export function MyAcademyDashboardPage() {
   const [replyInput, setReplyInput] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
   const msgEndRef = useRef<HTMLDivElement | null>(null);
+  const activeThreadRef = useRef<AcademyEnquiryThread | null>(null);
+  activeThreadRef.current = activeThread;
+  const customerIdRef = useRef<string | undefined>(customerUser?.id);
+  customerIdRef.current = customerUser?.id;
 
-  const loadAll = async () => {
+  const openThread = useCallback(async (thread: AcademyEnquiryThread) => {
+    setActiveThread(thread);
+    try {
+      const res = await academyService.getEnquiryMessages(thread.id);
+      const latestThread = res.thread || thread;
+      const uid = customerIdRef.current;
+      const isOwnerThread = Boolean(uid && latestThread.academyOwnerUserId === uid);
+      const clearedThread = {
+        ...latestThread,
+        ...(isOwnerThread ? { unreadForOwner: 0 } : { unreadForEnquirer: 0 }),
+      };
+      setActiveThread(clearedThread);
+      setThreadMessages(res.messages || []);
+      await academyService.markEnquiryRead(thread.id).catch(() => {});
+      if (isOwnerThread) {
+        setReceivedThreads((prev) => upsertSortedThread(prev, clearedThread));
+      } else {
+        setSentThreads((prev) => upsertSortedThread(prev, clearedThread));
+      }
+      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to load conversation.'));
+    }
+  }, []);
+
+  const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const [acList, enq] = await Promise.all([
@@ -58,14 +109,14 @@ export function MyAcademyDashboardPage() {
         academyService.listMyEnquiries(),
       ]);
       setAcademies(acList);
-      setReceivedThreads(enq.receivedThreads || []);
-      setSentThreads(enq.sentThreads || []);
+      setReceivedThreads(sortThreadsByLatest(enq.receivedThreads || []));
+      setSentThreads(sortThreadsByLatest(enq.sentThreads || []));
     } catch (err) {
       setError(extractApiError(err, 'Unable to load My Academy dashboard.'));
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (!customerUser) {
@@ -73,10 +124,112 @@ export function MyAcademyDashboardPage() {
       return;
     }
     loadAll();
-  }, [customerUser]);
+  }, [customerUser?.id, loadAll]);
 
-  // Listen to Socket.IO real-time enquiry updates
+  // Sync URL query params (?tab=enquiries&thread=...)
   useEffect(() => {
+    if (initialTabParam === 'enquiries' || threadParam) {
+      setTab('enquiries');
+    }
+  }, [initialTabParam, threadParam]);
+
+  useEffect(() => {
+    if (!customerUser || loading || !threadParam) return;
+    if (activeThreadRef.current?.id === threadParam) return;
+    const match =
+      receivedThreads.find((t) => t.id === threadParam) ||
+      sentThreads.find((t) => t.id === threadParam);
+    if (match) {
+      openThread(match);
+    } else {
+      academyService
+        .getEnquiryMessages(threadParam)
+        .then((res) => {
+          if (res.thread) {
+            openThread(res.thread);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [customerUser, loading, threadParam, receivedThreads, sentThreads, openThread]);
+
+  // Join dedicated enquiry thread room while viewing an active thread, and resync on reconnect
+  useEffect(() => {
+    if (!customerUser || !activeThread?.id) return;
+    const threadId = activeThread.id;
+    const socket = getSocketClient();
+    let disposed = false;
+
+    const joinThreadRoom = () => {
+      authService.ensureFreshCustomerToken().then((freshToken) => {
+        if (disposed) return;
+        const tok = freshToken || authService.getCustomerToken();
+        if (tok) {
+          socket.emit('enquiry:join', { token: tok, threadId });
+        }
+      });
+    };
+
+    const resyncActiveThread = () => {
+      academyService
+        .getEnquiryMessages(threadId)
+        .then((res) => {
+          if (disposed || activeThreadRef.current?.id !== threadId) return;
+          setThreadMessages(res.messages || []);
+          academyService.markEnquiryRead(threadId).catch(() => {});
+        })
+        .catch(() => {});
+    };
+
+    joinThreadRoom();
+
+    const onSocketReconnect = () => {
+      joinThreadRoom();
+      resyncActiveThread();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        joinThreadRoom();
+        resyncActiveThread();
+      }
+    };
+
+    socket.on('connect', onSocketReconnect);
+    socket.io?.on?.('reconnect', onSocketReconnect);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      socket.off('connect', onSocketReconnect);
+      socket.io?.off?.('reconnect', onSocketReconnect);
+      document.removeEventListener('visibilitychange', onVisibility);
+      socket.emit('enquiry:leave', { threadId });
+    };
+  }, [customerUser?.id, activeThread?.id]);
+
+  // Listen to Socket.IO real-time enquiry updates (received & sent threads)
+  useEffect(() => {
+    const syncThreadSummary = (incomingThread: AcademyEnquiryThread) => {
+      const uid = customerIdRef.current;
+      const isOpen = activeThreadRef.current?.id === incomingThread.id;
+      const isOwnerThread = Boolean(uid && incomingThread.academyOwnerUserId === uid);
+      const patched: AcademyEnquiryThread = isOpen
+        ? {
+            ...incomingThread,
+            ...(isOwnerThread ? { unreadForOwner: 0 } : { unreadForEnquirer: 0 }),
+          }
+        : incomingThread;
+
+      if (isOwnerThread) {
+        setReceivedThreads((prev) => upsertSortedThread(prev, patched));
+      } else if (!uid || incomingThread.enquirerUserId === uid) {
+        setSentThreads((prev) => upsertSortedThread(prev, patched));
+      }
+
+      if (isOpen) {
+        setActiveThread(patched);
+      }
+    };
+
     const onEnquiry = (ev: Event) => {
       const detail = (ev as CustomEvent).detail as {
         threadId?: string;
@@ -85,29 +238,65 @@ export function MyAcademyDashboardPage() {
       };
       if (!detail) return;
       if (detail.thread) {
-        setReceivedThreads((prev) => {
-          const exists = prev.some((t) => t.id === detail.thread!.id);
-          return exists
-            ? prev.map((t) => (t.id === detail.thread!.id ? detail.thread! : t))
-            : [detail.thread!, ...prev];
-        });
+        syncThreadSummary(detail.thread);
       }
-      if (activeThread && detail.threadId === activeThread.id && detail.message) {
+      const openThreadObj = activeThreadRef.current;
+      if (openThreadObj && detail.threadId === openThreadObj.id && detail.message) {
         setThreadMessages((prev) =>
           prev.some((m) => m.id === detail.message!.id) ? prev : [...prev, detail.message!]
         );
-        academyService.markEnquiryRead(activeThread.id).catch(() => {});
+        if (detail.message.senderUserId !== customerIdRef.current) {
+          academyService.markEnquiryRead(openThreadObj.id).catch(() => {});
+          window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+        }
       }
     };
+
+    const onEnquiryRead = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail as {
+        threadId?: string;
+        thread?: AcademyEnquiryThread;
+      };
+      if (detail?.thread) {
+        syncThreadSummary(detail.thread);
+      }
+    };
+
+    const socket = getSocketClient();
+    const resyncListOnConnect = () => {
+      if (!customerIdRef.current) return;
+      academyService
+        .listMyEnquiries()
+        .then((enq) => {
+          setReceivedThreads(sortThreadsByLatest(enq.receivedThreads || []));
+          setSentThreads(sortThreadsByLatest(enq.sentThreads || []));
+        })
+        .catch(() => {});
+    };
+
     window.addEventListener('maidanlive:enquiry-message', onEnquiry);
-    return () => window.removeEventListener('maidanlive:enquiry-message', onEnquiry);
-  }, [activeThread]);
+    window.addEventListener('maidanlive:enquiry-read', onEnquiryRead);
+    socket.io?.on?.('reconnect', resyncListOnConnect);
+    return () => {
+      window.removeEventListener('maidanlive:enquiry-message', onEnquiry);
+      window.removeEventListener('maidanlive:enquiry-read', onEnquiryRead);
+      socket.io?.off?.('reconnect', resyncListOnConnect);
+    };
+  }, []);
+
+  const allThreads = useMemo(() => {
+    const byId = new Map<string, AcademyEnquiryThread>();
+    for (const th of [...receivedThreads, ...sentThreads]) {
+      byId.set(th.id, th);
+    }
+    return sortThreadsByLatest(Array.from(byId.values()));
+  }, [receivedThreads, sentThreads]);
 
   useEffect(() => {
     if (activeThread) {
       setTimeout(() => msgEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
     }
-  }, [threadMessages, activeThread]);
+  }, [threadMessages, activeThread?.id]);
 
   if (!customerUser) {
     return (
@@ -176,21 +365,6 @@ export function MyAcademyDashboardPage() {
     }
   };
 
-  const openThread = async (thread: AcademyEnquiryThread) => {
-    setActiveThread(thread);
-    try {
-      const res = await academyService.getEnquiryMessages(thread.id);
-      setThreadMessages(res.messages || []);
-      await academyService.markEnquiryRead(thread.id);
-      setReceivedThreads((prev) =>
-        prev.map((t) => (t.id === thread.id ? { ...t, unreadForOwner: 0 } : t))
-      );
-      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load conversation.'));
-    }
-  };
-
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeThread || !replyInput.trim()) return;
@@ -200,6 +374,19 @@ export function MyAcademyDashboardPage() {
       setThreadMessages((prev) =>
         prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
       );
+      if (res.thread) {
+        const isOwnerThread = res.thread.academyOwnerUserId === customerUser.id;
+        const patched = {
+          ...res.thread,
+          ...(isOwnerThread ? { unreadForOwner: 0 } : { unreadForEnquirer: 0 }),
+        };
+        setActiveThread(patched);
+        if (isOwnerThread) {
+          setReceivedThreads((prev) => upsertSortedThread(prev, patched));
+        } else {
+          setSentThreads((prev) => upsertSortedThread(prev, patched));
+        }
+      }
       setReplyInput('');
     } catch (err) {
       setError(extractApiError(err, 'Unable to send reply.'));
@@ -208,7 +395,10 @@ export function MyAcademyDashboardPage() {
     }
   };
 
-  const totalUnreadReceived = receivedThreads.reduce((s, t) => s + (t.unreadForOwner || 0), 0);
+  const totalUnreadInbox = allThreads.reduce((s, t) => {
+    const isOwnerThread = t.academyOwnerUserId === customerUser.id;
+    return s + (isOwnerThread ? t.unreadForOwner || 0 : t.unreadForEnquirer || 0);
+  }, 0);
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
@@ -235,7 +425,10 @@ export function MyAcademyDashboardPage() {
       <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
         <button
           type="button"
-          onClick={() => setTab('academies')}
+          onClick={() => {
+            setTab('academies');
+            setSearchParams({}, { replace: true });
+          }}
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
             tab === 'academies' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
           }`}
@@ -245,16 +438,19 @@ export function MyAcademyDashboardPage() {
         </button>
         <button
           type="button"
-          onClick={() => setTab('enquiries')}
+          onClick={() => {
+            setTab('enquiries');
+            setSearchParams({ tab: 'enquiries' }, { replace: true });
+          }}
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
             tab === 'enquiries' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
           }`}
         >
           <MessageCircle className="w-4 h-4" />
           <span>Enquiry Inbox</span>
-          {totalUnreadReceived > 0 && (
+          {totalUnreadInbox > 0 && (
             <span className="px-1.5 py-0.5 rounded-full bg-[#EA580C] text-white text-[11px] font-bold tabular-nums">
-              {totalUnreadReceived}
+              {totalUnreadInbox}
             </span>
           )}
         </button>
@@ -371,15 +567,15 @@ export function MyAcademyDashboardPage() {
         <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-5">
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col max-h-[580px]">
             <div className="px-4 py-3 border-b border-slate-100 font-bold text-sm text-slate-900">
-              Admission Threads ({receivedThreads.length + sentThreads.length})
+              Admission Threads ({allThreads.length})
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-              {receivedThreads.length === 0 && sentThreads.length === 0 ? (
+              {allThreads.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-500">
                   No enquiries received or sent yet.
                 </div>
               ) : (
-                [...receivedThreads, ...sentThreads].map((th) => {
+                allThreads.map((th) => {
                   const isOwnerThread = th.academyOwnerUserId === customerUser.id;
                   const unread = isOwnerThread ? th.unreadForOwner : th.unreadForEnquirer;
                   const active = activeThread?.id === th.id;
@@ -387,7 +583,10 @@ export function MyAcademyDashboardPage() {
                     <button
                       key={th.id}
                       type="button"
-                      onClick={() => openThread(th)}
+                      onClick={() => {
+                        setSearchParams({ tab: 'enquiries', thread: th.id }, { replace: true });
+                        openThread(th);
+                      }}
                       className={`w-full text-left p-4 transition-colors ${
                         active ? 'bg-orange-50' : 'hover:bg-slate-50'
                       }`}

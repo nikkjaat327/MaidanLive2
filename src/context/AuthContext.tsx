@@ -267,11 +267,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!customerUser) return;
 
+    let disposed = false;
+    const customerId = customerUser.id;
     const socket = getSocketClient();
+
     const joinCustomerRoom = () => {
       authService.ensureFreshCustomerToken().then((freshToken) => {
-        if (freshToken) {
-          socket.emit('user:join', freshToken);
+        if (disposed) return;
+        const tok = freshToken || authService.getCustomerToken();
+        if (tok) {
+          socket.emit('user:join', tok);
         }
       });
     };
@@ -328,29 +333,61 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         window.dispatchEvent(
           new CustomEvent('maidanlive:enquiry-message', { detail: payload })
         );
+        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      }
+    };
+
+    const onEnquiryRead = (payload: any) => {
+      if (typeof window !== 'undefined' && payload) {
+        window.dispatchEvent(
+          new CustomEvent('maidanlive:enquiry-read', { detail: payload })
+        );
+        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        joinCustomerRoom();
       }
     };
 
     socket.on('connect', joinCustomerRoom);
+    socket.io?.on?.('reconnect', joinCustomerRoom);
     socket.on('notification:new', onNewNotification);
     socket.on('celebration:new', onCelebrationNew);
     socket.on('enquiry:message', onEnquiryMessage);
+    socket.on('enquiry:read', onEnquiryRead);
+    window.addEventListener('online', joinCustomerRoom);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      disposed = true;
       socket.off('connect', joinCustomerRoom);
+      socket.io?.off?.('reconnect', joinCustomerRoom);
       socket.off('notification:new', onNewNotification);
       socket.off('celebration:new', onCelebrationNew);
       socket.off('enquiry:message', onEnquiryMessage);
+      socket.off('enquiry:read', onEnquiryRead);
+      window.removeEventListener('online', joinCustomerRoom);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (adminUserRef.current?.id !== customerId) {
+        socket.emit('user:leave', { userId: customerId });
+      }
     };
   }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled, refreshNotifications]);
 
   useEffect(() => {
     if (!adminUser) return;
 
+    let disposed = false;
+    const adminId = adminUser.id;
     const socket = getSocketClient();
     const joinAdminRoom = () => {
       authService.ensureFreshAdminToken().then((freshToken) => {
-        if (freshToken) {
-          socket.emit('user:join', freshToken);
+        if (disposed) return;
+        const tok = freshToken || authService.getAdminToken();
+        if (tok) {
+          socket.emit('user:join', tok);
         }
       });
     };
@@ -377,10 +414,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     socket.on('connect', joinAdminRoom);
+    socket.io?.on?.('reconnect', joinAdminRoom);
     socket.on('notification:new', onNewAdminNotification);
     return () => {
+      disposed = true;
       socket.off('connect', joinAdminRoom);
+      socket.io?.off?.('reconnect', joinAdminRoom);
       socket.off('notification:new', onNewAdminNotification);
+      if (customerUserRef.current?.id !== adminId) {
+        socket.emit('user:leave', { userId: adminId });
+      }
     };
   }, [adminUser?.id, refreshAdminNotifications]);
 

@@ -2,11 +2,13 @@ import crypto from 'crypto';
 import type { Server as HttpServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { canManageStream, getJwtSecret, hasBroadcastAccess, hasGranularPermission } from '../../server/middleware/auth.ts';
 import type { JwtPayload } from '../../server/middleware/auth.ts';
 import { ADMIN_PORTAL_ROLES, User } from '../../server/models/User.ts';
 import { LiveStream } from '../../server/models/LiveStream.ts';
 import { BroadcastCamera } from '../../server/models/BroadcastCamera.ts';
+import { AcademyEnquiryThread } from '../../server/models/Academy.ts';
 import { verifyScopedToken } from '../../server/utils/obsCrypto.ts';
 import { corsOriginDelegate } from '../../server/config/cors.ts';
 import { getCricketCreaseSummary } from '../../src/utils/cricketScoring.ts';
@@ -644,13 +646,83 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       if (!tokenStr) return;
       try {
         const decoded = jwt.verify(tokenStr, getJwtSecret()) as JwtPayload;
-        if (decoded?.sub) verifiedUserId = decoded.sub;
+        if (decoded?.sub) verifiedUserId = String(decoded.sub);
       } catch {
         return;
       }
       if (verifiedUserId) {
         socket.join(`user:${verifiedUserId}`);
+        socket.emit('user:joined', attachMeta({ userId: verifiedUserId }));
       }
+    });
+
+    socket.on('user:leave', (payload: string | { token?: string; userId?: string }) => {
+      let targetUserId = '';
+      if (typeof payload === 'object' && payload?.userId) {
+        targetUserId = String(payload.userId).trim();
+      } else {
+        const tokenStr =
+          typeof payload === 'object' && payload?.token
+            ? payload.token
+            : typeof payload === 'string'
+              ? payload.trim()
+              : '';
+        if (tokenStr) {
+          try {
+            const decoded = jwt.verify(tokenStr, getJwtSecret()) as JwtPayload;
+            if (decoded?.sub) targetUserId = String(decoded.sub);
+          } catch {
+            return;
+          }
+        }
+      }
+      if (targetUserId) {
+        socket.leave(`user:${targetUserId}`);
+      }
+    });
+
+    socket.on(
+      'enquiry:join',
+      async (payload: { token?: string; threadId?: string }) => {
+        const cleanThreadId = typeof payload?.threadId === 'string' ? payload.threadId.trim() : '';
+        const tokenStr = typeof payload?.token === 'string' ? payload.token.trim() : '';
+        if (!cleanThreadId || !tokenStr || !mongoose.Types.ObjectId.isValid(cleanThreadId)) {
+          return;
+        }
+        try {
+          const decoded = jwt.verify(tokenStr, getJwtSecret()) as JwtPayload;
+          const verifiedUserId = decoded?.sub ? String(decoded.sub) : '';
+          if (!verifiedUserId) return;
+
+          const thread: any = await AcademyEnquiryThread.findById(cleanThreadId)
+            .select('academyOwnerUserId enquirerUserId')
+            .lean();
+          if (!thread) return;
+
+          const ownerId = thread.academyOwnerUserId ? String(thread.academyOwnerUserId) : '';
+          const enquirerId = thread.enquirerUserId ? String(thread.enquirerUserId) : '';
+          if (verifiedUserId !== ownerId && verifiedUserId !== enquirerId) {
+            socket.emit('enquiry:error', { threadId: cleanThreadId, message: 'Forbidden' });
+            return;
+          }
+
+          socket.join(`enquiry:${cleanThreadId}`);
+          socket.emit('enquiry:joined', attachMeta({ threadId: cleanThreadId }));
+        } catch {
+          // Ignore invalid enquiry room join attempts
+        }
+      }
+    );
+
+    socket.on('enquiry:leave', (payload: string | { threadId?: string }) => {
+      const cleanThreadId =
+        typeof payload === 'string'
+          ? payload.trim()
+          : typeof payload?.threadId === 'string'
+            ? payload.threadId.trim()
+            : '';
+      if (!cleanThreadId) return;
+      socket.leave(`enquiry:${cleanThreadId}`);
     });
 
     socket.on('disconnecting', () => {
@@ -844,9 +916,31 @@ export function emitUserCelebration(userId: string, payload: unknown): void {
   io.to(`user:${userId}`).emit('celebration:new', attachMeta(payload));
 }
 
-export function emitUserEnquiryEvent(userId: string, event: string, payload: unknown): void {
+export function emitUserEnquiryEvent(userId: string | string[], event: string, payload: unknown): void {
   if (!io) return;
-  io.to(`user:${userId}`).emit(event, attachMeta(payload));
+  const ids = (Array.isArray(userId) ? userId : [userId])
+    .map((id) => String(id || '').trim())
+    .filter(Boolean);
+  if (ids.length === 0) return;
+  const rooms = Array.from(new Set(ids.map((id) => `user:${id}`)));
+  io.to(rooms).emit(event, attachMeta(payload));
+}
+
+export function emitEnquiryRealtimeEvent(
+  targets: { userIds?: string[]; threadId?: string },
+  event: string,
+  payload: unknown
+): void {
+  if (!io) return;
+  const rooms = new Set<string>();
+  for (const uid of targets.userIds || []) {
+    const clean = String(uid || '').trim();
+    if (clean) rooms.add(`user:${clean}`);
+  }
+  const cleanThreadId = String(targets.threadId || '').trim();
+  if (cleanThreadId) rooms.add(`enquiry:${cleanThreadId}`);
+  if (rooms.size === 0) return;
+  io.to(Array.from(rooms)).emit(event, attachMeta(payload));
 }
 
 export function getActiveRoomViewerCount(streamId: string): number {

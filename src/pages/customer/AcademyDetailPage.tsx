@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
@@ -29,6 +29,8 @@ import {
 } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { authService } from '../../services/auth/authService.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { buildAcademyUrl } from '../../utils/shareUrl.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
@@ -37,6 +39,8 @@ import { Modal } from '../../components/common/Modal.tsx';
 
 export function AcademyDetailPage() {
   const { id = '' } = useParams();
+  const [searchParams] = useSearchParams();
+  const enquiryParam = searchParams.get('enquiry');
   const { customerUser } = useAuth();
 
   const [academy, setAcademy] = useState<AcademyData | null>(null);
@@ -67,6 +71,12 @@ export function AcademyDetailPage() {
   const [messageInput, setMessageInput] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatThreadRef = useRef<AcademyEnquiryThread | null>(null);
+  chatThreadRef.current = chatThread;
+  const chatOpenRef = useRef<boolean>(false);
+  chatOpenRef.current = chatOpen;
+  const customerIdRef = useRef<string | undefined>(customerUser?.id);
+  customerIdRef.current = customerUser?.id;
 
   useEffect(() => {
     if (!id) return;
@@ -103,6 +113,103 @@ export function AcademyDetailPage() {
       .catch(() => setQrUrl(''));
   }, [shareOpen, academy]);
 
+  const openEnquiryDrawer = useCallback(
+    async (preferredThreadId?: string) => {
+      setChatOpen(true);
+      if (!customerUser || !academy) return;
+      setChatLoading(true);
+      const targetThreadId =
+        typeof preferredThreadId === 'string' ? preferredThreadId.trim() : '';
+      try {
+        if (targetThreadId) {
+          const res = await academyService.getEnquiryMessages(targetThreadId);
+          setChatThread(res.thread);
+          setChatMessages(res.messages || []);
+          await academyService.markEnquiryRead(targetThreadId).catch(() => {});
+          window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+          return;
+        }
+        const mine = await academyService.listMyEnquiries();
+        const existing =
+          mine.sentThreads.find((t) => t.academyId === academy.id) ||
+          mine.receivedThreads.find((t) => t.academyId === academy.id);
+        if (existing) {
+          const res = await academyService.getEnquiryMessages(existing.id);
+          setChatThread(res.thread);
+          setChatMessages(res.messages || []);
+          await academyService.markEnquiryRead(existing.id).catch(() => {});
+          window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+        }
+      } catch {
+        // ignore initial thread lookup failure
+      } finally {
+        setChatLoading(false);
+      }
+    },
+    [customerUser, academy]
+  );
+
+  // Auto-open chat modal if navigated via notification ?enquiry=<threadId>
+  useEffect(() => {
+    if (!enquiryParam || !customerUser || !academy) return;
+    if (chatOpenRef.current && chatThreadRef.current?.id === enquiryParam) return;
+    openEnquiryDrawer(enquiryParam);
+  }, [enquiryParam, customerUser?.id, academy?.id, openEnquiryDrawer]);
+
+  // Join dedicated enquiry thread room while chat modal is open, and resync on reconnect
+  useEffect(() => {
+    if (!customerUser || !chatOpen || !chatThread?.id) return;
+    const threadId = chatThread.id;
+    const socket = getSocketClient();
+    let disposed = false;
+
+    const joinThreadRoom = () => {
+      authService.ensureFreshCustomerToken().then((freshToken) => {
+        if (disposed) return;
+        const tok = freshToken || authService.getCustomerToken();
+        if (tok) {
+          socket.emit('enquiry:join', { token: tok, threadId });
+        }
+      });
+    };
+
+    const resyncMessages = () => {
+      academyService
+        .getEnquiryMessages(threadId)
+        .then((res) => {
+          if (disposed || chatThreadRef.current?.id !== threadId) return;
+          setChatThread(res.thread);
+          setChatMessages(res.messages || []);
+          academyService.markEnquiryRead(threadId).catch(() => {});
+        })
+        .catch(() => {});
+    };
+
+    joinThreadRoom();
+
+    const onSocketReconnect = () => {
+      joinThreadRoom();
+      resyncMessages();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        joinThreadRoom();
+        resyncMessages();
+      }
+    };
+
+    socket.on('connect', onSocketReconnect);
+    socket.io?.on?.('reconnect', onSocketReconnect);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      socket.off('connect', onSocketReconnect);
+      socket.io?.off?.('reconnect', onSocketReconnect);
+      document.removeEventListener('visibilitychange', onVisibility);
+      socket.emit('enquiry:leave', { threadId });
+    };
+  }, [customerUser?.id, chatOpen, chatThread?.id]);
+
   // Listen for real-time incoming enquiry messages via Socket.IO bridge
   useEffect(() => {
     const onIncomingEnquiry = (ev: Event) => {
@@ -112,20 +219,38 @@ export function AcademyDetailPage() {
         message?: AcademyEnquiryMessage;
         thread?: AcademyEnquiryThread;
       };
-      if (!detail || detail.academyId !== id) return;
-      if (chatThread && detail.threadId === chatThread.id && detail.message) {
+      if (!detail || (detail.academyId && detail.academyId !== id)) return;
+
+      const currentThread = chatThreadRef.current;
+      const uid = customerIdRef.current;
+
+      if (!currentThread && detail.thread && uid && detail.thread.enquirerUserId === uid) {
+        setChatThread(detail.thread);
+        if (detail.message) {
+          setChatMessages((prev) =>
+            prev.some((m) => m.id === detail.message!.id) ? prev : [...prev, detail.message!]
+          );
+        }
+        return;
+      }
+
+      if (currentThread && detail.threadId === currentThread.id && detail.message) {
+        if (detail.thread) {
+          setChatThread(detail.thread);
+        }
         setChatMessages((prev) =>
           prev.some((m) => m.id === detail.message!.id) ? prev : [...prev, detail.message!]
         );
-        if (chatOpen) {
-          academyService.markEnquiryRead(chatThread.id).catch(() => {});
+        if (chatOpenRef.current && detail.message.senderUserId !== uid) {
+          academyService.markEnquiryRead(currentThread.id).catch(() => {});
+          window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
         }
       }
     };
 
     window.addEventListener('maidanlive:enquiry-message', onIncomingEnquiry);
     return () => window.removeEventListener('maidanlive:enquiry-message', onIncomingEnquiry);
-  }, [id, chatThread, chatOpen]);
+  }, [id]);
 
   useEffect(() => {
     if (chatOpen) {
@@ -139,26 +264,6 @@ export function AcademyDetailPage() {
     if (academy.coverImageUrl) return [{ url: academy.coverImageUrl, isPrimary: true }];
     return [];
   }, [academy]);
-
-  const openEnquiryDrawer = async () => {
-    setChatOpen(true);
-    if (!customerUser || !academy) return;
-    setChatLoading(true);
-    try {
-      const mine = await academyService.listMyEnquiries();
-      const existing = mine.sentThreads.find((t) => t.academyId === academy.id);
-      if (existing) {
-        const res = await academyService.getEnquiryMessages(existing.id);
-        setChatThread(res.thread);
-        setChatMessages(res.messages || []);
-        await academyService.markEnquiryRead(existing.id).catch(() => {});
-      }
-    } catch {
-      // ignore initial thread lookup failure
-    } finally {
-      setChatLoading(false);
-    }
-  };
 
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,7 +394,7 @@ export function AcademyDetailPage() {
 
           <button
             type="button"
-            onClick={openEnquiryDrawer}
+            onClick={() => openEnquiryDrawer()}
             className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold shadow-sm whitespace-nowrap"
           >
             <MessageCircle className="w-4 h-4" />
@@ -409,7 +514,7 @@ export function AcademyDetailPage() {
           <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
             <button
               type="button"
-              onClick={openEnquiryDrawer}
+              onClick={() => openEnquiryDrawer()}
               className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold flex items-center justify-center gap-2"
             >
               <MessageCircle className="w-4 h-4" />

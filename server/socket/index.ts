@@ -10,6 +10,7 @@ export {
   emitUserNotification,
   emitUserCelebration,
   emitUserEnquiryEvent,
+  emitEnquiryRealtimeEvent,
   getActiveRoomViewerCount,
   getAllActiveViewerCounts,
   invalidateViewerVisibilityCache,
