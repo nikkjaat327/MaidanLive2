@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { HuddleGroup } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 
 interface HuddleStripProps {
   groups: HuddleGroup[];
@@ -16,6 +18,7 @@ export function HuddleStrip({
   onAddHuddle,
 }: HuddleStripProps) {
   const { customerUser } = useAuth();
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const ownGroupIndex = groups.findIndex((g) => g.isOwn);
   const ownGroup = ownGroupIndex >= 0 ? groups[ownGroupIndex] : null;
   const peerGroups = groups
@@ -45,7 +48,7 @@ export function HuddleStrip({
         )}
       </div>
 
-      <div className="flex items-start gap-3.5 overflow-x-auto pb-1 scrollbar-thin">
+      <div className="flex items-start gap-3.5 overflow-x-auto no-scrollbar pb-1">
         {/* Own Huddle Ring / Add Huddle */}
         {customerUser && (
           <div className="flex flex-col items-center shrink-0 w-[68px]">
@@ -62,11 +65,14 @@ export function HuddleStrip({
               >
                 <div className="w-full h-full rounded-full bg-white p-[2px]">
                   <div className="w-full h-full rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden">
-                    {customerUser.avatarUrl ? (
+                    {customerUser.avatarUrl && !failedAvatars['__own__'] ? (
                       <img
-                        src={customerUser.avatarUrl}
+                        src={resolveApiMediaUrl(customerUser.avatarUrl)}
                         alt={customerUser.name}
                         referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedAvatars((prev) => ({ ...prev, __own__: true }))
+                        }
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -114,6 +120,15 @@ export function HuddleStrip({
           const displayHandle = group.author.username
             ? group.author.username
             : group.author.name;
+          const isNonFollowing = group.isFollowedByMe === false;
+          const ringClass = isNonFollowing
+            ? group.hasUnseen
+              ? 'bg-gradient-to-tr from-sky-500 via-blue-600 to-indigo-500'
+              : 'bg-sky-300'
+            : group.hasUnseen
+              ? 'bg-gradient-to-tr from-[#EA580C] via-amber-500 to-rose-500'
+              : 'bg-slate-300';
+
           return (
             <button
               key={group.author.id}
@@ -122,19 +137,21 @@ export function HuddleStrip({
               className="flex flex-col items-center shrink-0 w-[68px] group focus:outline-none"
             >
               <div
-                className={`w-15 h-15 rounded-full p-[2.5px] transition group-active:scale-95 ${
-                  group.hasUnseen
-                    ? 'bg-gradient-to-tr from-[#EA580C] via-amber-500 to-rose-500'
-                    : 'bg-slate-300'
-                }`}
+                className={`w-15 h-15 rounded-full p-[2.5px] transition group-active:scale-95 ${ringClass}`}
               >
                 <div className="w-full h-full rounded-full bg-white p-[2px]">
                   <div className="w-full h-full rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden">
-                    {group.author.avatarUrl ? (
+                    {group.author.avatarUrl && !failedAvatars[group.author.id] ? (
                       <img
-                        src={group.author.avatarUrl}
+                        src={resolveApiMediaUrl(group.author.avatarUrl)}
                         alt={group.author.name}
                         referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedAvatars((prev) => ({
+                            ...prev,
+                            [group.author.id]: true,
+                          }))
+                        }
                         className="w-full h-full object-cover"
                       />
                     ) : (

@@ -12,6 +12,7 @@ import { User } from '../models/User.ts';
 import { Team } from '../models/Team.ts';
 import { TeamMembership } from '../models/TeamSocial.ts';
 import { deleteHuddleWithMedia } from '../services/huddleCleanupWorker.ts';
+import { emitCommunityEvent } from '../socket/index.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
 
@@ -119,6 +120,7 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
       {
         author: { id: string; name: string; username: string; avatarUrl: string };
         isOwn: boolean;
+        isFollowedByMe: boolean;
         hasUnseen: boolean;
         latestAt: string;
         items: any[];
@@ -142,6 +144,7 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
             avatarUrl: author.avatarUrl || '',
           },
           isOwn: aid === viewerId,
+          isFollowedByMe: aid !== viewerId && followingSet.has(aid),
           hasUnseen: false,
           latestAt: new Date(h.createdAt).toISOString(),
           items: [],
@@ -176,6 +179,7 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
 
     const groups = Array.from(groupMap.values()).sort((a, b) => {
       if (a.isOwn !== b.isOwn) return a.isOwn ? -1 : 1;
+      if (a.isFollowedByMe !== b.isFollowedByMe) return a.isFollowedByMe ? -1 : 1;
       if (a.hasUnseen !== b.hasUnseen) return a.hasUnseen ? -1 : 1;
       return b.latestAt.localeCompare(a.latestAt);
     });
@@ -274,6 +278,13 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       cleanupStatus: 'active',
     });
 
+    emitCommunityEvent('community:huddle:new', {
+      huddleId: String(created._id),
+      authorUserId: String(user._id),
+      privacy: created.privacy,
+      isPrivateAuthor: Boolean(user.isPrivateProfile),
+    });
+
     res.status(201).json({
       huddle: {
         id: String(created._id),
@@ -325,6 +336,12 @@ router.post('/community/huddles/:id/view', authenticate, async (req: Authenticat
         const viewsCount = await HuddleView.countDocuments({ huddleId });
         huddle.viewsCount = viewsCount;
         await huddle.save();
+        emitCommunityEvent('community:huddle:viewed', {
+          huddleId,
+          authorUserId: String(huddle.authorUserId),
+          viewerUserId: viewerId,
+          viewsCount,
+        });
       }
     }
 
@@ -402,6 +419,10 @@ router.delete('/community/huddles/:id', authenticate, async (req: AuthenticatedR
     }
 
     const result = await deleteHuddleWithMedia(huddleId);
+    emitCommunityEvent('community:huddle:deleted', {
+      huddleId,
+      authorUserId: String(huddle.authorUserId),
+    });
     res.json({ ok: true, mediaDeleted: result.mediaDeleted });
   } catch (err) {
     console.error('[Huddles] Delete error:', err);

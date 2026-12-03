@@ -31,6 +31,7 @@ import {
   SportProgramEditorCard,
 } from '../../components/academies/SportProgramEditorCard.tsx';
 import { createEmptySportProgram } from '../../utils/sportProgram.ts';
+import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
 
 const DEFAULT_FACILITIES: AcademyFacilities = {
   hostelAvailable: false,
@@ -276,7 +277,8 @@ export function AcademyRegistrationPage() {
     try {
       const uploaded: AcademyImageEntry[] = [];
       for (const file of chosen) {
-        const res = await playerProfileService.uploadPublicImage(file, 'ACADEMY_IMAGE');
+        const preparedFile = await normalizeImageFileForUpload(file, 1600, 0.88);
+        const res = await playerProfileService.uploadPublicImage(preparedFile, 'ACADEMY_IMAGE');
         uploaded.push({
           url: res.url,
           fileId: res.fileId,
@@ -332,7 +334,8 @@ export function AcademyRegistrationPage() {
     setUploadingCoachPhotoIdx(idx);
     setError(null);
     try {
-      const res = await playerProfileService.uploadPublicImage(file, 'ACADEMY_IMAGE');
+      const preparedFile = await normalizeImageFileForUpload(file, 1000, 0.88);
+      const res = await playerProfileService.uploadPublicImage(preparedFile, 'ACADEMY_IMAGE');
       setCoaches((prev) =>
         prev.map((c, i) => (i === idx ? { ...c, photoUrl: res.url } : c))
       );
@@ -727,7 +730,7 @@ export function AcademyRegistrationPage() {
                 <span>{uploadingImages ? 'Uploading...' : 'Upload Photos'}</span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   multiple
                   className="hidden"
                   disabled={uploadingImages}
@@ -749,6 +752,7 @@ export function AcademyRegistrationPage() {
                   <img
                     src={resolveApiMediaUrl(img.url)}
                     alt={`Academy upload ${idx + 1}`}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-x-0 bottom-0 p-1.5 bg-slate-950/75 flex items-center justify-between text-[11px] text-white">
@@ -1057,6 +1061,7 @@ export function AcademyRegistrationPage() {
                     <img
                       src={resolveApiMediaUrl(c.photoUrl)}
                       alt={c.name || `Coach ${idx + 1}`}
+                      referrerPolicy="no-referrer"
                       className="w-14 h-14 rounded-xl object-cover border border-slate-300 shrink-0"
                     />
                   ) : (
@@ -1076,7 +1081,7 @@ export function AcademyRegistrationPage() {
                       </span>
                       <input
                         type="file"
-                        accept="image/jpeg,image/png,image/webp"
+                        accept="image/*"
                         className="hidden"
                         disabled={uploadingCoachPhotoIdx === idx}
                         onChange={(e) => handleCoachPhotoUpload(idx, e.target.files?.[0] || null)}

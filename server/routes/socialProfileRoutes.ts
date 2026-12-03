@@ -17,6 +17,7 @@ import { TeamMembership } from '../models/TeamSocial.ts';
 import { Academy } from '../models/Academy.ts';
 import { Tournament } from '../models/Tournament.ts';
 import { notifyUser } from '../utils/notifications.ts';
+import { emitCommunityEvent } from '../socket/index.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
 import { normalizeUsername } from '../utils/username.ts';
 
@@ -132,6 +133,7 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
           authorUserId: targetId,
           isDeleted: { $ne: true },
           isHidden: { $ne: true },
+          approvalStatus: { $nin: ['PENDING', 'REJECTED'] },
         }),
         PlayerProfile.findOne({ userId: targetId, approvalStatus: 'APPROVED' })
           .select('uniquePlayerId fullName profilePhotoUrl city')
@@ -277,6 +279,11 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
         followingUserId: targetId,
         status: 'ACCEPTED',
       });
+      emitCommunityEvent('community:follow-changed', {
+        followerUserId: viewerId,
+        followingUserId: targetId,
+        followStatus: 'NONE',
+      });
       res.json({ followStatus: 'NONE', followersCount });
       return;
     }
@@ -328,6 +335,12 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
     const followersCount = await UserFollow.countDocuments({
       followingUserId: targetId,
       status: 'ACCEPTED',
+    });
+
+    emitCommunityEvent('community:follow-changed', {
+      followerUserId: viewerId,
+      followingUserId: targetId,
+      followStatus: status,
     });
 
     res.json({
@@ -739,7 +752,11 @@ router.get('/community/discover', optionalAuthenticate, async (req: Authenticate
     if (sportRegex) tournamentFilter.sportType = sportRegex;
     if (cityRegex) tournamentFilter.location = cityRegex;
 
-    const postFilter: Record<string, unknown> = { isDeleted: { $ne: true }, isHidden: { $ne: true } };
+    const postFilter: Record<string, unknown> = {
+      isDeleted: { $ne: true },
+      isHidden: { $ne: true },
+      approvalStatus: { $nin: ['PENDING', 'REJECTED'] },
+    };
     if (regex) postFilter.$or = [{ caption: regex }, { hashtags: regex }, { location: regex }];
     if (sportRegex) postFilter.sportType = sportRegex;
     if (cityRegex) postFilter.location = cityRegex;

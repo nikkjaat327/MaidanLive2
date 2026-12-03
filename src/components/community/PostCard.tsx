@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Bookmark,
   Building2,
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Clock,
   ExternalLink,
   Flag,
   Heart,
@@ -18,11 +19,14 @@ import {
   Trash2,
   Trophy,
   UserCheck,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import type { SocialPostCategory, SocialPostData } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { ShortVideoPlayer } from './ShortVideoPlayer.tsx';
+import { MediaLightboxModal } from './MediaLightboxModal.tsx';
 
 interface PostCardProps {
   post: SocialPostData;
@@ -30,6 +34,7 @@ interface PostCardProps {
   onToggleBookmark: (postId: string) => void;
   onOpenComments: (post: SocialPostData) => void;
   onShare: (post: SocialPostData) => void;
+  onFollowAuthor?: (authorUserId: string) => void;
   onEdit?: (post: SocialPostData) => void;
   onDelete?: (post: SocialPostData) => void;
   onReport?: (post: SocialPostData) => void;
@@ -91,23 +96,73 @@ export function PostCard({
   onToggleBookmark,
   onOpenComments,
   onShare,
+  onFollowAuthor,
   onEdit,
   onDelete,
   onReport,
   isPreview = false,
 }: PostCardProps) {
   const { customerUser } = useAuth();
-  const navigate = useNavigate();
   const [mediaIdx, setMediaIdx] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [showHeartBurst, setShowHeartBurst] = useState(false);
+  const singleTapTimerRef = useRef<number | null>(null);
+  const lastTapAtRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+      }
+    };
+  }, []);
 
   const isOwner = Boolean(customerUser && customerUser.id === post.authorUserId);
   const mediaList = post.mediaItems || [];
   const currentMedia = mediaList[mediaIdx] || null;
+  const imageMediaItems = mediaList
+    .filter((m) => m.type === 'image')
+    .map((m) => ({ url: m.url, caption: post.caption }));
+  const currentImageLightboxIndex = Math.max(
+    0,
+    imageMediaItems.findIndex((it) => it.url === currentMedia?.url)
+  );
   const authorHandle = post.author?.username ? `@${post.author.username}` : '';
   const profileHref = post.author?.username
     ? `/u/${encodeURIComponent(post.author.username)}`
     : `/users/${post.authorUserId}`;
+
+  function triggerHeartLike() {
+    if (isPreview) return;
+    setShowHeartBurst(true);
+    window.setTimeout(() => setShowHeartBurst(false), 680);
+    if (!post.likedByMe) {
+      onToggleLike(post.id);
+    }
+  }
+
+  function handleImageContainerClick() {
+    if (isPreview || !currentMedia || currentMedia.type !== 'image') return;
+    const now = Date.now();
+    if (now - lastTapAtRef.current < 260) {
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      lastTapAtRef.current = 0;
+      triggerHeartLike();
+      return;
+    }
+    lastTapAtRef.current = now;
+    if (singleTapTimerRef.current) {
+      window.clearTimeout(singleTapTimerRef.current);
+    }
+    singleTapTimerRef.current = window.setTimeout(() => {
+      singleTapTimerRef.current = null;
+      setLightboxOpen(true);
+    }, 250);
+  }
 
   return (
     <article className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
@@ -146,6 +201,17 @@ export function PostCard({
               {authorHandle && (
                 <span className="text-xs font-mono text-slate-500 truncate">{authorHandle}</span>
               )}
+              {post.approvalStatus === 'PENDING' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                  <Clock className="w-3 h-3" />
+                  <span>Pending Admin Approval</span>
+                </span>
+              )}
+              {post.approvalStatus === 'REJECTED' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold">
+                  <span>Rejected</span>
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
               <span>{CATEGORY_LABELS[post.category] || 'Sports Update'}</span>
@@ -171,15 +237,29 @@ export function PostCard({
         </div>
 
         {!isPreview && (
-          <div className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-label="Post options"
-              className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center text-slate-500 hover:bg-slate-100"
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isOwner &&
+              post.author &&
+              post.author.isFollowedByMe === false &&
+              onFollowAuthor && (
+                <button
+                  type="button"
+                  onClick={() => onFollowAuthor(post.authorUserId)}
+                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1 shadow-xs"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{post.author.followsMe ? 'Follow Back' : 'Follow'}</span>
+                </button>
+              )}
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                aria-label="Post options"
+                className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center text-slate-500 hover:bg-slate-100"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
             {menuOpen && (
               <div className="absolute right-0 mt-1 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-20 text-xs font-semibold">
                 <Link
@@ -231,6 +311,7 @@ export function PostCard({
                 )}
               </div>
             )}
+            </div>
           </div>
         )}
       </div>
@@ -240,35 +321,38 @@ export function PostCard({
         <div className="relative bg-slate-950 border-y border-slate-100">
           {currentMedia.type === 'video' ? (
             <ShortVideoPlayer
-              src={currentMedia.url}
-              poster={currentMedia.thumbnailUrl}
+              src={resolveApiMediaUrl(currentMedia.url)}
+              poster={currentMedia.thumbnailUrl ? resolveApiMediaUrl(currentMedia.thumbnailUrl) : undefined}
               durationSeconds={currentMedia.durationSeconds}
               autoPlayWhenVisible={!isPreview}
               className="aspect-[4/5] sm:aspect-video"
             />
           ) : (
             <div
-              onClick={() => {
-                if (!isPreview && post.targetRoute && post.category !== 'SPORTS_POST' && post.category !== 'GENERAL' && post.category !== 'MATCH_MEDIA') {
-                  navigate(post.targetRoute);
+              onClick={handleImageContainerClick}
+              role={!isPreview ? 'button' : undefined}
+              tabIndex={!isPreview ? 0 : undefined}
+              onKeyDown={(e) => {
+                if (!isPreview && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  setLightboxOpen(true);
                 }
               }}
-              className={`w-full max-h-[540px] flex items-center justify-center bg-slate-950 ${
-                post.category === 'TOURNAMENT_ANNOUNCEMENT' ||
-                post.category === 'ACADEMY_ANNOUNCEMENT' ||
-                post.category === 'TEAM_UPDATE' ||
-                post.category === 'PLAYER_UPDATE'
-                  ? 'cursor-pointer'
-                  : ''
-              }`}
+              aria-label={!isPreview ? 'Tap photo to open full frame, double-tap to like' : undefined}
+              className="relative w-full max-h-[540px] flex items-center justify-center bg-slate-950 cursor-pointer select-none"
             >
               <img
-                src={currentMedia.url}
+                src={resolveApiMediaUrl(currentMedia.url)}
                 alt={post.caption || 'Sports update'}
                 loading="lazy"
                 referrerPolicy="no-referrer"
                 className="w-full max-h-[540px] object-contain"
               />
+              {showHeartBurst && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <Heart className="w-20 h-20 text-rose-500 fill-rose-500 animate-ping opacity-90" />
+                </div>
+              )}
             </div>
           )}
 
@@ -579,6 +663,19 @@ export function PostCard({
           </button>
         )}
       </div>
+
+      {!isPreview && (
+        <MediaLightboxModal
+          open={lightboxOpen}
+          items={imageMediaItems}
+          initialIndex={currentImageLightboxIndex}
+          title={post.author?.name || 'Sports Update'}
+          isLiked={post.likedByMe}
+          likesCount={post.likesCount}
+          onToggleLike={() => onToggleLike(post.id)}
+          onClose={() => setLightboxOpen(false)}
+        />
+      )}
     </article>
   );
 }

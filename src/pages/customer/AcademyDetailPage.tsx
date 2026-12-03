@@ -57,6 +57,9 @@ export function AcademyDetailPage() {
   const [activeImgIdx, setActiveImgIdx] = useState(0);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [galleryPaused, setGalleryPaused] = useState(false);
+  const [failedSlideIds, setFailedSlideIds] = useState<Record<number, boolean>>({});
+  const [failedThumbIds, setFailedThumbIds] = useState<Record<number, boolean>>({});
+  const [failedCoachIds, setFailedCoachIds] = useState<Record<number, boolean>>({});
   const galleryTrackRef = useRef<HTMLDivElement | null>(null);
   const activeImgIdxRef = useRef<number>(0);
   activeImgIdxRef.current = activeImgIdx;
@@ -99,6 +102,9 @@ export function AcademyDetailPage() {
       .then((ac) => {
         setAcademy(ac);
         setActiveImgIdx(0);
+        setFailedSlideIds({});
+        setFailedThumbIds({});
+        setFailedCoachIds({});
         if (ac.sports?.length) {
           setSportInterest(ac.sports[0].sportName);
         }
@@ -499,11 +505,21 @@ export function AcademyDetailPage() {
                       aria-label={`View full size image ${i + 1} of ${gallery.length}`}
                       className="w-full h-full shrink-0 snap-center cursor-zoom-in relative"
                     >
-                      <img
-                        src={resolveApiMediaUrl(img.url)}
-                        alt={`${academy.name} photo ${i + 1}`}
-                        className="w-full h-full object-cover"
-                      />
+                      {failedSlideIds[i] ? (
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-800 to-emerald-950 text-white/35">
+                          <Building2 className="w-16 h-16" />
+                        </div>
+                      ) : (
+                        <img
+                          src={resolveApiMediaUrl(img.url)}
+                          alt={`${academy.name} photo ${i + 1}`}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedSlideIds((prev) => (prev[i] ? prev : { ...prev, [i]: true }))
+                          }
+                          className="w-full h-full object-cover"
+                        />
+                      )}
                     </div>
                   ))}
                 </div>
@@ -573,8 +589,17 @@ export function AcademyDetailPage() {
                   <img
                     src={resolveApiMediaUrl(img.url)}
                     alt={`${academy.name} ${i + 1}`}
-                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedThumbIds((prev) => (prev[i] ? prev : { ...prev, [i]: true }))
+                    }
+                    className={`w-full h-full object-cover ${failedThumbIds[i] ? 'hidden' : ''}`}
                   />
+                  {failedThumbIds[i] && (
+                    <div className="w-full h-full flex items-center justify-center bg-slate-800 text-white/40">
+                      <Building2 className="w-5 h-5" />
+                    </div>
+                  )}
                 </button>
               ))}
             </div>
@@ -760,10 +785,16 @@ export function AcademyDetailPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {academy.coaches.map((c, idx) => (
                   <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-start gap-3">
-                    {c.photoUrl ? (
+                    {c.photoUrl && !failedCoachIds[idx] ? (
                       <img
                         src={resolveApiMediaUrl(c.photoUrl)}
                         alt={c.name}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedCoachIds((prev) =>
+                            prev[idx] ? prev : { ...prev, [idx]: true }
+                          )
+                        }
                         className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
                       />
                     ) : (
@@ -1166,6 +1197,7 @@ export function AcademyDetailPage() {
             <img
               src={resolveApiMediaUrl(gallery[lightboxIdx].url)}
               alt={`${academy.name} photo ${lightboxIdx + 1}`}
+              referrerPolicy="no-referrer"
               className="max-w-[94vw] max-h-[80vh] rounded-xl object-contain shadow-2xl"
             />
             <div className="px-3 py-1 rounded-full bg-slate-900/85 text-white text-xs font-semibold tabular-nums">

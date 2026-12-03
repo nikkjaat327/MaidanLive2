@@ -82,6 +82,14 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Hide navigation bars cleanly while custom/native broadcast fullscreen is active */
 html[data-broadcast-fullscreen="true"] [data-app-nav="true"] {
   display: none !important;

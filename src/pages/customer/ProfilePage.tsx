@@ -10,6 +10,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Share2,
   ShieldCheck,
   Trophy,
   UserCheck,
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { playerProfileService } from '../../services/players/playerProfileService.ts';
@@ -28,6 +29,8 @@ import {
   type FollowRequestItem,
   type FollowUserItem,
 } from '../../services/community/communityService.ts';
+import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
 import type { PlayerProfileSummary } from '../../types/index.ts';
 
 export function ProfilePage() {
@@ -42,6 +45,7 @@ export function ProfilePage() {
   const [isPrivateProfile, setIsPrivateProfile] = useState(false);
   const [chatPrivacy, setChatPrivacy] = useState<'everyone' | 'followers' | 'mutuals'>('everyone');
 
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,19 +92,47 @@ export function ProfilePage() {
     return <Navigate to="/login" replace />;
   }
 
-  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  async function uploadCroppedAvatar(file: File) {
     setUploadingAvatar(true);
     setError(null);
     try {
-      const uploaded = await communityService.uploadMedia(file, 'avatar');
+      const normalized = await normalizeImageFileForUpload(file, 900, 0.9);
+      const uploaded = await communityService.uploadMedia(normalized, 'avatar');
       setAvatarUrl(uploaded.url);
     } catch (err) {
       setError(extractApiError(err, 'Failed to upload avatar photo.'));
     } finally {
       setUploadingAvatar(false);
+    }
+  }
+
+  function handleAvatarPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setPendingAvatarFile(file);
+  }
+
+  async function handleShareMyProfile() {
+    if (!customerUser) return;
+    const path = customerUser.username
+      ? `/u/${encodeURIComponent(customerUser.username)}`
+      : `/users/${customerUser.id}`;
+    const url = `${window.location.origin}${path}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `${customerUser.name} on MaidanLive`,
+          text: `Check out ${customerUser.name}'s sports profile on MaidanLive`,
+          url,
+        });
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setSuccess('Profile link copied to clipboard.');
+      }
+    } catch {
+      // cancelled share
     }
   }
 
@@ -159,7 +191,12 @@ export function ProfilePage() {
         <div className="flex items-center gap-3.5">
           <div className="w-14 h-14 rounded-full bg-slate-900 text-white font-display font-extrabold text-xl flex items-center justify-center overflow-hidden border border-slate-200 shrink-0">
             {avatarUrl ? (
-              <img src={avatarUrl} alt={customerUser.name} className="w-full h-full object-cover" />
+              <img
+                src={resolveApiMediaUrl(avatarUrl)}
+                alt={customerUser.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
             ) : (
               customerUser.name.charAt(0).toUpperCase()
             )}
@@ -172,7 +209,15 @@ export function ProfilePage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleShareMyProfile}
+            className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+          >
+            <Share2 className="w-3.5 h-3.5 text-[#EA580C]" />
+            <span>Share Profile</span>
+          </button>
           <Link
             to={publicProfileLink}
             className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#EA580C] bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100"
@@ -389,7 +434,12 @@ export function ProfilePage() {
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-full bg-slate-900 text-white font-bold text-lg flex items-center justify-center overflow-hidden border border-slate-200 shrink-0">
             {avatarUrl ? (
-              <img src={avatarUrl} alt={name} className="w-full h-full object-cover" />
+              <img
+                src={resolveApiMediaUrl(avatarUrl)}
+                alt={name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
             ) : (
               (name || 'M').charAt(0).toUpperCase()
             )}
@@ -403,9 +453,9 @@ export function ProfilePage() {
             <span>{uploadingAvatar ? 'Uploading...' : 'Change Profile Photo'}</span>
             <input
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/*"
               disabled={uploadingAvatar}
-              onChange={handleAvatarUpload}
+              onChange={handleAvatarPick}
               className="hidden"
             />
           </label>
@@ -561,6 +611,22 @@ export function ProfilePage() {
           </div>
         </div>
       )}
+      <ImageCropEditModal
+        open={Boolean(pendingAvatarFile)}
+        file={pendingAvatarFile}
+        title="Crop & Edit Profile Photo"
+        defaultAspect="1:1"
+        allowAspectSwitch={false}
+        onCancel={() => setPendingAvatarFile(null)}
+        onSkipOriginal={(orig) => {
+          setPendingAvatarFile(null);
+          uploadCroppedAvatar(orig);
+        }}
+        onApply={(edited) => {
+          setPendingAvatarFile(null);
+          uploadCroppedAvatar(edited);
+        }}
+      />
     </div>
   );
 }

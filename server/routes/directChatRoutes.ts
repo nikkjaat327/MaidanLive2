@@ -5,8 +5,7 @@ import { authenticate, type AuthenticatedRequest } from '../middleware/auth.ts';
 import { DirectConversation, DirectMessage } from '../models/DirectChat.ts';
 import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
-import { notifyUser } from '../utils/notifications.ts';
-import { emitDirectChatEvent, isUserOnline } from '../socket/index.ts';
+import { emitDirectChatEvent, isUserInDmConversation, isUserOnline } from '../socket/index.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
 
@@ -14,6 +13,31 @@ const router = Router();
 
 export function makeParticipantKey(userA: string, userB: string): string {
   return [userA, userB].sort().join('_');
+}
+
+async function computeUserDmUnreadSummary(userId: string): Promise<{
+  unreadCount: number;
+  unreadUsersCount: number;
+}> {
+  if (!mongoose.Types.ObjectId.isValid(userId)) {
+    return { unreadCount: 0, unreadUsersCount: 0 };
+  }
+  const convs = await DirectConversation.find({
+    participantIds: new mongoose.Types.ObjectId(userId),
+    status: 'ACTIVE',
+  })
+    .select('unreadByUser')
+    .lean();
+  let unreadCount = 0;
+  let unreadUsersCount = 0;
+  for (const c of convs as any[]) {
+    const count = Number(c.unreadByUser?.[userId] || 0);
+    if (count > 0) {
+      unreadCount += count;
+      unreadUsersCount += 1;
+    }
+  }
+  return { unreadCount, unreadUsersCount };
 }
 
 function serializeMessage(m: any) {
@@ -66,20 +90,11 @@ function serializeConversation(conv: any, viewerId: string, peerUser: any) {
 router.get('/messages/unread-count', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const meId = String(req.user!._id);
-    const convs = await DirectConversation.find({
-      participantIds: req.user!._id,
-      status: 'ACTIVE',
-    })
-      .select('unreadByUser')
-      .lean();
-    let unreadCount = 0;
-    for (const c of convs as any[]) {
-      unreadCount += Number(c.unreadByUser?.[meId] || 0);
-    }
-    res.json({ unreadCount });
+    const summary = await computeUserDmUnreadSummary(meId);
+    res.json(summary);
   } catch (err) {
     console.error('[DirectChat] Unread count error:', err);
-    res.json({ unreadCount: 0 });
+    res.json({ unreadCount: 0, unreadUsersCount: 0 });
   }
 });
 
@@ -399,6 +414,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
     }
 
     const now = new Date();
+    const peerViewingChat = isUserInDmConversation(peerId, convId);
     const deliveredAt = isUserOnline(peerId) ? now : null;
     const msg: any = await DirectMessage.create({
       conversationId: conv._id,
@@ -411,12 +427,13 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       thumbnailUrl,
       durationSeconds,
       deliveredAt,
+      seenAt: peerViewingChat ? now : null,
     });
 
     const summaryText =
       text || (messageType === 'image' ? 'Sent a photo' : 'Sent a short video');
     const prevUnread = { ...(conv.unreadByUser || {}) };
-    prevUnread[peerId] = Number(prevUnread[peerId] || 0) + 1;
+    prevUnread[peerId] = peerViewingChat ? 0 : Number(prevUnread[peerId] || 0) + 1;
     prevUnread[meId] = 0;
 
     conv.lastMessageText = summaryText.slice(0, 280);
@@ -438,21 +455,20 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
         lastMessageType: messageType,
         lastMessageAt: now.toISOString(),
         unreadByUser: prevUnread,
+        peerViewingChat,
       }
     );
 
-    const senderHandle = me?.username ? `@${me.username}` : me?.name || 'Member';
-    await notifyUser({
-      userId: peerId,
-      type: 'DIRECT_MESSAGE',
-      title: `New message from ${senderHandle}`,
-      message: summaryText.slice(0, 140),
-      entityType: 'conversation',
-      entityId: convId,
-      link: `/messages/${encodeURIComponent(convId)}`,
-      dedupeKey: `dm-${convId}-${String(msg._id)}`,
-      respectPreference: true,
-    });
+    const peerUnreadSummary = await computeUserDmUnreadSummary(peerId);
+    emitDirectChatEvent(
+      { userIds: [peerId] },
+      'dm:unread-update',
+      {
+        userId: peerId,
+        unreadCount: peerUnreadSummary.unreadCount,
+        unreadUsersCount: peerUnreadSummary.unreadUsersCount,
+      }
+    );
 
     res.status(201).json({ message: serialized });
   } catch (err) {
@@ -508,7 +524,18 @@ router.post('/messages/conversations/:id/seen', authenticate, async (req: Authen
       );
     }
 
-    res.json({ ok: true, seenAt: now.toISOString() });
+    const myUnreadSummary = await computeUserDmUnreadSummary(meId);
+    emitDirectChatEvent(
+      { userIds: [meId] },
+      'dm:unread-update',
+      {
+        userId: meId,
+        unreadCount: myUnreadSummary.unreadCount,
+        unreadUsersCount: myUnreadSummary.unreadUsersCount,
+      }
+    );
+
+    res.json({ ok: true, seenAt: now.toISOString(), ...myUnreadSummary });
   } catch (err) {
     console.error('[DirectChat] Mark seen error:', err);
     res.status(500).json({ message: 'Failed to mark messages as seen.' });

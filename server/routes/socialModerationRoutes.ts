@@ -19,11 +19,14 @@ import { Huddle } from '../models/Huddle.ts';
 import { DirectMessage } from '../models/DirectChat.ts';
 import { TeamInvitation } from '../models/TeamSocial.ts';
 import { User } from '../models/User.ts';
+import { UserFollow } from '../models/UserFollow.ts';
 import { UserSession } from '../models/UserSession.ts';
 import { deleteHuddleWithMedia } from '../services/huddleCleanupWorker.ts';
 import { notifyUser } from '../utils/notifications.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
+import { emitCommunityEvent } from '../socket/index.ts';
+import { hydratePosts } from './communityRoutes.ts';
 
 const router = Router();
 
@@ -438,6 +441,180 @@ router.post(
     } catch (err) {
       console.error('[SocialModeration] POST /admin/social/reports/:id/action error:', err);
       res.status(500).json({ message: 'Failed to process moderation action.' });
+    }
+  }
+);
+
+// Admin Post Approval Queue (All Community posts publish after admin approval)
+router.get(
+  '/admin/social/posts',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!canModerateSocial(req.user)) {
+        res.status(403).json({ message: 'Forbidden: Moderation permission required.' });
+        return;
+      }
+
+      const statusParam = String(req.query.status || 'PENDING').toUpperCase();
+      const query: Record<string, unknown> = {
+        isDeleted: { $ne: true },
+      };
+      if (statusParam === 'PENDING') {
+        query.approvalStatus = 'PENDING';
+      } else if (statusParam === 'REJECTED') {
+        query.approvalStatus = 'REJECTED';
+      } else if (statusParam === 'APPROVED') {
+        query.approvalStatus = { $nin: ['PENDING', 'REJECTED'] };
+      }
+
+      const rawPosts = await SocialPost.find(query).sort({ createdAt: -1 }).limit(100).lean();
+      const hydrated = await hydratePosts(rawPosts, '');
+      res.json({ posts: hydrated });
+    } catch (err) {
+      console.error('[SocialModeration] GET /admin/social/posts error:', err);
+      res.status(500).json({ message: 'Failed to load community posts queue.' });
+    }
+  }
+);
+
+router.post(
+  '/admin/social/posts/:id/review',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!canModerateSocial(req.user)) {
+        res.status(403).json({ message: 'Forbidden: Moderation permission required.' });
+        return;
+      }
+
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid post ID.' });
+        return;
+      }
+
+      const post: any = await SocialPost.findById(id);
+      if (!post || post.isDeleted) {
+        res.status(404).json({ message: 'Post not found.' });
+        return;
+      }
+
+      const action = String(req.body.action || '').toUpperCase();
+      if (action !== 'APPROVE' && action !== 'REJECT') {
+        res.status(400).json({ message: 'Action must be APPROVE or REJECT.' });
+        return;
+      }
+
+      const reason = sanitizeText(req.body.rejectionReason, 300);
+      const nextStatus = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+
+      post.approvalStatus = nextStatus;
+      post.reviewedBy = req.user!._id;
+      post.reviewedAt = new Date();
+      post.rejectionReason = action === 'REJECT' ? reason : '';
+      await post.save();
+
+      const plain = post.toObject ? post.toObject() : post;
+      const [hydrated] = await hydratePosts([plain], '');
+      const authorId = String(post.authorUserId);
+      const postId = String(post._id);
+
+      await recordActivity(
+        req.user!,
+        `SOCIAL_POST_${nextStatus}`,
+        'SocialPost',
+        postId,
+        reason || `Post ${nextStatus.toLowerCase()}`
+      );
+
+      if (nextStatus === 'APPROVED') {
+        emitCommunityEvent('community:post:approved', {
+          post: hydrated,
+          postId,
+          authorUserId: authorId,
+        });
+
+        // Dispatch mention & follower notifications only after Admin approval
+        void (async () => {
+          try {
+            const authorDoc: any = await User.findById(authorId)
+              .select('name username isActive')
+              .lean();
+            if (!authorDoc || !authorDoc.isActive) return;
+
+            const authorHandle = authorDoc.username ? `@${authorDoc.username}` : authorDoc.name;
+            const preview = post.caption
+              ? String(post.caption).slice(0, 90)
+              : `Shared a new ${String(post.category || 'sports_post')
+                  .replace(/_/g, ' ')
+                  .toLowerCase()}`;
+
+            const mentionedIds = new Set<string>();
+            for (const tid of post.taggedUserIds || []) {
+              const mid = String(tid);
+              if (!mid || mid === authorId) continue;
+              mentionedIds.add(mid);
+              await notifyUser({
+                userId: mid,
+                type: 'USER_MENTION',
+                title: `${authorHandle} mentioned you`,
+                message: preview,
+                entityType: 'SocialPost',
+                entityId: postId,
+                link: `/updates/${postId}`,
+                dedupeKey: `mention-post-${postId}-${mid}`,
+                respectPreference: true,
+              });
+            }
+
+            const followers = await UserFollow.find({
+              followingUserId: authorId,
+              status: 'ACCEPTED',
+            })
+              .select('followerUserId')
+              .limit(400)
+              .lean();
+
+            const CHUNK = 25;
+            for (let i = 0; i < followers.length; i += CHUNK) {
+              const batch = followers.slice(i, i + CHUNK);
+              await Promise.all(
+                batch.map((f: any) => {
+                  const fid = String(f.followerUserId);
+                  if (fid === authorId || mentionedIds.has(fid)) return Promise.resolve();
+                  return notifyUser({
+                    userId: fid,
+                    type: 'FOLLOWED_USER_POST',
+                    title: `${authorDoc.name} posted an update`,
+                    message: preview,
+                    entityType: 'SocialPost',
+                    entityId: postId,
+                    link: `/updates/${postId}`,
+                    dedupeKey: `follower-post-${postId}-${fid}`,
+                    respectPreference: true,
+                  });
+                })
+              );
+            }
+          } catch (err) {
+            console.warn('[SocialModeration] Post approval notification dispatch warning:', err);
+          }
+        })();
+      } else {
+        emitCommunityEvent('community:post:rejected', {
+          postId,
+          authorUserId: authorId,
+          rejectionReason: reason,
+        });
+      }
+
+      res.json({ ok: true, post: hydrated, approvalStatus: nextStatus });
+    } catch (err) {
+      console.error('[SocialModeration] POST /admin/social/posts/:id/review error:', err);
+      res.status(500).json({ message: 'Failed to review post.' });
     }
   }
 );

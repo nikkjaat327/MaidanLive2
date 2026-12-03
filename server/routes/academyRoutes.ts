@@ -71,6 +71,7 @@ function sendStoredBinary(res: Response, file: any, download = false) {
   const safeName = String(file.fileName || 'document').replace(/[^a-zA-Z0-9._-]/g, '_');
   const buf = Buffer.from(file.dataBase64 || '', 'base64');
   res.setHeader('Content-Type', mime);
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Disposition', `${download ? 'attachment' : 'inline'}; filename="${safeName}"`);
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');

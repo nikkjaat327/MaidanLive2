@@ -59,7 +59,9 @@ export function NotificationsPage() {
     setLoading(true);
     platformOpsService
       .listNotifications('customer')
-      .then((res) => setNotifications(res.notifications || []))
+      .then((res) =>
+        setNotifications((res.notifications || []).filter((n) => n.type !== 'DIRECT_MESSAGE'))
+      )
       .catch((err) => setError(extractApiError(err, 'Failed to load notifications.')))
       .finally(() => setLoading(false));
   }, [customerUser]);
@@ -314,7 +316,6 @@ export function NotificationsPage() {
               { key: 'favoritePlayers' as const, label: 'Followed player updates' },
               { key: 'tournamentUpdates' as const, label: 'Tournament announcements' },
               { key: 'teamInvites' as const, label: 'Team squad invites & requests' },
-              { key: 'directMessages' as const, label: 'Direct chat messages' },
               { key: 'socialFollows' as const, label: 'New followers & follow-backs' },
               { key: 'followedUserPosts' as const, label: 'New updates from people you follow' },
               { key: 'socialComments' as const, label: 'Comments & replies on your posts' },

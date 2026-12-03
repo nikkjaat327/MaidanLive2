@@ -653,6 +653,18 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         return;
       }
       if (verifiedUserId) {
+        const prevUserId = (socket.data as any)?.verifiedUserId;
+        if (prevUserId && prevUserId !== verifiedUserId) {
+          socket.leave(`user:${prevUserId}`);
+          const prevSet = onlineUserSockets.get(prevUserId);
+          if (prevSet) {
+            prevSet.delete(socket.id);
+            if (prevSet.size === 0) {
+              onlineUserSockets.delete(prevUserId);
+              io?.emit('dm:presence', attachMeta({ userId: prevUserId, isOnline: false }));
+            }
+          }
+        }
         socket.join(`user:${verifiedUserId}`);
         (socket.data as any).verifiedUserId = verifiedUserId;
         let set = onlineUserSockets.get(verifiedUserId);
@@ -691,6 +703,9 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       }
       if (targetUserId) {
         socket.leave(`user:${targetUserId}`);
+        if ((socket.data as any)?.verifiedUserId === targetUserId) {
+          delete (socket.data as any).verifiedUserId;
+        }
         const set = onlineUserSockets.get(targetUserId);
         if (set) {
           set.delete(socket.id);
@@ -1030,6 +1045,21 @@ export function isUserOnline(userId: string): boolean {
   return (onlineUserSockets.get(clean)?.size || 0) > 0;
 }
 
+export function isUserInDmConversation(userId: string, conversationId: string): boolean {
+  const cleanUserId = String(userId || '').trim();
+  const cleanConvId = String(conversationId || '').trim();
+  if (!io || !cleanUserId || !cleanConvId) return false;
+  const roomSockets = io.sockets.adapter.rooms.get(`dm:${cleanConvId}`);
+  if (!roomSockets || roomSockets.size === 0) return false;
+  for (const sid of roomSockets) {
+    const s = io.sockets.sockets.get(sid);
+    if (s && (s.data as any)?.verifiedUserId === cleanUserId) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function emitDirectChatEvent(
   targets: { userIds?: string[]; conversationId?: string },
   event: string,
@@ -1045,6 +1075,11 @@ export function emitDirectChatEvent(
   if (cleanConvId) rooms.add(`dm:${cleanConvId}`);
   if (rooms.size === 0) return;
   io.to(Array.from(rooms)).emit(event, attachMeta(payload));
+}
+
+export function emitCommunityEvent(event: string, payload: unknown): void {
+  if (!io) return;
+  io.emit(event, attachMeta(payload));
 }
 
 export function getActiveRoomViewerCount(streamId: string): number {

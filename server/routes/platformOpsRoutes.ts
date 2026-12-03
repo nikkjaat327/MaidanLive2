@@ -19,12 +19,14 @@ import {
 import {
   authenticate,
   canManageStream,
+  invalidateAuthUserCache,
   optionalAuthenticate,
   requireAdminPortal,
   requirePermission,
   requireRole,
 } from '../middleware/auth.ts';
 import type { AuthenticatedRequest } from '../middleware/auth.ts';
+import { User } from '../models/User.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { emitStreamEvent, getAllActiveViewerCounts } from '../socket/index.ts';
@@ -652,12 +654,16 @@ router.delete(
 // ==================== NOTIFICATIONS (MODULE 7) ====================
 router.get('/notifications', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const notifications = await Notification.find({ userId: req.user!._id })
+    const notifications = await Notification.find({
+      userId: req.user!._id,
+      type: { $ne: 'DIRECT_MESSAGE' },
+    })
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();
     const unreadCount = await Notification.countDocuments({
       userId: req.user!._id,
+      type: { $ne: 'DIRECT_MESSAGE' },
       isRead: false,
     });
     res.json({
@@ -702,7 +708,10 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      await Notification.updateMany({ userId: req.user!._id, isRead: false }, { isRead: true });
+      await Notification.updateMany(
+        { userId: req.user!._id, type: { $ne: 'DIRECT_MESSAGE' }, isRead: false },
+        { isRead: true }
+      );
       res.json({ message: 'All notifications marked as read.', unreadCount: 0 });
     } catch (err) {
       console.error('[Notifications] Read-all error:', err);
@@ -739,7 +748,11 @@ router.patch(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const user = req.user!;
+      const user: any = await User.findById(req.user!._id);
+      if (!user) {
+        res.status(404).json({ message: 'User account not found.' });
+        return;
+      }
       const prefs = req.body || {};
       user.notificationPreferences = {
         matchStart:
@@ -782,8 +795,37 @@ router.patch(
           typeof prefs.browserPushEnabled === 'boolean'
             ? prefs.browserPushEnabled
             : Boolean(user.notificationPreferences?.browserPushEnabled),
+        socialFollows:
+          typeof prefs.socialFollows === 'boolean'
+            ? prefs.socialFollows
+            : user.notificationPreferences?.socialFollows !== false,
+        socialLikes:
+          typeof prefs.socialLikes === 'boolean'
+            ? prefs.socialLikes
+            : user.notificationPreferences?.socialLikes !== false,
+        socialComments:
+          typeof prefs.socialComments === 'boolean'
+            ? prefs.socialComments
+            : user.notificationPreferences?.socialComments !== false,
+        socialMentions:
+          typeof prefs.socialMentions === 'boolean'
+            ? prefs.socialMentions
+            : user.notificationPreferences?.socialMentions !== false,
+        followedUserPosts:
+          typeof prefs.followedUserPosts === 'boolean'
+            ? prefs.followedUserPosts
+            : user.notificationPreferences?.followedUserPosts !== false,
+        teamInvites:
+          typeof prefs.teamInvites === 'boolean'
+            ? prefs.teamInvites
+            : user.notificationPreferences?.teamInvites !== false,
+        directMessages:
+          typeof prefs.directMessages === 'boolean'
+            ? prefs.directMessages
+            : user.notificationPreferences?.directMessages !== false,
       };
       await user.save();
+      invalidateAuthUserCache(user._id.toString());
       res.json({ notificationPreferences: user.notificationPreferences });
     } catch (err) {
       console.error('[Notifications] Preferences error:', err);

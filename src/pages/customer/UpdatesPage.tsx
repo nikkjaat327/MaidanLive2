@@ -2,11 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Check,
-  Flame,
   Loader2,
-  MessageCircle,
   Plus,
-  Search,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -19,6 +16,7 @@ import {
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { HuddleStrip } from '../../components/community/HuddleStrip.tsx';
 import { CreateHuddleModal } from '../../components/community/CreateHuddleModal.tsx';
 import { HuddleViewerModal } from '../../components/community/HuddleViewerModal.tsx';
@@ -123,6 +121,168 @@ export function UpdatesPage() {
   useEffect(() => {
     loadPosts(1, false);
   }, [loadPosts]);
+
+  // Listen for + composer chooser events from mobile bottom bar
+  useEffect(() => {
+    const applyMode = (mode?: string | null) => {
+      if (!mode) return;
+      try {
+        sessionStorage.removeItem('maidanlive_open_composer');
+      } catch {
+        // Ignore
+      }
+      if (!customerUser) {
+        showToast('Please sign in first.');
+        return;
+      }
+      if (mode === 'post') {
+        setEditingPost(null);
+        setCreatePostOpen(true);
+      } else if (mode === 'huddle') {
+        setCreateHuddleOpen(true);
+      }
+    };
+
+    try {
+      const pendingMode = sessionStorage.getItem('maidanlive_open_composer');
+      if (pendingMode) applyMode(pendingMode);
+    } catch {
+      // Ignore
+    }
+
+    const onOpenComposer = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ mode?: string }>).detail;
+      applyMode(detail?.mode);
+    };
+    window.addEventListener('maidanlive:open-composer', onOpenComposer);
+    return () => window.removeEventListener('maidanlive:open-composer', onOpenComposer);
+  }, [customerUser]);
+
+  // Real-time Socket.IO community updates (zero polling)
+  useEffect(() => {
+    const socket = getSocketClient();
+
+    const onPostApproved = (payload: { post?: SocialPostData }) => {
+      const incoming = payload?.post;
+      if (!incoming?.id) return;
+      if (sportFilter && incoming.sportType !== sportFilter) return;
+      if (tab === 'tournaments' && incoming.category !== 'TOURNAMENT_ANNOUNCEMENT') return;
+      if (tab === 'academies' && incoming.category !== 'ACADEMY_ANNOUNCEMENT') return;
+      if (tab === 'teams' && incoming.category !== 'TEAM_UPDATE') return;
+      if (tab === 'saved') return;
+
+      setPosts((prev) => {
+        const existsIdx = prev.findIndex((p) => p.id === incoming.id);
+        if (existsIdx >= 0) {
+          const next = [...prev];
+          next[existsIdx] = {
+            ...next[existsIdx],
+            ...incoming,
+            approvalStatus: 'APPROVED',
+          };
+          return next;
+        }
+        if (tab === 'following') {
+          loadPosts(1, false);
+          return prev;
+        }
+        return [incoming, ...prev];
+      });
+    };
+
+    const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
+      if (!payload?.postId || typeof payload.likesCount !== 'number') return;
+      setPosts((prev) =>
+        prev.map((p) => (p.id === payload.postId ? { ...p, likesCount: payload.likesCount! } : p))
+      );
+    };
+
+    const onPostCommented = (payload: { postId?: string; commentsCount?: number }) => {
+      if (!payload?.postId || typeof payload.commentsCount !== 'number') return;
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === payload.postId ? { ...p, commentsCount: payload.commentsCount! } : p
+        )
+      );
+    };
+
+    const onPostShared = (payload: { postId?: string; sharesCount?: number }) => {
+      if (!payload?.postId || typeof payload.sharesCount !== 'number') return;
+      setPosts((prev) =>
+        prev.map((p) => (p.id === payload.postId ? { ...p, sharesCount: payload.sharesCount! } : p))
+      );
+    };
+
+    const onHuddleChanged = () => {
+      loadHuddles();
+    };
+
+    const onFollowChanged = (payload: {
+      followerUserId?: string;
+      targetUserId?: string;
+      following?: boolean;
+    }) => {
+      if (!payload?.targetUserId || !customerUser) return;
+      if (payload.followerUserId === customerUser.id) {
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.authorUserId === payload.targetUserId && p.author
+              ? { ...p, author: { ...p.author, isFollowedByMe: Boolean(payload.following) } }
+              : p
+          )
+        );
+        loadHuddles();
+      }
+    };
+
+    socket.on('community:post:approved', onPostApproved);
+    socket.on('community:post:liked', onPostLiked);
+    socket.on('community:post:commented', onPostCommented);
+    socket.on('community:post:shared', onPostShared);
+    socket.on('community:huddle:new', onHuddleChanged);
+    socket.on('community:huddle:deleted', onHuddleChanged);
+    socket.on('community:huddle:viewed', onHuddleChanged);
+    socket.on('community:follow-changed', onFollowChanged);
+
+    return () => {
+      socket.off('community:post:approved', onPostApproved);
+      socket.off('community:post:liked', onPostLiked);
+      socket.off('community:post:commented', onPostCommented);
+      socket.off('community:post:shared', onPostShared);
+      socket.off('community:huddle:new', onHuddleChanged);
+      socket.off('community:huddle:deleted', onHuddleChanged);
+      socket.off('community:huddle:viewed', onHuddleChanged);
+      socket.off('community:follow-changed', onFollowChanged);
+    };
+  }, [customerUser, sportFilter, tab, loadHuddles, loadPosts]);
+
+  async function handleFollowAuthor(authorUserId: string) {
+    if (!customerUser) {
+      showToast('Please sign in to follow users.');
+      return;
+    }
+    try {
+      const res = await communityService.toggleFollowUser(authorUserId);
+      const isNowFollowing = res.followStatus === 'ACCEPTED';
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.authorUserId === authorUserId && p.author
+            ? { ...p, author: { ...p.author, isFollowedByMe: isNowFollowing } }
+            : p
+        )
+      );
+      loadHuddles();
+      showToast(
+        res.followStatus === 'ACCEPTED'
+          ? 'Following athlete.'
+          : res.followStatus === 'PENDING'
+            ? 'Follow request sent.'
+            : 'Unfollowed.'
+      );
+    } catch (err) {
+      showToast(extractApiError(err, 'Unable to update follow status.'));
+    }
+  }
 
   async function handleToggleLike(postId: string) {
     if (!customerUser) {
@@ -262,65 +422,7 @@ export function UpdatesPage() {
   ];
 
   return (
-    <div className="max-w-3xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
-      {/* Header */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#EA580C] flex items-center justify-center shrink-0">
-            <Flame className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 truncate">
-              Sports Updates
-            </h1>
-            <p className="text-xs text-slate-500 truncate">
-              Match clips, team news, tournament posters &amp; 24h Huddles
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <Link
-            to="/search"
-            aria-label="Search athletes and teams"
-            className="min-h-[40px] min-w-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center gap-1.5 text-xs font-semibold"
-          >
-            <Search className="w-4 h-4" />
-            <span className="hidden sm:inline">Discover</span>
-          </Link>
-          {customerUser && (
-            <Link
-              to="/messages"
-              aria-label="Direct messages"
-              className="min-h-[40px] min-w-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center gap-1.5 text-xs font-semibold"
-            >
-              <MessageCircle className="w-4 h-4 text-[#EA580C]" />
-              <span className="hidden sm:inline">Messages</span>
-            </Link>
-          )}
-          {customerUser ? (
-            <button
-              type="button"
-              onClick={() => {
-                setEditingPost(null);
-                setCreatePostOpen(true);
-              }}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#EA580C] text-white text-xs sm:text-sm font-bold hover:bg-orange-700 inline-flex items-center gap-1.5 shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Post Update</span>
-            </button>
-          ) : (
-            <Link
-              to="/login"
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold hover:bg-slate-800 inline-flex items-center gap-1.5"
-            >
-              <span>Sign in to Post</span>
-            </Link>
-          )}
-        </div>
-      </div>
-
+    <div className="max-w-3xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3.5">
       {/* 24h Huddles Strip */}
       <HuddleStrip
         groups={huddleGroups}
@@ -337,7 +439,7 @@ export function UpdatesPage() {
 
       {/* Feed Controls */}
       <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5 shadow-xs">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {tabs
             .filter((item) => !item.authOnly || isLoggedIn)
             .map((item) => (
@@ -382,6 +484,27 @@ export function UpdatesPage() {
               <option value="popular">Most Popular</option>
             </select>
           </div>
+
+          {customerUser ? (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingPost(null);
+                setCreatePostOpen(true);
+              }}
+              className="hidden md:inline-flex min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 items-center gap-1.5 shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Post Update</span>
+            </button>
+          ) : (
+            <Link
+              to="/login?next=/updates"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 inline-flex items-center gap-1.5"
+            >
+              <span>Sign in to Post</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -456,6 +579,7 @@ export function UpdatesPage() {
               onToggleBookmark={handleToggleBookmark}
               onOpenComments={(p) => setCommentsPost(p)}
               onShare={handleShare}
+              onFollowAuthor={handleFollowAuthor}
               onEdit={(p) => {
                 setEditingPost(p);
                 setCreatePostOpen(true);
@@ -501,7 +625,7 @@ export function UpdatesPage() {
             showToast('Update saved.');
           } else {
             setPosts((prev) => [savedPost, ...prev]);
-            showToast('Update published!');
+            showToast('Submitted! Your post will go live after Admin approval.');
           }
         }}
       />

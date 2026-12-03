@@ -780,6 +780,7 @@ export interface PollData {
 export interface NotificationData {
   id: string;
   _id?: string;
+  userId?: string;
   type: string;
   title: string;
   message: string;

@@ -12,6 +12,7 @@ import {
   getJwtRemainingMs,
 } from '../services/api/httpClient.ts';
 import { platformOpsService } from '../services/platformOps/platformOpsService.ts';
+import { communityService } from '../services/community/communityService.ts';
 import { getSocketClient } from '../services/socket/socketClient.ts';
 
 interface LoginResult {
@@ -29,6 +30,8 @@ interface AuthContextValue {
   clearAuthNotice: () => void;
   unreadNotifications: number;
   adminUnreadNotifications: number;
+  hasUnseenUpdates: boolean;
+  clearUnseenUpdates: () => void;
   refreshNotifications: () => Promise<void>;
   refreshAdminNotifications: () => Promise<void>;
   updateCustomerUser: (user: AuthUser) => void;
@@ -69,11 +72,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [adminUnreadNotifications, setAdminUnreadNotifications] = useState(0);
+  const [hasUnseenUpdates, setHasUnseenUpdates] = useState(false);
 
   const customerUserRef = useRef<AuthUser | null>(customerUser);
   customerUserRef.current = customerUser;
   const adminUserRef = useRef<AuthUser | null>(adminUser);
   adminUserRef.current = adminUser;
+  const followingIdsRef = useRef<Set<string>>(new Set());
 
   const customerRefreshInFlightRef = useRef<Promise<void> | null>(null);
   const adminRefreshInFlightRef = useRef<Promise<void> | null>(null);
@@ -81,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const adminNotifRefreshInFlightRef = useRef<Promise<void> | null>(null);
 
   const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
+  const clearUnseenUpdates = useCallback(() => setHasUnseenUpdates(false), []);
 
   const refreshNotifications = useCallback(async () => {
     if (notifRefreshInFlightRef.current) return notifRefreshInFlightRef.current;
@@ -291,6 +297,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ? payload.notification
           : (payload as NotificationData);
 
+      if (!notif) return;
+      if (notif.type === 'DIRECT_MESSAGE') return;
+      if (notif.userId && String(notif.userId) !== String(customerId)) return;
+
       setUnreadNotifications((c) => c + 1);
       refreshNotifications();
 
@@ -317,6 +327,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Ignore browser notification restrictions
         }
       }
+    };
+
+    communityService
+      .listFollowing(customerId, true)
+      .then((users) => {
+        if (!disposed) {
+          followingIdsRef.current = new Set(users.map((u) => String(u.id)));
+        }
+      })
+      .catch(() => {});
+
+    const onFollowChanged = (payload: {
+      followerUserId?: string;
+      targetUserId?: string;
+      followStatus?: string;
+    }) => {
+      if (!payload || String(payload.followerUserId || '') !== String(customerId)) return;
+      const targetId = String(payload.targetUserId || '');
+      if (!targetId) return;
+      if (payload.followStatus === 'ACCEPTED') {
+        followingIdsRef.current.add(targetId);
+      } else {
+        followingIdsRef.current.delete(targetId);
+      }
+    };
+
+    const markFollowedUpdateUnseen = (authorUserId?: string) => {
+      if (!authorUserId || String(authorUserId) === String(customerId)) return;
+      if (!followingIdsRef.current.has(String(authorUserId))) return;
+      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/updates')) {
+        return;
+      }
+      setHasUnseenUpdates(true);
+    };
+
+    const onCommunityPostApproved = (payload: {
+      post?: { authorUserId?: string };
+      authorUserId?: string;
+    }) => {
+      const authorId = payload?.post?.authorUserId || payload?.authorUserId;
+      markFollowedUpdateUnseen(authorId);
+    };
+
+    const onCommunityHuddleNew = (payload: {
+      authorUserId?: string;
+      huddle?: { authorUserId?: string };
+    }) => {
+      const authorId = payload?.authorUserId || payload?.huddle?.authorUserId;
+      markFollowedUpdateUnseen(authorId);
     };
 
     const onCelebrationNew = (payload: any) => {
@@ -357,6 +416,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     socket.on('connect', joinCustomerRoom);
     socket.io?.on?.('reconnect', joinCustomerRoom);
     socket.on('notification:new', onNewNotification);
+    socket.on('community:follow-changed', onFollowChanged);
+    socket.on('community:post:approved', onCommunityPostApproved);
+    socket.on('community:huddle:new', onCommunityHuddleNew);
     socket.on('celebration:new', onCelebrationNew);
     socket.on('enquiry:message', onEnquiryMessage);
     socket.on('enquiry:read', onEnquiryRead);
@@ -367,6 +429,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       socket.off('connect', joinCustomerRoom);
       socket.io?.off?.('reconnect', joinCustomerRoom);
       socket.off('notification:new', onNewNotification);
+      socket.off('community:follow-changed', onFollowChanged);
+      socket.off('community:post:approved', onCommunityPostApproved);
+      socket.off('community:huddle:new', onCommunityHuddleNew);
       socket.off('celebration:new', onCelebrationNew);
       socket.off('enquiry:message', onEnquiryMessage);
       socket.off('enquiry:read', onEnquiryRead);
@@ -403,6 +468,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         payload && 'notification' in payload && payload.notification
           ? payload.notification
           : (payload as NotificationData | undefined);
+
+      if (!notif) return;
+      if (notif.type === 'DIRECT_MESSAGE') return;
+      if (notif.userId && String(notif.userId) !== String(adminId)) return;
 
       refreshAdminNotifications();
 
@@ -477,6 +546,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logoutCustomer = useCallback(() => {
+    const leavingId = customerUserRef.current?.id;
+    if (leavingId && adminUserRef.current?.id !== leavingId) {
+      getSocketClient().emit('user:leave', { userId: leavingId });
+    }
+    followingIdsRef.current.clear();
+    setHasUnseenUpdates(false);
     authService.logoutSession('customer').catch(() => {});
     authService.clearCustomerToken();
     setAuthNotice(null);
@@ -512,6 +587,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logoutAdmin = useCallback(() => {
+    const leavingId = adminUserRef.current?.id;
+    if (leavingId && customerUserRef.current?.id !== leavingId) {
+      getSocketClient().emit('user:leave', { userId: leavingId });
+    }
     authService.logoutSession('admin').catch(() => {});
     authService.clearAdminToken();
     setAdminUser(null);
@@ -529,6 +608,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         clearAuthNotice,
         unreadNotifications,
         adminUnreadNotifications,
+        hasUnseenUpdates,
+        clearUnseenUpdates,
         refreshNotifications,
         refreshAdminNotifications,
         updateCustomerUser,

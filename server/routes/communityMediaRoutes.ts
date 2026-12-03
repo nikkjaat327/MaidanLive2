@@ -18,7 +18,15 @@ import {
 
 const router = Router();
 
-const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const ALLOWED_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'image/avif',
+]);
 const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 35 * 1024 * 1024;
@@ -46,6 +54,9 @@ function resolveCommunityMime(file: Express.Multer.File): string {
   if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
   if (lowerName.endsWith('.png')) return 'image/png';
   if (lowerName.endsWith('.webp')) return 'image/webp';
+  if (lowerName.endsWith('.heic')) return 'image/heic';
+  if (lowerName.endsWith('.heif')) return 'image/heif';
+  if (lowerName.endsWith('.avif')) return 'image/avif';
   if (lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v')) return 'video/mp4';
   if (lowerName.endsWith('.webm')) return 'video/webm';
   if (lowerName.endsWith('.mov')) return 'video/quicktime';
@@ -62,6 +73,12 @@ function getContentTypeForFile(fileName: string): string {
       return 'image/png';
     case '.webp':
       return 'image/webp';
+    case '.heic':
+      return 'image/heic';
+    case '.heif':
+      return 'image/heif';
+    case '.avif':
+      return 'image/avif';
     case '.mp4':
     case '.m4v':
       return 'video/mp4';
@@ -215,6 +232,8 @@ router.get('/community/media/files/:fileName', (req: Request, res: Response) => 
     const total = stat.size;
     const contentType = getContentTypeForFile(fileName);
     res.setHeader('Content-Type', contentType);
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');

@@ -17,16 +17,19 @@ import {
 } from 'lucide-react';
 import {
   communityService,
-  readClientVideoDuration,
   type DirectConversationItem,
   type DirectMessageItem,
   type FollowUserItem,
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
 import { ShortVideoPlayer } from '../../components/community/ShortVideoPlayer.tsx';
+import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
+import { VideoTrimmerModal } from '../../components/community/VideoTrimmerModal.tsx';
+import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
 import {
   ReportContentModal,
   type ReportTargetSpec,
@@ -59,6 +62,17 @@ export function MessagesPage() {
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [pendingImageFile, setPendingImageFile] = useState<File | null>(null);
+  const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [viewportMetrics, setViewportMetrics] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    height:
+      typeof window !== 'undefined'
+        ? window.visualViewport?.height || window.innerHeight
+        : 760,
+  }));
+
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [userResults, setUserResults] = useState<FollowUserItem[]>([]);
@@ -66,7 +80,39 @@ export function MessagesPage() {
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesListRef = useRef<HTMLDivElement>(null);
   const typingTimerRef = useRef<number | null>(null);
+
+  // Track visualViewport height so opening the mobile keyboard keeps header & composer locked cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const updateViewport = () => {
+      const vv = window.visualViewport;
+      const nextHeight = vv?.height || window.innerHeight;
+      const nextWidth = window.innerWidth;
+      setViewportMetrics({ width: nextWidth, height: nextHeight });
+      if (nextWidth < 768 && conversationId) {
+        if (window.scrollY !== 0) {
+          window.scrollTo(0, 0);
+        }
+        window.requestAnimationFrame(() => {
+          if (messagesListRef.current) {
+            messagesListRef.current.scrollTop = messagesListRef.current.scrollHeight;
+          }
+        });
+      }
+    };
+    updateViewport();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', updateViewport);
+    vv?.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    return () => {
+      vv?.removeEventListener('resize', updateViewport);
+      vv?.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+    };
+  }, [conversationId]);
 
   const loadConversations = useCallback(async () => {
     if (!customerUser) return;
@@ -136,7 +182,11 @@ export function MessagesPage() {
   }, [conversationId, customerUser?.id]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messagesListRef.current) {
+      messagesListRef.current.scrollTop = messagesListRef.current.scrollHeight;
+    } else {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
   }, [messages.length, peerTyping]);
 
   // Real-time Socket.IO room + DM listeners
@@ -273,22 +323,14 @@ export function MessagesPage() {
     }
   }
 
-  async function handleSendMedia(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !conversationId) return;
-
+  async function uploadAndSendChatMedia(file: File, expected: 'image' | 'video', duration?: number) {
+    if (!conversationId) return;
     setError(null);
     setUploadingMedia(true);
     try {
-      let duration: number | undefined;
-      if (expected === 'video') {
-        duration = await readClientVideoDuration(file);
-        if (duration > 15.2) {
-          throw new Error(`Short videos in chat must be 15 seconds or less (${duration.toFixed(1)}s).`);
-        }
-      }
-      const uploaded = await communityService.uploadMedia(file, 'chat', duration);
+      const finalFile =
+        expected === 'image' ? await normalizeImageFileForUpload(file, 1440, 0.86) : file;
+      const uploaded = await communityService.uploadMedia(finalFile, 'chat', duration);
       const msg = await communityService.sendDirectMessage(conversationId, {
         messageType: expected,
         mediaUrl: uploaded.url,
@@ -302,6 +344,25 @@ export function MessagesPage() {
       setError(extractApiError(err, 'Failed to send media.'));
     } finally {
       setUploadingMedia(false);
+    }
+  }
+
+  async function handleSendMedia(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !conversationId) return;
+
+    setError(null);
+    if (expected === 'image') {
+      setPendingImageFile(file);
+      return;
+    }
+
+    const duration = await getVideoDurationSeconds(file);
+    if (duration > 15.2) {
+      setPendingVideoFile(file);
+    } else {
+      await uploadAndSendChatMedia(file, 'video', duration);
     }
   }
 
@@ -339,12 +400,22 @@ export function MessagesPage() {
     }
   }
 
+  const isMobileViewport = viewportMetrics.width < 768;
+  const mobileThreadHeight = Math.max(300, Math.round(viewportMetrics.height - 56));
+
   return (
     <div className="max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6">
-      <div className="bg-white sm:border border-slate-200 sm:rounded-2xl overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-[320px_1fr] min-h-[calc(100vh-120px)] sm:min-h-[640px] sm:max-h-[780px]">
+      <div
+        style={
+          isMobileViewport
+            ? { height: `${mobileThreadHeight}px` }
+            : undefined
+        }
+        className="bg-white sm:border border-slate-200 sm:rounded-2xl overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-[320px_1fr] md:h-[calc(100vh-120px)] md:min-h-[600px] md:max-h-[780px]"
+      >
         {/* Left Conversation Sidebar (hidden on mobile when thread active) */}
         <aside
-          className={`border-r border-slate-200 flex flex-col bg-white ${
+          className={`border-r border-slate-200 flex flex-col min-h-0 bg-white ${
             conversationId ? 'hidden md:flex' : 'flex'
           }`}
         >
@@ -431,7 +502,7 @@ export function MessagesPage() {
                       <div className="w-11 h-11 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden">
                         {conv.peer?.avatarUrl ? (
                           <img
-                            src={conv.peer.avatarUrl}
+                            src={resolveApiMediaUrl(conv.peer.avatarUrl)}
                             alt={conv.peer.name}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
@@ -478,7 +549,7 @@ export function MessagesPage() {
 
         {/* Right Active Chat Thread */}
         <section
-          className={`flex flex-col bg-slate-50/50 ${
+          className={`flex flex-col min-h-0 h-full overflow-hidden bg-slate-50/50 ${
             conversationId ? 'flex' : 'hidden md:flex'
           }`}
         >
@@ -501,8 +572,8 @@ export function MessagesPage() {
             </div>
           ) : (
             <>
-              {/* Thread Header */}
-              <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
+              {/* Thread Header (pinned cleanly above scrolling message list) */}
+              <div className="shrink-0 px-4 py-2.5 sm:py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <button
                     type="button"
@@ -526,7 +597,7 @@ export function MessagesPage() {
                         <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden">
                           {activeConv.peer.avatarUrl ? (
                             <img
-                              src={activeConv.peer.avatarUrl}
+                              src={resolveApiMediaUrl(activeConv.peer.avatarUrl)}
                               alt={activeConv.peer.name}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
@@ -619,7 +690,10 @@ export function MessagesPage() {
               )}
 
               {/* Messages Feed */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <div
+                ref={messagesListRef}
+                className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-3"
+              >
                 {loadingMsgs ? (
                   <div className="flex justify-center py-10">
                     <Loader2 className="w-6 h-6 animate-spin text-[#EA580C]" />
@@ -644,17 +718,24 @@ export function MessagesPage() {
                           }`}
                         >
                           {m.messageType === 'image' && m.mediaUrl && (
-                            <img
-                              src={m.mediaUrl}
-                              alt="Chat photo"
-                              referrerPolicy="no-referrer"
-                              className="max-h-72 w-full object-cover"
-                            />
+                            <button
+                              type="button"
+                              onClick={() => setLightboxUrl(m.mediaUrl || null)}
+                              aria-label="View full photo"
+                              className="block w-full bg-black/10"
+                            >
+                              <img
+                                src={resolveApiMediaUrl(m.mediaUrl)}
+                                alt="Chat photo"
+                                referrerPolicy="no-referrer"
+                                className="max-h-72 w-full object-cover"
+                              />
+                            </button>
                           )}
                           {m.messageType === 'video' && m.mediaUrl && (
                             <ShortVideoPlayer
-                              src={m.mediaUrl}
-                              poster={m.thumbnailUrl}
+                              src={resolveApiMediaUrl(m.mediaUrl)}
+                              poster={m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined}
                               durationSeconds={m.durationSeconds}
                               autoPlayWhenVisible={false}
                               className="w-64 sm:w-72 aspect-video"
@@ -705,10 +786,10 @@ export function MessagesPage() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Composer */}
+              {/* Composer (locked cleanly above soft keyboard) */}
               <form
                 onSubmit={handleSendText}
-                className="p-3 bg-white border-t border-slate-200 flex items-center gap-2 safe-pb"
+                className="shrink-0 px-3 py-2.5 pb-[max(10px,env(safe-area-inset-bottom))] bg-white border-t border-slate-200 flex items-center gap-2"
               >
                 <label
                   title="Send photo"
@@ -717,7 +798,7 @@ export function MessagesPage() {
                   <ImagePlus className="w-4 h-4 text-[#EA580C]" />
                   <input
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/*"
                     disabled={uploadingMedia}
                     onChange={(e) => handleSendMedia(e, 'image')}
                     className="hidden"
@@ -852,6 +933,42 @@ export function MessagesPage() {
       <ReportContentModal
         target={reportTarget}
         onClose={() => setReportTarget(null)}
+      />
+
+      <ImageCropEditModal
+        open={Boolean(pendingImageFile)}
+        file={pendingImageFile}
+        title="Crop & Edit Chat Photo"
+        defaultAspect="original"
+        allowAspectSwitch
+        onCancel={() => setPendingImageFile(null)}
+        onSkipOriginal={(orig) => {
+          setPendingImageFile(null);
+          uploadAndSendChatMedia(orig, 'image');
+        }}
+        onApply={(edited) => {
+          setPendingImageFile(null);
+          uploadAndSendChatMedia(edited, 'image');
+        }}
+      />
+
+      <VideoTrimmerModal
+        open={Boolean(pendingVideoFile)}
+        file={pendingVideoFile}
+        maxDurationSeconds={15}
+        title="Trim Video Clip for Chat (Max 15s)"
+        onCancel={() => setPendingVideoFile(null)}
+        onApply={(trimmed, dur) => {
+          setPendingVideoFile(null);
+          uploadAndSendChatMedia(trimmed, 'video', dur);
+        }}
+      />
+
+      <MediaLightboxModal
+        open={Boolean(lightboxUrl)}
+        items={lightboxUrl ? [{ url: lightboxUrl }] : []}
+        title={activeConv?.peer?.name || 'Chat Photo'}
+        onClose={() => setLightboxUrl(null)}
       />
     </div>
   );

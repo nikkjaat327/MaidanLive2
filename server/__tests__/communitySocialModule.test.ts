@@ -240,7 +240,7 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
     });
     assert.equal(longPostRes.status, 400);
 
-    // Valid post succeeds and notifies Bob
+    // Valid post succeeds in PENDING state and is hidden from public feed until admin approves
     const postRes = await apiJson('POST', '/community/posts', aliceToken, {
       category: 'SPORTS_POST',
       sportType: 'Cricket',
@@ -248,7 +248,40 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
       mediaItems: [{ type: 'video', url: 'https://example.com/short.mp4', durationSeconds: 10 }],
     });
     assert.equal(postRes.status, 201);
+    assert.equal(postRes.json.post.approvalStatus, 'PENDING');
     const createdPostId = postRes.json.post.id;
+
+    // Not publicly listed before admin approval
+    const publicFeedBefore = await apiJson('GET', '/community/posts', bobToken);
+    assert.equal(publicFeedBefore.status, 200);
+    assert.equal(
+      (publicFeedBefore.json.posts || []).some((p: any) => p.id === createdPostId),
+      false
+    );
+
+    // Zero follower notifications dispatched while PENDING
+    const bobNotifsBefore: any[] = await Notification.find({
+      userId: bobId,
+      entityId: createdPostId,
+    }).lean();
+    assert.equal(bobNotifsBefore.length, 0);
+
+    // Admin approves post -> now visible in public feed and notifies follower/mentioned user
+    const approveRes = await apiJson(
+      'POST',
+      `/admin/social/posts/${createdPostId}/review`,
+      adminToken,
+      { action: 'APPROVE' }
+    );
+    assert.equal(approveRes.status, 200);
+    assert.equal(approveRes.json.approvalStatus, 'APPROVED');
+
+    // Allow fire-and-forget async notification dispatch to settle
+    await new Promise((r) => setTimeout(r, 80));
+
+    const publicFeedAfter = await apiJson('GET', '/community/posts', bobToken);
+    assert.equal(publicFeedAfter.status, 200);
+    assert.ok((publicFeedAfter.json.posts || []).some((p: any) => p.id === createdPostId));
 
     const bobNotifs: any[] = await Notification.find({
       userId: bobId,
@@ -417,5 +450,96 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
     assert.equal(bobMyAfterLeave.json.teams.some((t: any) => t.id === teamId), false);
     const statStillExists = await PlayerMatchStat.findById(String(histStat._id)).lean();
     assert.ok(statStillExists);
+  });
+
+  it('updates user profile via PATCH /auth/me without error', async () => {
+    const updateRes = await apiJson('PATCH', '/auth/me', charlieToken, {
+      name: 'Charlie Updated',
+      bio: 'Opening batsman and wicketkeeper',
+      city: 'Chandigarh',
+      favoriteSport: 'Cricket',
+      avatarUrl: 'https://example.com/avatar.jpg',
+      isPrivateProfile: false,
+      chatPrivacy: 'everyone',
+    });
+    assert.equal(updateRes.status, 200);
+    assert.equal(updateRes.json.user.name, 'Charlie Updated');
+    assert.equal(updateRes.json.user.city, 'Chandigarh');
+    assert.equal(updateRes.json.user.bio, 'Opening batsman and wicketkeeper');
+    assert.equal(updateRes.json.user.chatPrivacy, 'everyone');
+  });
+
+  it('targets follow notifications strictly to the followed user and excludes DMs from Notification records', async () => {
+    await Notification.deleteMany({});
+
+    // Charlie follows Bob -> only Bob receives FOLLOWED_BY_USER, never Charlie
+    const followRes = await apiJson('POST', `/community/users/${bobId}/follow`, charlieToken);
+    assert.equal(followRes.status, 200);
+
+    const charlieFollowNotifs = await Notification.find({
+      userId: charlieId,
+      type: { $in: ['NEW_FOLLOWER', 'FOLLOW_BACK'] },
+    }).lean();
+    assert.equal(charlieFollowNotifs.length, 0);
+
+    const bobFollowNotifs = await Notification.find({
+      userId: bobId,
+      type: { $in: ['NEW_FOLLOWER', 'FOLLOW_BACK'] },
+    }).lean();
+    assert.ok(bobFollowNotifs.length >= 1);
+
+    // Send another DM from Alice to Bob -> must NOT create any Notification document
+    const openConv = await apiJson('POST', '/messages/conversations/direct', aliceToken, {
+      targetUserId: bobId,
+    });
+    const convId = openConv.json.conversation.id;
+    const sendRes = await apiJson('POST', `/messages/conversations/${convId}/messages`, aliceToken, {
+      messageType: 'text',
+      text: 'Bringing extra kits today',
+    });
+    assert.equal(sendRes.status, 201);
+
+    const dmNotifs = await Notification.find({
+      userId: bobId,
+      type: 'DIRECT_MESSAGE',
+    }).lean();
+    assert.equal(dmNotifs.length, 0);
+
+    // Unread DM count reports unreadUsersCount accurately for Bob
+    const unreadRes = await apiJson('GET', '/messages/unread-count', bobToken);
+    assert.equal(unreadRes.status, 200);
+    assert.ok(unreadRes.json.unreadUsersCount >= 1);
+  });
+
+  it('orders Huddle groups Own -> Followed -> Non-Followed with isFollowedByMe flag', async () => {
+    // Charlie posts a Huddle, Bob posts a Huddle, Alice posts a Huddle.
+    // Bob follows Alice, Bob does NOT follow Charlie (ensure unfollowed).
+    const bobRes = await apiJson('POST', '/community/huddles', bobToken, {
+      mediaType: 'text',
+      textCard: { text: 'Bob own huddle', bgStyle: 'slate' },
+      privacy: 'public',
+    });
+    assert.equal(bobRes.status, 201);
+
+    const charlieHuddle = await apiJson('POST', '/community/huddles', charlieToken, {
+      mediaType: 'text',
+      textCard: { text: 'Charlie public huddle', bgStyle: 'ocean' },
+      privacy: 'public',
+    });
+    assert.equal(charlieHuddle.status, 201);
+
+    const listRes = await apiJson('GET', '/community/huddles', bobToken);
+    assert.equal(listRes.status, 200);
+    const groups: any[] = listRes.json.groups || [];
+    const bobIdx = groups.findIndex((g) => g.author?.id === bobId);
+    const aliceIdx = groups.findIndex((g) => g.author?.id === aliceId);
+    const charlieIdx = groups.findIndex((g) => g.author?.id === charlieId);
+
+    assert.ok(bobIdx !== -1 && aliceIdx !== -1 && charlieIdx !== -1);
+    assert.ok(bobIdx < aliceIdx, 'Own huddle should come before followed author huddle');
+    assert.ok(aliceIdx < charlieIdx, 'Followed author huddle should come before non-followed author huddle');
+    assert.equal(groups[bobIdx].isOwn, true);
+    assert.equal(groups[aliceIdx].isFollowedByMe, true);
+    assert.equal(groups[charlieIdx].isFollowedByMe, false);
   });
 });

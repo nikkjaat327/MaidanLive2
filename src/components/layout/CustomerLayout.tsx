@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Award,
   Bell,
   Building2,
   Calendar,
+  Camera,
   Flame,
   Heart,
   Home,
@@ -14,6 +15,8 @@ import {
   MessageCircle,
   Moon,
   PlaySquare,
+  Plus,
+  PlusSquare,
   Radio,
   RefreshCw,
   Search,
@@ -45,12 +48,24 @@ import { LiveNotificationToast } from '../common/LiveNotificationToast.tsx';
 import { EnvBrandLogoImg } from '../obs/ObsBrandMark.tsx';
 
 export function CustomerLayout() {
-  const { customerUser, adminUser, unreadNotifications } = useAuth();
+  const {
+    customerUser,
+    adminUser,
+    unreadNotifications,
+    hasUnseenUpdates,
+    clearUnseenUpdates,
+  } = useAuth();
   const { language, toggleLanguage, t } = useLanguage();
   const { theme, toggleTheme } = useCustomerTheme();
+  const location = useLocation();
+  const navigate = useNavigate();
   const isDarkArena = theme === 'dark';
+  const isUpdatesRoute =
+    location.pathname === '/updates' || location.pathname.startsWith('/updates/');
+  const isMessagesRoute = location.pathname.startsWith('/messages');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [composerChooserOpen, setComposerChooserOpen] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
   const [playerSummary, setPlayerSummary] = useState<PlayerProfileSummary | null>(null);
@@ -65,6 +80,12 @@ export function CustomerLayout() {
   const routeRefreshKey = usePullToRefreshRouteKey();
 
   useEffect(() => {
+    if (isUpdatesRoute) {
+      clearUnseenUpdates();
+    }
+  }, [isUpdatesRoute, clearUnseenUpdates]);
+
+  useEffect(() => {
     return retainFeedRoom();
   }, []);
 
@@ -72,6 +93,7 @@ export function CustomerLayout() {
     if (!customerUser) {
       setPlayerSummary(null);
       setAcademySummary(null);
+      setUnreadDmCount(0);
       return;
     }
     let cancelled = false;
@@ -92,6 +114,15 @@ export function CustomerLayout() {
     const refreshDmCount = () => {
       communityService.getUnreadDmCount().then(setUnreadDmCount).catch(() => {});
     };
+    const onUnreadUpdate = (payload: {
+      userId?: string;
+      unreadCount?: number;
+      unreadUsersCount?: number;
+    }) => {
+      if (payload?.userId && payload.userId !== customerUser.id) return;
+      setUnreadDmCount(Number(payload?.unreadUsersCount ?? payload?.unreadCount ?? 0));
+    };
+    socket.on('dm:unread-update', onUnreadUpdate);
     socket.on('dm:message', refreshDmCount);
     socket.on('dm:seen', refreshDmCount);
     const onChanged = () => {
@@ -100,6 +131,7 @@ export function CustomerLayout() {
     window.addEventListener('maidanlive:profile-summary-changed', onChanged);
     return () => {
       cancelled = true;
+      socket.off('dm:unread-update', onUnreadUpdate);
       socket.off('dm:message', refreshDmCount);
       socket.off('dm:seen', refreshDmCount);
       window.removeEventListener('maidanlive:profile-summary-changed', onChanged);
@@ -172,6 +204,25 @@ export function CustomerLayout() {
     setSwWaiting(null);
   }
 
+  function handleSelectComposerMode(mode: 'post' | 'huddle') {
+    setComposerChooserOpen(false);
+    if (!customerUser) {
+      navigate('/login?next=/updates');
+      return;
+    }
+    try {
+      sessionStorage.setItem('maidanlive_open_composer', mode);
+    } catch {
+      // Ignore storage error
+    }
+    if (location.pathname !== '/updates') {
+      navigate('/updates');
+    }
+    window.dispatchEvent(
+      new CustomEvent('maidanlive:open-composer', { detail: { mode } })
+    );
+  }
+
   const desktopLinks = [
     { to: '/', label: t('nav.home'), icon: Home, end: true },
     { to: '/updates', label: t('nav.updates'), icon: Flame },
@@ -232,7 +283,9 @@ export function CustomerLayout() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col pb-16 md:pb-0 transition-colors ${
+      className={`min-h-screen flex flex-col ${
+        isMessagesRoute ? 'pb-0' : 'pb-16 md:pb-0'
+      } transition-colors ${
         isDarkArena ? 'bg-[#060A14] text-slate-100' : 'bg-slate-50 text-slate-900'
       }`}
     >
@@ -297,7 +350,7 @@ export function CustomerLayout() {
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 ${
+                  `relative whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 ${
                     isActive
                       ? 'text-slate-900 font-semibold border-b-2 border-[#EA580C]'
                       : ''
@@ -305,6 +358,12 @@ export function CustomerLayout() {
                 }
               >
                 {item.label}
+                {item.to === '/updates' && hasUnseenUpdates && !isUpdatesRoute && (
+                  <span
+                    aria-label="New updates available"
+                    className="ml-1 inline-block w-2 h-2 rounded-full bg-[#EA580C] align-middle"
+                  />
+                )}
               </NavLink>
             ))}
           </nav>
@@ -360,7 +419,9 @@ export function CustomerLayout() {
                 <Link
                   to="/messages"
                   aria-label="Direct Messages"
-                  className="relative min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
+                  className={`relative min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] ${
+                    isUpdatesRoute ? 'hidden md:inline-flex' : 'inline-flex'
+                  } items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors`}
                 >
                   <MessageCircle className="w-4 h-4" />
                   {unreadDmCount > 0 && (
@@ -465,7 +526,15 @@ export function CustomerLayout() {
                       }
                     >
                       <Icon className="w-4 h-4 shrink-0" />
-                      <span>{item.label}</span>
+                      <span className="flex-1">{item.label}</span>
+                      {item.to === '/updates' && hasUnseenUpdates && !isUpdatesRoute && (
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#EA580C]" />
+                      )}
+                      {item.to === '/messages' && unreadDmCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#EA580C] text-white font-mono text-[11px] font-bold">
+                          {unreadDmCount > 99 ? '99+' : unreadDmCount}
+                        </span>
+                      )}
                     </NavLink>
                   );
                 })}
@@ -660,8 +729,12 @@ export function CustomerLayout() {
         <Outlet key={routeRefreshKey} />
       </main>
 
-      {/* Quiet Footer (Desktop & Tablet) */}
-      <footer className="hidden md:block border-t border-slate-200 bg-white mt-12">
+      {/* Quiet Footer (Desktop & Tablet — hidden inside fullscreen chat) */}
+      <footer
+        className={`${
+          isMessagesRoute ? 'hidden' : 'hidden md:block'
+        } border-t border-slate-200 bg-white mt-12`}
+      >
         <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
           <span className="font-medium text-slate-700">
             MaidanLive · Grassroots &amp; Tournament Sports Network
@@ -689,63 +762,215 @@ export function CustomerLayout() {
         </div>
       </footer>
 
-      {/* Mobile Fixed Bottom 4-Tab Navigation: Home, Updates, Live Tournaments, Live */}
-      <nav
-        data-app-nav="true"
-        aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-15 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4 items-center safe-pb"
-      >
-        <NavLink
-          to="/"
-          end
-          onClick={() => markInitialDefaultTabHandled()}
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-              isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
-            }`
-          }
+      {/* Mobile Fixed Bottom Navigation (hidden in /messages chat view; switches cleanly on /updates) */}
+      {!isMessagesRoute && (
+        <nav
+          data-app-nav="true"
+          aria-label="Mobile Navigation"
+          className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-15 bg-white/95 backdrop-blur-md border-t border-slate-200 grid ${
+            isUpdatesRoute ? 'grid-cols-5' : 'grid-cols-4'
+          } items-center safe-pb`}
         >
-          <Home className="w-5 h-5" />
-          <span className="mt-0.5 truncate max-w-full">{t('nav.home')}</span>
-        </NavLink>
-        <NavLink
-          to="/updates"
-          onClick={() => markInitialDefaultTabHandled()}
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-              isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
-            }`
-          }
-        >
-          <Flame className="w-5 h-5" />
-          <span className="mt-0.5 truncate max-w-full">{t('nav.updates')}</span>
-        </NavLink>
-        <NavLink
-          to="/tournaments"
-          onClick={() => markInitialDefaultTabHandled()}
-          aria-label="Live Tournaments"
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center h-full px-1 text-[10px] leading-tight font-medium ${
-              isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
-            }`
-          }
-        >
-          <Trophy className="w-5 h-5 shrink-0" />
-          <span className="mt-0.5 text-center truncate max-w-full">{t('nav.liveTournaments')}</span>
-        </NavLink>
-        <NavLink
-          to="/live"
-          onClick={() => markInitialDefaultTabHandled()}
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-              isActive ? 'text-red-600 font-semibold' : 'text-slate-500'
-            }`
-          }
-        >
-          <Radio className="w-5 h-5" />
-          <span className="mt-0.5 truncate max-w-full">{t('nav.live')}</span>
-        </NavLink>
-      </nav>
+          <NavLink
+            to="/"
+            end
+            onClick={() => markInitialDefaultTabHandled()}
+            className={({ isActive }) =>
+              `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+                isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+              }`
+            }
+          >
+            <Home className="w-5 h-5" />
+            <span className="mt-0.5 truncate max-w-full">{t('nav.home')}</span>
+          </NavLink>
+
+          {isUpdatesRoute ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Search MaidanLive"
+                className="flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium text-slate-500 hover:text-slate-800"
+              >
+                <Search className="w-5 h-5" />
+                <span className="mt-0.5 truncate max-w-full">Search</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!customerUser) {
+                    navigate('/login?next=/updates');
+                    return;
+                  }
+                  setComposerChooserOpen(true);
+                }}
+                aria-label="Create post or Huddle"
+                className="flex items-center justify-center h-full px-1"
+              >
+                <span className="w-10 h-10 rounded-xl bg-[#EA580C] text-white shadow-sm flex items-center justify-center active:scale-95 transition">
+                  <Plus className="w-5 h-5 stroke-[2.5]" />
+                </span>
+              </button>
+
+              <NavLink
+                to="/updates"
+                onClick={() => markInitialDefaultTabHandled()}
+                className={({ isActive }) =>
+                  `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+                    isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+                  }`
+                }
+              >
+                <span className="relative inline-flex">
+                  <Flame className="w-5 h-5" />
+                  {hasUnseenUpdates && !isUpdatesRoute && (
+                    <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[#EA580C] ring-2 ring-white" />
+                  )}
+                </span>
+                <span className="mt-0.5 truncate max-w-full">{t('nav.updates')}</span>
+              </NavLink>
+
+              <NavLink
+                to={customerUser ? '/messages' : '/login?next=/messages'}
+                className={({ isActive }) =>
+                  `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+                    isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+                  }`
+                }
+              >
+                <span className="relative inline-flex">
+                  <MessageCircle className="w-5 h-5" />
+                  {unreadDmCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#EA580C] text-white font-mono text-[10px] font-bold flex items-center justify-center">
+                      {unreadDmCount > 99 ? '99+' : unreadDmCount}
+                    </span>
+                  )}
+                </span>
+                <span className="mt-0.5 truncate max-w-full">Chat</span>
+              </NavLink>
+            </>
+          ) : (
+            <>
+              <NavLink
+                to="/updates"
+                onClick={() => markInitialDefaultTabHandled()}
+                className={({ isActive }) =>
+                  `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+                    isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+                  }`
+                }
+              >
+                <span className="relative inline-flex">
+                  <Flame className="w-5 h-5" />
+                  {hasUnseenUpdates && (
+                    <span
+                      aria-label="New updates available"
+                      className="absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-[#EA580C] ring-2 ring-white"
+                    />
+                  )}
+                </span>
+                <span className="mt-0.5 truncate max-w-full">{t('nav.updates')}</span>
+              </NavLink>
+              <NavLink
+                to="/tournaments"
+                onClick={() => markInitialDefaultTabHandled()}
+                aria-label="Live Tournaments"
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center h-full px-1 text-[10px] leading-tight font-medium ${
+                    isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+                  }`
+                }
+              >
+                <Trophy className="w-5 h-5 shrink-0" />
+                <span className="mt-0.5 text-center truncate max-w-full">
+                  {t('nav.liveTournaments')}
+                </span>
+              </NavLink>
+              <NavLink
+                to="/live"
+                onClick={() => markInitialDefaultTabHandled()}
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+                    isActive ? 'text-red-600 font-semibold' : 'text-slate-500'
+                  }`
+                }
+              >
+                <Radio className="w-5 h-5" />
+                <span className="mt-0.5 truncate max-w-full">{t('nav.live')}</span>
+              </NavLink>
+            </>
+          )}
+        </nav>
+      )}
+
+      {/* Mobile + Composer Chooser Sheet (Post Update vs Add 24h Huddle) */}
+      <AnimatePresence>
+        {composerChooserOpen && (
+          <motion.div
+            key="composer-chooser-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setComposerChooserOpen(false);
+            }}
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end justify-center p-3 sm:items-center"
+          >
+            <motion.div
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 space-y-2.5 safe-pb"
+            >
+              <div className="flex items-center justify-between pb-1">
+                <h3 className="font-display font-bold text-slate-900 text-sm">
+                  Create on MaidanLive
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setComposerChooserOpen(false)}
+                  aria-label="Close"
+                  className="min-h-[36px] min-w-[36px] rounded-lg text-slate-500 hover:bg-slate-100 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSelectComposerMode('post')}
+                className="w-full min-h-[52px] px-4 py-3 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 flex items-center gap-3 text-left transition"
+              >
+                <span className="w-10 h-10 rounded-xl bg-[#EA580C] text-white flex items-center justify-center shrink-0">
+                  <PlusSquare className="w-5 h-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-bold text-slate-900">Post Update</p>
+                  <p className="text-[11px] text-slate-600">
+                    Share photos, clips, or announcements (Admin reviewed)
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectComposerMode('huddle')}
+                className="w-full min-h-[52px] px-4 py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center gap-3 text-left transition"
+              >
+                <span className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                  <Camera className="w-5 h-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-bold text-slate-900">Add 24h Huddle</p>
+                  <p className="text-[11px] text-slate-600">
+                    Quick photo, clip, or status visible for 24 hours
+                  </p>
+                </div>
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <MatchStartAlertManager />
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />

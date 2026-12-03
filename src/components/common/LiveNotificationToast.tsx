@@ -8,6 +8,11 @@ interface LiveNotificationToastProps {
   portal: 'customer' | 'admin';
 }
 
+const TOAST_DURATION_MS = (() => {
+  const parsed = Number(import.meta.env.VITE_NOTIFICATION_TOAST_MS);
+  return Number.isFinite(parsed) && parsed >= 1000 ? parsed : 3000;
+})();
+
 export function LiveNotificationToast({ portal }: LiveNotificationToastProps) {
   const [activeNotif, setActiveNotif] = useState<NotificationData | null>(null);
 
@@ -19,11 +24,12 @@ export function LiveNotificationToast({ portal }: LiveNotificationToastProps) {
         ev as CustomEvent<{ portal?: 'customer' | 'admin'; notification?: NotificationData | null }>
       ).detail;
       if (!detail || detail.portal !== portal || !detail.notification) return;
+      if (detail.notification.type === 'DIRECT_MESSAGE') return;
       setActiveNotif(detail.notification);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         setActiveNotif(null);
-      }, 9000);
+      }, TOAST_DURATION_MS);
     };
 
     window.addEventListener('maidanlive:notification', handleRealtimeNotif);

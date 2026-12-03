@@ -5,12 +5,14 @@ import {
   BarChart2,
   CheckCircle2,
   EyeOff,
+  FileCheck2,
   Flag,
   MessageSquareWarning,
   Plus,
   ShieldAlert,
   Trash2,
   Volume2,
+  XCircle,
 } from 'lucide-react';
 import { ChatMessageData, LiveStreamData, PollData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
@@ -18,8 +20,10 @@ import { liveStreamService } from '../../services/liveStream/liveStreamService.t
 import {
   communityService,
   type ContentReportItem,
+  type SocialPostData,
 } from '../../services/community/communityService.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
@@ -55,6 +59,12 @@ export function AdminModerationPage() {
   const [socialReports, setSocialReports] = useState<ContentReportItem[]>([]);
   const [socialStatusFilter, setSocialStatusFilter] = useState<string>('OPEN');
   const [socialBusyId, setSocialBusyId] = useState<string | null>(null);
+
+  const [socialPosts, setSocialPosts] = useState<SocialPostData[]>([]);
+  const [postApprovalFilter, setPostApprovalFilter] = useState<'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'>('PENDING');
+  const [postBusyId, setPostBusyId] = useState<string | null>(null);
+  const [rejectingPostId, setRejectingPostId] = useState<string | null>(null);
+  const [rejectionReasonInput, setRejectionReasonInput] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +117,15 @@ export function AdminModerationPage() {
     }
   }, [socialStatusFilter]);
 
+  const loadSocialPosts = useCallback(async (statusFilter = postApprovalFilter) => {
+    try {
+      const list = await communityService.listAdminSocialPosts(statusFilter);
+      setSocialPosts(list);
+    } catch {
+      // Non-blocking if only chat moderation permission exists
+    }
+  }, [postApprovalFilter]);
+
   useEffect(() => {
     loadModeration();
   }, [loadModeration]);
@@ -114,6 +133,21 @@ export function AdminModerationPage() {
   useEffect(() => {
     loadSocialReports(socialStatusFilter);
   }, [socialStatusFilter, loadSocialReports]);
+
+  useEffect(() => {
+    loadSocialPosts(postApprovalFilter);
+  }, [postApprovalFilter, loadSocialPosts]);
+
+  useEffect(() => {
+    const socket = getSocketClient();
+    const onPendingPost = () => {
+      loadSocialPosts(postApprovalFilter);
+    };
+    socket.on('community:post:pending', onPendingPost);
+    return () => {
+      socket.off('community:post:pending', onPendingPost);
+    };
+  }, [loadSocialPosts, postApprovalFilter]);
 
   useEffect(() => {
     return subscribeStickyMatchId((nextId) => {
@@ -128,6 +162,33 @@ export function AdminModerationPage() {
       loadPolls(selectedStreamId);
     }
   }, [selectedStreamId, loadPolls]);
+
+  async function handleReviewSocialPost(
+    postId: string,
+    action: 'APPROVE' | 'REJECT',
+    reason?: string
+  ) {
+    try {
+      setPostBusyId(postId);
+      setError(null);
+      await communityService.reviewAdminSocialPost(postId, {
+        action,
+        ...(reason ? { rejectionReason: reason } : {}),
+      });
+      setRejectingPostId(null);
+      setRejectionReasonInput('');
+      setSuccess(
+        action === 'APPROVE'
+          ? 'Community update approved and published live.'
+          : 'Community update rejected.'
+      );
+      await loadSocialPosts(postApprovalFilter);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to review community update.'));
+    } finally {
+      setPostBusyId(null);
+    }
+  }
 
   async function handleSocialAction(
     reportId: string,
@@ -495,6 +556,202 @@ export function AdminModerationPage() {
           </div>
         </div>
       )}
+
+      {/* Community Updates Approval Queue */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
+              <FileCheck2 className="w-4 h-4 text-[#EA580C]" />
+              <span>Community Updates Approval Queue ({socialPosts.length})</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              New community posts wait here until approved. Approving publishes the post live and notifies followers.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(['PENDING', 'APPROVED', 'REJECTED', 'ALL'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setPostApprovalFilter(st)}
+                className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  postApprovalFilter === st
+                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {socialPosts.length === 0 ? (
+          <p className="text-xs text-slate-500 py-6 text-center">
+            No {postApprovalFilter === 'ALL' ? '' : postApprovalFilter.toLowerCase()} community updates found.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {socialPosts.map((post) => {
+              const status = post.approvalStatus || 'APPROVED';
+              const entityLabel = post.linkedTournament
+                ? `Tournament: ${post.linkedTournament.name}`
+                : post.linkedAcademy
+                  ? `Academy: ${post.linkedAcademy.name}`
+                  : post.linkedTeam
+                    ? `Team: ${post.linkedTeam.name}`
+                    : post.linkedPlayer
+                      ? `Player: ${post.linkedPlayer.name}`
+                      : '';
+              return (
+                <div
+                  key={post.id}
+                  className="py-3.5 flex flex-col lg:flex-row lg:items-start justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0 space-y-2 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-900">
+                        {post.author?.name || 'Community User'}
+                      </span>
+                      {post.author?.username && (
+                        <span className="text-slate-500">@{post.author.username}</span>
+                      )}
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px] uppercase">
+                        {post.category.replace(/_/g, ' ')}
+                      </span>
+                      {post.sportType && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold text-[10px]">
+                          {post.sportType}
+                        </span>
+                      )}
+                      <span
+                        className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                          status === 'PENDING'
+                            ? 'bg-amber-100 text-amber-800'
+                            : status === 'APPROVED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-red-100 text-red-700'
+                        }`}
+                      >
+                        {status}
+                      </span>
+                      <span className="text-slate-400">
+                        {new Date(post.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+
+                    {post.caption && (
+                      <p className="text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 break-words whitespace-pre-line">
+                        {post.caption}
+                      </p>
+                    )}
+
+                    {entityLabel && (
+                      <p className="text-[11px] font-semibold text-[#EA580C]">
+                        Linked {entityLabel}
+                      </p>
+                    )}
+
+                    {post.mediaItems && post.mediaItems.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {post.mediaItems.map((m, idx) => (
+                          <div
+                            key={`${post.id}-media-${idx}`}
+                            className="w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-900 shrink-0"
+                          >
+                            {m.type === 'video' ? (
+                              <video
+                                src={resolveApiMediaUrl(m.url)}
+                                poster={m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined}
+                                controls
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <img
+                                src={resolveApiMediaUrl(m.url)}
+                                alt="Post attachment"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {status === 'REJECTED' && post.rejectionReason && (
+                      <p className="text-[11px] text-red-700">
+                        <strong>Rejection note:</strong> {post.rejectionReason}
+                      </p>
+                    )}
+
+                    {rejectingPostId === post.id && (
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={rejectionReasonInput}
+                          onChange={(e) => setRejectionReasonInput(e.target.value)}
+                          placeholder="Optional reason shown to author..."
+                          className="flex-1 min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 text-xs"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={postBusyId === post.id}
+                            onClick={() => handleReviewSocialPost(post.id, 'REJECT', rejectionReasonInput.trim())}
+                            className="min-h-[34px] px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold"
+                          >
+                            Confirm Reject
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingPostId(null);
+                              setRejectionReasonInput('');
+                            }}
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {status !== 'APPROVED' && (
+                      <button
+                        type="button"
+                        disabled={postBusyId === post.id}
+                        onClick={() => handleReviewSocialPost(post.id, 'APPROVE')}
+                        className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Approve</span>
+                      </button>
+                    )}
+                    {status !== 'REJECTED' && rejectingPostId !== post.id && (
+                      <button
+                        type="button"
+                        disabled={postBusyId === post.id}
+                        onClick={() => {
+                          setRejectingPostId(post.id);
+                          setRejectionReasonInput('');
+                        }}
+                        className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 font-semibold disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Reject</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Community & Social Moderation Queue */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">

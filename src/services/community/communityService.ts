@@ -29,6 +29,8 @@ export interface SocialAuthorSummary {
   avatarUrl: string;
   city?: string;
   favoriteSport?: string;
+  isFollowedByMe?: boolean;
+  followsMe?: boolean;
 }
 
 export interface SocialPostData {
@@ -95,6 +97,8 @@ export interface SocialPostData {
   bookmarksCount: number;
   likedByMe: boolean;
   bookmarkedByMe: boolean;
+  approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  rejectionReason?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -159,6 +163,7 @@ export const communityService = {
       followingOnly?: boolean;
       savedOnly?: boolean;
       authorId?: string;
+      includePending?: boolean;
       entityType?: 'tournament' | 'academy' | 'team' | 'player';
       entityId?: string;
       sort?: 'recent' | 'popular';
@@ -392,9 +397,20 @@ export const communityService = {
     return data;
   },
 
+  async getUnreadDmSummary(): Promise<{ unreadCount: number; unreadUsersCount: number }> {
+    const { data } = await customerApi.get<{
+      unreadCount: number;
+      unreadUsersCount?: number;
+    }>('/messages/unread-count');
+    return {
+      unreadCount: data.unreadCount || 0,
+      unreadUsersCount: data.unreadUsersCount ?? (data.unreadCount || 0),
+    };
+  },
+
   async getUnreadDmCount(): Promise<number> {
-    const { data } = await customerApi.get<{ unreadCount: number }>('/messages/unread-count');
-    return data.unreadCount || 0;
+    const summary = await this.getUnreadDmSummary();
+    return summary.unreadUsersCount;
   },
 
   async listConversations(
@@ -605,6 +621,25 @@ export const communityService = {
     );
     return data;
   },
+
+  async listAdminSocialPosts(status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL' = 'PENDING'): Promise<SocialPostData[]> {
+    const { data } = await adminApi.get<{ posts: SocialPostData[] }>('/admin/social/posts', {
+      params: { status },
+    });
+    return data.posts || [];
+  },
+
+  async reviewAdminSocialPost(
+    postId: string,
+    payload: { action: 'APPROVE' | 'REJECT'; rejectionReason?: string }
+  ): Promise<{ ok: boolean; approvalStatus: 'APPROVED' | 'REJECTED'; post: SocialPostData }> {
+    const { data } = await adminApi.post<{
+      ok: boolean;
+      approvalStatus: 'APPROVED' | 'REJECTED';
+      post: SocialPostData;
+    }>(`/admin/social/posts/${encodeURIComponent(postId)}/review`, payload);
+    return data;
+  },
 };
 
 export interface DirectConversationItem {
@@ -780,6 +815,7 @@ export interface HuddleGroup {
     avatarUrl: string;
   };
   isOwn: boolean;
+  isFollowedByMe?: boolean;
   hasUnseen: boolean;
   latestAt: string;
   items: HuddleItem[];

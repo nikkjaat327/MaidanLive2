@@ -5,12 +5,13 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { resolveConfiguredDefaultRoute } from '../../utils/defaultTab.ts';
 
 function getSafeNextPath(raw: string | null): string {
   if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
     return raw;
   }
-  return '/profile';
+  return resolveConfiguredDefaultRoute();
 }
 
 export function CustomerLoginPage() {

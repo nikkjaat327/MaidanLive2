@@ -11,6 +11,7 @@ import {
   MapPin,
   MessageCircle,
   MoreHorizontal,
+  Share2,
   ShieldCheck,
   UserCheck,
   UserPlus,
@@ -25,7 +26,7 @@ import {
   type SocialPostData,
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import {
@@ -199,6 +200,28 @@ export function UserProfilePage() {
     await communityService.recordShare(post.id).catch(() => {});
   }
 
+  async function handleShareProfile() {
+    if (!profile) return;
+    const path = profile.username
+      ? `/u/${encodeURIComponent(profile.username)}`
+      : `/users/${profile.id}`;
+    const url = `${window.location.origin}${path}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `${profile.name} on MaidanLive`,
+          text: `Follow ${profile.name} on MaidanLive`,
+          url,
+        });
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        showToast('Profile link copied.');
+      }
+    } catch {
+      // cancelled share
+    }
+  }
+
   if (loading) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-12 flex justify-center">
@@ -246,7 +269,7 @@ export function UserProfilePage() {
             <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-slate-900 text-white font-display text-2xl font-extrabold flex items-center justify-center overflow-hidden shrink-0 border-2 border-slate-100">
               {profile.avatarUrl ? (
                 <img
-                  src={profile.avatarUrl}
+                  src={resolveApiMediaUrl(profile.avatarUrl)}
                   alt={profile.name}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
@@ -340,7 +363,7 @@ export function UserProfilePage() {
                   ) : (
                     <>
                       <UserPlus className="w-4 h-4" />
-                      <span>Follow</span>
+                      <span>{profile.followsMe ? 'Follow Back' : 'Follow'}</span>
                     </>
                   )}
                 </button>
@@ -355,6 +378,16 @@ export function UserProfilePage() {
                     <span>Message</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={handleShareProfile}
+                  aria-label="Share profile"
+                  className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>Share</span>
+                </button>
 
                 {customerUser && (
                   <div className="relative">

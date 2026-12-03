@@ -6,12 +6,13 @@ import { authService } from '../../services/auth/authService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { resolveConfiguredDefaultRoute } from '../../utils/defaultTab.ts';
 
 function getSafeNextPath(raw: string | null): string {
   if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
     return raw;
   }
-  return '/profile';
+  return resolveConfiguredDefaultRoute();
 }
 
 function validateClientUsername(raw: string): { valid: boolean; normalized: string; message?: string } {

@@ -112,6 +112,7 @@ export function AcademyDirectoryPage() {
   const [shareAcademy, setShareAcademy] = useState<AcademyData | null>(null);
   const [shareQrUrl, setShareQrUrl] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [failedCoverIds, setFailedCoverIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!customerUser) {
@@ -535,10 +536,16 @@ export function AcademyDirectoryPage() {
                   className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col hover:border-emerald-500 hover:shadow-md transition-all"
                 >
                   <Link to={`/academies/${ac.id}`} className="relative block h-44 bg-slate-900 overflow-hidden">
-                    {coverSrc ? (
+                    {coverSrc && !failedCoverIds[ac.id] ? (
                       <img
                         src={coverSrc}
                         alt={ac.name}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedCoverIds((prev) =>
+                            prev[ac.id] ? prev : { ...prev, [ac.id]: true }
+                          )
+                        }
                         className="w-full h-full object-cover"
                         loading="lazy"
                       />

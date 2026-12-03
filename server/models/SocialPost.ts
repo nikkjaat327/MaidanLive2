@@ -31,6 +31,8 @@ export interface TournamentAnnouncementMeta {
   city?: string;
 }
 
+export type SocialPostApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
 export interface ISocialPost extends Document {
   authorUserId: mongoose.Types.ObjectId;
   category: SocialPostCategory;
@@ -50,6 +52,10 @@ export interface ISocialPost extends Document {
   commentsCount: number;
   sharesCount: number;
   bookmarksCount: number;
+  approvalStatus: SocialPostApprovalStatus;
+  reviewedBy?: mongoose.Types.ObjectId | null;
+  reviewedAt?: Date | null;
+  rejectionReason?: string;
   isHidden: boolean;
   hiddenReason?: string;
   isDeleted: boolean;
@@ -113,6 +119,15 @@ const socialPostSchema = new Schema<ISocialPost>(
     commentsCount: { type: Number, default: 0, min: 0 },
     sharesCount: { type: Number, default: 0, min: 0 },
     bookmarksCount: { type: Number, default: 0, min: 0 },
+    approvalStatus: {
+      type: String,
+      enum: ['PENDING', 'APPROVED', 'REJECTED'],
+      default: 'APPROVED',
+      index: true,
+    },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    reviewedAt: { type: Date, default: null },
+    rejectionReason: { type: String, trim: true, default: '', maxlength: 300 },
     isHidden: { type: Boolean, default: false, index: true },
     hiddenReason: { type: String, trim: true, default: '', maxlength: 240 },
     isDeleted: { type: Boolean, default: false, index: true },
@@ -120,7 +135,8 @@ const socialPostSchema = new Schema<ISocialPost>(
   { timestamps: true }
 );
 
-socialPostSchema.index({ createdAt: -1, isDeleted: 1, isHidden: 1 });
+socialPostSchema.index({ createdAt: -1, isDeleted: 1, isHidden: 1, approvalStatus: 1 });
+socialPostSchema.index({ approvalStatus: 1, createdAt: -1 });
 socialPostSchema.index({ category: 1, sportType: 1, createdAt: -1 });
 
 const MongooseSocialPost = mongoose.model<ISocialPost>('SocialPost', socialPostSchema);

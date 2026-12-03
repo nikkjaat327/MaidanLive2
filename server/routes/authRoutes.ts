@@ -1167,7 +1167,11 @@ router.patch(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const user = req.user!;
+      const user: any = await User.findById(req.user!._id);
+      if (!user) {
+        res.status(404).json({ message: 'User account not found.' });
+        return;
+      }
       const prefs = req.body.notificationPreferences || req.body || {};
       user.notificationPreferences = {
         matchStart:
@@ -1240,6 +1244,7 @@ router.patch(
             : user.notificationPreferences?.directMessages !== false,
       };
       await user.save();
+      invalidateAuthUserCache(user._id.toString());
       res.json({
         user: serializeUser(user),
         notificationPreferences: serializeUser(user).notificationPreferences,
@@ -1254,7 +1259,11 @@ router.patch(
 // Update current user profile
 router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const user = req.user!;
+    const user: any = await User.findById(req.user!._id);
+    if (!user) {
+      res.status(404).json({ message: 'User account not found.' });
+      return;
+    }
     if (req.body.name !== undefined) {
       const cleanName = sanitizeText(req.body.name, 120);
       if (!cleanName) {

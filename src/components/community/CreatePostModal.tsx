@@ -17,8 +17,11 @@ import {
 } from '../../services/community/communityService.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
 import { PostCard } from './PostCard.tsx';
+import { ImageCropEditModal } from './ImageCropEditModal.tsx';
+import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 
 interface CreatePostModalProps {
   open: boolean;
@@ -37,28 +40,6 @@ const POST_CATEGORIES: Array<{ value: SocialPostCategory; label: string }> = [
   { value: 'SPORTS_EVENT', label: 'Sports Event' },
   { value: 'GENERAL', label: 'General Sports' },
 ];
-
-function readClientVideoDuration(file: File): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const video = document.createElement('video');
-    video.preload = 'metadata';
-    video.onloadedmetadata = () => {
-      const dur = video.duration;
-      URL.revokeObjectURL(url);
-      if (!Number.isFinite(dur) || dur <= 0) {
-        resolve(0);
-      } else {
-        resolve(dur);
-      }
-    };
-    video.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Could not read video duration. Please choose a valid MP4, WEBM, or MOV file.'));
-    };
-    video.src = url;
-  });
-}
 
 export function CreatePostModal({
   open,
@@ -82,6 +63,8 @@ export function CreatePostModal({
   const [registrationNote, setRegistrationNote] = useState('');
 
   const [options, setOptions] = useState<EntityTagOptionsPayload | null>(null);
+  const [cropQueue, setCropQueue] = useState<File[]>([]);
+  const [pendingTrimVideo, setPendingTrimVideo] = useState<File | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +72,8 @@ export function CreatePostModal({
   useEffect(() => {
     if (!open) return;
     setStep('edit');
+    setCropQueue([]);
+    setPendingTrimVideo(null);
     setError(null);
     if (editingPost) {
       setCategory(editingPost.category);
@@ -125,34 +110,57 @@ export function CreatePostModal({
 
   if (!open) return null;
 
+  async function uploadSinglePostImage(file: File) {
+    setError(null);
+    setUploadingMedia(true);
+    try {
+      const normalized = await normalizeImageFileForUpload(file, 1600, 0.88);
+      const uploaded = await communityService.uploadMedia(normalized, 'post');
+      setMediaItems((prev) => (prev.length >= 10 ? prev : [...prev, uploaded]));
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to upload selected photo.'));
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
+  async function uploadSinglePostVideo(file: File, duration: number) {
+    setError(null);
+    setUploadingMedia(true);
+    try {
+      const uploaded = await communityService.uploadMedia(file, 'post', duration);
+      setMediaItems((prev) => (prev.length >= 10 ? prev : [...prev, uploaded]));
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to upload selected video.'));
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
   async function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (files.length === 0) return;
 
     setError(null);
-    setUploadingMedia(true);
-    try {
-      for (const file of files) {
-        if (mediaItems.length >= 10) break;
-        if (expected === 'video') {
-          const duration = await readClientVideoDuration(file);
-          if (duration > 15.2) {
-            throw new Error(
-              `Short videos must be 15 seconds or less (selected video is ${duration.toFixed(1)}s).`
-            );
-          }
-          const uploaded = await communityService.uploadMedia(file, 'post', duration);
-          setMediaItems((prev) => [...prev, uploaded]);
-        } else {
-          const uploaded = await communityService.uploadMedia(file, 'post');
-          setMediaItems((prev) => [...prev, uploaded]);
-        }
-      }
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to upload selected media.'));
-    } finally {
-      setUploadingMedia(false);
+    const remainingSlots = Math.max(0, 10 - mediaItems.length);
+    if (remainingSlots <= 0) {
+      setError('Maximum 10 media items allowed per update.');
+      return;
+    }
+
+    if (expected === 'image') {
+      setCropQueue((prev) => [...prev, ...files.slice(0, remainingSlots)]);
+      return;
+    }
+
+    const firstVideo = files[0];
+    if (!firstVideo) return;
+    const duration = await getVideoDurationSeconds(firstVideo);
+    if (duration > 15.2) {
+      setPendingTrimVideo(firstVideo);
+    } else {
+      await uploadSinglePostVideo(firstVideo, duration);
     }
   }
 
@@ -274,14 +282,17 @@ export function CreatePostModal({
     updatedAt: new Date().toISOString(),
   };
 
+  const activeCropFile = cropQueue[0] || null;
+
   return (
-    <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-    >
-      <div className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]">
+    <>
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !activeCropFile && !pendingTrimVideo) onClose();
+        }}
+        className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+      >
+        <div className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]">
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
           <h2 className="font-display font-bold text-slate-900 text-base">
             {editingPost ? 'Edit Sports Update' : 'Create Sports Update'}
@@ -404,7 +415,7 @@ export function CreatePostModal({
                       <span>Add Photos</span>
                       <input
                         type="file"
-                        accept="image/jpeg,image/png,image/webp"
+                        accept="image/*"
                         multiple
                         disabled={uploadingMedia}
                         onChange={(e) => handleFilesSelected(e, 'image')}
@@ -439,14 +450,15 @@ export function CreatePostModal({
                         >
                           {item.type === 'video' ? (
                             <video
-                              src={item.url}
+                              src={resolveApiMediaUrl(item.url)}
                               muted
                               className="w-full h-full object-cover"
                             />
                           ) : (
                             <img
-                              src={item.url}
+                              src={resolveApiMediaUrl(item.url)}
                               alt={`Upload ${idx + 1}`}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                           )}
@@ -563,25 +575,68 @@ export function CreatePostModal({
           )}
         </div>
 
-        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex items-center justify-end gap-2 safe-pb">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={submitting || uploadingMedia}
-            onClick={handleSubmit}
-            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#EA580C] text-white text-sm font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-2"
-          >
-            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>{editingPost ? 'Save Changes' : 'Publish Update'}</span>
-          </button>
+        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex flex-wrap items-center justify-between gap-2 safe-pb">
+          {!editingPost ? (
+            <p className="text-[11px] text-slate-500">
+              Submitted updates go live after Admin approval.
+            </p>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={submitting || uploadingMedia}
+              onClick={handleSubmit}
+              className="min-h-[42px] px-5 py-2 rounded-xl bg-[#EA580C] text-white text-sm font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-2"
+            >
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{editingPost ? 'Save Changes' : 'Submit for Approval'}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
+
+      <ImageCropEditModal
+        open={Boolean(activeCropFile)}
+        file={activeCropFile}
+        title={
+          cropQueue.length > 1
+            ? `Crop & Edit Photo (${cropQueue.length} remaining)`
+            : 'Crop & Edit Post Photo'
+        }
+        defaultAspect="original"
+        allowAspectSwitch
+        onCancel={() => setCropQueue((prev) => prev.slice(1))}
+        onSkipOriginal={(orig) => {
+          setCropQueue((prev) => prev.slice(1));
+          uploadSinglePostImage(orig);
+        }}
+        onApply={(edited) => {
+          setCropQueue((prev) => prev.slice(1));
+          uploadSinglePostImage(edited);
+        }}
+      />
+
+      <VideoTrimmerModal
+        open={Boolean(pendingTrimVideo)}
+        file={pendingTrimVideo}
+        maxDurationSeconds={15}
+        title="Choose 15s Clip Segment for Post"
+        onCancel={() => setPendingTrimVideo(null)}
+        onApply={(trimmed, trimmedDur) => {
+          setPendingTrimVideo(null);
+          uploadSinglePostVideo(trimmed, trimmedDur);
+        }}
+      />
+    </>
   );
 }

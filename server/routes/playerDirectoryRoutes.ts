@@ -32,7 +32,11 @@ import {
 import { triggerApprovalCelebration } from '../utils/celebrations.ts';
 import { notifyTournamentAdminsAndOrganizers, notifyUser } from '../utils/notifications.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
-import { isCloudinaryConfigured, uploadBufferToCloudinary } from '../services/cloudinaryService.ts';
+import {
+  buildOptimizedCloudinaryUrl,
+  isCloudinaryConfigured,
+  uploadBufferToCloudinary,
+} from '../services/cloudinaryService.ts';
 import { buildIdMatchFilter } from '../utils/mongoNormalize.ts';
 import { computePlayerUpdateDiffs } from '../utils/verificationDiff.ts';
 
@@ -43,7 +47,16 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-const IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'image/avif',
+  'image/gif',
+]);
 const DOC_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 
 function normalizeMimeAlias(rawMime: string): string {
@@ -89,6 +102,39 @@ function resolveRestrictedDocMime(file: Express.Multer.File): string {
   return normalized;
 }
 
+function resolvePublicImageMime(file: Express.Multer.File): string {
+  const normalized = normalizeMimeAlias(file.mimetype || '');
+  if (IMAGE_MIMES.has(normalized)) {
+    return normalized === 'image/jpg' ? 'image/jpeg' : normalized;
+  }
+
+  const lowerName = String(file.originalname || '').toLowerCase();
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+  if (lowerName.endsWith('.png')) return 'image/png';
+  if (lowerName.endsWith('.webp')) return 'image/webp';
+  if (lowerName.endsWith('.heic')) return 'image/heic';
+  if (lowerName.endsWith('.heif')) return 'image/heif';
+  if (lowerName.endsWith('.avif')) return 'image/avif';
+  if (lowerName.endsWith('.gif')) return 'image/gif';
+
+  const buf = file.buffer;
+  if (buf && buf.length >= 12) {
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+    if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') {
+      return 'image/webp';
+    }
+    if (buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+      const brand = buf.subarray(8, 12).toString('ascii').toLowerCase();
+      if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'hevx') return 'image/heic';
+      if (brand === 'mif1' || brand === 'msf1' || brand === 'heif') return 'image/heif';
+      if (brand === 'avif' || brand === 'avis') return 'image/avif';
+    }
+  }
+
+  return normalized;
+}
+
 const ALLOWED_ACHIEVEMENT_LEVELS = new Set<AchievementLevel>([
   'National Player',
   'State Player',
@@ -113,6 +159,8 @@ function sendStoredBinary(res: Response, file: any, download = false) {
   const safeName = String(file.fileName || 'document').replace(/[^a-zA-Z0-9._-]/g, '_');
   const buf = Buffer.from(file.dataBase64 || '', 'base64');
   res.setHeader('Content-Type', mime);
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Disposition', `${download ? 'attachment' : 'inline'}; filename="${safeName}"`);
   if (file.isRestricted) {
@@ -208,9 +256,9 @@ router.post(
         res.status(400).json({ message: 'Please attach an image file (JPG, PNG, or WebP).' });
         return;
       }
-      const mime = String(file.mimetype || '').toLowerCase();
+      const mime = resolvePublicImageMime(file);
       if (!IMAGE_MIMES.has(mime)) {
-        res.status(400).json({ message: 'Unsupported image format. Use JPG, JPEG, PNG, or WebP.' });
+        res.status(400).json({ message: 'Unsupported image format. Use JPG, JPEG, PNG, WebP, or HEIC.' });
         return;
       }
       const purposeRaw = String(req.body?.purpose || 'ACADEMY_IMAGE').toUpperCase();
@@ -227,7 +275,7 @@ router.post(
             mimeType: mime,
             folder: purpose === 'PLAYER_AVATAR' ? 'maidanlive/player-profiles' : 'maidanlive/academies',
           });
-          url = uploaded.url;
+          url = (uploaded.optimizedUrl || uploaded.url || '').replace(/^http:\/\//i, 'https://');
           cloudinaryPublicId = uploaded.publicId;
         } catch {
           // Fall back to DB StoredFile below
@@ -275,7 +323,13 @@ router.get('/media/public/:fileId', async (req: Request, res: Response) => {
       return;
     }
     if (file.cloudinaryUrl) {
-      res.redirect(file.cloudinaryUrl);
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      const targetUrl = buildOptimizedCloudinaryUrl(String(file.cloudinaryUrl)).replace(
+        /^http:\/\//i,
+        'https://'
+      );
+      res.redirect(targetUrl);
       return;
     }
     if (!file.dataBase64) {

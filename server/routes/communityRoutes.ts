@@ -19,6 +19,7 @@ import { PlayerProfile } from '../models/PlayerProfile.ts';
 import { deleteStoredCommunityMedia } from '../services/communityMediaStorage.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { notifyUser } from '../utils/notifications.ts';
+import { emitCommunityEvent } from '../socket/index.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
 
 const router = Router();
@@ -160,10 +161,13 @@ async function resolveEntitySummaries(posts: any[]) {
   return { userMap, tournamentMap, academyMap, teamMap, playerMap, profileMap };
 }
 
-async function hydratePosts(posts: any[], viewerUserId: string) {
+export async function hydratePosts(posts: any[], viewerUserId: string) {
   if (posts.length === 0) return [];
   const postIds = posts.map((p) => String(p._id));
-  const [summaries, myLikes, myBookmarks] = await Promise.all([
+  const authorIds = Array.from(
+    new Set(posts.map((p) => String(p.authorUserId)).filter((id) => mongoose.Types.ObjectId.isValid(id)))
+  );
+  const [summaries, myLikes, myBookmarks, myFollowingRows, followersOfMeRows] = await Promise.all([
     resolveEntitySummaries(posts),
     viewerUserId
       ? PostLike.find({ postId: { $in: postIds }, userId: viewerUserId }).select('postId').lean()
@@ -173,10 +177,30 @@ async function hydratePosts(posts: any[], viewerUserId: string) {
           .select('postId')
           .lean()
       : [],
+    viewerUserId && authorIds.length
+      ? UserFollow.find({
+          followerUserId: viewerUserId,
+          followingUserId: { $in: authorIds },
+          status: 'ACCEPTED',
+        })
+          .select('followingUserId')
+          .lean()
+      : [],
+    viewerUserId && authorIds.length
+      ? UserFollow.find({
+          followerUserId: { $in: authorIds },
+          followingUserId: viewerUserId,
+          status: 'ACCEPTED',
+        })
+          .select('followerUserId')
+          .lean()
+      : [],
   ]);
 
   const likedSet = new Set(myLikes.map((l: any) => String(l.postId)));
   const savedSet = new Set(myBookmarks.map((b: any) => String(b.postId)));
+  const followingAuthorSet = new Set(myFollowingRows.map((f: any) => String(f.followingUserId)));
+  const followerOfMeSet = new Set(followersOfMeRows.map((f: any) => String(f.followerUserId)));
 
   return posts.map((p: any) => {
     const id = String(p._id);
@@ -212,10 +236,11 @@ async function hydratePosts(posts: any[], viewerUserId: string) {
       }
     }
 
+    const aid = String(p.authorUserId);
     return {
       id,
       _id: id,
-      authorUserId: String(p.authorUserId),
+      authorUserId: aid,
       author: author
         ? {
             id: String(author._id),
@@ -224,6 +249,8 @@ async function hydratePosts(posts: any[], viewerUserId: string) {
             avatarUrl: author.avatarUrl || '',
             city: author.city || '',
             favoriteSport: author.favoriteSport || '',
+            isFollowedByMe: followingAuthorSet.has(aid),
+            followsMe: followerOfMeSet.has(aid),
           }
         : null,
       category: p.category,
@@ -296,6 +323,8 @@ async function hydratePosts(posts: any[], viewerUserId: string) {
       bookmarksCount: Number(p.bookmarksCount || 0),
       likedByMe: likedSet.has(id),
       bookmarkedByMe: savedSet.has(id),
+      approvalStatus: p.approvalStatus || 'APPROVED',
+      rejectionReason: p.rejectionReason || '',
       createdAt: p.createdAt,
       updatedAt: p.updatedAt,
     };
@@ -364,9 +393,12 @@ router.get('/community/posts', optionalAuthenticate, async (req: AuthenticatedRe
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(30, Math.max(5, Number(req.query.limit) || 12));
 
+    const includeOwnPending =
+      Boolean(viewerId && authorId && authorId === viewerId && req.query.includePending === 'true');
     const filter: Record<string, any> = {
       isDeleted: { $ne: true },
       isHidden: { $ne: true },
+      ...(includeOwnPending ? {} : { approvalStatus: { $nin: ['PENDING', 'REJECTED'] } }),
     };
 
     if (category && VALID_POST_CATEGORIES.has(category as SocialPostCategory)) {
@@ -498,6 +530,16 @@ router.get('/community/posts/:id', optionalAuthenticate, async (req: Authenticat
     }
 
     const viewerId = req.user ? String(req.user._id) : '';
+    const isAuthorOrMod =
+      (viewerId && viewerId === String(post.authorUserId)) ||
+      Boolean(req.user && ['SUPER_ADMIN', 'ADMIN', 'MODERATOR'].includes(req.user.role));
+    if (
+      (post.approvalStatus === 'PENDING' || post.approvalStatus === 'REJECTED') &&
+      !isAuthorOrMod
+    ) {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
     const author: any = await User.findById(post.authorUserId)
       .select('isPrivateProfile isActive blockedUserIds')
       .lean();
@@ -626,73 +668,21 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
       tournamentMeta,
       taggedUserIds: mentionUsers.map((m) => m._id),
       hashtags,
+      approvalStatus: 'PENDING',
     });
 
-    const postId = String(created._id);
     const plain = created.toObject ? created.toObject() : created;
     const [hydrated] = await hydratePosts([plain], String(user._id));
 
-    // Real-time notifications (non-blocking background fanout)
-    void (async () => {
-      try {
-        const authorHandle = user.username ? `@${user.username}` : user.name;
-        const preview = caption
-          ? caption.slice(0, 90)
-          : `Shared a new ${category.replace(/_/g, ' ').toLowerCase()}`;
+    emitCommunityEvent('community:post:pending', {
+      postId: String(created._id),
+      authorUserId: String(user._id),
+    });
 
-        const mentionedIds = new Set<string>();
-        for (const mu of mentionUsers) {
-          const mid = String(mu._id);
-          if (mid === String(user._id)) continue;
-          mentionedIds.add(mid);
-          await notifyUser({
-            userId: mid,
-            type: 'USER_MENTION',
-            title: `${authorHandle} mentioned you`,
-            message: preview,
-            entityType: 'SocialPost',
-            entityId: postId,
-            link: `/updates/${postId}`,
-            dedupeKey: `mention-post-${postId}-${mid}`,
-            respectPreference: true,
-          });
-        }
-
-        const followers = await UserFollow.find({
-          followingUserId: user._id,
-          status: 'ACCEPTED',
-        })
-          .select('followerUserId')
-          .limit(400)
-          .lean();
-
-        const CHUNK = 25;
-        for (let i = 0; i < followers.length; i += CHUNK) {
-          const batch = followers.slice(i, i + CHUNK);
-          await Promise.all(
-            batch.map((f: any) => {
-              const fid = String(f.followerUserId);
-              if (fid === String(user._id) || mentionedIds.has(fid)) return Promise.resolve();
-              return notifyUser({
-                userId: fid,
-                type: 'FOLLOWED_USER_POST',
-                title: `${user.name} posted an update`,
-                message: preview,
-                entityType: 'SocialPost',
-                entityId: postId,
-                link: `/updates/${postId}`,
-                dedupeKey: `follower-post-${postId}-${fid}`,
-                respectPreference: true,
-              });
-            })
-          );
-        }
-      } catch (err) {
-        console.warn('[Community] Post notification dispatch warning:', err);
-      }
-    })();
-
-    res.status(201).json({ post: hydrated });
+    res.status(201).json({
+      post: hydrated,
+      message: 'Post submitted and awaiting admin approval before appearing in the public feed.',
+    });
   } catch (err) {
     console.error('[Community] Create post error:', err);
     res.status(500).json({ message: 'Failed to publish post.' });
@@ -817,6 +807,7 @@ router.post('/community/posts/:id/like', authenticate, async (req: Authenticated
     const likesCount = await PostLike.countDocuments({ postId });
     post.likesCount = likesCount;
     await post.save();
+    emitCommunityEvent('community:post:liked', { postId, likesCount });
 
     if (liked && String(post.authorUserId) !== userId) {
       notifyUser({
@@ -888,6 +879,7 @@ router.post('/community/posts/:id/share', async (req, res: Response) => {
     }
     post.sharesCount = Number(post.sharesCount || 0) + 1;
     await post.save();
+    emitCommunityEvent('community:post:shared', { postId, sharesCount: post.sharesCount });
     res.json({ sharesCount: post.sharesCount });
   } catch (err) {
     console.error('[Community] Share post error:', err);
@@ -1044,21 +1036,29 @@ router.post('/community/posts/:id/comments', authenticate, async (req: Authentic
       }
     }
 
-    res.status(201).json({
-      comment: {
-        id: commentId,
-        postId,
-        userId: actorId,
-        author: {
-          id: actorId,
-          name: req.user!.name,
-          username: req.user!.username || '',
-          avatarUrl: req.user!.avatarUrl || '',
-        },
-        parentCommentId,
-        text: created.text,
-        createdAt: created.createdAt,
+    const commentPayload = {
+      id: commentId,
+      postId,
+      userId: actorId,
+      author: {
+        id: actorId,
+        name: req.user!.name,
+        username: req.user!.username || '',
+        avatarUrl: req.user!.avatarUrl || '',
       },
+      parentCommentId,
+      text: created.text,
+      createdAt: created.createdAt,
+    };
+
+    emitCommunityEvent('community:post:commented', {
+      postId,
+      commentsCount,
+      comment: commentPayload,
+    });
+
+    res.status(201).json({
+      comment: commentPayload,
       commentsCount,
     });
   } catch (err) {
@@ -1106,6 +1106,7 @@ router.delete(
         post.commentsCount = commentsCount;
         await post.save();
       }
+      emitCommunityEvent('community:post:commented', { postId, commentsCount });
 
       res.json({ ok: true, commentsCount });
     } catch (err) {
