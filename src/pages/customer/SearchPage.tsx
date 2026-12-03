@@ -329,10 +329,11 @@ export function SearchPage() {
             <button
               key={tab.id}
               type="button"
+              aria-pressed={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
                 activeTab === tab.id
-                  ? 'bg-slate-900 text-white border-slate-900'
+                  ? 'bg-[#EA580C] text-white border-[#EA580C]'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >

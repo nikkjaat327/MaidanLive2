@@ -84,7 +84,7 @@ export function ReplaysPage() {
             aria-pressed={spoilerFree}
             className={`min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors ${
               spoilerFree
-                ? 'bg-slate-900 border-slate-900 text-white'
+                ? 'bg-[#EA580C] border-[#EA580C] text-white'
                 : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
             }`}
           >
@@ -128,10 +128,11 @@ export function ReplaysPage() {
             <button
               key={sp}
               type="button"
+              aria-pressed={sportFilter === sp}
               onClick={() => setSportFilter(sp)}
               className={`min-h-[40px] px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap border transition-colors ${
                 sportFilter === sp
-                  ? 'bg-slate-900 text-white border-slate-900'
+                  ? 'bg-[#EA580C] text-white border-[#EA580C]'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >

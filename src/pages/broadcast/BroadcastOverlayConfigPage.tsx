@@ -33,6 +33,7 @@ import { scoreboardService } from '../../services/scoreboard/scoreboardService.t
 import { offlineScoreService } from '../../services/scoreboard/offlineScoreService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getPublicWebOrigin } from '../../utils/appOrigin.ts';
+import { ClearableNumberInput } from '../../components/common/ClearableNumberInput.tsx';
 import { useObsOverlay } from '../../hooks/useObsOverlay.ts';
 import {
   DEFAULT_OBS_BOX,
@@ -1826,17 +1827,18 @@ export function BroadcastOverlayConfigPage() {
                                 {field.label}
                               </span>
                               <div className="flex items-center gap-1">
-                                <input
-                                  type="number"
+                                <ClearableNumberInput
                                   min={field.bounds.min}
                                   max={field.bounds.max}
                                   step={field.bounds.step}
                                   value={val}
-                                  onChange={(e) =>
+                                  fallbackValue={0}
+                                  onNumberChange={(next) =>
                                     updateActiveBoxDraft({
-                                      [field.key]: Number(e.target.value),
+                                      [field.key]: next,
                                     })
                                   }
+                                  placeholder="0"
                                   aria-label={`${activeBoxTarget} ${field.label} number`}
                                   className="w-16 px-1.5 py-0.5 text-right font-mono text-[11px] bg-slate-950 border border-slate-700 rounded text-cyan-300"
                                 />

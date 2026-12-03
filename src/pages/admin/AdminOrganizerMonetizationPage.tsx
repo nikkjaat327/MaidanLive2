@@ -460,6 +460,7 @@ export function AdminOrganizerMonetizationPage() {
                 min={0}
                 value={planPrice}
                 onChange={(e) => setPlanPrice(e.target.value)}
+                placeholder="e.g., 999"
                 className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -469,6 +470,7 @@ export function AdminOrganizerMonetizationPage() {
                 type="text"
                 value={planCurrency}
                 onChange={(e) => setPlanCurrency(e.target.value)}
+                placeholder="INR"
                 className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -481,6 +483,7 @@ export function AdminOrganizerMonetizationPage() {
                 min={1}
                 value={planMaxStreams}
                 onChange={(e) => setPlanMaxStreams(e.target.value)}
+                placeholder="e.g., 5"
                 className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -493,6 +496,7 @@ export function AdminOrganizerMonetizationPage() {
                 min={1}
                 value={planMaxTours}
                 onChange={(e) => setPlanMaxTours(e.target.value)}
+                placeholder="e.g., 10"
                 className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -586,6 +590,7 @@ export function AdminOrganizerMonetizationPage() {
               type="text"
               value={subNotes}
               onChange={(e) => setSubNotes(e.target.value)}
+              placeholder="Optional payment or billing notes..."
               className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
           </div>
@@ -645,6 +650,7 @@ export function AdminOrganizerMonetizationPage() {
                 required
                 value={revAmount}
                 onChange={(e) => setRevAmount(e.target.value)}
+                placeholder="e.g., 1500"
                 className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -654,6 +660,7 @@ export function AdminOrganizerMonetizationPage() {
                 type="text"
                 value={revCurrency}
                 onChange={(e) => setRevCurrency(e.target.value)}
+                placeholder="INR"
                 className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>

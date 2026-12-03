@@ -809,6 +809,7 @@ export function AdminSponsorsPage() {
                 max={300}
                 value={ovDuration}
                 onChange={(e) => setOvDuration(e.target.value)}
+                placeholder="e.g., 15"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -822,6 +823,7 @@ export function AdminSponsorsPage() {
                 max={3600}
                 value={ovRepeatIntervalSec}
                 onChange={(e) => setOvRepeatIntervalSec(e.target.value)}
+                placeholder="e.g., 120"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -868,6 +870,7 @@ export function AdminSponsorsPage() {
                 max={3000}
                 value={ovTransitionMs}
                 onChange={(e) => setOvTransitionMs(e.target.value)}
+                placeholder="e.g., 450"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -880,6 +883,7 @@ export function AdminSponsorsPage() {
                 min={1}
                 value={ovOrder}
                 onChange={(e) => setOvOrder(e.target.value)}
+                placeholder="e.g., 1"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>

@@ -33,12 +33,20 @@ import { sanitizeExternalUrl, sanitizeGoogleMapsUrl, sanitizeImageUrl, sanitizeT
 import { emitEnquiryRealtimeEvent } from '../socket/index.ts';
 import { computeAcademyUpdateDiffs } from '../utils/verificationDiff.ts';
 
-function normalizeGenderBatches(raw: unknown): Array<'Boys' | 'Girls' | 'All'> {
+function normalizeGenderBatches(raw: unknown): Array<'Boys' | 'Girls'> {
   if (!Array.isArray(raw)) return [];
-  const mapped = raw
-    .map((g) => (g === 'Mixed' ? 'All' : String(g || '').trim()))
-    .filter((g): g is 'Boys' | 'Girls' | 'All' => ['Boys', 'Girls', 'All'].includes(g));
-  return Array.from(new Set(mapped));
+  const out: Array<'Boys' | 'Girls'> = [];
+  for (const item of raw) {
+    const val = String(item || '').trim().toLowerCase();
+    if (val === 'mixed' || val === 'all') {
+      out.push('Boys', 'Girls');
+    } else if (val === 'boys') {
+      out.push('Boys');
+    } else if (val === 'girls') {
+      out.push('Girls');
+    }
+  }
+  return Array.from(new Set(out));
 }
 
 const router = Router();
@@ -1307,10 +1315,9 @@ router.get('/academies', async (req: Request, res: Response) => {
       if (
         genderBatch &&
         !acSports.some((s) =>
-          (s.genderBatches || []).some((g: string) => {
-            const norm = g.toLowerCase() === 'mixed' ? 'all' : g.toLowerCase();
-            return norm === genderBatch || (genderBatch === 'all' && norm === 'all');
-          })
+          normalizeGenderBatches(s.genderBatches).some(
+            (g) => g.toLowerCase() === genderBatch
+          )
         )
       ) {
         return false;

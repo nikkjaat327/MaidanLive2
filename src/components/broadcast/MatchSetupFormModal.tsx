@@ -421,10 +421,11 @@ export function MatchSetupFormModal({
                   <button
                     key={ov}
                     type="button"
+                    aria-pressed={Number(oversLimit) === ov}
                     onClick={() => setOversLimit(String(ov))}
                     className={`px-2.5 py-1 rounded-md text-xs font-mono font-semibold border transition-colors ${
                       Number(oversLimit) === ov
-                        ? 'bg-slate-900 text-white border-slate-900'
+                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
@@ -443,6 +444,7 @@ export function MatchSetupFormModal({
                     max={90}
                     value={oversLimit}
                     onChange={(e) => setOversLimit(e.target.value)}
+                    placeholder="e.g., 20"
                     className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
@@ -456,6 +458,7 @@ export function MatchSetupFormModal({
                     max={15}
                     value={playersPerSide}
                     onChange={(e) => setPlayersPerSide(e.target.value)}
+                    placeholder="e.g., 11"
                     className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
@@ -480,10 +483,11 @@ export function MatchSetupFormModal({
                   <button
                     key={bo}
                     type="button"
+                    aria-pressed={Number(vbBestOfSets) === bo}
                     onClick={() => setVbBestOfSets(String(bo))}
                     className={`px-2.5 py-1 rounded-md text-xs font-mono font-semibold border transition-colors whitespace-nowrap ${
                       Number(vbBestOfSets) === bo
-                        ? 'bg-slate-900 text-white border-slate-900'
+                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
@@ -499,6 +503,7 @@ export function MatchSetupFormModal({
                     step={2}
                     value={vbBestOfSets}
                     onChange={(e) => setVbBestOfSets(e.target.value)}
+                    placeholder="e.g., 5"
                     className="w-16 min-h-[30px] px-2 py-0.5 text-xs font-mono border border-slate-300 rounded bg-white"
                   />
                 </label>
@@ -514,6 +519,7 @@ export function MatchSetupFormModal({
                     max={99}
                     value={vbPointsPerSet}
                     onChange={(e) => setVbPointsPerSet(e.target.value)}
+                    placeholder="e.g., 25"
                     className="w-full min-h-[38px] px-2.5 py-1 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
@@ -527,6 +533,7 @@ export function MatchSetupFormModal({
                     max={10}
                     value={vbMinMargin}
                     onChange={(e) => setVbMinMargin(e.target.value)}
+                    placeholder="e.g., 2"
                     className="w-full min-h-[38px] px-2.5 py-1 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
@@ -540,6 +547,7 @@ export function MatchSetupFormModal({
                     max={99}
                     value={vbFinalSetPoints}
                     onChange={(e) => setVbFinalSetPoints(e.target.value)}
+                    placeholder="e.g., 15"
                     className="w-full min-h-[38px] px-2.5 py-1 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
@@ -553,6 +561,7 @@ export function MatchSetupFormModal({
                     max={10}
                     value={vbFinalSetMinMargin}
                     onChange={(e) => setVbFinalSetMinMargin(e.target.value)}
+                    placeholder="e.g., 2"
                     className="w-full min-h-[38px] px-2.5 py-1 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                   />
                 </div>

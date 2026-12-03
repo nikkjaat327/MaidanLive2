@@ -66,9 +66,10 @@ export function AdminVerificationAuditLogsPage() {
             <button
               key={tab.id}
               type="button"
+              aria-pressed={entityType === tab.id}
               onClick={() => setEntityType(tab.id)}
-              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
-                entityType === tab.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                entityType === tab.id ? 'bg-[#EA580C] text-white' : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               {tab.label}

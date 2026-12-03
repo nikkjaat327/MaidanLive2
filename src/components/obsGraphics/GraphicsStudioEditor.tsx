@@ -31,6 +31,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { ClearableNumberInput } from '../common/ClearableNumberInput.tsx';
 import type {
   ActiveBroadcastGraphicSlot,
   BroadcastAdDesignData,
@@ -1035,14 +1036,14 @@ export const GraphicsStudioEditor: React.FC<GraphicsStudioEditorProps> = ({
                 ))}
                 <option value="custom">Custom</option>
               </select>
-              <input
-                type="number"
+              <ClearableNumberInput
                 min={0}
                 max={3600}
+                integer
+                fallbackValue={0}
                 value={defaultDurationSeconds}
-                onChange={(e) =>
-                  setDefaultDurationSeconds(Math.max(0, Number(e.target.value) || 0))
-                }
+                onNumberChange={setDefaultDurationSeconds}
+                placeholder="sec"
                 title="Seconds (0 = Permanent)"
                 className="w-14 min-h-[32px] px-1.5 font-mono tabular-nums border border-slate-300 rounded-md"
               />

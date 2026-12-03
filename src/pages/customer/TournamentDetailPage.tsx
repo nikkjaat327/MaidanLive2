@@ -2747,9 +2747,10 @@ export function TournamentDetailPage() {
                             value={newPlayer.jerseyNumber ?? ''}
                             onChange={(e) =>
                               updateNewPlayer({
-                                jerseyNumber: e.target.value ? Number(e.target.value) : null,
+                                jerseyNumber: e.target.value !== '' ? Number(e.target.value) : null,
                               })
                             }
+                            placeholder="e.g., 7"
                             className="w-full min-h-[36px] px-2.5 text-xs bg-white border border-slate-300 rounded-lg font-mono"
                           />
                         </div>
@@ -2865,6 +2866,7 @@ export function TournamentDetailPage() {
                                   required
                                   value={player.name}
                                   onChange={(e) => updateRosterRow(idx, { name: e.target.value })}
+                                  placeholder="Full name *"
                                   className="w-full min-h-[34px] px-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
                                 />
                               </div>
@@ -2876,6 +2878,7 @@ export function TournamentDetailPage() {
                                   type="text"
                                   value={player.role}
                                   onChange={(e) => updateRosterRow(idx, { role: e.target.value })}
+                                  placeholder="Batsman / Raider"
                                   className="w-full min-h-[34px] px-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
                                 />
                               </div>
@@ -2890,9 +2893,10 @@ export function TournamentDetailPage() {
                                   value={player.jerseyNumber ?? ''}
                                   onChange={(e) =>
                                     updateRosterRow(idx, {
-                                      jerseyNumber: e.target.value ? Number(e.target.value) : null,
+                                      jerseyNumber: e.target.value !== '' ? Number(e.target.value) : null,
                                     })
                                   }
+                                  placeholder="e.g., 7"
                                   className="w-full min-h-[34px] px-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-mono"
                                 />
                               </div>

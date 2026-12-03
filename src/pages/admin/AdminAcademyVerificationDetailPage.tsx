@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
   Ban,
   CheckCircle2,
   Clock,
@@ -14,6 +15,7 @@ import {
   Lock,
   MapPin,
   RotateCcw,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -304,9 +306,13 @@ export function AdminAcademyVerificationDetailPage() {
             {(academy.sports || []).length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {(academy.sports || []).map((sp, i) => {
-                  const cleanBatches = Array.from(
-                    new Set((sp.genderBatches || []).map((b) => ((b as string) === 'Mixed' ? 'All' : b)))
-                  );
+                  const batchOut: string[] = [];
+                  for (const b of sp.genderBatches || []) {
+                    const s = String(b || '').trim();
+                    if (s === 'Mixed' || s === 'All') batchOut.push('Boys', 'Girls');
+                    else if (s) batchOut.push(s);
+                  }
+                  const cleanBatches = Array.from(new Set(batchOut));
                   return (
                     <div key={i} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
                       <div className="font-bold text-slate-900">{sp.sportName}</div>
@@ -344,6 +350,64 @@ export function AdminAcademyVerificationDetailPage() {
               </div>
             )}
           </div>
+
+          {/* Coaching Staff */}
+          {(academy.coaches || []).length > 0 && (
+            <div className="space-y-3">
+              <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                <Users className="w-4 h-4 text-emerald-600" />
+                Coaching Staff ({academy.coaches?.length || 0})
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(academy.coaches || []).map((c, idx) => (
+                  <div
+                    key={idx}
+                    className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-start gap-3 text-xs"
+                  >
+                    {c.photoUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => setLightboxImgUrl(resolveApiMediaUrl(c.photoUrl!))}
+                        className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 shrink-0 cursor-zoom-in"
+                      >
+                        <img
+                          src={resolveApiMediaUrl(c.photoUrl)}
+                          alt={c.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl bg-slate-200 text-slate-700 flex items-center justify-center font-bold shrink-0">
+                        {(c.name || 'C').trim().charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="font-bold text-slate-900 truncate">{c.name}</div>
+                      <div className="font-semibold text-emerald-700">
+                        {[c.role || 'Coach', c.sportName].filter(Boolean).join(' · ')}
+                      </div>
+                      {(c.experienceYears != null || c.qualifications) && (
+                        <div className="text-slate-600">
+                          {[
+                            c.experienceYears != null ? `${c.experienceYears} yrs exp` : '',
+                            c.qualifications || '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
+                      {c.achievements && (
+                        <div className="flex items-start gap-1 text-amber-800 font-medium">
+                          <Award className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
+                          <span>{c.achievements}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Owner Identity Verification */}
           {academy.identityVerification && (

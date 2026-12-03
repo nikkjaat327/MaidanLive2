@@ -555,6 +555,7 @@ export function AdminPlayersPage() {
                 max={999}
                 value={jerseyNumber}
                 onChange={(e) => setJerseyNumber(e.target.value)}
+                placeholder="e.g., 18"
                 className="w-full min-h-[42px] px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
               />
             </div>

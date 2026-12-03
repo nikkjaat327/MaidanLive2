@@ -214,10 +214,11 @@ export function TournamentSetupWizardModal({
               <button
                 key={s.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => handleStepTabClick(s.id)}
                 className={`text-left px-3 py-2 rounded-xl border transition-colors flex items-center gap-2 ${
                   isActive
-                    ? 'bg-slate-900 text-white border-slate-900'
+                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
                     : isCompleted
                       ? 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
                       : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
@@ -334,6 +335,7 @@ export function TournamentSetupWizardModal({
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
+                    aria-pressed={form.statusOverrideMode === 'AUTO'}
                     onClick={() => {
                       const suggested =
                         computeDateDrivenTournamentStatus(form.startDate, form.endDate) ??
@@ -346,7 +348,7 @@ export function TournamentSetupWizardModal({
                     }}
                     className={`min-h-[42px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                       form.statusOverrideMode === 'AUTO'
-                        ? 'bg-slate-900 text-white border-slate-900'
+                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
@@ -354,6 +356,7 @@ export function TournamentSetupWizardModal({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={form.statusOverrideMode === 'MANUAL'}
                     onClick={() => update('statusOverrideMode', 'MANUAL')}
                     className={`min-h-[42px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                       form.statusOverrideMode === 'MANUAL'
@@ -490,6 +493,7 @@ export function TournamentSetupWizardModal({
                   max={8}
                   value={form.groupCount}
                   onChange={(e) => update('groupCount', e.target.value)}
+                  placeholder="e.g., 2"
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
                 />
               </div>
@@ -608,10 +612,11 @@ export function TournamentSetupWizardModal({
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={form.paymentMode === opt.id}
                     onClick={() => update('paymentMode', opt.id)}
                     className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                       form.paymentMode === opt.id
-                        ? 'bg-slate-900 text-white border-slate-900'
+                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                     }`}
                   >
@@ -631,6 +636,7 @@ export function TournamentSetupWizardModal({
                       min={1}
                       value={form.registrationFee}
                       onChange={(e) => update('registrationFee', e.target.value)}
+                      placeholder="e.g., 1500"
                       className="w-full min-h-[38px] px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                     />
                   </div>
@@ -661,6 +667,7 @@ export function TournamentSetupWizardModal({
                         min={1}
                         value={form.securityDepositAmount}
                         onChange={(e) => update('securityDepositAmount', e.target.value)}
+                        placeholder="e.g., 2000"
                         className="w-full min-h-[38px] px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                       />
                     </div>

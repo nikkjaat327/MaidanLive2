@@ -330,6 +330,15 @@ export function PlayerRegistrationPage() {
       const ach = achievements[i];
       if (!ach.title.trim()) return `Achievement #${i + 1} requires a title.`;
       if (!ach.sportName.trim()) return `Achievement #${i + 1} requires a sport name.`;
+      const parsedYear = Number(ach.year);
+      if (
+        !String(ach.year ?? '').trim() ||
+        !Number.isFinite(parsedYear) ||
+        parsedYear < 1950 ||
+        parsedYear > new Date().getFullYear() + 1
+      ) {
+        return `Achievement #${i + 1} requires a valid year (1950–${new Date().getFullYear() + 1}).`;
+      }
       if (!ach.proofFileId) {
         return `Achievement "${ach.title || `#${i + 1}`}" requires a supporting proof document before submission.`;
       }
@@ -395,7 +404,10 @@ export function PlayerRegistrationPage() {
             }
           : {}),
         sports,
-        achievements,
+        achievements: achievements.map((a) => ({
+          ...a,
+          year: Number(a.year),
+        })),
         linkedAcademyIds,
         identityVerification: {
           verificationMethod,
@@ -517,10 +529,11 @@ export function PlayerRegistrationPage() {
           <button
             key={item.id}
             type="button"
+            aria-pressed={step === item.id}
             onClick={() => setStep(item.id)}
             className={`min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-colors ${
               step === item.id
-                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
             }`}
           >
@@ -563,6 +576,7 @@ export function PlayerRegistrationPage() {
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required
+                  placeholder="e.g., Rohit Verma"
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -616,6 +630,7 @@ export function PlayerRegistrationPage() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  placeholder="e.g., player@example.com"
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -627,6 +642,7 @@ export function PlayerRegistrationPage() {
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   required
+                  placeholder="e.g., Jaipur"
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -638,6 +654,7 @@ export function PlayerRegistrationPage() {
                   value={stateName}
                   onChange={(e) => setStateName(e.target.value)}
                   required
+                  placeholder="e.g., Rajasthan"
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -649,6 +666,7 @@ export function PlayerRegistrationPage() {
                   value={country}
                   onChange={(e) => setCountry(e.target.value)}
                   required
+                  placeholder="e.g., India"
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -659,6 +677,7 @@ export function PlayerRegistrationPage() {
                   type="text"
                   value={fullAddress}
                   onChange={(e) => setFullAddress(e.target.value)}
+                  placeholder="House no., street, locality"
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -695,6 +714,7 @@ export function PlayerRegistrationPage() {
                       type="text"
                       value={guardianName}
                       onChange={(e) => setGuardianName(e.target.value)}
+                      placeholder="Parent or guardian name"
                       className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-sky-300 rounded-lg"
                     />
                   </div>
@@ -704,6 +724,7 @@ export function PlayerRegistrationPage() {
                       type="tel"
                       value={guardianMobile}
                       onChange={(e) => setGuardianMobile(e.target.value)}
+                      placeholder="+91 9876543210"
                       className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-sky-300 rounded-lg"
                     />
                   </div>
@@ -763,6 +784,7 @@ export function PlayerRegistrationPage() {
                   <button
                     key={sp}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => toggleCoreSport(sp)}
                     className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-colors ${
                       active
@@ -1076,6 +1098,7 @@ export function PlayerRegistrationPage() {
                               )
                             )
                           }
+                          placeholder="e.g., Cricket"
                           className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
                         />
                       </div>
@@ -1107,6 +1130,7 @@ export function PlayerRegistrationPage() {
                               )
                             )
                           }
+                          placeholder="e.g., State Sports Federation"
                           className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
                         />
                       </div>
@@ -1117,14 +1141,18 @@ export function PlayerRegistrationPage() {
                           type="number"
                           min={1950}
                           max={new Date().getFullYear() + 1}
-                          value={ach.year}
-                          onChange={(e) =>
+                          value={ach.year === 0 || (ach.year as unknown) === '' ? '' : ach.year}
+                          onChange={(e) => {
+                            const raw = e.target.value;
                             setAchievements((prev) =>
                               prev.map((item, i) =>
-                                i === idx ? { ...item, year: Number(e.target.value) || new Date().getFullYear() } : item
+                                i === idx
+                                  ? { ...item, year: (raw === '' ? '' : Number(raw)) as number }
+                                  : item
                               )
-                            )
-                          }
+                            );
+                          }}
+                          placeholder={`e.g., ${new Date().getFullYear()}`}
                           className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
                         />
                       </div>
@@ -1141,6 +1169,7 @@ export function PlayerRegistrationPage() {
                               )
                             )
                           }
+                          placeholder="Mention match performance, medal, or award details..."
                           className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                         />
                       </div>
@@ -1227,22 +1256,24 @@ export function PlayerRegistrationPage() {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  aria-pressed={verificationMethod === 'AADHAAR'}
                   onClick={() => setVerificationMethod('AADHAAR')}
-                  className={`px-4 py-2 rounded-lg text-xs font-semibold border ${
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
                     verificationMethod === 'AADHAAR'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200'
+                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                   }`}
                 >
                   Aadhaar Verification
                 </button>
                 <button
                   type="button"
+                  aria-pressed={verificationMethod === 'ALTERNATIVE_GOV_ID'}
                   onClick={() => setVerificationMethod('ALTERNATIVE_GOV_ID')}
-                  className={`px-4 py-2 rounded-lg text-xs font-semibold border ${
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
                     verificationMethod === 'ALTERNATIVE_GOV_ID'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200'
+                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                   }`}
                 >
                   Alternative Government ID

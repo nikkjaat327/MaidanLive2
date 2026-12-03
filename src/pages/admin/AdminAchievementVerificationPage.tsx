@@ -91,9 +91,10 @@ export function AdminAchievementVerificationPage() {
             <button
               key={st}
               type="button"
+              aria-pressed={statusFilter === st}
               onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                statusFilter === st ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                statusFilter === st ? 'bg-[#EA580C] text-white' : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               {st.replace(/_/g, ' ')}

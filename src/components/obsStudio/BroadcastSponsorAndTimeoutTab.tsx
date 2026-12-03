@@ -1019,6 +1019,7 @@ export function BroadcastSponsorAndTimeoutTab({
                     timeoutAdTransitionMs: Number(e.target.value) || 450,
                   })
                 }
+                placeholder="e.g., 450"
                 className="w-full min-h-[34px] px-2.5 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-white"
               />
             </div>

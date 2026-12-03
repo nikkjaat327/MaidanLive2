@@ -9,6 +9,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { GraphicsElement } from '../../types/broadcastGraphics.ts';
+import { ClearableNumberInput } from '../common/ClearableNumberInput.tsx';
 
 interface GraphicsTimelinePanelProps {
   elements: GraphicsElement[];
@@ -188,14 +189,14 @@ export const GraphicsTimelinePanel: React.FC<GraphicsTimelinePanelProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
             <span>Timeline Span (s):</span>
-            <input
-              type="number"
+            <ClearableNumberInput
               min={2}
               max={120}
+              integer
+              fallbackValue={10}
               value={totalDurationSeconds}
-              onChange={(e) =>
-                onChangeTotalDurationSeconds(Math.max(2, Math.min(120, Number(e.target.value) || 10)))
-              }
+              onNumberChange={onChangeTotalDurationSeconds}
+              placeholder="10"
               className="w-14 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white"
             />
           </label>

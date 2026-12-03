@@ -685,6 +685,7 @@ export function AdminFixturesPage() {
                   max={8}
                   value={genGroupCount}
                   onChange={(e) => setGenGroupCount(e.target.value)}
+                  placeholder="e.g., 2"
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -758,6 +759,7 @@ export function AdminFixturesPage() {
                 min={1}
                 value={roundNumber}
                 onChange={(e) => setRoundNumber(e.target.value)}
+                placeholder="e.g., 1"
                 className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -768,6 +770,7 @@ export function AdminFixturesPage() {
                 min={1}
                 value={matchNumber}
                 onChange={(e) => setMatchNumber(e.target.value)}
+                placeholder="e.g., 1"
                 className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -849,6 +852,7 @@ export function AdminFixturesPage() {
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
+                placeholder="e.g., Main Ground, Jaipur"
                 className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -912,6 +916,7 @@ export function AdminFixturesPage() {
                 min={1}
                 value={editRoundNumber}
                 onChange={(e) => setEditRoundNumber(e.target.value)}
+                placeholder="e.g., 1"
                 className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -922,6 +927,7 @@ export function AdminFixturesPage() {
                 min={1}
                 value={editMatchNumber}
                 onChange={(e) => setEditMatchNumber(e.target.value)}
+                placeholder="e.g., 1"
                 className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -931,6 +937,7 @@ export function AdminFixturesPage() {
                 type="text"
                 value={editRoundName}
                 onChange={(e) => setEditRoundName(e.target.value)}
+                placeholder="Quarter Final"
                 className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -940,6 +947,7 @@ export function AdminFixturesPage() {
                 type="text"
                 value={editGroupName}
                 onChange={(e) => setEditGroupName(e.target.value)}
+                placeholder="Group A"
                 className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
               />
             </div>

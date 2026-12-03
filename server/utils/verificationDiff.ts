@@ -90,14 +90,20 @@ function pushScalarDiff(
 
 function normalizeGenderList(batches: unknown): string[] {
   if (!Array.isArray(batches)) return [];
-  return Array.from(
-    new Set(
-      batches.map((b) => {
-        const s = String(b || '').trim();
-        return s === 'Mixed' ? 'All' : s;
-      })
-    )
-  ).filter(Boolean);
+  const out: string[] = [];
+  for (const b of batches) {
+    const s = String(b || '').trim().toLowerCase();
+    if (s === 'mixed' || s === 'all') {
+      out.push('Boys', 'Girls');
+    } else if (s === 'boys') {
+      out.push('Boys');
+    } else if (s === 'girls') {
+      out.push('Girls');
+    } else if (s) {
+      out.push(String(b).trim());
+    }
+  }
+  return Array.from(new Set(out));
 }
 
 function summarizeSportProgram(sp: any): string {
@@ -129,8 +135,14 @@ function summarizeSportProgram(sp: any): string {
 
 function summarizeCoach(c: any): string {
   if (!c || !c.name) return '—';
-  const parts = [c.role || 'Coach', c.sportName || '', c.experienceYears != null ? `${c.experienceYears} yrs` : '', c.qualifications || '']
-    .filter(Boolean);
+  const parts = [
+    c.role || 'Coach',
+    c.sportName || '',
+    c.experienceYears != null ? `${c.experienceYears} yrs` : '',
+    c.qualifications || '',
+    c.achievements ? `Achievements: ${c.achievements}` : '',
+    c.photoUrl ? 'Photo attached' : '',
+  ].filter(Boolean);
   return truncate(parts.join(' · ') || 'Coach');
 }
 

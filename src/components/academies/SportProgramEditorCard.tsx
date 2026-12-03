@@ -88,11 +88,19 @@ function parseTimeSlots(trainingTimings?: string): string[] {
 
 export function normalizeGenderBatchList(
   batches?: Array<'Boys' | 'Girls' | 'All' | 'Mixed' | string>
-): Array<'Boys' | 'Girls' | 'All'> {
-  const clean = (Array.isArray(batches) ? batches : [])
-    .map((b) => (b === 'Mixed' ? 'All' : b))
-    .filter((b): b is 'Boys' | 'Girls' | 'All' => b === 'Boys' || b === 'Girls' || b === 'All');
-  return Array.from(new Set(clean));
+): Array<'Boys' | 'Girls'> {
+  const out: Array<'Boys' | 'Girls'> = [];
+  for (const b of Array.isArray(batches) ? batches : []) {
+    const clean = String(b || '').trim().toLowerCase();
+    if (clean === 'mixed' || clean === 'all') {
+      out.push('Boys', 'Girls');
+    } else if (clean === 'boys') {
+      out.push('Boys');
+    } else if (clean === 'girls') {
+      out.push('Girls');
+    }
+  }
+  return Array.from(new Set(out));
 }
 
 export function SportProgramEditorCard({
@@ -159,7 +167,7 @@ export function SportProgramEditorCard({
     setCustomAgeInput('');
   };
 
-  const toggleGenderBatch = (gb: 'Boys' | 'Girls' | 'All') => {
+  const toggleGenderBatch = (gb: 'Boys' | 'Girls') => {
     const checked = normalizedBatches.includes(gb);
     const next = checked
       ? normalizedBatches.filter((x) => x !== gb)
@@ -220,13 +228,14 @@ export function SportProgramEditorCard({
 
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1.5">Batches (Tap to Select)</label>
-          <div className="grid grid-cols-3 gap-2">
-            {(['Boys', 'Girls', 'All'] as const).map((gb) => {
+          <div className="grid grid-cols-2 gap-2">
+            {(['Boys', 'Girls'] as const).map((gb) => {
               const active = normalizedBatches.includes(gb);
               return (
                 <button
                   key={gb}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => toggleGenderBatch(gb)}
                   className={`min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-all ${
                     active
@@ -234,7 +243,7 @@ export function SportProgramEditorCard({
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                   }`}
                 >
-                  {gb === 'All' ? 'All Genders' : gb}
+                  {gb}
                 </button>
               );
             })}
@@ -252,10 +261,11 @@ export function SportProgramEditorCard({
               <button
                 key={lv}
                 type="button"
+                aria-pressed={active}
                 onClick={() => toggleSkillLevel(lv)}
                 className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all ${
                   active
-                    ? 'bg-slate-900 text-white border-slate-900'
+                    ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                 }`}
               >
@@ -276,10 +286,11 @@ export function SportProgramEditorCard({
               <button
                 key={ag}
                 type="button"
+                aria-pressed={active}
                 onClick={() => toggleAgeGroup(ag)}
                 className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
                   active
-                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                 }`}
               >
@@ -346,10 +357,11 @@ export function SportProgramEditorCard({
               <button
                 key={preset.label}
                 type="button"
+                aria-pressed={isPresetMatch}
                 onClick={() => onChange({ ...program, trainingDays: preset.serialized })}
                 className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                   isPresetMatch
-                    ? 'bg-slate-900 text-white border-slate-900'
+                    ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
@@ -366,6 +378,7 @@ export function SportProgramEditorCard({
               <button
                 key={day}
                 type="button"
+                aria-pressed={active}
                 onClick={() => toggleDay(day)}
                 className={`min-h-[44px] rounded-xl text-xs font-bold border transition-all ${
                   active
@@ -402,6 +415,7 @@ export function SportProgramEditorCard({
               <button
                 key={slot}
                 type="button"
+                aria-pressed={active}
                 onClick={() => toggleTimeSlot(slot)}
                 className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${
                   active
@@ -505,10 +519,11 @@ export function SportProgramEditorCard({
             <button
               key={opt.id}
               type="button"
+              aria-pressed={feeMode === opt.id}
               onClick={() => onChange({ ...program, feeMode: opt.id })}
               className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
                 feeMode === opt.id
-                  ? 'bg-slate-900 text-white border-slate-900'
+                  ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
@@ -535,7 +550,7 @@ export function SportProgramEditorCard({
                       admissionFee: e.target.value === '' ? null : Number(e.target.value),
                     })
                   }
-                  placeholder="Optional"
+                  placeholder="e.g., 1000"
                   className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
                 />
               </div>
@@ -573,7 +588,7 @@ export function SportProgramEditorCard({
                       quarterlyFee: e.target.value === '' ? null : Number(e.target.value),
                     })
                   }
-                  placeholder="Optional"
+                  placeholder="e.g., 6500"
                   className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
                 />
               </div>
@@ -592,7 +607,7 @@ export function SportProgramEditorCard({
                       annualFee: e.target.value === '' ? null : Number(e.target.value),
                     })
                   }
-                  placeholder="Optional"
+                  placeholder="e.g., 24000"
                   className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
                 />
               </div>

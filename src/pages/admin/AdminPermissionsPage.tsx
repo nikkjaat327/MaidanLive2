@@ -19,6 +19,9 @@ export function AdminPermissionsPage() {
     lockoutMinutes: 15,
     providerSwitchGraceSeconds: 15,
   });
+  const [maxFailedInput, setMaxFailedInput] = useState('5');
+  const [lockoutInput, setLockoutInput] = useState('15');
+  const [graceInput, setGraceInput] = useState('15');
   const [availablePermissions, setAvailablePermissions] = useState<string[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
   const [users, setUsers] = useState<AuthUser[]>([]);
@@ -48,6 +51,9 @@ export function AdminPermissionsPage() {
         entityService.listUsers().catch(() => []),
       ]);
       setPolicy(policyRes.policy);
+      setMaxFailedInput(String(policyRes.policy.maxFailedLoginAttempts ?? 5));
+      setLockoutInput(String(policyRes.policy.lockoutMinutes ?? 15));
+      setGraceInput(String(policyRes.policy.providerSwitchGraceSeconds ?? 15));
       setAvailablePermissions(policyRes.availablePermissions || []);
       setAssignments(assignmentList);
       setUsers(userList);
@@ -75,8 +81,17 @@ export function AdminPermissionsPage() {
     try {
       setSavingPolicy(true);
       setError(null);
-      const updated = await authService.updateSecurityPolicy(policy);
+      const nextPolicy: SecurityPolicyData = {
+        ...policy,
+        maxFailedLoginAttempts: Math.max(3, Math.min(20, Number(maxFailedInput) || 5)),
+        lockoutMinutes: Math.max(1, Math.min(1440, Number(lockoutInput) || 15)),
+        providerSwitchGraceSeconds: Math.max(5, Math.min(120, Number(graceInput) || 15)),
+      };
+      const updated = await authService.updateSecurityPolicy(nextPolicy);
       setPolicy(updated);
+      setMaxFailedInput(String(updated.maxFailedLoginAttempts ?? 5));
+      setLockoutInput(String(updated.lockoutMinutes ?? 15));
+      setGraceInput(String(updated.providerSwitchGraceSeconds ?? 15));
       setSuccess('Platform security policy updated.');
     } catch (err) {
       setError(extractApiError(err, 'Failed to save security policy.'));
@@ -176,13 +191,9 @@ export function AdminPermissionsPage() {
                   type="number"
                   min={3}
                   max={20}
-                  value={policy.maxFailedLoginAttempts}
-                  onChange={(e) =>
-                    setPolicy((p) => ({
-                      ...p,
-                      maxFailedLoginAttempts: Number(e.target.value) || 5,
-                    }))
-                  }
+                  value={maxFailedInput}
+                  onChange={(e) => setMaxFailedInput(e.target.value)}
+                  placeholder="e.g., 5"
                   className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg"
                 />
               </div>
@@ -194,10 +205,9 @@ export function AdminPermissionsPage() {
                   type="number"
                   min={1}
                   max={1440}
-                  value={policy.lockoutMinutes}
-                  onChange={(e) =>
-                    setPolicy((p) => ({ ...p, lockoutMinutes: Number(e.target.value) || 15 }))
-                  }
+                  value={lockoutInput}
+                  onChange={(e) => setLockoutInput(e.target.value)}
+                  placeholder="e.g., 15"
                   className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg"
                 />
               </div>
@@ -209,13 +219,9 @@ export function AdminPermissionsPage() {
                   type="number"
                   min={5}
                   max={120}
-                  value={policy.providerSwitchGraceSeconds}
-                  onChange={(e) =>
-                    setPolicy((p) => ({
-                      ...p,
-                      providerSwitchGraceSeconds: Number(e.target.value) || 15,
-                    }))
-                  }
+                  value={graceInput}
+                  onChange={(e) => setGraceInput(e.target.value)}
+                  placeholder="e.g., 15"
                   className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg"
                 />
               </div>

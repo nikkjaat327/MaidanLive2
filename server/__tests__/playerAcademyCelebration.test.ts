@@ -840,11 +840,26 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     assert.equal(acPending.json.celebrations[0].ctaLabel, 'View My Academy');
   });
 
-  it('tracks structured field diffs across Player, Tournament Organiser, Academy, and Team, normalizes Mixed->All, and supports per-game fees', async () => {
+  it('tracks structured field diffs across Player, Tournament Organiser, Academy, and Team, normalizes Mixed/All->Boys+Girls, supports coach photo/achievements, and supports per-game fees', async () => {
     // 1. Unit checks on diff utilities (without leaking raw Aadhaar strings)
     const acDiffs = computeAcademyUpdateDiffs({
-      beforeAcademy: { name: 'Alpha Sports', city: 'Jaipur' },
-      afterAcademy: { name: 'Alpha Pro Sports', city: 'Udaipur' },
+      beforeAcademy: {
+        name: 'Alpha Sports',
+        city: 'Jaipur',
+      },
+      afterAcademy: {
+        name: 'Alpha Pro Sports',
+        city: 'Udaipur',
+      },
+      beforeCoaches: [{ name: 'Coach A', role: 'Head Coach', achievements: 'District Coach' }],
+      afterCoaches: [
+        {
+          name: 'Coach A',
+          role: 'Head Coach',
+          photoUrl: '/uploads/coach-a.jpg',
+          achievements: 'National Level Gold Medalist Coach',
+        },
+      ],
       beforeSports: [
         {
           sportName: 'Cricket',
@@ -867,6 +882,14 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     assert.ok(acDiffs.some((d) => d.field === 'name' && d.before === 'Alpha Sports' && d.after === 'Alpha Pro Sports'));
     assert.ok(acDiffs.some((d) => d.field === 'city' && d.before === 'Jaipur' && d.after === 'Udaipur'));
     assert.ok(acDiffs.some((d) => d.field === 'sports.Cricket.monthlyFee' && d.after.includes('₹2800')));
+    assert.ok(
+      acDiffs.some(
+        (d) =>
+          d.field.startsWith('coaches.') &&
+          d.after.includes('Photo attached') &&
+          d.after.includes('National Level Gold Medalist Coach')
+      )
+    );
     assert.ok(!acDiffs.some((d) => d.field === 'sports.Cricket.genderBatches'));
 
     const plDiffs = computePlayerUpdateDiffs({
@@ -942,18 +965,38 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
       )
     );
 
-    // 3. Academy multi-sport per-game fees + legacy 'Mixed' normalization to 'All'
+    // 3. Academy multi-sport per-game fees + coach photo/achievements + legacy 'Mixed'/'All' normalization to ['Boys', 'Girls']
     const myAcRes = await apiJson('GET', '/api/academies/me', academyOwnerToken);
     assert.equal(myAcRes.status, 200);
     const acId = myAcRes.json.academies[0].id;
 
+    const coachImg = await uploadMedia(
+      '/api/media/public-image',
+      academyOwnerToken,
+      'ACADEMY_IMAGE',
+      'coach.png'
+    );
+    assert.equal(coachImg.status, 201);
+    const coachPhotoUrl = coachImg.json.url;
+
     const multiGamePatch = await apiJson('PATCH', `/api/academies/${acId}`, academyOwnerToken, {
+      coaches: [
+        {
+          name: 'Rajesh Rathore',
+          role: 'Head Cricket Coach',
+          sportName: 'Cricket',
+          experienceYears: 12,
+          qualifications: 'NIS Certified',
+          achievements: 'Trained 4 Ranji Trophy Players',
+          photoUrl: coachPhotoUrl,
+        },
+      ],
       sports: [
         {
           sportName: 'Cricket',
           skillLevels: ['Beginner', 'Intermediate'],
           ageGroups: ['U-14', 'U-19'],
-          genderBatches: ['Mixed'], // legacy value normalized to 'All'
+          genderBatches: ['Mixed'], // legacy value normalized to ['Boys', 'Girls']
           trainingDays: 'Mon – Sat',
           trainingTimings: '6:00 AM – 8:30 AM',
           feeMode: 'exact',
@@ -965,7 +1008,7 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
           sportName: 'Football',
           skillLevels: ['Beginner', 'Advanced'],
           ageGroups: ['U-16', 'Open'],
-          genderBatches: ['All'],
+          genderBatches: ['All'], // legacy value normalized to ['Boys', 'Girls']
           trainingDays: 'All Days',
           trainingTimings: '4:00 PM – 6:30 PM',
           feeMode: 'starting',
@@ -980,24 +1023,38 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
         String(d.field).startsWith('sports.')
       )
     );
+    assert.ok(
+      multiGamePatch.json.academy.pendingUpdates.changedFields.some(
+        (d: any) =>
+          String(d.field).startsWith('coaches.') &&
+          String(d.after).includes('Trained 4 Ranji Trophy Players')
+      )
+    );
 
     const approveGameUpdates = await apiJson('POST', `/api/admin/academies/${acId}/review`, adminToken, {
       decision: 'APPROVE_UPDATES',
-      remarks: 'Verified game-wise fees & schedules',
+      remarks: 'Verified game-wise fees, coaches & schedules',
     });
     assert.equal(approveGameUpdates.status, 200);
     const publishedSports = approveGameUpdates.json.academy.sports;
     assert.equal(publishedSports.length, 2);
-    assert.deepEqual(publishedSports[0].genderBatches, ['All']);
+    assert.deepEqual(publishedSports[0].genderBatches, ['Boys', 'Girls']);
     assert.equal(publishedSports[0].feeMode, 'exact');
     assert.equal(publishedSports[0].monthlyFee, 2400);
+    assert.deepEqual(publishedSports[1].genderBatches, ['Boys', 'Girls']);
     assert.equal(publishedSports[1].feeMode, 'starting');
     assert.equal(publishedSports[1].monthlyFee, 3200);
+    assert.equal(approveGameUpdates.json.academy.coaches[0].photoUrl, coachPhotoUrl);
+    assert.equal(approveGameUpdates.json.academy.coaches[0].achievements, 'Trained 4 Ranji Trophy Players');
 
-    // Public directory filters properly for All gender batch & per-sport fee
-    const filterAll = await apiJson('GET', '/api/academies?genderBatch=All&maxFee=2500');
-    assert.equal(filterAll.status, 200);
-    assert.ok(filterAll.json.academies.some((a: any) => a.id === acId));
+    // Public directory filters properly for Boys and Girls batches & per-sport fee
+    const filterGirls = await apiJson('GET', '/api/academies?genderBatch=Girls&maxFee=2500');
+    assert.equal(filterGirls.status, 200);
+    assert.ok(filterGirls.json.academies.some((a: any) => a.id === acId));
+
+    const filterBoys = await apiJson('GET', '/api/academies?genderBatch=Boys&maxFee=2500');
+    assert.equal(filterBoys.status, 200);
+    assert.ok(filterBoys.json.academies.some((a: any) => a.id === acId));
 
     // 4. Tournament Organiser update & Team Registration update diffs + Audit Log filters
     const tourAppIdDoc = await uploadMedia(

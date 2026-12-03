@@ -1223,7 +1223,7 @@ export interface AcademySportProgram {
   category?: string;
   skillLevels: Array<'Beginner' | 'Intermediate' | 'Advanced'>;
   ageGroups: string[];
-  genderBatches: Array<'Boys' | 'Girls' | 'All'>;
+  genderBatches: Array<'Boys' | 'Girls'>;
   coachingAvailable?: boolean;
   trainingDays?: string;
   trainingTimings?: string;

@@ -17,6 +17,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
+import { ClearableNumberInput } from '../common/ClearableNumberInput.tsx';
 import type {
   AdScheduleBridgePolicy,
   AdScheduleConflictItem,
@@ -802,25 +803,27 @@ export const AdSchedulerPanel: React.FC<AdSchedulerPanelProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
                 <span className="font-bold text-slate-700">Duration (s)</span>
-                <input
-                  type="number"
+                <ClearableNumberInput
                   min={1}
                   max={3600}
+                  integer
+                  fallbackValue={15}
                   value={formDuration}
-                  onChange={(e) => setFormDuration(Math.max(1, Number(e.target.value) || 15))}
+                  onNumberChange={setFormDuration}
+                  placeholder="e.g., 15"
                   className="w-full min-h-[36px] px-2.5 border border-slate-300 rounded-lg font-mono"
                 />
               </label>
               <label className="space-y-1">
                 <span className="font-bold text-slate-700">Priority (1-100)</span>
-                <input
-                  type="number"
+                <ClearableNumberInput
                   min={1}
                   max={100}
+                  integer
+                  fallbackValue={50}
                   value={formPriority}
-                  onChange={(e) =>
-                    setFormPriority(Math.max(1, Math.min(100, Number(e.target.value) || 50)))
-                  }
+                  onNumberChange={setFormPriority}
+                  placeholder="1–100"
                   className="w-full min-h-[36px] px-2.5 border border-slate-300 rounded-lg font-mono"
                 />
               </label>
@@ -869,14 +872,14 @@ export const AdSchedulerPanel: React.FC<AdSchedulerPanelProps> = ({
 
               <label className="space-y-1">
                 <span className="font-bold text-slate-700">Grace Period (seconds)</span>
-                <input
-                  type="number"
+                <ClearableNumberInput
                   min={5}
                   max={3600}
+                  integer
+                  fallbackValue={120}
                   value={formGracePeriod}
-                  onChange={(e) =>
-                    setFormGracePeriod(Math.max(5, Math.min(3600, Number(e.target.value) || 120)))
-                  }
+                  onNumberChange={setFormGracePeriod}
+                  placeholder="e.g., 120"
                   className="w-full min-h-[34px] px-2 border border-slate-300 rounded-lg font-mono"
                 />
               </label>
@@ -886,14 +889,14 @@ export const AdSchedulerPanel: React.FC<AdSchedulerPanelProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 <label className="space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600">Interval (min)</span>
-                  <input
-                    type="number"
+                  <ClearableNumberInput
                     min={1}
                     max={1440}
+                    integer
+                    fallbackValue={15}
                     value={formRepeatIntervalMin}
-                    onChange={(e) =>
-                      setFormRepeatIntervalMin(Math.max(1, Number(e.target.value) || 15))
-                    }
+                    onNumberChange={setFormRepeatIntervalMin}
+                    placeholder="e.g., 15"
                     className="w-full min-h-[32px] px-2 border border-slate-300 rounded font-mono"
                   />
                 </label>
@@ -908,12 +911,14 @@ export const AdSchedulerPanel: React.FC<AdSchedulerPanelProps> = ({
                 </label>
                 <label className="space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600">Max Runs (0=∞)</span>
-                  <input
-                    type="number"
+                  <ClearableNumberInput
                     min={0}
                     max={500}
+                    integer
+                    fallbackValue={0}
                     value={formMaxOccurrences}
-                    onChange={(e) => setFormMaxOccurrences(Math.max(0, Number(e.target.value) || 0))}
+                    onNumberChange={setFormMaxOccurrences}
+                    placeholder="0 = ∞"
                     className="w-full min-h-[32px] px-2 border border-slate-300 rounded font-mono"
                   />
                 </label>

@@ -288,10 +288,11 @@ export function AdminAcademyManagementPage() {
             <button
               key={tab.id}
               type="button"
+              aria-pressed={statusTab === tab.id}
               onClick={() => handleSelectTab(tab.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                 statusTab === tab.id
-                  ? 'bg-slate-900 text-white'
+                  ? 'bg-[#EA580C] text-white'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >

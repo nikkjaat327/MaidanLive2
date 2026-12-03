@@ -322,10 +322,11 @@ export function AcademyDirectoryPage() {
 
           <button
             type="button"
+            aria-pressed={showFilters}
             onClick={() => setShowFilters((v) => !v)}
-            className={`inline-flex items-center gap-2 min-h-[42px] px-3.5 py-2 rounded-lg border text-sm font-semibold whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 min-h-[42px] px-3.5 py-2 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors ${
               showFilters
-                ? 'bg-slate-900 text-white border-slate-900'
+                ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
                 : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
             }`}
           >
@@ -336,8 +337,9 @@ export function AcademyDirectoryPage() {
           {customerUser && (
             <button
               type="button"
+              aria-pressed={savedOnly}
               onClick={() => setSavedOnly((v) => !v)}
-              className={`inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-lg border text-sm font-semibold whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors ${
                 savedOnly
                   ? 'bg-amber-50 text-amber-800 border-amber-300'
                   : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
@@ -381,7 +383,6 @@ export function AcademyDirectoryPage() {
                 <option value="">All Gender Batches</option>
                 <option value="Boys">Boys</option>
                 <option value="Girls">Girls</option>
-                <option value="All">All</option>
               </select>
               <select
                 value={level}

@@ -72,6 +72,7 @@ export function AcademyRegistrationPage() {
   const [existingAcademy, setExistingAcademy] = useState<AcademyData | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
+  const [uploadingCoachPhotoIdx, setUploadingCoachPhotoIdx] = useState<number | null>(null);
   const [uploadingIdDoc, setUploadingIdDoc] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -327,7 +328,7 @@ export function AcademyRegistrationPage() {
         sportName: 'Cricket',
         skillLevels: ['Beginner', 'Intermediate'],
         ageGroups: ['U-14', 'U-19'],
-        genderBatches: ['All'],
+        genderBatches: ['Boys', 'Girls'],
         coachingAvailable: true,
         trainingDays: 'Mon – Sat',
         trainingTimings: '6:00 AM – 8:30 AM & 4:00 PM – 6:30 PM',
@@ -344,10 +345,34 @@ export function AcademyRegistrationPage() {
     ]);
   };
 
+  const handleCoachPhotoUpload = async (idx: number, file: File | null) => {
+    if (!file) return;
+    setUploadingCoachPhotoIdx(idx);
+    setError(null);
+    try {
+      const res = await playerProfileService.uploadPublicImage(file, 'ACADEMY_IMAGE');
+      setCoaches((prev) =>
+        prev.map((c, i) => (i === idx ? { ...c, photoUrl: res.url } : c))
+      );
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to upload coach photo.'));
+    } finally {
+      setUploadingCoachPhotoIdx(null);
+    }
+  };
+
   const addCoach = () => {
     setCoaches((prev) => [
       ...prev,
-      { name: '', sportName: '', role: 'Head Coach', experienceYears: 5, qualifications: '' },
+      {
+        name: '',
+        photoUrl: '',
+        sportName: '',
+        role: '',
+        experienceYears: null,
+        qualifications: '',
+        achievements: '',
+      },
     ]);
   };
 
@@ -561,6 +586,7 @@ export function AcademyRegistrationPage() {
                 required
                 value={ownerManagerName}
                 onChange={(e) => setOwnerManagerName(e.target.value)}
+                placeholder="e.g., Rajesh Sharma"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -571,6 +597,7 @@ export function AcademyRegistrationPage() {
                 required
                 value={contactMobile}
                 onChange={(e) => setContactMobile(e.target.value)}
+                placeholder="e.g., +91 98765 43210"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -580,6 +607,7 @@ export function AcademyRegistrationPage() {
                 type="email"
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
+                placeholder="e.g., contact@youracademy.in"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -587,6 +615,7 @@ export function AcademyRegistrationPage() {
               <label className="block text-xs font-semibold text-slate-700 mb-1">Establishment Year</label>
               <input
                 type="number"
+                inputMode="numeric"
                 value={establishmentYear}
                 onChange={(e) => setEstablishmentYear(e.target.value)}
                 placeholder="e.g., 2016"
@@ -600,6 +629,7 @@ export function AcademyRegistrationPage() {
                 required
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g., Jaipur"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -610,6 +640,7 @@ export function AcademyRegistrationPage() {
                 required
                 value={stateName}
                 onChange={(e) => setStateName(e.target.value)}
+                placeholder="e.g., Rajasthan"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -620,6 +651,7 @@ export function AcademyRegistrationPage() {
                 required
                 value={country}
                 onChange={(e) => setCountry(e.target.value)}
+                placeholder="e.g., India"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -630,6 +662,7 @@ export function AcademyRegistrationPage() {
                 required
                 value={fullAddress}
                 onChange={(e) => setFullAddress(e.target.value)}
+                placeholder="e.g., Plot 14, Stadium Road, Sector 4"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -649,6 +682,7 @@ export function AcademyRegistrationPage() {
                 type="url"
                 value={websiteUrl}
                 onChange={(e) => setWebsiteUrl(e.target.value)}
+                placeholder="https://www.youracademy.com"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -658,6 +692,7 @@ export function AcademyRegistrationPage() {
                 type="text"
                 value={instagram}
                 onChange={(e) => setInstagram(e.target.value)}
+                placeholder="https://instagram.com/youracademy"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -667,6 +702,7 @@ export function AcademyRegistrationPage() {
                 type="text"
                 value={youtube}
                 onChange={(e) => setYoutube(e.target.value)}
+                placeholder="https://youtube.com/@youracademy"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -831,11 +867,12 @@ export function AcademyRegistrationPage() {
               <button
                 key={mode.id}
                 type="button"
+                aria-pressed={feeDisplayMode === mode.id}
                 onClick={() => setFeeDisplayMode(mode.id)}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border ${
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
                   feeDisplayMode === mode.id
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                    ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
                 {mode.label}
@@ -849,8 +886,11 @@ export function AcademyRegistrationPage() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Admission Fee (₹)</label>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  min={0}
                   value={admissionFee}
                   onChange={(e) => setAdmissionFee(e.target.value)}
+                  placeholder="e.g., 1500"
                   className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -858,8 +898,11 @@ export function AcademyRegistrationPage() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Monthly Fee (₹)</label>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  min={0}
                   value={monthlyFee}
                   onChange={(e) => setMonthlyFee(e.target.value)}
+                  placeholder="e.g., 2500"
                   className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -867,8 +910,11 @@ export function AcademyRegistrationPage() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Quarterly Fee (₹)</label>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  min={0}
                   value={quarterlyFee}
                   onChange={(e) => setQuarterlyFee(e.target.value)}
+                  placeholder="e.g., 7000"
                   className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -876,8 +922,11 @@ export function AcademyRegistrationPage() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Annual Fee (₹)</label>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  min={0}
                   value={annualFee}
                   onChange={(e) => setAnnualFee(e.target.value)}
+                  placeholder="e.g., 24000"
                   className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -959,8 +1008,11 @@ export function AcademyRegistrationPage() {
                   <label className="block text-xs font-semibold text-sky-900 mb-1">Hostel Fee (₹/mo)</label>
                   <input
                     type="number"
+                    inputMode="numeric"
+                    min={0}
                     value={hostelFee}
                     onChange={(e) => setHostelFee(e.target.value)}
+                    placeholder="e.g., 5500"
                     className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-sky-300 rounded-lg"
                   />
                 </div>
@@ -968,8 +1020,11 @@ export function AcademyRegistrationPage() {
                   <label className="block text-xs font-semibold text-sky-900 mb-1">Food / Mess Charges (₹/mo)</label>
                   <input
                     type="number"
+                    inputMode="numeric"
+                    min={0}
                     value={foodCharges}
                     onChange={(e) => setFoodCharges(e.target.value)}
+                    placeholder="e.g., 3000"
                     className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-sky-300 rounded-lg"
                   />
                 </div>
@@ -1013,57 +1068,153 @@ export function AcademyRegistrationPage() {
           </div>
 
           {coaches.map((c, idx) => (
-            <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <input
-                type="text"
-                value={c.name}
-                onChange={(e) =>
-                  setCoaches((prev) => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))
-                }
-                placeholder="Coach Name *"
-                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-              />
-              <input
-                type="text"
-                value={c.sportName || ''}
-                onChange={(e) =>
-                  setCoaches((prev) => prev.map((x, i) => (i === idx ? { ...x, sportName: e.target.value } : x)))
-                }
-                placeholder="Sport"
-                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-              />
-              <input
-                type="text"
-                value={c.qualifications || ''}
-                onChange={(e) =>
-                  setCoaches((prev) =>
-                    prev.map((x, i) => (i === idx ? { ...x, qualifications: e.target.value } : x))
-                  )
-                }
-                placeholder="NIS / BCCI / AFC License"
-                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-              />
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  value={c.experienceYears ?? ''}
-                  onChange={(e) =>
-                    setCoaches((prev) =>
-                      prev.map((x, i) =>
-                        i === idx ? { ...x, experienceYears: Number(e.target.value) || 0 } : x
-                      )
-                    )
-                  }
-                  placeholder="Yrs"
-                  className="w-20 min-h-[40px] px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-                />
+            <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {c.photoUrl ? (
+                    <img
+                      src={resolveApiMediaUrl(c.photoUrl)}
+                      alt={c.name || `Coach ${idx + 1}`}
+                      className="w-14 h-14 rounded-xl object-cover border border-slate-300 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl bg-slate-200 text-slate-600 flex items-center justify-center text-sm font-bold shrink-0">
+                      {(c.name || 'C').trim().charAt(0).toUpperCase() || 'C'}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingCoachPhotoIdx === idx
+                          ? 'Uploading...'
+                          : c.photoUrl
+                            ? 'Change Photo'
+                            : 'Upload Coach Photo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={uploadingCoachPhotoIdx === idx}
+                        onChange={(e) => handleCoachPhotoUpload(idx, e.target.files?.[0] || null)}
+                      />
+                    </label>
+                    {c.photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCoaches((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, photoUrl: '' } : x))
+                          )
+                        }
+                        className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-600 hover:text-red-600"
+                      >
+                        Remove Photo
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => setCoaches((prev) => prev.filter((_, i) => i !== idx))}
-                  className="text-xs font-semibold text-red-600 ml-auto"
+                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-700"
                 >
-                  Remove
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove Coach</span>
                 </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Coach Name *</label>
+                  <input
+                    type="text"
+                    value={c.name}
+                    onChange={(e) =>
+                      setCoaches((prev) => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))
+                    }
+                    placeholder="e.g., Vikram Rathore"
+                    className="w-full min-h-[42px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Role / Designation</label>
+                  <input
+                    type="text"
+                    value={c.role || ''}
+                    onChange={(e) =>
+                      setCoaches((prev) => prev.map((x, i) => (i === idx ? { ...x, role: e.target.value } : x)))
+                    }
+                    placeholder="e.g., Head Coach / Bowling Coach"
+                    className="w-full min-h-[42px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Sport</label>
+                  <input
+                    type="text"
+                    value={c.sportName || ''}
+                    onChange={(e) =>
+                      setCoaches((prev) => prev.map((x, i) => (i === idx ? { ...x, sportName: e.target.value } : x)))
+                    }
+                    placeholder="e.g., Cricket / Kabaddi"
+                    className="w-full min-h-[42px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Experience (Years)</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={80}
+                    value={c.experienceYears ?? ''}
+                    onChange={(e) =>
+                      setCoaches((prev) =>
+                        prev.map((x, i) =>
+                          i === idx
+                            ? {
+                                ...x,
+                                experienceYears: e.target.value === '' ? null : Number(e.target.value),
+                              }
+                            : x
+                        )
+                      )
+                    }
+                    placeholder="e.g., 8"
+                    className="w-full min-h-[42px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Qualifications &amp; Certifications</label>
+                  <input
+                    type="text"
+                    value={c.qualifications || ''}
+                    onChange={(e) =>
+                      setCoaches((prev) =>
+                        prev.map((x, i) => (i === idx ? { ...x, qualifications: e.target.value } : x))
+                      )
+                    }
+                    placeholder="e.g., NIS Diploma / BCCI Level-1 / AFC C-License"
+                    className="w-full min-h-[42px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Coach Achievements &amp; Highlights</label>
+                  <input
+                    type="text"
+                    value={c.achievements || ''}
+                    onChange={(e) =>
+                      setCoaches((prev) =>
+                        prev.map((x, i) => (i === idx ? { ...x, achievements: e.target.value } : x))
+                      )
+                    }
+                    placeholder="e.g., Ex-Ranji Player · Trained 15+ State & National athletes"
+                    className="w-full min-h-[42px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
             </div>
           ))}
@@ -1086,22 +1237,24 @@ export function AcademyRegistrationPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              aria-pressed={verificationMethod === 'AADHAAR'}
               onClick={() => setVerificationMethod('AADHAAR')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold border ${
+              className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
                 verificationMethod === 'AADHAAR'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-700 border-slate-200'
+                  ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
               Aadhaar Verification
             </button>
             <button
               type="button"
+              aria-pressed={verificationMethod === 'ALTERNATIVE_GOV_ID'}
               onClick={() => setVerificationMethod('ALTERNATIVE_GOV_ID')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold border ${
+              className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
                 verificationMethod === 'ALTERNATIVE_GOV_ID'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-700 border-slate-200'
+                  ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
               Alternative Government ID

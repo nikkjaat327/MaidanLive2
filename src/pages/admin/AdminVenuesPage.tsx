@@ -268,6 +268,7 @@ export function AdminVenuesPage() {
                 type="text"
                 value={stateName}
                 onChange={(e) => setStateName(e.target.value)}
+                placeholder="e.g., Maharashtra"
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>

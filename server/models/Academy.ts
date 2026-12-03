@@ -308,7 +308,7 @@ export interface IAcademySportProgram extends Document {
   category: string;
   skillLevels: Array<'Beginner' | 'Intermediate' | 'Advanced'>;
   ageGroups: string[];
-  genderBatches: Array<'Boys' | 'Girls' | 'All'>;
+  genderBatches: Array<'Boys' | 'Girls'>;
   coachingAvailable: boolean;
   trainingDays: string;
   trainingTimings: string;
@@ -355,11 +355,16 @@ const academySportProgramSchema = new Schema<IAcademySportProgram>(
 
 academySportProgramSchema.pre('validate', function () {
   if (Array.isArray(this.genderBatches)) {
-    this.genderBatches = Array.from(
-      new Set(
-        this.genderBatches.map((g: any) => (g === 'Mixed' ? 'All' : g))
-      )
-    ) as Array<'Boys' | 'Girls' | 'All'>;
+    const out: Array<'Boys' | 'Girls'> = [];
+    for (const raw of this.genderBatches as unknown[]) {
+      const val = String(raw || '').trim();
+      if (val === 'Mixed' || val === 'All') {
+        out.push('Boys', 'Girls');
+      } else if (val === 'Boys' || val === 'Girls') {
+        out.push(val);
+      }
+    }
+    this.genderBatches = Array.from(new Set(out));
   }
 });
 

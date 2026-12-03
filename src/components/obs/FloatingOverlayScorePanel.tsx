@@ -23,6 +23,7 @@ import type { SportOption } from '../../constants/sports.ts';
 import { normalizeOverlayConfig, type OverlayPosition } from '../../utils/overlayConfig.ts';
 import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
 import { offlineScoreService } from '../../services/scoreboard/offlineScoreService.ts';
+import { ClearableNumberInput } from '../common/ClearableNumberInput.tsx';
 import { scoreboardService } from '../../services/scoreboard/scoreboardService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import {
@@ -857,11 +858,12 @@ export function FloatingOverlayScorePanel({
             <div className="grid grid-cols-3 gap-2">
               <div className="p-2 rounded-lg border border-slate-800 bg-slate-900/90 space-y-1.5">
                 <span className="block text-[10px] font-semibold text-slate-400">Runs</span>
-                <input
-                  type="number"
+                <ClearableNumberInput
                   min={0}
+                  integer
                   value={manualRuns}
-                  onChange={(e) => setManualRuns(Math.max(0, Number(e.target.value) || 0))}
+                  onNumberChange={(next) => setManualRuns(next)}
+                  placeholder="0"
                   aria-label="Manual runs"
                   className="w-full min-h-[32px] px-2 py-1 text-sm font-mono tabular-nums font-bold bg-slate-950 border border-slate-700 rounded text-white text-center"
                 />
@@ -897,14 +899,13 @@ export function FloatingOverlayScorePanel({
 
               <div className="p-2 rounded-lg border border-slate-800 bg-slate-900/90 space-y-1.5">
                 <span className="block text-[10px] font-semibold text-slate-400">Wickets</span>
-                <input
-                  type="number"
+                <ClearableNumberInput
                   min={0}
                   max={10}
+                  integer
                   value={manualWickets}
-                  onChange={(e) =>
-                    setManualWickets(Math.max(0, Math.min(10, Number(e.target.value) || 0)))
-                  }
+                  onNumberChange={(next) => setManualWickets(next)}
+                  placeholder="0"
                   aria-label="Manual wickets"
                   className="w-full min-h-[32px] px-2 py-1 text-sm font-mono tabular-nums font-bold bg-slate-950 border border-slate-700 rounded text-white text-center"
                 />
@@ -940,11 +941,12 @@ export function FloatingOverlayScorePanel({
 
               <div className="p-2 rounded-lg border border-slate-800 bg-slate-900/90 space-y-1.5">
                 <span className="block text-[10px] font-semibold text-slate-400">Legal Balls</span>
-                <input
-                  type="number"
+                <ClearableNumberInput
                   min={0}
+                  integer
                   value={manualBalls}
-                  onChange={(e) => setManualBalls(Math.max(0, Number(e.target.value) || 0))}
+                  onNumberChange={(next) => setManualBalls(next)}
+                  placeholder="0"
                   aria-label="Manual legal balls"
                   className="w-full min-h-[32px] px-2 py-1 text-sm font-mono tabular-nums font-bold bg-slate-950 border border-slate-700 rounded text-white text-center"
                 />
@@ -983,11 +985,12 @@ export function FloatingOverlayScorePanel({
               {cricketChase.isSecondInnings ? (
                 <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
                   <span>Target</span>
-                  <input
-                    type="number"
+                  <ClearableNumberInput
                     min={0}
+                    integer
                     value={manualTarget}
-                    onChange={(e) => setManualTarget(Math.max(0, Number(e.target.value) || 0))}
+                    onNumberChange={(next) => setManualTarget(next)}
+                    placeholder="0"
                     className="w-16 min-h-[30px] px-1.5 py-0.5 text-xs font-mono tabular-nums bg-slate-950 border border-slate-700 rounded text-white text-center"
                   />
                 </label>
@@ -1044,12 +1047,13 @@ export function FloatingOverlayScorePanel({
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
                     <span className="truncate">{tm.label}</span>
                   </div>
-                  <input
-                    type="number"
+                  <ClearableNumberInput
                     min={0}
+                    integer
                     disabled={busy || volleyballLock.locked}
                     value={tm.value}
-                    onChange={(e) => tm.setter(Math.max(0, Number(e.target.value) || 0))}
+                    onNumberChange={(next) => tm.setter(next)}
+                    placeholder="0"
                     aria-label={`${tm.label} score`}
                     className="w-full min-h-[36px] px-2 py-1 text-base font-mono tabular-nums font-bold bg-slate-950 border border-slate-700 rounded text-white text-center disabled:opacity-50"
                   />

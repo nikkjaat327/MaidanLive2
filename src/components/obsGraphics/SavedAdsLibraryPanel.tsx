@@ -23,6 +23,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { ClearableNumberInput } from '../common/ClearableNumberInput.tsx';
 import type {
   ActiveBroadcastGraphicSlot,
   BroadcastAdDesignData,
@@ -842,6 +843,7 @@ export const SavedAdsLibraryPanel: React.FC<SavedAdsLibraryPanelProps> = ({
                           max={3600}
                           value={editingDurationVal}
                           onChange={(e) => setEditingDurationVal(e.target.value)}
+                          placeholder="sec"
                           className="w-14 min-h-[28px] px-1.5 text-[11px] font-mono border border-slate-300 rounded"
                         />
                         <button
@@ -1085,31 +1087,31 @@ export const SavedAdsLibraryPanel: React.FC<SavedAdsLibraryPanelProps> = ({
                       <div className="flex flex-wrap items-center gap-2">
                         <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
                           <span>Show (s):</span>
-                          <input
-                            type="number"
+                          <ClearableNumberInput
                             min={1}
                             max={600}
+                            integer
+                            fallbackValue={10}
                             value={item.durationSeconds}
-                            onChange={(e) =>
-                              handleUpdateQueueItem(idx, {
-                                durationSeconds: Math.max(1, Number(e.target.value) || 10),
-                              })
+                            onNumberChange={(next) =>
+                              handleUpdateQueueItem(idx, { durationSeconds: next })
                             }
+                            placeholder="10"
                             className="w-14 min-h-[28px] px-1.5 font-mono border border-slate-300 rounded bg-white"
                           />
                         </label>
                         <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
                           <span>Gap (s):</span>
-                          <input
-                            type="number"
+                          <ClearableNumberInput
                             min={0}
                             max={600}
+                            integer
+                            fallbackValue={0}
                             value={item.delayAfterSeconds}
-                            onChange={(e) =>
-                              handleUpdateQueueItem(idx, {
-                                delayAfterSeconds: Math.max(0, Number(e.target.value) || 0),
-                              })
+                            onNumberChange={(next) =>
+                              handleUpdateQueueItem(idx, { delayAfterSeconds: next })
                             }
+                            placeholder="0"
                             className="w-14 min-h-[28px] px-1.5 font-mono border border-slate-300 rounded bg-white"
                           />
                         </label>
@@ -1256,30 +1258,26 @@ export const SavedAdsLibraryPanel: React.FC<SavedAdsLibraryPanelProps> = ({
                           </select>
                         </td>
                         <td className="py-2 pr-3">
-                          <input
-                            type="number"
+                          <ClearableNumberInput
                             min={1}
                             max={600}
+                            integer
+                            fallbackValue={10}
                             value={rule.durationSeconds}
-                            onChange={(e) =>
-                              updateRule({
-                                durationSeconds: Math.max(1, Number(e.target.value) || 10),
-                              })
-                            }
+                            onNumberChange={(next) => updateRule({ durationSeconds: next })}
+                            placeholder="10"
                             className="w-16 min-h-[30px] px-2 font-mono border border-slate-300 rounded"
                           />
                         </td>
                         <td className="py-2 pr-3">
-                          <input
-                            type="number"
+                          <ClearableNumberInput
                             min={0}
                             max={3600}
+                            integer
+                            fallbackValue={0}
                             value={rule.cooldownSeconds}
-                            onChange={(e) =>
-                              updateRule({
-                                cooldownSeconds: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
+                            onNumberChange={(next) => updateRule({ cooldownSeconds: next })}
+                            placeholder="0"
                             className="w-16 min-h-[30px] px-2 font-mono border border-slate-300 rounded"
                           />
                         </td>

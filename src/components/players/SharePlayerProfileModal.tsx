@@ -508,10 +508,11 @@ export function SharePlayerProfileModal({
             <button
               key={tab}
               type="button"
+              aria-pressed={selectedSport === tab}
               onClick={() => setSelectedSport(tab)}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
                 selectedSport === tab
-                  ? 'bg-slate-900 text-white border-slate-900'
+                  ? 'bg-[#EA580C] text-white border-[#EA580C]'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
