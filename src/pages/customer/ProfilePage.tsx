@@ -39,7 +39,7 @@ export function ProfilePage() {
 
   if (customerLoading) {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-12 text-sm text-slate-500">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-12 text-sm text-slate-500">
         Loading your profile...
       </div>
     );
@@ -66,7 +66,7 @@ export function ProfilePage() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 space-y-6">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900">Your Profile</h1>

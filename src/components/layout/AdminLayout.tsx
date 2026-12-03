@@ -136,6 +136,19 @@ function isChildRouteActive(
   if (item.id === 'overlay_studio') {
     return new URLSearchParams(search).get('section') !== 'events';
   }
+  if (basePath === '/admin/academies') {
+    const queryStatus = (new URLSearchParams(search).get('status') || '').toUpperCase();
+    const targetQueryStatus = item.to.includes('?')
+      ? (new URLSearchParams(item.to.split('?')[1] || '').get('status') || '').toUpperCase()
+      : '';
+    if (pathname.startsWith('/admin/academies/')) {
+      return item.id === 'academies_all';
+    }
+    if (!targetQueryStatus) {
+      return !queryStatus || queryStatus === 'ALL';
+    }
+    return queryStatus === targetQueryStatus;
+  }
   return true;
 }
 
@@ -739,8 +752,85 @@ export function AdminLayout() {
       ],
     },
     {
+      id: 'academies',
+      label: 'Sports Academies',
+      icon: Building2,
+      items: [
+        {
+          id: 'academies_all',
+          to: '/admin/academies',
+          label: 'All Academies',
+          icon: Building2,
+          show:
+            !isBroadcaster &&
+            (isSuperOrAdmin ||
+              isModerator ||
+              Boolean(perms?.manageTeams) ||
+              Boolean(perms?.manageVenues) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:verify')) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:manage'))),
+        },
+        {
+          id: 'academies_pending',
+          to: '/admin/academies?status=PENDING_APPROVAL',
+          label: 'Pending Approvals',
+          icon: ClipboardCheck,
+          show:
+            !isBroadcaster &&
+            (isSuperOrAdmin ||
+              isModerator ||
+              Boolean(perms?.manageTeams) ||
+              Boolean(perms?.manageVenues) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:verify')) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:manage'))),
+        },
+        {
+          id: 'academies_under_review',
+          to: '/admin/academies?status=UNDER_REVIEW',
+          label: 'Under Review',
+          icon: Search,
+          show:
+            !isBroadcaster &&
+            (isSuperOrAdmin ||
+              isModerator ||
+              Boolean(perms?.manageTeams) ||
+              Boolean(perms?.manageVenues) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:verify')) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:manage'))),
+        },
+        {
+          id: 'academies_approved',
+          to: '/admin/academies?status=APPROVED',
+          label: 'Approved Academies',
+          icon: ShieldCheck,
+          show:
+            !isBroadcaster &&
+            (isSuperOrAdmin ||
+              isModerator ||
+              Boolean(perms?.manageTeams) ||
+              Boolean(perms?.manageVenues) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:verify')) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:manage'))),
+        },
+        {
+          id: 'academies_rejected',
+          to: '/admin/academies?status=REJECTED',
+          label: 'Rejected & Flagged',
+          icon: Flag,
+          show:
+            !isBroadcaster &&
+            (isSuperOrAdmin ||
+              isModerator ||
+              Boolean(perms?.manageTeams) ||
+              Boolean(perms?.manageVenues) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:verify')) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:manage'))),
+        },
+      ],
+    },
+    {
       id: 'rosters',
-      label: 'Teams, Players & Academies',
+      label: 'Teams & Players',
       icon: Users,
       items: [
         { id: 'teams', to: '/admin/teams', label: 'Teams Directory', icon: Users, show: !isBroadcaster },
@@ -769,19 +859,6 @@ export function AdminLayout() {
               isModerator ||
               Boolean(perms?.manageTeams) ||
               Boolean(adminUser?.granularPermissions?.includes('players:verify'))),
-        },
-        {
-          id: 'academies',
-          to: '/admin/academies',
-          label: 'Academy Management',
-          icon: Building2,
-          matchPaths: ['/admin/academies'],
-          show:
-            !isBroadcaster &&
-            (isSuperOrAdmin ||
-              isModerator ||
-              Boolean(adminUser?.granularPermissions?.includes('academies:verify')) ||
-              Boolean(adminUser?.granularPermissions?.includes('academies:manage'))),
         },
       ],
     },

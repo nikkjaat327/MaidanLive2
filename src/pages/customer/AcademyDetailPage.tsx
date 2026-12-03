@@ -220,7 +220,7 @@ export function AcademyDetailPage() {
 
   if (loading) {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
         <CardGridSkeleton count={3} />
       </div>
     );
@@ -241,7 +241,7 @@ export function AcademyDetailPage() {
   const f = academy.feeDetails;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link

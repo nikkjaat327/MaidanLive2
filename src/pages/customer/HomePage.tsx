@@ -313,7 +313,7 @@ export function HomePage() {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-slate-950/35" />
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-16 lg:py-20">
+        <div className="relative w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-10 sm:py-16 lg:py-20">
           <div className="max-w-2xl space-y-4">
             <p className="text-xs sm:text-sm font-bold text-[#EA580C] tracking-wide uppercase">
               {t('hero.badge')}
@@ -345,7 +345,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] space-y-10">
         <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
         {/* Sport + Optional Location Filter Strip */}

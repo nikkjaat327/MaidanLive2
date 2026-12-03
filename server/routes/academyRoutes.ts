@@ -46,7 +46,7 @@ const SENSITIVE_ACADEMY_FIELDS = new Set([
 
 async function canVerifyAcademies(user: any): Promise<boolean> {
   if (!user) return false;
-  if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return true;
+  if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN' || user.role === 'MODERATOR') return true;
   if (await hasGranularPermission(user, 'academies:verify')) return true;
   if (await hasGranularPermission(user, 'academies:manage')) return true;
   return Boolean(user.permissions?.manageTeams || user.permissions?.manageVenues);
@@ -1427,17 +1427,23 @@ router.get(
       const counts = {
         all: academies.length,
         pending: 0,
+        pendingApproval: 0,
+        underReview: 0,
+        infoRequired: 0,
         approved: 0,
         rejected: 0,
         suspended: 0,
         pendingUpdates: 0,
       };
       for (const a of academies) {
-        if (
-          ['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW', 'ADDITIONAL_INFO_REQUIRED'].includes(
-            a.approvalStatus
-          )
-        ) {
+        if (a.approvalStatus === 'PENDING_APPROVAL' || a.approvalStatus === 'VERIFICATION_PENDING') {
+          counts.pendingApproval += 1;
+          counts.pending += 1;
+        } else if (a.approvalStatus === 'UNDER_REVIEW') {
+          counts.underReview += 1;
+          counts.pending += 1;
+        } else if (a.approvalStatus === 'ADDITIONAL_INFO_REQUIRED') {
+          counts.infoRequired += 1;
           counts.pending += 1;
         } else if (a.approvalStatus === 'APPROVED') {
           counts.approved += 1;
@@ -1458,12 +1464,33 @@ router.get(
         ) {
           return false;
         }
+        if (
+          statusFilter === 'PENDING_APPROVAL' &&
+          !['PENDING_APPROVAL', 'VERIFICATION_PENDING'].includes(a.approvalStatus)
+        ) {
+          return false;
+        }
+        if (statusFilter === 'UNDER_REVIEW' && a.approvalStatus !== 'UNDER_REVIEW') return false;
+        if (
+          (statusFilter === 'ADDITIONAL_INFO_REQUIRED' || statusFilter === 'INFO_REQUIRED') &&
+          a.approvalStatus !== 'ADDITIONAL_INFO_REQUIRED'
+        ) {
+          return false;
+        }
         if (statusFilter === 'APPROVED' && a.approvalStatus !== 'APPROVED') return false;
         if (statusFilter === 'REJECTED' && a.approvalStatus !== 'REJECTED') return false;
         if (statusFilter === 'SUSPENDED' && a.approvalStatus !== 'SUSPENDED') return false;
         if (statusFilter === 'PENDING_UPDATES' && !a.hasPendingReverification) return false;
         if (search) {
-          const hay = [a.name, a.ownerManagerName, a.city, a.state, a.contactMobile]
+          const hay = [
+            a.name,
+            a.ownerManagerName,
+            a.city,
+            a.state,
+            a.country,
+            a.contactMobile,
+            ...(sportsMap.get(a._id.toString()) || []),
+          ]
             .filter(Boolean)
             .join(' ')
             .toLowerCase();
@@ -1480,6 +1507,7 @@ router.get(
           coverImageUrl: a.coverImageUrl || a.images?.[0]?.url || '',
           ownerManagerName: a.ownerManagerName,
           contactMobile: a.contactMobile,
+          contactEmail: a.contactEmail || '',
           city: a.city,
           state: a.state,
           country: a.country,
@@ -1489,6 +1517,15 @@ router.get(
           imagesCount: Array.isArray(a.images) ? a.images.length : 0,
           sports: sportsMap.get(a._id.toString()) || [],
           aadhaarMasked: a.identityVerification?.aadhaarMasked || '',
+          verificationMethod: a.identityVerification?.verificationMethod || 'AADHAAR',
+          alternativeIdMasked: a.identityVerification?.alternativeIdMasked || '',
+          adminRemarks: a.adminRemarks || '',
+          rejectionReason: a.rejectionReason || '',
+          infoRequestReason: a.infoRequestReason || '',
+          suspensionReason: a.suspensionReason || '',
+          reviewedByName: a.reviewedByName || '',
+          reviewedAt: a.reviewedAt || null,
+          viewsCount: Number(a.viewsCount || 0),
           submittedAt: a.submittedAt || a.createdAt,
         })),
         counts,
@@ -1781,6 +1818,10 @@ router.post(
         academy.approvalStatus = 'APPROVED';
         academy.suspensionReason = '';
         academy.adminRemarks = remarks || 'Academy restored to directory.';
+        if (previousStatus !== 'APPROVED') {
+          academy.approvalCycle = Number(academy.approvalCycle || 0) + 1;
+          shouldCelebrate = true;
+        }
       } else if (decision === 'UNDER_REVIEW') {
         academy.approvalStatus = 'UNDER_REVIEW';
         if (remarks) academy.adminRemarks = remarks;

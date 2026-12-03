@@ -264,6 +264,15 @@ export function AdminAcademyVerificationDetailPage() {
             <button
               type="button"
               disabled={submitting}
+              onClick={() => handleDecision('UNDER_REVIEW')}
+              className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              Mark Under Review
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
               onClick={() => handleDecision('REQUEST_INFO')}
               className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
             >

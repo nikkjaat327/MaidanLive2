@@ -454,6 +454,25 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     const hiddenDetail = await apiJson('GET', `/api/academies/${academyId}`);
     assert.equal(hiddenDetail.status, 404);
 
+    // Admin lists all academies + filters by PENDING_APPROVAL
+    const listPending = await apiJson('GET', '/api/admin/academies?status=PENDING_APPROVAL', adminToken);
+    assert.equal(listPending.status, 200);
+    assert.equal(listPending.json.counts.pendingApproval, 1);
+    assert.equal(listPending.json.academies.length, 1);
+
+    // Admin marks academy UNDER_REVIEW and filters by UNDER_REVIEW & ALL
+    const markReview = await apiJson('POST', `/api/admin/academies/${academyId}/review`, adminToken, {
+      decision: 'UNDER_REVIEW',
+      remarks: 'Inspecting documents',
+    });
+    assert.equal(markReview.status, 200);
+    assert.equal(markReview.json.academy.approvalStatus, 'UNDER_REVIEW');
+
+    const listUnderReview = await apiJson('GET', '/api/admin/academies?status=UNDER_REVIEW', adminToken);
+    assert.equal(listUnderReview.status, 200);
+    assert.equal(listUnderReview.json.counts.underReview, 1);
+    assert.equal(listUnderReview.json.academies.length, 1);
+
     // Admin approves academy
     const approvedAc = await apiJson('POST', `/api/admin/academies/${academyId}/review`, adminToken, {
       decision: 'APPROVE',
@@ -461,6 +480,11 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     });
     assert.equal(approvedAc.status, 200);
     assert.equal(approvedAc.json.academy.approvalStatus, 'APPROVED');
+
+    const listAll = await apiJson('GET', '/api/admin/academies?status=ALL', adminToken);
+    assert.equal(listAll.status, 200);
+    assert.equal(listAll.json.counts.approved, 1);
+    assert.equal(listAll.json.academies.length, 1);
 
     // Public directory shows academy and strips Aadhaar
     const pubList = await apiJson('GET', '/api/academies?city=Rohtak');

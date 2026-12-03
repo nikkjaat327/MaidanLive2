@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Award, Building2, ShieldCheck, Sparkles, Trophy, Users, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import type { ApprovalCelebrationData, CelebrationEntityType } from '../../types/index.ts';
@@ -23,11 +22,11 @@ function EntityEmblem({ type }: { type: CelebrationEntityType }) {
   switch (type) {
     case 'player':
       return (
-        <div className="relative mx-auto w-24 h-24 rounded-2xl bg-gradient-to-br from-orange-500 via-amber-500 to-emerald-500 p-[2px] shadow-[0_0_50px_rgba(249,115,22,0.45)]">
+        <div className="relative mx-auto w-24 h-24 rounded-2xl bg-gradient-to-br from-orange-500 via-amber-500 to-emerald-500 p-[2px] shadow-[0_0_50px_rgba(249,115,22,0.45)] transition-transform duration-500">
           <div className="w-full h-full rounded-[14px] bg-slate-950 flex items-center justify-center">
             <ShieldCheck className="w-11 h-11 text-amber-400" />
           </div>
-          <span className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full bg-emerald-500 border-2 border-slate-950 flex items-center justify-center text-white shadow-lg">
+          <span className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full bg-emerald-500 border-2 border-slate-950 flex items-center justify-center text-white shadow-lg animate-bounce motion-reduce:animate-none">
             <Award className="w-4 h-4" />
           </span>
         </div>
@@ -136,33 +135,42 @@ function ConfettiCanvas({ active }: { active: boolean }) {
   );
 }
 
+interface QueuedCelebration extends ApprovalCelebrationData {
+  _portal: 'customer' | 'admin';
+}
+
 export function ApprovalCelebrationOverlay() {
   const { customerUser, adminUser } = useAuth();
   const navigate = useNavigate();
   const reducedMotion = usePrefersReducedMotion();
-  const [queue, setQueue] = useState<ApprovalCelebrationData[]>([]);
+  const [queue, setQueue] = useState<QueuedCelebration[]>([]);
   const [acknowledging, setAcknowledging] = useState(false);
 
   const loadPending = useCallback(async () => {
-    const results: ApprovalCelebrationData[] = [];
+    const results: QueuedCelebration[] = [];
     if (customerUser) {
       try {
         const list = await celebrationService.getPending('customer');
-        results.push(...list);
+        for (const item of list) {
+          results.push({ ...item, _portal: 'customer' });
+        }
       } catch {
-        // ignore network hiccups
+        // ignore transient network errors
       }
-    } else if (adminUser) {
+    }
+    if (adminUser) {
       try {
         const list = await celebrationService.getPending('admin');
-        results.push(...list);
+        for (const item of list) {
+          results.push({ ...item, _portal: 'admin' });
+        }
       } catch {
-        // ignore
+        // ignore transient network errors
       }
     }
     if (results.length > 0) {
       setQueue((prev) => {
-        const map = new Map<string, ApprovalCelebrationData>();
+        const map = new Map<string, QueuedCelebration>();
         for (const item of [...prev, ...results]) {
           if (item?.id && item.status !== 'seen') map.set(item.id, item);
         }
@@ -179,6 +187,18 @@ export function ApprovalCelebrationOverlay() {
       return;
     }
     loadPending();
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        loadPending();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
   }, [customerUser?.id, adminUser?.id, loadPending]);
 
   useEffect(() => {
@@ -186,26 +206,28 @@ export function ApprovalCelebrationOverlay() {
       const detail = (ev as CustomEvent<{ celebration?: ApprovalCelebrationData }>).detail;
       const cel = detail?.celebration;
       if (!cel?.id) return;
+      const portal: 'customer' | 'admin' = customerUser ? 'customer' : 'admin';
       setQueue((prev) => {
         if (prev.some((p) => p.id === cel.id)) return prev;
-        return [...prev, cel];
+        return [...prev, { ...cel, _portal: portal }];
       });
     };
     window.addEventListener('maidanlive:celebration', onRealtimeCelebration);
     return () => window.removeEventListener('maidanlive:celebration', onRealtimeCelebration);
-  }, []);
+  }, [customerUser]);
 
   const current = queue[0] || null;
+  if (!current) return null;
 
   async function acknowledgeAndAdvance(goToTarget: boolean) {
     if (!current || acknowledging) return;
     setAcknowledging(true);
-    const portal = customerUser ? 'customer' : 'admin';
+    const portal = current._portal || (customerUser ? 'customer' : 'admin');
     try {
       await celebrationService.acknowledge(current.id, portal);
       window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
     } catch {
-      // Even if network lags, avoid trapping user; if server didn't ack, next login retries safely
+      // Allow modal dismissal cleanly even on network failure
     } finally {
       const nextRoute = current.targetRoute;
       setQueue((prev) => prev.filter((item) => item.id !== current.id));
@@ -217,103 +239,94 @@ export function ApprovalCelebrationOverlay() {
   }
 
   return (
-    <AnimatePresence>
-      {current && (
-        <motion.div
-          key={current.id}
-          initial={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={reducedMotion ? { opacity: 0 } : { opacity: 0 }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="celebration-title"
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4 sm:p-6 bg-slate-950/85 backdrop-blur-md"
-        >
-          {!reducedMotion && <ConfettiCanvas active />}
+    <div
+      key={current.id}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="celebration-title"
+      className="fixed inset-0 z-[200] flex items-center justify-center p-4 sm:p-6 bg-slate-950/85 backdrop-blur-md animate-celebration-backdrop motion-reduce:animate-none"
+    >
+      {!reducedMotion && <ConfettiCanvas active />}
 
-          <motion.div
-            initial={reducedMotion ? undefined : { opacity: 0, scale: 0.92, y: 16 }}
-            animate={reducedMotion ? undefined : { opacity: 1, scale: 1, y: 0 }}
-            exit={reducedMotion ? undefined : { opacity: 0, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-            className="relative z-[202] w-full max-w-lg rounded-3xl border border-white/15 bg-gradient-to-b from-slate-900 via-[#0F172A] to-slate-950 p-7 sm:p-9 text-center shadow-[0_32px_90px_rgba(0,0,0,0.65)] overflow-hidden"
-          >
-            {/* Radial Stadium Glow */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-28 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-orange-500/20 blur-3xl"
-            />
+      <div className="relative z-[202] w-full max-w-lg rounded-3xl border border-white/15 bg-gradient-to-b from-slate-900 via-[#0F172A] to-slate-950 p-7 sm:p-9 text-center shadow-[0_32px_90px_rgba(0,0,0,0.65)] overflow-hidden animate-celebration-pop motion-reduce:animate-none">
+        {/* Radial Stadium Glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-28 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-orange-500/20 blur-3xl animate-pulse motion-reduce:animate-none"
+        />
+
+        <button
+          type="button"
+          onClick={() => acknowledgeAndAdvance(false)}
+          aria-label="Close celebration"
+          className="absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        <div className="relative space-y-5">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold tracking-wider uppercase">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping motion-reduce:animate-none" />
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Official MaidanLive Approval</span>
+          </div>
+
+          <EntityEmblem type={current.entityType} />
+
+          <div className="space-y-2.5">
+            <p className="text-xs font-bold uppercase tracking-widest text-orange-400">
+              {current.entityType} Approved · {current.entityName}
+            </p>
+            <h2
+              id="celebration-title"
+              className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight"
+            >
+              {current.title}
+            </h2>
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-md mx-auto">
+              {current.message}
+            </p>
+          </div>
+
+          {Boolean(current.metadata?.uniquePlayerId) && (
+            <div className="mx-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800/80 border border-orange-500/40">
+              <span className="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
+                Verified Player ID
+              </span>
+              <span className="font-mono text-sm font-extrabold text-orange-400 tabular-nums">
+                {String(current.metadata?.uniquePlayerId)}
+              </span>
+            </div>
+          )}
+
+          <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
+            <button
+              type="button"
+              disabled={acknowledging}
+              onClick={() => acknowledgeAndAdvance(true)}
+              className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#EA580C] hover:bg-orange-500 text-white text-sm font-bold shadow-lg shadow-orange-600/30 transition-all hover:scale-[1.01] active:scale-[0.99] whitespace-nowrap disabled:opacity-60"
+            >
+              <span>{current.ctaLabel}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
 
             <button
               type="button"
+              disabled={acknowledging}
               onClick={() => acknowledgeAndAdvance(false)}
-              aria-label="Close celebration"
-              className="absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+              className="min-h-[46px] inline-flex items-center justify-center px-5 py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-60"
             >
-              <X className="w-5 h-5" />
+              Explore MaidanLive
             </button>
+          </div>
 
-            <div className="relative space-y-5">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold tracking-wider uppercase">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Official MaidanLive Approval</span>
-              </div>
-
-              <EntityEmblem type={current.entityType} />
-
-              <div className="space-y-2.5">
-                <h2
-                  id="celebration-title"
-                  className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight"
-                >
-                  {current.title}
-                </h2>
-                <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-md mx-auto">
-                  {current.message}
-                </p>
-              </div>
-
-              {Boolean(current.metadata?.uniquePlayerId) && (
-                <div className="mx-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800/80 border border-orange-500/40">
-                  <span className="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
-                    Verified Player ID
-                  </span>
-                  <span className="font-mono text-sm font-extrabold text-orange-400 tabular-nums">
-                    {String(current.metadata?.uniquePlayerId)}
-                  </span>
-                </div>
-              )}
-
-              <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
-                <button
-                  type="button"
-                  disabled={acknowledging}
-                  onClick={() => acknowledgeAndAdvance(true)}
-                  className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#EA580C] hover:bg-orange-500 text-white text-sm font-bold shadow-lg shadow-orange-600/30 transition-all whitespace-nowrap disabled:opacity-60"
-                >
-                  <span>{current.ctaLabel}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  disabled={acknowledging}
-                  onClick={() => acknowledgeAndAdvance(false)}
-                  className="min-h-[46px] inline-flex items-center justify-center px-5 py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-60"
-                >
-                  Explore MaidanLive
-                </button>
-              </div>
-
-              {queue.length > 1 && (
-                <p className="text-[11px] font-medium text-slate-400">
-                  1 of {queue.length} milestone approvals waiting
-                </p>
-              )}
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          {queue.length > 1 && (
+            <p className="text-[11px] font-medium text-slate-400">
+              1 of {queue.length} milestone approvals waiting
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -154,6 +154,7 @@ export const academyService = {
         coverImageUrl: string;
         ownerManagerName: string;
         contactMobile: string;
+        contactEmail?: string;
         city: string;
         state: string;
         country: string;
@@ -163,11 +164,23 @@ export const academyService = {
         imagesCount: number;
         sports: string[];
         aadhaarMasked: string;
+        verificationMethod?: string;
+        alternativeIdMasked?: string;
+        adminRemarks?: string;
+        rejectionReason?: string;
+        infoRequestReason?: string;
+        suspensionReason?: string;
+        reviewedByName?: string;
+        reviewedAt?: string | null;
+        viewsCount?: number;
         submittedAt: string;
       }>;
       counts: {
         all: number;
         pending: number;
+        pendingApproval: number;
+        underReview: number;
+        infoRequired: number;
         approved: number;
         rejected: number;
         suspended: number;

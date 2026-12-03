@@ -216,7 +216,7 @@ export function AcademyDirectoryPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
       {/* Header + CTAs */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>

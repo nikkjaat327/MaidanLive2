@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Award,
+  Building2,
   ClipboardCheck,
   HeartPulse,
   PlaySquare,
   Radio,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Trophy,
@@ -103,6 +105,20 @@ export function AdminDashboardPage() {
       desc: 'Verify players & age eligibility',
       icon: UserCheck,
       tone: 'text-indigo-600',
+    },
+    {
+      to: '/admin/player-registrations',
+      label: 'Player ID Approvals',
+      desc: 'Review athlete KYC & Verified IDs',
+      icon: ShieldCheck,
+      tone: 'text-orange-600',
+    },
+    {
+      to: '/admin/academies',
+      label: 'Sports Academies',
+      desc: 'Approve, review or manage all academies',
+      icon: Building2,
+      tone: 'text-blue-600',
     },
     {
       to: '/admin/sponsors',

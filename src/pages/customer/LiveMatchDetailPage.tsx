@@ -255,7 +255,7 @@ export function LiveMatchDetailPage() {
 
   if (detailLoading) {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-4 animate-pulse">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 space-y-4 animate-pulse">
         <div className="h-6 bg-slate-200 rounded w-44" />
         <div className="aspect-video bg-slate-200 rounded-xl" />
         <div className="h-24 bg-slate-200 rounded-xl" />
@@ -285,7 +285,7 @@ export function LiveMatchDetailPage() {
       : stream.teamAName || stream.teamBName || 'MaidanLive Match Broadcast');
 
   return (
-    <div className="max-w-6xl mx-auto px-0 sm:px-6 py-0 sm:py-6 space-y-4">
+    <div className="w-full mx-auto px-0 sm:px-6 lg:px-[2em] py-0 sm:py-6 space-y-4">
       <div className="px-4 sm:px-0 pt-3 sm:pt-0 flex items-center justify-between gap-3">
         <Link
           to="/live"

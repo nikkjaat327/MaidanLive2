@@ -255,7 +255,7 @@ export function SearchPage() {
     : 0;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
       <div className="space-y-3">
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
           Search MaidanLive

@@ -243,7 +243,7 @@ export function CustomerLayout() {
       >
         <div
           ref={headerInnerRef}
-          className="max-w-7xl mx-auto h-full px-2.5 sm:px-6 flex items-center justify-between gap-2 lg:gap-5 overflow-hidden"
+          className="w-full mx-auto h-full px-3 sm:px-6 lg:px-[2em] flex items-center justify-between gap-2 lg:gap-5 overflow-hidden"
         >
           {/* Left Zone: Menu Trigger (Mobile/Tablet or when PC nav has insufficient space) + Brand Wordmark */}
           <div className="flex items-center gap-2 shrink-0">
@@ -631,7 +631,7 @@ export function CustomerLayout() {
 
       {/* Quiet Footer (Desktop & Tablet) */}
       <footer className="hidden md:block border-t border-slate-200 bg-white mt-12">
-        <div className="max-w-7xl mx-auto px-6 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
+        <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
           <span className="font-medium text-slate-700">
             MaidanLive · Grassroots &amp; Tournament Sports Network
           </span>

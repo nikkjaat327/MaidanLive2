@@ -211,7 +211,7 @@ export function MyAcademyDashboardPage() {
   const totalUnreadReceived = receivedThreads.reduce((s, t) => s + (t.unreadForOwner || 0), 0);
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">

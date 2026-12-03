@@ -1049,7 +1049,7 @@ export function TournamentDetailPage() {
 
   if (loading) {
     return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 animate-pulse space-y-4">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 animate-pulse space-y-4">
         <div className="h-8 bg-slate-200 rounded w-64" />
         <div className="h-32 bg-slate-200 rounded-xl" />
       </div>
@@ -1156,7 +1156,7 @@ export function TournamentDetailPage() {
       : null;
 
   return (
-    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-5">
+    <div className="w-full mx-auto px-3.5 sm:px-6 lg:px-[2em] py-5 sm:py-8 space-y-5">
       <Link
         to="/tournaments"
         className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900"

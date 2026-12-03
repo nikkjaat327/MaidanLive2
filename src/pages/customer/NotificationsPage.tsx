@@ -133,7 +133,7 @@ export function NotificationsPage() {
 
   if (customerLoading || loading) {
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
         <div className="p-8 bg-white border border-slate-200 rounded-xl text-sm text-slate-500">
           Loading notifications...
         </div>
@@ -169,7 +169,7 @@ export function NotificationsPage() {
   });
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">

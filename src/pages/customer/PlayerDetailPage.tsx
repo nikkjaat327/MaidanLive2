@@ -69,7 +69,7 @@ export function PlayerDetailPage() {
 
   if (loading) {
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 animate-pulse space-y-4">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 animate-pulse space-y-4">
         <div className="h-8 bg-slate-200 rounded w-52" />
         <div className="h-36 bg-slate-200 rounded-xl" />
       </div>
@@ -123,7 +123,7 @@ export function PlayerDetailPage() {
   const mvpMatches = matchStats.filter((st) => st.isMvp);
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
       <Link
         to="/players"
         className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"

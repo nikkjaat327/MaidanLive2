@@ -40,7 +40,7 @@ export function VerifiedPlayerProfilePage() {
 
   if (loading) {
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
         <CardGridSkeleton count={3} />
       </div>
     );
@@ -62,7 +62,7 @@ export function VerifiedPlayerProfilePage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
       <div className="flex items-center justify-between gap-3">
         <Link
           to="/players"
