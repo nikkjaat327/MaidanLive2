@@ -7,6 +7,8 @@ import { TournamentTemplate } from '../models/TournamentTemplate.ts';
 import { Team } from '../models/Team.ts';
 import { Player } from '../models/Player.ts';
 import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
+import { Academy } from '../models/Academy.ts';
+import { SocialPost } from '../models/SocialPost.ts';
 import { LiveStream } from '../models/LiveStream.ts';
 import { LiveScore } from '../models/LiveScore.ts';
 import { Fixture } from '../models/Fixture.ts';
@@ -31,6 +33,7 @@ import { sanitizeGoogleMapsUrl, sanitizeImageUrl, sanitizeText } from '../utils/
 import { recordActivity } from '../utils/audit.ts';
 import { calculatePointsTable } from '../../src/utils/tournamentEngine.ts';
 import { dispatchMatchNotifications } from '../utils/notifications.ts';
+import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
 import { deleteFromCloudinary } from '../services/cloudinaryService.ts';
 import {
   buildIdMatchFilter,
@@ -1478,6 +1481,7 @@ router.post(
         updatedBy: req.user!._id,
       });
 
+      await ensureCreatorMembership(team._id, req.user!._id, 'CREATOR');
       await recordActivity(req.user!, 'CREATE_TEAM', 'Team', team._id.toString(), name);
       res.status(201).json({ team: { ...team.toObject(), id: team._id.toString(), playerCount: 0 } });
     } catch (err) {
@@ -2307,14 +2311,17 @@ router.get('/search', optionalAuthenticate, async (req: AuthenticatedRequest, re
         players: [],
         venues: [],
         organizers: [],
+        users: [],
+        academies: [],
+        posts: [],
       });
       return;
     }
 
-    const regex = new RegExp(rawQ.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const regex = new RegExp(rawQ.replace(/^@/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     const want = (k: string) => category === 'all' || category === k;
 
-    const [streams, tournaments, teams, players, venues] = await Promise.all([
+    const [streams, tournaments, teams, players, venues, users, academies, posts] = await Promise.all([
       want('matches')
         ? LiveStream.find({
             $or: [
@@ -2369,6 +2376,37 @@ router.get('/search', optionalAuthenticate, async (req: AuthenticatedRequest, re
             .sort({ name: 1 })
             .limit(15)
             .lean()
+        : Promise.resolve([]),
+      want('users')
+        ? User.find({
+            isActive: true,
+            $or: [{ name: regex }, { usernameNormalized: regex }, { city: regex }],
+          })
+            .select('name username avatarUrl city favoriteSport followersCount')
+            .sort({ followersCount: -1 })
+            .limit(15)
+            .lean()
+        : Promise.resolve([]),
+      want('academies')
+        ? Academy.find({
+            approvalStatus: 'APPROVED',
+            $or: [{ name: regex }, { city: regex }, { state: regex }],
+          })
+            .select('name logoUrl city state admissionOpen')
+            .limit(15)
+            .lean()
+            .catch(() => [])
+        : Promise.resolve([]),
+      want('posts')
+        ? SocialPost.find({
+            isDeleted: { $ne: true },
+            isHidden: { $ne: true },
+            $or: [{ caption: regex }, { hashtags: regex }, { location: regex }],
+          })
+            .sort({ createdAt: -1 })
+            .limit(12)
+            .lean()
+            .catch(() => [])
         : Promise.resolve([]),
     ]);
 
@@ -2431,6 +2469,29 @@ router.get('/search', optionalAuthenticate, async (req: AuthenticatedRequest, re
         tournamentCount: o.tournamentCount,
         sports: Array.from(o.sports),
         latestTournamentId: o.latestTournamentId,
+      })),
+      users: (users as any[]).map((u) => ({
+        id: u._id.toString(),
+        name: u.name,
+        username: u.username || '',
+        avatarUrl: u.avatarUrl || '',
+        city: u.city || '',
+        favoriteSport: u.favoriteSport || '',
+      })),
+      academies: (academies as any[]).map((a) => ({
+        id: a._id.toString(),
+        name: a.name,
+        logoUrl: a.logoUrl || '',
+        city: a.city || '',
+        state: a.state || '',
+        admissionOpen: Boolean(a.admissionOpen),
+      })),
+      posts: (posts as any[]).map((p) => ({
+        id: p._id.toString(),
+        caption: p.caption || '',
+        category: p.category,
+        sportType: p.sportType || '',
+        createdAt: p.createdAt,
       })),
     });
   } catch (err) {

@@ -1,9 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { BellPlus, Check, Search, Users } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { BellPlus, Check, Clock, MailCheck, Search, Shield, Users } from 'lucide-react';
 import { TeamData } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
+import {
+  communityService,
+  type MyTeamItem,
+  type PendingTeamInviteItem,
+  type PendingTeamRequestItem,
+} from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
@@ -16,12 +22,31 @@ import { buildTeamUrl } from '../../utils/shareUrl.ts';
 
 export function TeamsPage() {
   const { customerUser, updateCustomerUser } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab =
+    searchParams.get('tab') === 'my-teams' && customerUser ? 'my-teams' : 'all';
+
+  const [activeTab, setActiveTab] = useState<'all' | 'my-teams'>(initialTab);
   const [teams, setTeams] = useState<TeamData[]>([]);
+  const [myTeams, setMyTeams] = useState<MyTeamItem[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<PendingTeamInviteItem[]>([]);
+  const [pendingRequests, setPendingRequests] = useState<PendingTeamRequestItem[]>([]);
   const [search, setSearch] = useState('');
   const [sportFilter, setSportFilter] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [inviteBusyToken, setInviteBusyToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [myTeamsLoading, setMyTeamsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'my-teams' && customerUser) {
+      setActiveTab('my-teams');
+    } else if (searchParams.get('tab') !== 'my-teams') {
+      setActiveTab('all');
+    }
+  }, [searchParams, customerUser]);
 
   useEffect(() => {
     setLoading(true);
@@ -34,6 +59,58 @@ export function TeamsPage() {
       .catch((err) => setError(extractApiError(err, 'Unable to load teams.')))
       .finally(() => setLoading(false));
   }, [sportFilter, search]);
+
+  const loadMyTeams = useCallback(async () => {
+    if (!customerUser) {
+      setMyTeams([]);
+      setPendingInvites([]);
+      setPendingRequests([]);
+      return;
+    }
+    setMyTeamsLoading(true);
+    try {
+      const data = await communityService.getMyTeams();
+      setMyTeams(data.teams || []);
+      setPendingInvites(data.pendingInvites || []);
+      setPendingRequests(data.pendingRequests || []);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to load your teams.'));
+    } finally {
+      setMyTeamsLoading(false);
+    }
+  }, [customerUser]);
+
+  useEffect(() => {
+    void loadMyTeams();
+  }, [loadMyTeams]);
+
+  function switchTab(next: 'all' | 'my-teams') {
+    setActiveTab(next);
+    if (next === 'my-teams') {
+      setSearchParams({ tab: 'my-teams' }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  }
+
+  async function handleQuickInviteAction(token: string, action: 'JOIN' | 'DECLINE') {
+    try {
+      setInviteBusyToken(token);
+      const res = await communityService.respondToTeamInvite(token, action);
+      setSuccessMsg(
+        action === 'JOIN'
+          ? res.status === 'REQUESTED'
+            ? 'Join request submitted for captain approval.'
+            : 'Joined team! It now appears in My Teams.'
+          : 'Team invitation declined.'
+      );
+      await loadMyTeams();
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to respond to team invitation.'));
+    } finally {
+      setInviteBusyToken(null);
+    }
+  }
 
   async function handleFollowToggle(e: React.MouseEvent, team: TeamData) {
     e.preventDefault();
@@ -72,35 +149,276 @@ export function TeamsPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search teams..."
-              className="min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-48 sm:w-56"
-            />
+        {activeTab === 'all' && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search teams..."
+                className="min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-48 sm:w-56"
+              />
+            </div>
+            <select
+              value={sportFilter}
+              onChange={(e) => setSportFilter(e.target.value)}
+              className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+            >
+              <option value="">All Sports</option>
+              {SPORT_OPTIONS.map((sp) => (
+                <option key={sp} value={sp}>
+                  {sp}
+                </option>
+              ))}
+            </select>
           </div>
-          <select
-            value={sportFilter}
-            onChange={(e) => setSportFilter(e.target.value)}
-            className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-          >
-            <option value="">All Sports</option>
-            {SPORT_OPTIONS.map((sp) => (
-              <option key={sp} value={sp}>
-                {sp}
-              </option>
-            ))}
-          </select>
-        </div>
+        )}
       </div>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      {/* Directory vs My Teams Switcher */}
+      {customerUser && (
+        <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+          <button
+            type="button"
+            onClick={() => switchTab('all')}
+            className={`min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
+              activeTab === 'all'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            All Teams
+          </button>
+          <button
+            type="button"
+            onClick={() => switchTab('my-teams')}
+            className={`min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-colors ${
+              activeTab === 'my-teams'
+                ? 'bg-[#EA580C] text-white'
+                : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Shield className="w-4 h-4" />
+            <span>My Teams</span>
+            {myTeams.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                  activeTab === 'my-teams'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-200 text-slate-800'
+                }`}
+              >
+                {myTeams.length}
+              </span>
+            )}
+            {pendingInvites.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-white text-[11px] font-bold">
+                {pendingInvites.length} invite{pendingInvites.length > 1 ? 's' : ''}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
 
-      {loading ? (
+      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="success" message={successMsg} onDismiss={() => setSuccessMsg(null)} />
+
+      {/* Pending Invites Callout even on All Teams */}
+      {customerUser && activeTab === 'all' && pendingInvites.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <MailCheck className="w-5 h-5 text-[#EA580C] shrink-0" />
+            <p className="text-sm text-amber-950 font-medium">
+              You have <strong>{pendingInvites.length}</strong> pending team squad invitation
+              {pendingInvites.length > 1 ? 's' : ''}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => switchTab('my-teams')}
+            className="min-h-[40px] px-4 rounded-lg bg-[#EA580C] text-white text-xs font-semibold shrink-0"
+          >
+            Review Invites in My Teams
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'my-teams' ? (
+        <div className="space-y-8">
+          {myTeamsLoading ? (
+            <CardGridSkeleton count={3} />
+          ) : (
+            <>
+              {/* Pending Invites Section */}
+              {pendingInvites.length > 0 && (
+                <section className="space-y-3">
+                  <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <MailCheck className="w-5 h-5 text-[#EA580C]" />
+                    <span>Pending Team Invitations ({pendingInvites.length})</span>
+                  </h2>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {pendingInvites.map((inv) => (
+                      <div
+                        key={inv.inviteId}
+                        className="bg-white border border-amber-200 rounded-xl p-4 space-y-3 shadow-sm"
+                      >
+                        <div className="flex items-start gap-3">
+                          <TeamAvatar name={inv.teamName} logoUrl={inv.teamLogoUrl} size="md" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-[#EA580C]">
+                              {inv.sportType} {inv.city ? `· ${inv.city}` : ''}
+                            </p>
+                            <h3 className="font-display text-base font-bold text-slate-900 truncate">
+                              {inv.teamName}
+                            </h3>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              Role: <span className="font-semibold">{inv.roleInTeam}</span>
+                              {inv.invitedBy ? ` · Invited by ${inv.invitedBy.name}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={inviteBusyToken === inv.token}
+                            onClick={() => handleQuickInviteAction(inv.token, 'JOIN')}
+                            className="min-h-[40px] px-4 rounded-lg bg-[#EA580C] text-white text-xs font-semibold hover:bg-[#c2410c] disabled:opacity-60"
+                          >
+                            Accept &amp; Join
+                          </button>
+                          <Link
+                            to={`/teams/invite/${inv.token}`}
+                            className="min-h-[40px] inline-flex items-center px-3.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                          >
+                            Preview Squad
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={inviteBusyToken === inv.token}
+                            onClick={() => handleQuickInviteAction(inv.token, 'DECLINE')}
+                            className="min-h-[40px] px-3.5 rounded-lg text-slate-600 hover:bg-slate-100 text-xs font-semibold"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Pending Join Requests Sent */}
+              {pendingRequests.length > 0 && (
+                <section className="space-y-3">
+                  <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <Clock className="w-5 h-5 text-amber-600" />
+                    <span>Awaiting Captain Approval ({pendingRequests.length})</span>
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {pendingRequests.map((req) => (
+                      <Link
+                        key={req.membershipId}
+                        to={`/teams/${req.teamId}`}
+                        className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3 hover:border-amber-400 transition-colors"
+                      >
+                        <TeamAvatar name={req.teamName} logoUrl={req.teamLogoUrl} />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-slate-900 truncate">{req.teamName}</p>
+                          <p className="text-xs text-amber-700 font-medium">
+                            {req.sportType} · Approval Pending
+                          </p>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Approved Squads (Unified visibility for Captains & Players) */}
+              <section className="space-y-3">
+                <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <Users className="w-5 h-5 text-emerald-600" />
+                  <span>My Active Teams ({myTeams.length})</span>
+                </h2>
+                {myTeams.length === 0 ? (
+                  <EmptyState
+                    icon={<Users className="w-6 h-6" />}
+                    title="You haven't joined any teams yet"
+                    description="Teams you create or join via player invite, share link, or QR code appear here."
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {myTeams.map((team) => (
+                      <Link
+                        key={team.id}
+                        to={`/teams/${team.id}`}
+                        className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-400 transition-colors"
+                      >
+                        <div className="flex items-start gap-4">
+                          <TeamAvatar name={team.name} logoUrl={team.logoUrl} size="lg" />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs text-slate-500 font-medium truncate">
+                                {team.sportType}
+                                {team.shortName ? ` · ${team.shortName}` : ''}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wide ${
+                                  team.myRoleInTeam === 'CAPTAIN'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                {team.myRoleInTeam}
+                              </span>
+                            </div>
+                            <h3 className="font-display text-lg font-bold text-slate-900 truncate">
+                              {team.name}
+                            </h3>
+                            {team.city && <p className="text-xs text-slate-500">{team.city}</p>}
+                            {team.tournamentName && (
+                              <p className="text-xs text-emerald-700 font-medium truncate">
+                                {team.tournamentName}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                          <div className="flex -space-x-2 overflow-hidden">
+                            {team.membersPreview.slice(0, 4).map((m) => (
+                              <div
+                                key={m.userId}
+                                title={m.name}
+                                className="w-7 h-7 rounded-full ring-2 ring-white bg-slate-200 overflow-hidden flex items-center justify-center text-[10px] font-bold text-slate-700"
+                              >
+                                {m.avatarUrl ? (
+                                  <img
+                                    src={m.avatarUrl}
+                                    alt={m.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  m.name.slice(0, 1).toUpperCase()
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                          <span className="text-xs font-semibold text-[#EA580C]">
+                            {team.memberCount} Member{team.memberCount === 1 ? '' : 's'} · Open Squad
+                          </span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      ) : loading ? (
         <CardGridSkeleton count={6} />
       ) : teams.length === 0 ? (
         <EmptyState

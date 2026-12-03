@@ -63,6 +63,18 @@ function refNameToCollection(refName: string): string {
     AcademyReport: 'academyreports',
     VerificationAuditLog: 'verificationauditlogs',
     ApprovalCelebrationEvent: 'approvalcelebrationevents',
+    SocialPost: 'socialposts',
+    PostLike: 'postlikes',
+    PostBookmark: 'postbookmarks',
+    PostComment: 'postcomments',
+    Huddle: 'huddles',
+    HuddleView: 'huddleviews',
+    UserFollow: 'userfollows',
+    DirectConversation: 'directconversations',
+    DirectMessage: 'directmessages',
+    TeamMembership: 'teammemberships',
+    TeamInvitation: 'teaminvitations',
+    ContentReport: 'contentreports',
   };
   return map[refName] || `${refName.toLowerCase()}s`;
 }

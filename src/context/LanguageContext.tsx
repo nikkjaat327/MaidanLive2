@@ -4,13 +4,16 @@ export type AppLanguage = 'en' | 'hi';
 
 const TRANSLATIONS: Record<string, { en: string; hi: string }> = {
   'nav.home': { en: 'Home', hi: 'होम' },
+  'nav.updates': { en: 'Updates', hi: 'अपडेट्स' },
   'nav.live': { en: 'Live', hi: 'लाइव' },
   'nav.tournaments': { en: 'Tournaments', hi: 'टूर्नामेंट' },
+  'nav.liveTournaments': { en: 'Live Tournaments', hi: 'लाइव टूर्नामेंट' },
   'nav.teams': { en: 'Teams', hi: 'टीमें' },
   'nav.players': { en: 'Players', hi: 'खिलाड़ी' },
   'nav.leaderboards': { en: 'Leaderboards', hi: 'लीडरबोर्ड' },
   'nav.replays': { en: 'Replays', hi: 'रीप्ले' },
   'nav.following': { en: 'Following', hi: 'फॉलोइंग' },
+  'nav.messages': { en: 'Messages', hi: 'चैट' },
   'nav.notifications': { en: 'Alerts', hi: 'अलर्ट' },
   'nav.signIn': { en: 'Sign In', hi: 'लॉग इन' },
   'nav.register': { en: 'Register', hi: 'रजिस्टर' },

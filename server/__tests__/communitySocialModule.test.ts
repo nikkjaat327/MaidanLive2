@@ -1,0 +1,421 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import bcrypt from 'bcryptjs';
+import express from 'express';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maidanlive-community-'));
+const tmpSqlitePath = path.join(tmpDir, 'test.db');
+process.env.SQLITE_DB_PATH = tmpSqlitePath;
+delete process.env.MONGODB_URI;
+process.env.JWT_SECRET = 'test_jwt_secret_for_community_social_12345';
+process.env.OBS_SECRET_KEY = 'test_obs_secret_key_for_community_social_12345';
+
+const { connectDatabase, disconnectDatabase } = await import('../config/db.ts');
+const { initSocketServer } = await import('../socket/index.ts');
+const { User } = await import('../models/User.ts');
+const { Team } = await import('../models/Team.ts');
+const { Huddle } = await import('../models/Huddle.ts');
+const { Notification } = await import('../models/Notification.ts');
+const { PlayerMatchStat } = await import('../models/PlayerMatchStat.ts');
+const { TeamMembership } = await import('../models/TeamSocial.ts');
+const { signAuthToken } = await import('../middleware/auth.ts');
+const { ensureExistingUsernames, validateUsernameFormat } = await import('../utils/username.ts');
+const { validateShortVideoDuration } = await import('../utils/videoDuration.ts');
+const {
+  resolveCommunityMediaDir,
+  storeCommunityMediaBuffer,
+} = await import('../services/communityMediaStorage.ts');
+const { runHuddleExpirationCleanup } = await import('../services/huddleCleanupWorker.ts');
+
+const authRoutes = (await import('../routes/authRoutes.ts')).default;
+const communityRoutes = (await import('../routes/communityRoutes.ts')).default;
+const huddleRoutes = (await import('../routes/huddleRoutes.ts')).default;
+const socialProfileRoutes = (await import('../routes/socialProfileRoutes.ts')).default;
+const directChatRoutes = (await import('../routes/directChatRoutes.ts')).default;
+const teamSocialRoutes = (await import('../routes/teamSocialRoutes.ts')).default;
+const socialModerationRoutes = (await import('../routes/socialModerationRoutes.ts')).default;
+
+let server: http.Server;
+let baseUrl = '';
+
+function buildSyntheticMp4WithDuration(durationSec: number): Buffer {
+  // Construct minimal ftyp + moov -> mvhd (version 0, timescale=1000, duration=durationSec*1000)
+  const ftyp = Buffer.from([
+    0x00, 0x00, 0x00, 0x10,
+    0x66, 0x74, 0x79, 0x70, // 'ftyp'
+    0x69, 0x73, 0x6f, 0x6d, // 'isom'
+    0x00, 0x00, 0x02, 0x00,
+  ]);
+  const mvhdPayloadSize = 100;
+  const mvhd = Buffer.alloc(8 + mvhdPayloadSize);
+  mvhd.writeUInt32BE(8 + mvhdPayloadSize, 0);
+  mvhd.write('mvhd', 4, 'ascii');
+  mvhd.writeUInt8(0, 8); // version 0
+  mvhd.writeUInt32BE(1000, 8 + 12); // timescale
+  mvhd.writeUInt32BE(Math.round(durationSec * 1000), 8 + 16); // duration
+
+  const moov = Buffer.alloc(8 + mvhd.length);
+  moov.writeUInt32BE(8 + mvhd.length, 0);
+  moov.write('moov', 4, 'ascii');
+  mvhd.copy(moov, 8);
+
+  return Buffer.concat([ftyp, moov]);
+}
+
+async function apiJson(
+  method: string,
+  route: string,
+  token?: string,
+  body?: unknown
+) {
+  const res = await fetch(`${baseUrl}${route}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = { raw: text };
+  }
+  return { status: res.status, json };
+}
+
+describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => {
+  let aliceId = '';
+  let aliceToken = '';
+  let bobId = '';
+  let bobToken = '';
+  let charlieId = '';
+  let charlieToken = '';
+  let adminToken = '';
+
+  before(async () => {
+    await connectDatabase();
+
+    const app = express();
+    app.use(express.json({ limit: '4mb' }));
+    app.use('/api/auth', authRoutes);
+    app.use('/api', teamSocialRoutes);
+    app.use('/api', communityRoutes);
+    app.use('/api', huddleRoutes);
+    app.use('/api', socialProfileRoutes);
+    app.use('/api', directChatRoutes);
+    app.use('/api', socialModerationRoutes);
+
+    server = http.createServer(app);
+    initSocketServer(server);
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address() as any;
+    baseUrl = `http://127.0.0.1:${addr.port}/api`;
+
+    const pwHash = await bcrypt.hash('Password@123', 10);
+    const alice: any = await User.create({
+      name: 'Alice Captain',
+      username: 'alice_cap',
+      usernameNormalized: 'alice_cap',
+      email: 'alice@example.com',
+      passwordHash: pwHash,
+      role: 'SPECTATOR',
+      isActive: true,
+    });
+    const bob: any = await User.create({
+      name: 'Bob Striker',
+      username: 'bob.striker',
+      usernameNormalized: 'bob.striker',
+      email: 'bob@example.com',
+      passwordHash: pwHash,
+      role: 'SPECTATOR',
+      chatPrivacy: 'mutuals',
+      isActive: true,
+    });
+    const charlie: any = await User.create({
+      name: 'Charlie Legacy',
+      email: 'charlie@example.com',
+      passwordHash: pwHash,
+      role: 'SPECTATOR',
+      isActive: true,
+    });
+    const admin: any = await User.create({
+      name: 'Mod Admin',
+      username: 'mod_admin_one',
+      usernameNormalized: 'mod_admin_one',
+      email: 'modadmin@example.com',
+      passwordHash: pwHash,
+      role: 'ADMIN',
+      permissions: { moderateChat: true },
+      isActive: true,
+    });
+
+    aliceId = String(alice._id);
+    bobId = String(bob._id);
+    charlieId = String(charlie._id);
+
+    aliceToken = signAuthToken(alice, 'customer');
+    bobToken = signAuthToken(bob, 'customer');
+    charlieToken = signAuthToken(charlie, 'customer');
+    adminToken = signAuthToken(admin, 'admin');
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    await disconnectDatabase();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('validates usernames, enforces unique registration, backfills legacy accounts, and supports @username login', async () => {
+    assert.equal(validateUsernameFormat('rohit.sharma_45').valid, true);
+    assert.equal(validateUsernameFormat('ab').valid, false);
+    assert.equal(validateUsernameFormat('admin').valid, false);
+
+    // Backfill charlie who had no username
+    const updatedCount = await ensureExistingUsernames();
+    assert.ok(updatedCount >= 1);
+    const charlieAfter: any = await User.findById(charlieId).lean();
+    assert.ok(charlieAfter.username && charlieAfter.username.length >= 3);
+
+    // Register requires valid unique username
+    const badReg = await apiJson('POST', '/auth/register', undefined, {
+      name: 'No Username',
+      email: 'nouser@example.com',
+      password: 'Password@123',
+    });
+    assert.equal(badReg.status, 400);
+
+    const dupReg = await apiJson('POST', '/auth/register', undefined, {
+      name: 'Duplicate Handle',
+      username: 'ALICE_CAP',
+      email: 'dup@example.com',
+      password: 'Password@123',
+    });
+    assert.equal(dupReg.status, 409);
+
+    const okReg = await apiJson('POST', '/auth/register', undefined, {
+      name: 'Virat Tester',
+      username: 'virat.test18',
+      email: 'virat18@example.com',
+      password: 'Password@123',
+    });
+    assert.equal(okReg.status, 201);
+    assert.equal(okReg.json.user.username, 'virat.test18');
+
+    // Login using @username
+    const loginHandle = await apiJson('POST', '/auth/login', undefined, {
+      identifier: '@virat.test18',
+      password: 'Password@123',
+    });
+    assert.equal(loginHandle.status, 200);
+    assert.equal(loginHandle.json.user.username, 'virat.test18');
+  });
+
+  it('enforces <=15s video container duration and emits follower notification on new update', async () => {
+    const validMp4 = buildSyntheticMp4WithDuration(12.5);
+    const tooLongMp4 = buildSyntheticMp4WithDuration(19.0);
+    assert.equal(validateShortVideoDuration({ buffer: validMp4, mimeType: 'video/mp4' }).ok, true);
+    assert.equal(validateShortVideoDuration({ buffer: tooLongMp4, mimeType: 'video/mp4' }).ok, false);
+
+    // Bob follows Alice
+    const folRes = await apiJson('POST', `/community/users/${aliceId}/follow`, bobToken);
+    assert.equal(folRes.status, 200);
+    assert.equal(folRes.json.followStatus, 'ACCEPTED');
+
+    // Reject post with >15s video durationSeconds
+    const longPostRes = await apiJson('POST', '/community/posts', aliceToken, {
+      category: 'MATCH_MEDIA',
+      caption: 'Too long clip',
+      mediaItems: [{ type: 'video', url: 'https://example.com/long.mp4', durationSeconds: 22 }],
+    });
+    assert.equal(longPostRes.status, 400);
+
+    // Valid post succeeds and notifies Bob
+    const postRes = await apiJson('POST', '/community/posts', aliceToken, {
+      category: 'SPORTS_POST',
+      sportType: 'Cricket',
+      caption: 'Net session done @bob.striker!',
+      mediaItems: [{ type: 'video', url: 'https://example.com/short.mp4', durationSeconds: 10 }],
+    });
+    assert.equal(postRes.status, 201);
+    const createdPostId = postRes.json.post.id;
+
+    const bobNotifs: any[] = await Notification.find({
+      userId: bobId,
+      entityId: createdPostId,
+    }).lean();
+    assert.ok(bobNotifs.length >= 1);
+  });
+
+  it('filters expired 24h Huddles and deletes media before deleting expired Huddle DB doc', async () => {
+    // Create active Huddle
+    const activeRes = await apiJson('POST', '/community/huddles', aliceToken, {
+      mediaType: 'text',
+      textCard: { text: 'Match day warmups!', bgStyle: 'ember' },
+      privacy: 'public',
+    });
+    assert.equal(activeRes.status, 201);
+
+    // Create an expired Huddle backed by local stored media file
+    const storedMedia = await storeCommunityMediaBuffer({
+      buffer: Buffer.from('synthetic-huddle-image-bytes'),
+      fileName: 'old-huddle.jpg',
+      mimeType: 'image/jpeg',
+      folder: 'maidanlive/huddles',
+    });
+    const localFileName = storedMedia.publicId.replace(/^local:/, '');
+    const localFilePath = path.join(resolveCommunityMediaDir(), localFileName);
+    assert.equal(fs.existsSync(localFilePath), true);
+
+    const expiredHuddle: any = await Huddle.create({
+      authorUserId: aliceId,
+      mediaType: 'image',
+      mediaUrl: storedMedia.url,
+      mediaPublicId: storedMedia.publicId,
+      privacy: 'public',
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+
+    // Listing active huddles must NOT return the expired one
+    const listRes = await apiJson('GET', '/community/huddles', bobToken);
+    assert.equal(listRes.status, 200);
+    const allIds = (listRes.json.groups || []).flatMap((g: any) =>
+      (g.items || []).map((it: any) => it.id)
+    );
+    assert.ok(allIds.includes(activeRes.json.huddle.id));
+    assert.equal(allIds.includes(String(expiredHuddle._id)), false);
+
+    // Run cleanup worker -> deletes media file FIRST, then deletes Huddle doc
+    const cleanupSummary = await runHuddleExpirationCleanup();
+    assert.ok(cleanupSummary.deleted >= 1);
+    assert.equal(fs.existsSync(localFilePath), false);
+    const huddleAfter = await Huddle.findById(String(expiredHuddle._id)).lean();
+    assert.equal(huddleAfter, null);
+  });
+
+  it('enforces DM privacy rules, message requests, and strict DM report privacy boundaries', async () => {
+    // Bob has chatPrivacy='mutuals'; Charlie does NOT follow Bob -> denied or blocked
+    const deniedConv = await apiJson('POST', '/messages/conversations/direct', charlieToken, {
+      targetUserId: bobId,
+    });
+    assert.equal(deniedConv.status, 403);
+
+    // Alice & Bob follow each other -> mutuals -> allowed
+    await apiJson('POST', `/community/users/${bobId}/follow`, aliceToken);
+    const openConv = await apiJson('POST', '/messages/conversations/direct', aliceToken, {
+      targetUserId: bobId,
+    });
+    assert.ok(openConv.status === 200 || openConv.status === 201);
+    const convId = openConv.json.conversation.id;
+
+    const sendMsg = await apiJson('POST', `/messages/conversations/${convId}/messages`, aliceToken, {
+      messageType: 'text',
+      text: 'See you at the ground at 6am!',
+    });
+    assert.equal(sendMsg.status, 201);
+    const msgId = sendMsg.json.message.id;
+
+    // Non-participant Charlie CANNOT report this DM
+    const nonParticipantReport = await apiJson('POST', '/community/reports', charlieToken, {
+      targetType: 'direct_message',
+      targetId: msgId,
+      reason: 'SPAM',
+    });
+    assert.equal(nonParticipantReport.status, 403);
+
+    // Participant Bob CAN report this specific DM -> visible in Admin social moderation queue
+    const bobReport = await apiJson('POST', '/community/reports', bobToken, {
+      targetType: 'direct_message',
+      targetId: msgId,
+      reason: 'HARASSMENT',
+      details: 'Flagging this message',
+    });
+    assert.equal(bobReport.status, 201);
+
+    const adminQueue = await apiJson('GET', '/admin/social/reports?status=OPEN', adminToken);
+    assert.equal(adminQueue.status, 200);
+    assert.ok(adminQueue.json.reports.some((r: any) => r.id === bobReport.json.report.id));
+  });
+
+  it('supports read-only team invite links (no auto-join), explicit Join, My Teams visibility, and stat-safe removal', async () => {
+    const team: any = await Team.create({
+      name: 'Jaipur Thunder XI',
+      shortName: 'JTX',
+      sportType: 'Cricket',
+      city: 'Jaipur',
+      captainName: 'Alice Captain',
+      createdBy: aliceId,
+    });
+    const teamId = String(team._id);
+    await TeamMembership.create({
+      teamId,
+      userId: aliceId,
+      roleInTeam: 'CAPTAIN',
+      status: 'APPROVED',
+      joinedVia: 'CREATOR',
+      joinedAt: new Date(),
+    });
+
+    // Generate shareable invite link
+    const linkRes = await apiJson('POST', `/teams/${teamId}/invites/link`, aliceToken, {
+      requiresCaptainApproval: false,
+      expiresInDays: 7,
+    });
+    assert.equal(linkRes.status, 201);
+    const inviteToken = linkRes.json.invite.token;
+
+    // Read-only GET /team-invites/:token MUST NOT create membership or auto-join Bob
+    const previewRes = await apiJson('GET', `/team-invites/${inviteToken}`, bobToken);
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.json.isValid, true);
+    assert.equal(previewRes.json.viewerMembership, null);
+
+    const bobMemBefore = await TeamMembership.findOne({ teamId, userId: bobId }).lean();
+    assert.equal(bobMemBefore, null);
+
+    // Explicit JOIN adds Bob to squad & My Teams
+    const joinRes = await apiJson('POST', `/team-invites/${inviteToken}/respond`, bobToken, {
+      action: 'JOIN',
+    });
+    assert.equal(joinRes.status, 200);
+    assert.equal(joinRes.json.membershipStatus, 'APPROVED');
+
+    // Both Alice (creator) and Bob (joined player) see Jaipur Thunder XI in GET /teams/my
+    const aliceMy = await apiJson('GET', '/teams/my', aliceToken);
+    const bobMy = await apiJson('GET', '/teams/my', bobToken);
+    assert.equal(aliceMy.status, 200);
+    assert.equal(bobMy.status, 200);
+    assert.ok(aliceMy.json.teams.some((t: any) => t.id === teamId));
+    assert.ok(bobMy.json.teams.some((t: any) => t.id === teamId));
+
+    // Create historical PlayerMatchStat for Bob's linked Player, then verify Leave preserves stats
+    const bobMemDoc: any = await TeamMembership.findOne({ teamId, userId: bobId }).lean();
+    assert.ok(bobMemDoc?.playerId);
+    const histStat: any = await PlayerMatchStat.create({
+      liveStreamId: aliceId,
+      playerId: bobMemDoc.playerId,
+      teamId,
+      sportType: 'Cricket',
+      runs: 54,
+      updatedBy: aliceId,
+    });
+
+    const leaveRes = await apiJson('POST', `/teams/${teamId}/leave`, bobToken);
+    assert.equal(leaveRes.status, 200);
+
+    const bobMyAfterLeave = await apiJson('GET', '/teams/my', bobToken);
+    assert.equal(bobMyAfterLeave.json.teams.some((t: any) => t.id === teamId), false);
+    const statStillExists = await PlayerMatchStat.findById(String(histStat._id)).lean();
+    assert.ok(statStillExists);
+  });
+});

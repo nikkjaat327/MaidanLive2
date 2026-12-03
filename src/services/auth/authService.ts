@@ -32,13 +32,30 @@ export interface SetupStatusResponse {
   message?: string;
 }
 
+export interface UsernameAvailabilityResponse {
+  available: boolean;
+  valid: boolean;
+  normalized: string;
+  message: string;
+}
+
 export const authService = {
+  async checkUsernameAvailability(username: string): Promise<UsernameAvailabilityResponse> {
+    const { data } = await publicApi.get<UsernameAvailabilityResponse>(
+      '/auth/username-availability',
+      { params: { username } }
+    );
+    return data;
+  },
+
   async registerCustomer(payload: {
     name: string;
+    username: string;
     email: string;
     password: string;
     phone?: string;
     favoriteSport?: string;
+    city?: string;
   }): Promise<AuthResponse> {
     const { data } = await publicApi.post<AuthResponse>('/auth/register', payload);
     if (data.refreshToken) this.saveCustomerRefreshToken(data.refreshToken);
@@ -47,7 +64,8 @@ export const authService = {
   },
 
   async loginCustomer(payload: {
-    email: string;
+    identifier?: string;
+    email?: string;
     password: string;
     totpCode?: string;
   }): Promise<AuthResponse> {
@@ -65,8 +83,14 @@ export const authService = {
 
   async updateCustomerProfile(payload: {
     name?: string;
+    username?: string;
     phone?: string;
     favoriteSport?: string;
+    bio?: string;
+    city?: string;
+    avatarUrl?: string;
+    isPrivateProfile?: boolean;
+    chatPrivacy?: 'everyone' | 'followers' | 'mutuals';
   }): Promise<AuthUser> {
     const { data } = await customerApi.patch<{ user: AuthUser }>('/auth/me', payload);
     this.saveCustomerUserCache(data.user);

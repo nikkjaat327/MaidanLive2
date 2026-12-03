@@ -26,9 +26,22 @@ import broadcastGraphicsRoutes from './server/routes/broadcastGraphicsRoutes.ts'
 import approvalCelebrationRoutes from './server/routes/approvalCelebrationRoutes.ts';
 import playerDirectoryRoutes from './server/routes/playerDirectoryRoutes.ts';
 import academyRoutes from './server/routes/academyRoutes.ts';
+import communityMediaRoutes from './server/routes/communityMediaRoutes.ts';
+import communityRoutes from './server/routes/communityRoutes.ts';
+import huddleRoutes from './server/routes/huddleRoutes.ts';
+import socialProfileRoutes from './server/routes/socialProfileRoutes.ts';
+import directChatRoutes from './server/routes/directChatRoutes.ts';
+import teamSocialRoutes from './server/routes/teamSocialRoutes.ts';
+import socialModerationRoutes from './server/routes/socialModerationRoutes.ts';
 import { initObsControllerBridge } from './server/services/obsControllerService.ts';
 import { initAdScheduleEngine, stopAdScheduleEngine } from './server/services/broadcastAdScheduleService.ts';
+import {
+  initHuddleCleanupWorker,
+  stopHuddleCleanupWorker,
+} from './server/services/huddleCleanupWorker.ts';
 import { ALL_GRANULAR_PERMISSIONS, User } from './server/models/User.ts';
+import { ensureExistingUsernames } from './server/utils/username.ts';
+import { backfillTeamMemberships } from './server/utils/teamMembershipBackfill.ts';
 import { Tournament } from './server/models/Tournament.ts';
 import { LiveStream } from './server/models/LiveStream.ts';
 import { LiveScore } from './server/models/LiveScore.ts';
@@ -344,6 +357,8 @@ function injectMetaIntoHtml(rawHtml: string, meta: SharePageMetadata): string {
 async function startServer() {
   const dbInfo = await connectDatabase();
   await ensureEnvSuperAdminIfConfigured();
+  await ensureExistingUsernames();
+  await backfillTeamMemberships();
 
   const app = express();
   app.set('trust proxy', 2);
@@ -357,6 +372,7 @@ async function startServer() {
   initAdScheduleEngine().catch((err) => {
     console.warn('[AdSchedule] Engine init warning:', err);
   });
+  initHuddleCleanupWorker();
 
   if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET?.trim()) {
     console.warn('[Auth] WARNING: JWT_SECRET is not set in production — active tokens will reset on server restart.');
@@ -421,7 +437,17 @@ async function startServer() {
     message: { message: 'Too many API requests. Please wait a moment and try again.' },
   });
 
+  const usernameCheckLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: 'Too many username checks. Please pause a moment.' },
+  });
+
   app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/register', authLimiter);
+  app.use('/api/auth/username-availability', usernameCheckLimiter);
   app.use('/api/auth/admin/login', authLimiter);
   app.use('/api/auth/forgot-password', authLimiter);
   app.use('/api', apiLimiter);
@@ -463,6 +489,7 @@ async function startServer() {
   app.use('/api/auth', authRoutes);
   app.use('/api/live', liveStreamRoutes);
   app.use('/api/live', scoreRoutes);
+  app.use('/api', teamSocialRoutes);
   app.use('/api', entityRoutes);
   app.use('/api', tournamentWorkflowRoutes);
   app.use('/api', engagementRoutes);
@@ -472,6 +499,12 @@ async function startServer() {
   app.use('/api', approvalCelebrationRoutes);
   app.use('/api', playerDirectoryRoutes);
   app.use('/api', academyRoutes);
+  app.use('/api', communityMediaRoutes);
+  app.use('/api', communityRoutes);
+  app.use('/api', huddleRoutes);
+  app.use('/api', socialProfileRoutes);
+  app.use('/api', directChatRoutes);
+  app.use('/api', socialModerationRoutes);
 
   // API 404 handler (never return index.html for unknown /api routes)
   app.use('/api', (_req, res) => {
@@ -681,6 +714,7 @@ export class ErrorOverlay extends HTMLElement {}
 
   const shutdown = async () => {
     stopAdScheduleEngine();
+    stopHuddleCleanupWorker();
     httpServer.close();
     await disconnectDatabase();
     process.exit(0);

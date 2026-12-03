@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertCircle, AtSign, CheckCircle2, Loader2 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { authService } from '../../services/auth/authService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
@@ -12,6 +14,37 @@ function getSafeNextPath(raw: string | null): string {
   return '/profile';
 }
 
+function validateClientUsername(raw: string): { valid: boolean; normalized: string; message?: string } {
+  let u = raw.trim().toLowerCase();
+  if (u.startsWith('@')) u = u.slice(1);
+  if (!u) return { valid: false, normalized: u, message: 'Username is required.' };
+  if (u.length < 3 || u.length > 30) {
+    return { valid: false, normalized: u, message: 'Username must be 3–30 characters.' };
+  }
+  if (!/^[a-z0-9._]+$/.test(u)) {
+    return {
+      valid: false,
+      normalized: u,
+      message: 'Use only letters, numbers, dots (.), and underscores (_). No spaces.',
+    };
+  }
+  if (/^[._]|[._]$/.test(u)) {
+    return {
+      valid: false,
+      normalized: u,
+      message: 'Username cannot start or end with a dot or underscore.',
+    };
+  }
+  if (/\.\.|__|._|_\./.test(u)) {
+    return {
+      valid: false,
+      normalized: u,
+      message: 'Username cannot contain consecutive dots or underscores.',
+    };
+  }
+  return { valid: true, normalized: u };
+}
+
 export function CustomerRegisterPage() {
   const { customerUser, registerCustomer } = useAuth();
   const navigate = useNavigate();
@@ -19,12 +52,63 @@ export function CustomerRegisterPage() {
   const nextPath = getSafeNextPath(searchParams.get('next'));
   const rawNext = searchParams.get('next');
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('');
   const [password, setPassword] = useState('');
   const [favoriteSport, setFavoriteSport] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [usernameStatus, setUsernameStatus] = useState<
+    'idle' | 'checking' | 'available' | 'taken' | 'invalid'
+  >('idle');
+  const [usernameFeedback, setUsernameFeedback] = useState<string>('');
+  const latestQueryRef = useRef<string>('');
+
+  useEffect(() => {
+    const trimmed = username.trim();
+    if (!trimmed) {
+      setUsernameStatus('idle');
+      setUsernameFeedback('');
+      return;
+    }
+
+    const clientCheck = validateClientUsername(trimmed);
+    if (!clientCheck.valid) {
+      setUsernameStatus('invalid');
+      setUsernameFeedback(clientCheck.message || 'Invalid username format.');
+      return;
+    }
+
+    setUsernameStatus('checking');
+    setUsernameFeedback('Checking availability...');
+    latestQueryRef.current = clientCheck.normalized;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await authService.checkUsernameAvailability(clientCheck.normalized);
+        if (latestQueryRef.current !== clientCheck.normalized) return;
+        if (!res.valid) {
+          setUsernameStatus('invalid');
+          setUsernameFeedback(res.message || 'Invalid username.');
+        } else if (res.available) {
+          setUsernameStatus('available');
+          setUsernameFeedback(res.message || `@${res.normalized} is available.`);
+        } else {
+          setUsernameStatus('taken');
+          setUsernameFeedback(res.message || 'This username is already taken.');
+        }
+      } catch {
+        if (latestQueryRef.current !== clientCheck.normalized) return;
+        setUsernameStatus('idle');
+        setUsernameFeedback('');
+      }
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [username]);
 
   if (customerUser) {
     return <Navigate to={nextPath} replace />;
@@ -32,38 +116,56 @@ export function CustomerRegisterPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const clientCheck = validateClientUsername(username);
+    if (!clientCheck.valid) {
+      setUsernameStatus('invalid');
+      setUsernameFeedback(clientCheck.message || 'Please enter a valid username.');
+      setError(clientCheck.message || 'Please enter a valid unique username.');
+      return;
+    }
+    if (usernameStatus === 'taken' || usernameStatus === 'invalid') {
+      setError(usernameFeedback || 'Please choose a valid, available username.');
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
       await registerCustomer({
         name,
+        username: clientCheck.normalized,
         email,
         password,
         phone: phone.trim() || undefined,
         favoriteSport,
+        city: city.trim() || undefined,
       });
       navigate(nextPath, { replace: true });
     } catch (err) {
-      setError(extractApiError(err, 'Registration failed.'));
+      const msg = extractApiError(err, 'Registration failed.');
+      setError(msg);
+      if (msg.toLowerCase().includes('username')) {
+        setUsernameStatus('taken');
+        setUsernameFeedback(msg);
+      }
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="max-w-md mx-auto px-4 py-12">
+    <div className="max-w-md mx-auto px-4 py-10">
       <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900">Create Account</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Create an account to watch live matches, highlights, replays, register teams, and submit tournaments.
+            Create your MaidanLive identity to join sports updates, message players, follow teams, and register squads.
           </p>
         </div>
 
         <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
         <form onSubmit={handleSubmit} className="space-y-4">
-
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Full Name</label>
             <input
@@ -71,8 +173,64 @@ export function CustomerRegisterPage() {
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
+              placeholder="e.g., Nikhil Sharma"
               className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
             />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Username <span className="text-red-500">*</span>
+            </label>
+            <div className="relative">
+              <AtSign className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                required
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={30}
+                value={username}
+                onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                placeholder="nikhil_123"
+                className={`w-full min-h-[44px] pl-9 pr-10 py-2 text-sm font-mono border rounded-lg focus:outline-none focus:ring-2 ${
+                  usernameStatus === 'available'
+                    ? 'border-emerald-500 focus:ring-emerald-500'
+                    : usernameStatus === 'taken' || usernameStatus === 'invalid'
+                      ? 'border-red-400 focus:ring-red-500'
+                      : 'border-slate-300 focus:ring-[#EA580C]'
+                }`}
+              />
+              <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                {usernameStatus === 'checking' && (
+                  <Loader2 className="w-4 h-4 text-slate-400 animate-spin" />
+                )}
+                {usernameStatus === 'available' && (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                )}
+                {(usernameStatus === 'taken' || usernameStatus === 'invalid') && (
+                  <AlertCircle className="w-4 h-4 text-red-500" />
+                )}
+              </div>
+            </div>
+            {usernameFeedback ? (
+              <p
+                className={`text-xs mt-1 font-medium ${
+                  usernameStatus === 'available'
+                    ? 'text-emerald-600'
+                    : usernameStatus === 'checking'
+                      ? 'text-slate-500'
+                      : 'text-red-600'
+                }`}
+              >
+                {usernameFeedback}
+              </p>
+            ) : (
+              <p className="text-[11px] text-slate-400 mt-1">
+                3–30 characters: letters, numbers, underscores (_) or dots (.).
+              </p>
+            )}
           </div>
 
           <div>
@@ -87,17 +245,31 @@ export function CustomerRegisterPage() {
             />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Phone (Optional)
-            </label>
-            <input
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+91 ..."
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Phone (Optional)
+              </label>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 ..."
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                City (Optional)
+              </label>
+              <input
+                type="text"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g., Jaipur"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
           </div>
 
           <div>
@@ -134,7 +306,7 @@ export function CustomerRegisterPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || usernameStatus === 'taken' || usernameStatus === 'invalid'}
             className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
           >
             {loading ? 'Creating account...' : 'Create Account'}

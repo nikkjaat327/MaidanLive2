@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Briefcase,
+  Building2,
   Clock,
+  Flame,
   MapPin,
   Search as SearchIcon,
   Trophy,
@@ -22,7 +24,17 @@ import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 
-type SearchTab = 'all' | 'matches' | 'tournaments' | 'teams' | 'players' | 'venues' | 'organizers';
+type SearchTab =
+  | 'all'
+  | 'users'
+  | 'matches'
+  | 'tournaments'
+  | 'teams'
+  | 'players'
+  | 'academies'
+  | 'posts'
+  | 'venues'
+  | 'organizers';
 
 const RECENT_SEARCHES_KEY = 'maidanlive_recent_searches';
 
@@ -251,7 +263,10 @@ export function SearchPage() {
       results.teams.length +
       results.players.length +
       results.venues.length +
-      results.organizers.length
+      results.organizers.length +
+      (results.users?.length ?? 0) +
+      (results.academies?.length ?? 0) +
+      (results.posts?.length ?? 0)
     : 0;
 
   return (
@@ -319,10 +334,13 @@ export function SearchPage() {
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {[
             { id: 'all' as const, label: 'All Results' },
+            { id: 'users' as const, label: `People (${results?.users?.length ?? 0})` },
             { id: 'matches' as const, label: `Matches (${results?.matches.length ?? 0})` },
             { id: 'tournaments' as const, label: `Tournaments (${results?.tournaments.length ?? 0})` },
             { id: 'teams' as const, label: `Teams (${results?.teams.length ?? 0})` },
             { id: 'players' as const, label: `Players (${results?.players.length ?? 0})` },
+            { id: 'academies' as const, label: `Academies (${results?.academies?.length ?? 0})` },
+            { id: 'posts' as const, label: `Updates (${results?.posts?.length ?? 0})` },
             { id: 'venues' as const, label: `Venues (${results?.venues.length ?? 0})` },
             { id: 'organizers' as const, label: `Organizers (${results?.organizers.length ?? 0})` },
           ].map((tab) => (
@@ -362,6 +380,36 @@ export function SearchPage() {
       ) : (
         results && (
           <div className="space-y-8">
+            {/* People (@username) */}
+            {(results.users?.length ?? 0) > 0 && (
+              <section className="space-y-3">
+                <h2 className="font-display text-lg font-bold text-slate-900 inline-flex items-center gap-2">
+                  <UserCheck className="w-5 h-5 text-[#EA580C]" />
+                  <span>People &amp; Athletes ({results.users!.length})</span>
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {results.users!.map((u) => (
+                    <Link
+                      key={u.id}
+                      to={u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`}
+                      className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3 hover:border-orange-300 transition-colors"
+                    >
+                      <TeamAvatar name={u.name} logoUrl={u.avatarUrl} />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">{u.name}</p>
+                        {u.username && (
+                          <p className="text-xs font-mono text-[#EA580C] truncate">@{u.username}</p>
+                        )}
+                        <p className="text-xs text-slate-500 truncate">
+                          {[u.favoriteSport, u.city].filter(Boolean).join(' · ') || 'MaidanLive Member'}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* Matches */}
             {results.matches.length > 0 && (
               <section className="space-y-3">
@@ -508,6 +556,58 @@ export function SearchPage() {
                         {org.tournamentCount} tournament{org.tournamentCount === 1 ? '' : 's'}
                         {org.sports.length > 0 ? ` · ${org.sports.join(', ')}` : ''}
                       </p>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+            {/* Academies */}
+            {(results.academies?.length ?? 0) > 0 && (
+              <section className="space-y-3">
+                <h2 className="font-display text-lg font-bold text-slate-900 inline-flex items-center gap-2">
+                  <Building2 className="w-5 h-5 text-sky-600" />
+                  <span>Academies ({results.academies!.length})</span>
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {results.academies!.map((ac) => (
+                    <Link
+                      key={ac.id}
+                      to={`/academies/${ac.id}`}
+                      className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3 hover:border-sky-300 transition-colors"
+                    >
+                      <TeamAvatar name={ac.name} logoUrl={ac.logoUrl} />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">{ac.name}</p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {[ac.city, ac.state, ac.admissionOpen ? 'Admissions Open' : '']
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Community Posts */}
+            {(results.posts?.length ?? 0) > 0 && (
+              <section className="space-y-3">
+                <h2 className="font-display text-lg font-bold text-slate-900 inline-flex items-center gap-2">
+                  <Flame className="w-5 h-5 text-[#EA580C]" />
+                  <span>Updates ({results.posts!.length})</span>
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {results.posts!.map((p) => (
+                    <Link
+                      key={p.id}
+                      to={`/updates/${p.id}`}
+                      className="bg-white border border-slate-200 rounded-xl p-4 hover:border-orange-300 transition-colors space-y-1.5"
+                    >
+                      <p className="text-[11px] font-bold uppercase text-[#EA580C]">
+                        {p.sportType || p.category}
+                      </p>
+                      <p className="text-sm text-slate-800 line-clamp-3">{p.caption || 'Sports Update'}</p>
                     </Link>
                   ))}
                 </div>

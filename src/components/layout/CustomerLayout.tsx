@@ -6,10 +6,12 @@ import {
   Bell,
   Building2,
   Calendar,
+  Flame,
   Heart,
   Home,
   Languages,
   Menu,
+  MessageCircle,
   Moon,
   PlaySquare,
   Radio,
@@ -24,13 +26,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { markInitialDefaultTabHandled } from '../../utils/defaultTab.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx';
-import { retainFeedRoom } from '../../services/socket/socketClient.ts';
+import { retainFeedRoom, getSocketClient } from '../../services/socket/socketClient.ts';
 import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { academyService } from '../../services/academies/academyService.ts';
+import { communityService } from '../../services/community/communityService.ts';
 import type { PlayerProfileSummary } from '../../types/index.ts';
 import { PWAInstallButton } from '../common/PWAInstallButton.tsx';
 import { OfflineIndicator } from '../common/OfflineIndicator.tsx';
@@ -54,6 +58,7 @@ export function CustomerLayout() {
     ownedCount: number;
     unreadEnquiries: number;
   } | null>(null);
+  const [unreadDmCount, setUnreadDmCount] = useState(0);
   const headerInnerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const requiredWidthRef = useRef<number>(0);
@@ -71,22 +76,32 @@ export function CustomerLayout() {
     }
     let cancelled = false;
     const loadSummaries = async () => {
-      const [pSum, aSum] = await Promise.all([
+      const [pSum, aSum, dmUnread] = await Promise.all([
         playerProfileService.getMySummary().catch(() => null),
         academyService.getMySummary().catch(() => null),
+        communityService.getUnreadDmCount().catch(() => 0),
       ]);
       if (!cancelled) {
         if (pSum) setPlayerSummary(pSum);
         if (aSum) setAcademySummary({ ownedCount: aSum.ownedCount, unreadEnquiries: aSum.unreadEnquiries });
+        setUnreadDmCount(dmUnread);
       }
     };
     loadSummaries();
+    const socket = getSocketClient();
+    const refreshDmCount = () => {
+      communityService.getUnreadDmCount().then(setUnreadDmCount).catch(() => {});
+    };
+    socket.on('dm:message', refreshDmCount);
+    socket.on('dm:seen', refreshDmCount);
     const onChanged = () => {
       loadSummaries();
     };
     window.addEventListener('maidanlive:profile-summary-changed', onChanged);
     return () => {
       cancelled = true;
+      socket.off('dm:message', refreshDmCount);
+      socket.off('dm:seen', refreshDmCount);
       window.removeEventListener('maidanlive:profile-summary-changed', onChanged);
     };
   }, [customerUser?.id]);
@@ -159,6 +174,7 @@ export function CustomerLayout() {
 
   const desktopLinks = [
     { to: '/', label: t('nav.home'), icon: Home, end: true },
+    { to: '/updates', label: t('nav.updates'), icon: Flame },
     { to: '/live', label: t('nav.live'), icon: Radio },
     { to: '/calendar', label: 'Schedule', icon: Calendar },
     { to: '/tournaments', label: t('nav.tournaments'), icon: Trophy },
@@ -167,6 +183,7 @@ export function CustomerLayout() {
     { to: '/academies', label: 'Academy', icon: Building2 },
     { to: '/leaderboards', label: t('nav.leaderboards'), icon: Award },
     { to: '/replays', label: t('nav.replays'), icon: PlaySquare },
+    ...(customerUser ? [{ to: '/messages', label: t('nav.messages'), icon: MessageCircle }] : []),
     ...(customerUser ? [{ to: '/following', label: t('nav.following'), icon: Heart }] : []),
   ];
 
@@ -339,18 +356,32 @@ export function CustomerLayout() {
             </div>
 
             {customerUser && (
-              <Link
-                to="/notifications"
-                aria-label="Notifications"
-                className="relative min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
-              >
-                <Bell className="w-4 h-4" />
-                {unreadNotifications > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white font-mono text-[10px] font-bold flex items-center justify-center">
-                    {unreadNotifications > 99 ? '99+' : unreadNotifications}
-                  </span>
-                )}
-              </Link>
+              <>
+                <Link
+                  to="/messages"
+                  aria-label="Direct Messages"
+                  className="relative min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  {unreadDmCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#EA580C] text-white font-mono text-[10px] font-bold flex items-center justify-center">
+                      {unreadDmCount > 99 ? '99+' : unreadDmCount}
+                    </span>
+                  )}
+                </Link>
+                <Link
+                  to="/notifications"
+                  aria-label="Notifications"
+                  className="relative min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
+                >
+                  <Bell className="w-4 h-4" />
+                  {unreadNotifications > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white font-mono text-[10px] font-bold flex items-center justify-center">
+                      {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                    </span>
+                  )}
+                </Link>
+              </>
             )}
 
             {customerUser ? (
@@ -636,6 +667,9 @@ export function CustomerLayout() {
             MaidanLive · Grassroots &amp; Tournament Sports Network
           </span>
           <div className="flex items-center gap-5">
+            <Link to="/updates" className="hover:text-slate-900">
+              {t('nav.updates')}
+            </Link>
             <Link to="/live" className="hover:text-slate-900">
               {t('nav.live')}
             </Link>
@@ -655,7 +689,7 @@ export function CustomerLayout() {
         </div>
       </footer>
 
-      {/* Mobile Fixed Bottom 4-Tab Navigation (hidden automatically during fullscreen broadcast) */}
+      {/* Mobile Fixed Bottom 4-Tab Navigation: Home, Updates, Live Tournaments, Live */}
       <nav
         data-app-nav="true"
         aria-label="Mobile Navigation"
@@ -664,47 +698,52 @@ export function CustomerLayout() {
         <NavLink
           to="/"
           end
+          onClick={() => markInitialDefaultTabHandled()}
           className={({ isActive }) =>
-            `flex flex-col items-center justify-center h-full text-[11px] font-medium ${
+            `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
               isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
             }`
           }
         >
           <Home className="w-5 h-5" />
-          <span className="mt-0.5">{t('nav.home')}</span>
+          <span className="mt-0.5 truncate max-w-full">{t('nav.home')}</span>
+        </NavLink>
+        <NavLink
+          to="/updates"
+          onClick={() => markInitialDefaultTabHandled()}
+          className={({ isActive }) =>
+            `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+              isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+            }`
+          }
+        >
+          <Flame className="w-5 h-5" />
+          <span className="mt-0.5 truncate max-w-full">{t('nav.updates')}</span>
+        </NavLink>
+        <NavLink
+          to="/tournaments"
+          onClick={() => markInitialDefaultTabHandled()}
+          aria-label="Live Tournaments"
+          className={({ isActive }) =>
+            `flex flex-col items-center justify-center h-full px-1 text-[10px] leading-tight font-medium ${
+              isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+            }`
+          }
+        >
+          <Trophy className="w-5 h-5 shrink-0" />
+          <span className="mt-0.5 text-center truncate max-w-full">{t('nav.liveTournaments')}</span>
         </NavLink>
         <NavLink
           to="/live"
+          onClick={() => markInitialDefaultTabHandled()}
           className={({ isActive }) =>
-            `flex flex-col items-center justify-center h-full text-[11px] font-medium ${
+            `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
               isActive ? 'text-red-600 font-semibold' : 'text-slate-500'
             }`
           }
         >
           <Radio className="w-5 h-5" />
-          <span className="mt-0.5">{t('nav.live')}</span>
-        </NavLink>
-        <NavLink
-          to="/tournaments"
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center h-full text-[11px] font-medium ${
-              isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
-            }`
-          }
-        >
-          <Trophy className="w-5 h-5" />
-          <span className="mt-0.5">{t('nav.tournaments')}</span>
-        </NavLink>
-        <NavLink
-          to="/leaderboards"
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center h-full text-[11px] font-medium ${
-              isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
-            }`
-          }
-        >
-          <Award className="w-5 h-5" />
-          <span className="mt-0.5">{t('nav.leaderboards')}</span>
+          <span className="mt-0.5 truncate max-w-full">{t('nav.live')}</span>
         </NavLink>
       </nav>
 

@@ -1,0 +1,629 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Ban,
+  Check,
+  Clock,
+  Flag,
+  Loader2,
+  Lock,
+  MapPin,
+  MessageCircle,
+  MoreHorizontal,
+  ShieldCheck,
+  UserCheck,
+  UserPlus,
+  Users,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import {
+  communityService,
+  type FollowUserItem,
+  type PublicUserProfile,
+  type SocialPostData,
+} from '../../services/community/communityService.ts';
+import { useAuth } from '../../hooks/useAuth.ts';
+import { extractApiError } from '../../services/api/httpClient.ts';
+import { PostCard } from '../../components/community/PostCard.tsx';
+import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
+import {
+  ReportContentModal,
+  type ReportTargetSpec,
+} from '../../components/community/ReportContentModal.tsx';
+
+export function UserProfilePage() {
+  const { username, id } = useParams<{ username?: string; id?: string }>();
+  const identifier = username || id || '';
+  const navigate = useNavigate();
+  const { customerUser } = useAuth();
+  const isLoggedIn = Boolean(customerUser);
+
+  const [profile, setProfile] = useState<PublicUserProfile | null>(null);
+  const [posts, setPosts] = useState<SocialPostData[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const [listModal, setListModal] = useState<'followers' | 'following' | null>(null);
+  const [listUsers, setListUsers] = useState<FollowUserItem[]>([]);
+  const [loadingList, setLoadingList] = useState(false);
+
+  const [commentsPost, setCommentsPost] = useState<SocialPostData | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  function showToast(msg: string) {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg((c) => (c === msg ? null : c)), 2500);
+  }
+
+  const loadProfile = useCallback(async () => {
+    if (!identifier) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const prof = await communityService.getPublicProfile(identifier, isLoggedIn);
+      setProfile(prof);
+      if (prof.canViewContent) {
+        const feedRes = await communityService.listPosts(
+          { authorId: prof.id, page: 1, limit: 25 },
+          isLoggedIn
+        );
+        setPosts(feedRes.posts || []);
+      } else {
+        setPosts([]);
+      }
+    } catch (err) {
+      setError(extractApiError(err, 'Profile could not be found.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [identifier, isLoggedIn]);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
+
+  async function handleFollowToggle() {
+    if (!profile) return;
+    if (!customerUser) {
+      navigate('/login');
+      return;
+    }
+    setFollowBusy(true);
+    try {
+      const res = await communityService.toggleFollowUser(profile.id);
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              followStatus: res.followStatus,
+              followsMe: res.followsMe ?? prev.followsMe,
+              isMutual: res.isMutual ?? false,
+              followersCount: res.followersCount,
+            }
+          : prev
+      );
+      if (res.followStatus === 'ACCEPTED' && !profile.canViewContent) {
+        loadProfile();
+      }
+    } catch (err) {
+      showToast(extractApiError(err, 'Unable to update follow status.'));
+    } finally {
+      setFollowBusy(false);
+    }
+  }
+
+  async function handleBlockToggle() {
+    if (!profile || !customerUser) return;
+    setMenuOpen(false);
+    try {
+      const res = await communityService.toggleBlockUser(profile.id);
+      showToast(res.blocked ? 'User blocked.' : 'User unblocked.');
+      loadProfile();
+    } catch (err) {
+      showToast(extractApiError(err, 'Failed to update block setting.'));
+    }
+  }
+
+  async function handleMuteToggle() {
+    if (!profile || !customerUser) return;
+    setMenuOpen(false);
+    try {
+      const res = await communityService.toggleMuteUser(profile.id);
+      setProfile((prev) => (prev ? { ...prev, isMutedByMe: res.muted } : prev));
+      showToast(res.muted ? 'Updates muted.' : 'Updates unmuted.');
+    } catch (err) {
+      showToast(extractApiError(err, 'Failed to update mute setting.'));
+    }
+  }
+
+  async function openFollowList(kind: 'followers' | 'following') {
+    if (!profile || !profile.canViewContent) return;
+    setListModal(kind);
+    setLoadingList(true);
+    try {
+      const list =
+        kind === 'followers'
+          ? await communityService.listFollowers(profile.id, isLoggedIn)
+          : await communityService.listFollowing(profile.id, isLoggedIn);
+      setListUsers(list);
+    } catch {
+      setListUsers([]);
+    } finally {
+      setLoadingList(false);
+    }
+  }
+
+  async function handleToggleLike(postId: string) {
+    if (!customerUser) {
+      showToast('Please sign in to like updates.');
+      return;
+    }
+    const res = await communityService.toggleLike(postId).catch(() => null);
+    if (res) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId ? { ...p, likedByMe: res.liked, likesCount: res.likesCount } : p
+        )
+      );
+    }
+  }
+
+  async function handleToggleBookmark(postId: string) {
+    if (!customerUser) {
+      showToast('Please sign in to save updates.');
+      return;
+    }
+    const res = await communityService.toggleBookmark(postId).catch(() => null);
+    if (res) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount }
+            : p
+        )
+      );
+    }
+  }
+
+  async function handleShare(post: SocialPostData) {
+    const shareUrl = `${window.location.origin}/updates/${encodeURIComponent(post.id)}`;
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareUrl).catch(() => {});
+      showToast('Post link copied.');
+    }
+    await communityService.recordShare(post.id).catch(() => {});
+  }
+
+  if (loading) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-12 flex justify-center">
+        <Loader2 className="w-7 h-7 animate-spin text-[#EA580C]" />
+      </div>
+    );
+  }
+
+  if (error || !profile) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-12 text-center space-y-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 space-y-3">
+          <h1 className="font-display text-lg font-bold text-slate-900">
+            {error || 'Member Not Found'}
+          </h1>
+          <Link
+            to="/updates"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Updates</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5">
+      {/* Back navigation */}
+      <div>
+        <Link
+          to="/updates"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Updates</span>
+        </Link>
+      </div>
+
+      {/* Profile Header Card */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-4 min-w-0">
+            <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-slate-900 text-white font-display text-2xl font-extrabold flex items-center justify-center overflow-hidden shrink-0 border-2 border-slate-100">
+              {profile.avatarUrl ? (
+                <img
+                  src={profile.avatarUrl}
+                  alt={profile.name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                profile.name.charAt(0).toUpperCase()
+              )}
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="font-display text-xl font-extrabold text-slate-900 truncate">
+                  {profile.name}
+                </h1>
+                {profile.isMutual && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+                    Mutual
+                  </span>
+                )}
+                {!profile.isMutual && profile.followsMe && (
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-[11px] font-semibold text-slate-600">
+                    Follows you
+                  </span>
+                )}
+              </div>
+              {profile.username && (
+                <p className="font-mono text-xs font-semibold text-slate-500">
+                  @{profile.username}
+                </p>
+              )}
+              <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap pt-0.5">
+                {profile.favoriteSport && (
+                  <span className="font-semibold text-[#EA580C]">{profile.favoriteSport}</span>
+                )}
+                {profile.city && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                    {profile.city}
+                  </span>
+                )}
+                {profile.isPrivateProfile && (
+                  <span className="inline-flex items-center gap-1 text-slate-500">
+                    <Lock className="w-3.5 h-3.5" />
+                    Private
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {profile.isSelf ? (
+              <Link
+                to="/profile"
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center"
+              >
+                Edit Profile
+              </Link>
+            ) : profile.isBlockedByMe ? (
+              <button
+                type="button"
+                onClick={handleBlockToggle}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+              >
+                Unblock User
+              </button>
+            ) : !profile.hasBlockedMe ? (
+              <>
+                <button
+                  type="button"
+                  disabled={followBusy}
+                  onClick={handleFollowToggle}
+                  className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                    profile.followStatus === 'ACCEPTED'
+                      ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                      : profile.followStatus === 'PENDING'
+                        ? 'border border-amber-300 bg-amber-50 text-amber-800'
+                        : 'bg-[#EA580C] text-white hover:bg-orange-700'
+                  }`}
+                >
+                  {profile.followStatus === 'ACCEPTED' ? (
+                    <>
+                      <UserCheck className="w-4 h-4 text-emerald-600" />
+                      <span>Following</span>
+                    </>
+                  ) : profile.followStatus === 'PENDING' ? (
+                    <>
+                      <Clock className="w-4 h-4" />
+                      <span>Requested</span>
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus className="w-4 h-4" />
+                      <span>Follow</span>
+                    </>
+                  )}
+                </button>
+
+                {customerUser && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/messages?userId=${encodeURIComponent(profile.id)}`)}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4 text-[#EA580C]" />
+                    <span>Message</span>
+                  </button>
+                )}
+
+                {customerUser && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setMenuOpen((p) => !p)}
+                      aria-label="More user actions"
+                      className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </button>
+                    {menuOpen && (
+                      <div className="absolute right-0 mt-1 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-20 text-xs font-semibold">
+                        <button
+                          type="button"
+                          onClick={handleMuteToggle}
+                          className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                        >
+                          <VolumeX className="w-3.5 h-3.5" />
+                          <span>{profile.isMutedByMe ? 'Unmute Updates' : 'Mute Updates'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleBlockToggle}
+                          className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>Block Account</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setReportTarget({
+                              targetType: 'user',
+                              targetId: profile.id,
+                              label: 'Account',
+                            });
+                          }}
+                          className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
+                        >
+                          <Flag className="w-3.5 h-3.5" />
+                          <span>Report Account</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {profile.bio && !profile.hasBlockedMe && !profile.isBlockedByMe && (
+          <p className="text-sm text-slate-700 whitespace-pre-line">{profile.bio}</p>
+        )}
+
+        {/* Counters */}
+        {!profile.hasBlockedMe && !profile.isBlockedByMe && (
+          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 text-center">
+            <div className="py-1.5 rounded-xl bg-slate-50">
+              <p className="font-mono text-base font-extrabold text-slate-900">{profile.postsCount}</p>
+              <p className="text-[11px] font-medium text-slate-500">Updates</p>
+            </div>
+            <button
+              type="button"
+              disabled={!profile.canViewContent}
+              onClick={() => openFollowList('followers')}
+              className="py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 transition disabled:opacity-70"
+            >
+              <p className="font-mono text-base font-extrabold text-slate-900">
+                {profile.followersCount}
+              </p>
+              <p className="text-[11px] font-medium text-slate-500">Followers</p>
+            </button>
+            <button
+              type="button"
+              disabled={!profile.canViewContent}
+              onClick={() => openFollowList('following')}
+              className="py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 transition disabled:opacity-70"
+            >
+              <p className="font-mono text-base font-extrabold text-slate-900">
+                {profile.followingCount}
+              </p>
+              <p className="text-[11px] font-medium text-slate-500">Following</p>
+            </button>
+          </div>
+        )}
+
+        {/* Linked Player ID & Teams */}
+        {profile.canViewContent && profile.linkedPlayerProfile && (
+          <Link
+            to={
+              profile.linkedPlayerProfile.uniquePlayerId
+                ? `/players/id/${encodeURIComponent(profile.linkedPlayerProfile.uniquePlayerId)}`
+                : `/players/${profile.linkedPlayerProfile.id}`
+            }
+            className="flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 hover:bg-emerald-50"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-emerald-900 truncate">
+                  Verified Player Profile · {profile.linkedPlayerProfile.fullName}
+                </p>
+                {profile.linkedPlayerProfile.uniquePlayerId && (
+                  <p className="text-[11px] font-mono text-emerald-700">
+                    ID: {profile.linkedPlayerProfile.uniquePlayerId}
+                  </p>
+                )}
+              </div>
+            </div>
+            <span className="text-xs font-bold text-emerald-700 shrink-0">View Card</span>
+          </Link>
+        )}
+
+        {profile.canViewContent && profile.teams.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Teams
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {profile.teams.map((tm) => (
+                <Link
+                  key={tm.id}
+                  to={`/teams/${tm.id}`}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-[#EA580C] text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>{tm.name}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Private or Blocked State vs Posts */}
+      {!profile.canViewContent ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
+          <Lock className="w-7 h-7 text-slate-400 mx-auto" />
+          <h2 className="font-display font-bold text-slate-900 text-base">
+            {profile.isBlockedByMe || profile.hasBlockedMe
+              ? 'Content Unavailable'
+              : 'This Account is Private'}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {profile.isBlockedByMe
+              ? 'You have blocked this account.'
+              : profile.hasBlockedMe
+                ? 'You cannot view this user’s updates.'
+                : 'Follow this user to see their sports updates and teams.'}
+          </p>
+        </div>
+      ) : posts.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-500">
+          No sports updates shared yet.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {posts.map((post) => (
+            <PostCard
+              key={post.id}
+              post={post}
+              onToggleLike={handleToggleLike}
+              onToggleBookmark={handleToggleBookmark}
+              onOpenComments={(p) => setCommentsPost(p)}
+              onShare={handleShare}
+              onReport={(p) =>
+                setReportTarget({
+                  targetType: 'post',
+                  targetId: p.id,
+                  label: 'Update',
+                })
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Followers / Following Modal */}
+      {listModal && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setListModal(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[75vh] flex flex-col">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="font-display font-bold text-base text-slate-900 capitalize">
+                {listModal}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setListModal(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {loadingList ? (
+                <div className="flex justify-center py-8">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#EA580C]" />
+                </div>
+              ) : listUsers.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-8">No users yet.</p>
+              ) : (
+                listUsers.map((u) => (
+                  <Link
+                    key={u.id}
+                    to={u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`}
+                    onClick={() => setListModal(null)}
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-slate-50"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
+                        {u.avatarUrl ? (
+                          <img src={u.avatarUrl} alt={u.name} className="w-full h-full object-cover" />
+                        ) : (
+                          u.name.charAt(0).toUpperCase()
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 truncate">{u.name}</p>
+                        {u.username && (
+                          <p className="text-xs font-mono text-slate-500 truncate">@{u.username}</p>
+                        )}
+                      </div>
+                    </div>
+                    {u.favoriteSport && (
+                      <span className="text-[11px] font-semibold text-[#EA580C] shrink-0">
+                        {u.favoriteSport}
+                      </span>
+                    )}
+                  </Link>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CommentsSheetModal
+        open={Boolean(commentsPost)}
+        postId={commentsPost?.id || ''}
+        postAuthorId={commentsPost?.authorUserId || ''}
+        onClose={() => setCommentsPost(null)}
+        onCommentsCountChange={(count) => {
+          if (!commentsPost) return;
+          setPosts((prev) =>
+            prev.map((p) => (p.id === commentsPost.id ? { ...p, commentsCount: count } : p))
+          );
+        }}
+      />
+
+      <ReportContentModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onSubmitted={(msg) => showToast(msg)}
+      />
+
+      {toastMsg && (
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2">
+          <Check className="w-4 h-4 text-emerald-400" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+    </div>
+  );
+}

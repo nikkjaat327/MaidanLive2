@@ -27,6 +27,7 @@ import { ObsControllerProfile } from '../models/ObsControllerProfile.ts';
 import { decryptObsSecret, verifyScopedToken } from '../utils/obsCrypto.ts';
 import { emitFullStudioState } from '../services/obsControllerService.ts';
 import { getDatabaseDiagnostics, retryMongoConnection } from '../config/db.ts';
+import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
 import {
   authenticate,
   canManageTournament,
@@ -3206,6 +3207,10 @@ router.post(
             updatedBy: req.user!._id,
           });
           reg.teamId = team._id as mongoose.Types.ObjectId;
+          await ensureCreatorMembership(team._id, req.user!._id, 'CREATOR');
+          if (reg.captainUserId && String(reg.captainUserId) !== String(req.user!._id)) {
+            await ensureCreatorMembership(team._id, reg.captainUserId, 'ROSTER_SYNC');
+          }
 
           const uniqueRoster = dedupeRosterEntries(reg.roster || []);
           for (const entry of uniqueRoster) {

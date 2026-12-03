@@ -20,6 +20,13 @@ const DEFAULT_PREFS: NotificationPreferences = {
   matchResults: true,
   tournamentUpdates: true,
   browserPushEnabled: false,
+  socialFollows: true,
+  socialLikes: true,
+  socialComments: true,
+  socialMentions: true,
+  followedUserPosts: true,
+  teamInvites: true,
+  directMessages: true,
 };
 
 type FilterTab = 'all' | 'unread' | 'read';
@@ -306,6 +313,13 @@ export function NotificationsPage() {
               { key: 'followedTeams' as const, label: 'Followed team updates' },
               { key: 'favoritePlayers' as const, label: 'Followed player updates' },
               { key: 'tournamentUpdates' as const, label: 'Tournament announcements' },
+              { key: 'teamInvites' as const, label: 'Team squad invites & requests' },
+              { key: 'directMessages' as const, label: 'Direct chat messages' },
+              { key: 'socialFollows' as const, label: 'New followers & follow-backs' },
+              { key: 'followedUserPosts' as const, label: 'New updates from people you follow' },
+              { key: 'socialComments' as const, label: 'Comments & replies on your posts' },
+              { key: 'socialMentions' as const, label: '@username mentions' },
+              { key: 'socialLikes' as const, label: 'Likes on your updates' },
               { key: 'browserPushEnabled' as const, label: 'Browser desktop alerts (explicit opt-in)' },
             ].map((item) => (
               <label

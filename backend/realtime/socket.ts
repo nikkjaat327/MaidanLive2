@@ -9,6 +9,7 @@ import { ADMIN_PORTAL_ROLES, User } from '../../server/models/User.ts';
 import { LiveStream } from '../../server/models/LiveStream.ts';
 import { BroadcastCamera } from '../../server/models/BroadcastCamera.ts';
 import { AcademyEnquiryThread } from '../../server/models/Academy.ts';
+import { DirectConversation } from '../../server/models/DirectChat.ts';
 import { verifyScopedToken } from '../../server/utils/obsCrypto.ts';
 import { corsOriginDelegate } from '../../server/config/cors.ts';
 import { getCricketCreaseSummary } from '../../src/utils/cricketScoring.ts';
@@ -66,6 +67,7 @@ interface TrackedViewerSession {
 // Key: `${targetType}:${targetId}` -> Map<sessionId, TrackedViewerSession>
 const activeViewerSessions = new Map<string, Map<string, TrackedViewerSession>>();
 const visibilityCache = new Map<string, { value: 'public' | 'admin_only' | 'hidden'; cachedAt: number }>();
+const onlineUserSockets = new Map<string, Set<string>>();
 
 export type FanCheerReaction = 'FIRE' | 'SIX' | 'CLAP' | 'TROPHY';
 export type FanCheerCounts = Record<FanCheerReaction, number>;
@@ -652,6 +654,17 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       }
       if (verifiedUserId) {
         socket.join(`user:${verifiedUserId}`);
+        (socket.data as any).verifiedUserId = verifiedUserId;
+        let set = onlineUserSockets.get(verifiedUserId);
+        const wasOffline = !set || set.size === 0;
+        if (!set) {
+          set = new Set<string>();
+          onlineUserSockets.set(verifiedUserId, set);
+        }
+        set.add(socket.id);
+        if (wasOffline) {
+          io?.emit('dm:presence', attachMeta({ userId: verifiedUserId, isOnline: true }));
+        }
         socket.emit('user:joined', attachMeta({ userId: verifiedUserId }));
       }
     });
@@ -678,7 +691,64 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       }
       if (targetUserId) {
         socket.leave(`user:${targetUserId}`);
+        const set = onlineUserSockets.get(targetUserId);
+        if (set) {
+          set.delete(socket.id);
+          if (set.size === 0) {
+            onlineUserSockets.delete(targetUserId);
+            io?.emit('dm:presence', attachMeta({ userId: targetUserId, isOnline: false }));
+          }
+        }
       }
+    });
+
+    socket.on('dm:join', async (payload: { token?: string; conversationId?: string }) => {
+      const cleanConvId = typeof payload?.conversationId === 'string' ? payload.conversationId.trim() : '';
+      const tokenStr = typeof payload?.token === 'string' ? payload.token.trim() : '';
+      if (!cleanConvId || !tokenStr || !mongoose.Types.ObjectId.isValid(cleanConvId)) return;
+      try {
+        const decoded = jwt.verify(tokenStr, getJwtSecret()) as JwtPayload;
+        const verifiedUserId = decoded?.sub ? String(decoded.sub) : '';
+        if (!verifiedUserId) return;
+        const conv: any = await DirectConversation.findById(cleanConvId).select('participantIds').lean();
+        if (!conv) return;
+        const isParticipant = (conv.participantIds || []).some(
+          (id: any) => String(id) === verifiedUserId
+        );
+        if (!isParticipant) return;
+        (socket.data as any).verifiedUserId = verifiedUserId;
+        socket.join(`dm:${cleanConvId}`);
+        socket.emit('dm:joined', attachMeta({ conversationId: cleanConvId }));
+      } catch {
+        // Ignore invalid DM room join attempts
+      }
+    });
+
+    socket.on('dm:leave', (payload: string | { conversationId?: string }) => {
+      const cleanConvId =
+        typeof payload === 'string'
+          ? payload.trim()
+          : typeof payload?.conversationId === 'string'
+            ? payload.conversationId.trim()
+            : '';
+      if (!cleanConvId) return;
+      socket.leave(`dm:${cleanConvId}`);
+    });
+
+    socket.on('dm:typing', (payload: { conversationId?: string; isTyping?: boolean }) => {
+      const cleanConvId =
+        typeof payload?.conversationId === 'string' ? payload.conversationId.trim() : '';
+      const uid = (socket.data as any)?.verifiedUserId;
+      if (!cleanConvId || !uid) return;
+      if (!socket.rooms.has(`dm:${cleanConvId}`)) return;
+      socket.to(`dm:${cleanConvId}`).emit(
+        'dm:typing',
+        attachMeta({
+          conversationId: cleanConvId,
+          userId: uid,
+          isTyping: Boolean(payload?.isTyping),
+        })
+      );
     });
 
     socket.on(
@@ -726,6 +796,17 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     });
 
     socket.on('disconnecting', () => {
+      const uid = (socket.data as any)?.verifiedUserId;
+      if (uid) {
+        const set = onlineUserSockets.get(uid);
+        if (set) {
+          set.delete(socket.id);
+          if (set.size === 0) {
+            onlineUserSockets.delete(uid);
+            io?.emit('dm:presence', attachMeta({ userId: uid, isOnline: false }));
+          }
+        }
+      }
       socketCheerTimestamps.delete(socket.id);
       const touchedTargets: Array<{ targetType: 'match' | 'stream'; targetId: string }> = [];
       for (const [bucketKey, sessions] of activeViewerSessions.entries()) {
@@ -939,6 +1020,29 @@ export function emitEnquiryRealtimeEvent(
   }
   const cleanThreadId = String(targets.threadId || '').trim();
   if (cleanThreadId) rooms.add(`enquiry:${cleanThreadId}`);
+  if (rooms.size === 0) return;
+  io.to(Array.from(rooms)).emit(event, attachMeta(payload));
+}
+
+export function isUserOnline(userId: string): boolean {
+  const clean = String(userId || '').trim();
+  if (!clean) return false;
+  return (onlineUserSockets.get(clean)?.size || 0) > 0;
+}
+
+export function emitDirectChatEvent(
+  targets: { userIds?: string[]; conversationId?: string },
+  event: string,
+  payload: unknown
+): void {
+  if (!io) return;
+  const rooms = new Set<string>();
+  for (const uid of targets.userIds || []) {
+    const clean = String(uid || '').trim();
+    if (clean) rooms.add(`user:${clean}`);
+  }
+  const cleanConvId = String(targets.conversationId || '').trim();
+  if (cleanConvId) rooms.add(`dm:${cleanConvId}`);
   if (rooms.size === 0) return;
   io.to(Array.from(rooms)).emit(event, attachMeta(payload));
 }

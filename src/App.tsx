@@ -36,6 +36,12 @@ import { BroadcasterLayout } from "./components/layout/BroadcasterLayout.tsx";
 
 // Keep primary Customer landing eager for instant initial paint; lazy-load secondary & heavy studio portals
 import { HomePage } from "./pages/customer/HomePage.tsx";
+import { shouldApplyInitialDefaultRedirect } from "./utils/defaultTab.ts";
+
+const UpdatesPage = lazyNamed(() => import("./pages/customer/UpdatesPage.tsx"), "UpdatesPage");
+const PostDetailPage = lazyNamed(() => import("./pages/customer/PostDetailPage.tsx"), "PostDetailPage");
+const UserProfilePage = lazyNamed(() => import("./pages/customer/UserProfilePage.tsx"), "UserProfilePage");
+const MessagesPage = lazyNamed(() => import("./pages/customer/MessagesPage.tsx"), "MessagesPage");
 
 function lazyNamed<T extends Record<string, any>>(
   loader: () => Promise<T>,
@@ -62,6 +68,7 @@ const TournamentsPage = lazyNamed(() => import("./pages/customer/TournamentsPage
 const TournamentDetailPage = lazyNamed(() => import("./pages/customer/TournamentDetailPage.tsx"), "TournamentDetailPage");
 const TeamsPage = lazyNamed(() => import("./pages/customer/TeamsPage.tsx"), "TeamsPage");
 const TeamDetailPage = lazyNamed(() => import("./pages/customer/TeamDetailPage.tsx"), "TeamDetailPage");
+const TeamInvitePreviewPage = lazyNamed(() => import("./pages/customer/TeamInvitePreviewPage.tsx"), "TeamInvitePreviewPage");
 const PlayersPage = lazyNamed(() => import("./pages/customer/PlayersPage.tsx"), "PlayersPage");
 const PlayerDetailPage = lazyNamed(() => import("./pages/customer/PlayerDetailPage.tsx"), "PlayerDetailPage");
 const PlayerRegistrationPage = lazyNamed(() => import("./pages/customer/PlayerRegistrationPage.tsx"), "PlayerRegistrationPage");
@@ -209,6 +216,17 @@ function RequireNonBroadcasterOverlayAccess() {
   }
 
   return <BroadcastOverlayConfigPage />;
+}
+
+function InitialHomeOrDefaultRoute() {
+  const location = useLocation();
+  const [target] = useState<string | null>(() =>
+    shouldApplyInitialDefaultRedirect(location.pathname, location.search)
+  );
+  if (target) {
+    return <Navigate to={target} replace />;
+  }
+  return <HomePage />;
 }
 
 export default function App() {
@@ -401,7 +419,13 @@ export default function App() {
 
                   {/* Customer Portal Routes */}
                   <Route element={<CustomerLayout />}>
-                    <Route path="/" element={<HomePage />} />
+                    <Route path="/" element={<InitialHomeOrDefaultRoute />} />
+                    <Route path="/updates" element={<UpdatesPage />} />
+                    <Route path="/updates/:postId" element={<PostDetailPage />} />
+                    <Route path="/u/:username" element={<UserProfilePage />} />
+                    <Route path="/users/:id" element={<UserProfilePage />} />
+                    <Route path="/messages" element={<MessagesPage />} />
+                    <Route path="/messages/:conversationId" element={<MessagesPage />} />
                     <Route path="/live" element={<LiveStreamsPage />} />
                     <Route path="/live/:id" element={<LiveMatchDetailPage />} />
                     <Route path="/tournaments" element={<TournamentsPage />} />
@@ -410,6 +434,7 @@ export default function App() {
                       element={<TournamentDetailPage />}
                     />
                     <Route path="/teams" element={<TeamsPage />} />
+                    <Route path="/teams/invite/:token" element={<TeamInvitePreviewPage />} />
                     <Route path="/teams/:id" element={<TeamDetailPage />} />
                     <Route path="/players" element={<PlayersPage />} />
                     <Route

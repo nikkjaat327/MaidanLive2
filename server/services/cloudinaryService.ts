@@ -55,10 +55,31 @@ export function isCloudinaryConfigured(): boolean {
 
 export interface CloudinaryUploadResult {
   url: string;
+  optimizedUrl: string;
+  thumbnailUrl?: string;
   publicId: string;
   bytes: number;
   format: string;
   resourceType: string;
+  duration?: number;
+  width?: number;
+  height?: number;
+}
+
+export function buildOptimizedCloudinaryUrl(rawUrl: string): string {
+  if (!rawUrl || !rawUrl.includes('res.cloudinary.com') || !rawUrl.includes('/upload/')) {
+    return rawUrl;
+  }
+  if (rawUrl.includes('/upload/f_auto,q_auto/')) return rawUrl;
+  return rawUrl.replace('/upload/', '/upload/f_auto,q_auto/');
+}
+
+export function buildCloudinaryVideoThumbnail(rawUrl: string): string {
+  if (!rawUrl || !rawUrl.includes('res.cloudinary.com') || !rawUrl.includes('/upload/')) {
+    return '';
+  }
+  const withTransform = rawUrl.replace('/upload/', '/upload/so_0.5,f_jpg,q_auto/');
+  return withTransform.replace(/\.(mp4|mov|webm|m4v)(\?.*)?$/i, '.jpg$2');
 }
 
 export async function uploadBufferToCloudinary(params: {
@@ -82,8 +103,10 @@ export async function uploadBufferToCloudinary(params: {
     ...(creds.uploadPrefix ? { upload_prefix: creds.uploadPrefix } : {}),
   });
 
-  const isImage = params.mimeType.toLowerCase().startsWith('image/');
-  const resourceType: 'image' | 'auto' = isImage ? 'image' : 'auto';
+  const lowerMime = params.mimeType.toLowerCase();
+  const isImage = lowerMime.startsWith('image/');
+  const isVideo = lowerMime.startsWith('video/');
+  const resourceType: 'image' | 'video' | 'auto' = isImage ? 'image' : isVideo ? 'video' : 'auto';
   const baseName = params.fileName
     .replace(/\.[^/.]+$/, '')
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
@@ -104,12 +127,20 @@ export async function uploadBufferToCloudinary(params: {
           reject(err || new Error('Cloudinary upload failed without a result.'));
           return;
         }
+        const secureUrl = result.secure_url || result.url;
+        const optimizedUrl = buildOptimizedCloudinaryUrl(secureUrl);
         resolve({
-          url: result.secure_url || result.url,
+          url: secureUrl,
+          optimizedUrl,
+          thumbnailUrl:
+            result.resource_type === 'video' ? buildCloudinaryVideoThumbnail(secureUrl) : undefined,
           publicId: result.public_id,
           bytes: Number(result.bytes) || params.buffer.length,
           format: result.format || '',
           resourceType: result.resource_type || resourceType,
+          duration: typeof result.duration === 'number' ? result.duration : undefined,
+          width: typeof result.width === 'number' ? result.width : undefined,
+          height: typeof result.height === 'number' ? result.height : undefined,
         });
       }
     );

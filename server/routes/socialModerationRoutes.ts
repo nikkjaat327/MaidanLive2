@@ -1,0 +1,445 @@
+import mongoose from 'mongoose';
+import { Router } from 'express';
+import type { Response } from 'express';
+import {
+  authenticate,
+  invalidateAuthUserCache,
+  requireAdminPortal,
+  type AuthenticatedRequest,
+} from '../middleware/auth.ts';
+import {
+  ContentReport,
+  type ReportReason,
+  type ReportStatus,
+  type ReportTargetType,
+} from '../models/ContentReport.ts';
+import { SocialPost } from '../models/SocialPost.ts';
+import { PostComment } from '../models/PostComment.ts';
+import { Huddle } from '../models/Huddle.ts';
+import { DirectMessage } from '../models/DirectChat.ts';
+import { TeamInvitation } from '../models/TeamSocial.ts';
+import { User } from '../models/User.ts';
+import { UserSession } from '../models/UserSession.ts';
+import { deleteHuddleWithMedia } from '../services/huddleCleanupWorker.ts';
+import { notifyUser } from '../utils/notifications.ts';
+import { recordActivity } from '../utils/audit.ts';
+import { sanitizeText } from '../utils/sanitize.ts';
+
+const router = Router();
+
+const VALID_TARGET_TYPES: ReportTargetType[] = [
+  'post',
+  'comment',
+  'huddle',
+  'user',
+  'direct_message',
+  'team_invite',
+];
+
+const VALID_REASONS: ReportReason[] = [
+  'SPAM',
+  'HARASSMENT',
+  'HATE_SPEECH',
+  'INAPPROPRIATE_MEDIA',
+  'IMPERSONATION',
+  'SCAM',
+  'OTHER',
+];
+
+// Simple in-memory report rate limiter (max 10 reports per 5 mins per user)
+const reportRateMap = new Map<string, number[]>();
+
+function checkReportRateLimit(userId: string): boolean {
+  const now = Date.now();
+  const windowMs = 5 * 60 * 1000;
+  const recent = (reportRateMap.get(userId) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 10) return false;
+  recent.push(now);
+  reportRateMap.set(userId, recent);
+  return true;
+}
+
+function canModerateSocial(user: any): boolean {
+  if (!user) return false;
+  return (
+    user.role === 'SUPER_ADMIN' ||
+    user.role === 'ADMIN' ||
+    user.role === 'MODERATOR' ||
+    Boolean(user.permissions?.moderateChat)
+  );
+}
+
+// Customer submits a content / safety report
+router.post('/community/reports', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = String(req.user!._id);
+    if (!checkReportRateLimit(uid)) {
+      res.status(429).json({ message: 'Too many reports submitted recently. Please wait a few minutes.' });
+      return;
+    }
+
+    const targetType = String(req.body.targetType || '').trim() as ReportTargetType;
+    const targetId = String(req.body.targetId || '').trim();
+    const reason = String(req.body.reason || 'OTHER').trim().toUpperCase() as ReportReason;
+    const details = sanitizeText(req.body.details, 600);
+
+    if (!VALID_TARGET_TYPES.includes(targetType) || !targetId) {
+      res.status(400).json({ message: 'Valid targetType and targetId are required.' });
+      return;
+    }
+    if (!VALID_REASONS.includes(reason)) {
+      res.status(400).json({ message: 'Invalid report reason.' });
+      return;
+    }
+
+    const existingOpen = await ContentReport.findOne({
+      reporterUserId: uid,
+      targetType,
+      targetId,
+      status: 'OPEN',
+    }).lean();
+    if (existingOpen) {
+      res.status(200).json({
+        report: { id: String(existingOpen._id), status: existingOpen.status },
+        message: 'You already submitted a report for this item. Our moderation team will review it.',
+      });
+      return;
+    }
+
+    let reportedUserId: mongoose.Types.ObjectId | null = null;
+    const contextSnapshot: Record<string, unknown> = {};
+
+    if (targetType === 'post') {
+      if (!mongoose.Types.ObjectId.isValid(targetId)) {
+        res.status(400).json({ message: 'Invalid post ID.' });
+        return;
+      }
+      const post: any = await SocialPost.findById(targetId).lean();
+      if (!post || post.isDeleted) {
+        res.status(404).json({ message: 'Post not found.' });
+        return;
+      }
+      reportedUserId = post.authorUserId;
+      contextSnapshot.captionPreview = String(post.caption || '').slice(0, 260);
+      contextSnapshot.category = post.category;
+      contextSnapshot.mediaCount = Array.isArray(post.mediaItems) ? post.mediaItems.length : 0;
+    } else if (targetType === 'comment') {
+      if (!mongoose.Types.ObjectId.isValid(targetId)) {
+        res.status(400).json({ message: 'Invalid comment ID.' });
+        return;
+      }
+      const comment: any = await PostComment.findById(targetId).lean();
+      if (!comment || comment.isDeleted) {
+        res.status(404).json({ message: 'Comment not found.' });
+        return;
+      }
+      reportedUserId = comment.userId;
+      contextSnapshot.commentPreview = String(comment.text || '').slice(0, 260);
+      contextSnapshot.postId = String(comment.postId || '');
+    } else if (targetType === 'huddle') {
+      if (!mongoose.Types.ObjectId.isValid(targetId)) {
+        res.status(400).json({ message: 'Invalid Huddle ID.' });
+        return;
+      }
+      const huddle: any = await Huddle.findById(targetId).lean();
+      if (!huddle || huddle.isDeleted) {
+        res.status(404).json({ message: 'Huddle not found.' });
+        return;
+      }
+      reportedUserId = huddle.authorUserId;
+      contextSnapshot.mediaType = huddle.mediaType;
+      contextSnapshot.captionPreview = String(
+        huddle.caption || huddle.textCard?.text || ''
+      ).slice(0, 260);
+    } else if (targetType === 'user') {
+      if (!mongoose.Types.ObjectId.isValid(targetId)) {
+        res.status(400).json({ message: 'Invalid user ID.' });
+        return;
+      }
+      const u: any = await User.findById(targetId).select('_id name username bio').lean();
+      if (!u) {
+        res.status(404).json({ message: 'User not found.' });
+        return;
+      }
+      reportedUserId = u._id;
+      contextSnapshot.userName = u.name;
+      contextSnapshot.username = u.username || '';
+      contextSnapshot.bioPreview = String(u.bio || '').slice(0, 200);
+    } else if (targetType === 'direct_message') {
+      if (!mongoose.Types.ObjectId.isValid(targetId)) {
+        res.status(400).json({ message: 'Invalid message ID.' });
+        return;
+      }
+      const msg: any = await DirectMessage.findById(targetId).lean();
+      if (!msg) {
+        res.status(404).json({ message: 'Direct message not found.' });
+        return;
+      }
+      // Strict privacy boundary: only sender or recipient of that exact message may report it
+      if (String(msg.senderUserId) !== uid && String(msg.recipientUserId) !== uid) {
+        res.status(403).json({ message: 'You are not a participant of this message.' });
+        return;
+      }
+      reportedUserId = msg.senderUserId;
+      contextSnapshot.messageType = msg.messageType;
+      contextSnapshot.messagePreview = String(msg.text || `[${msg.messageType}]`).slice(0, 300);
+      contextSnapshot.sentAt = msg.createdAt;
+    } else if (targetType === 'team_invite') {
+      if (mongoose.Types.ObjectId.isValid(targetId)) {
+        const inv: any = await TeamInvitation.findById(targetId).lean();
+        if (inv) {
+          reportedUserId = inv.createdByUserId;
+          contextSnapshot.teamId = String(inv.teamId);
+        }
+      }
+    }
+
+    const created: any = await ContentReport.create({
+      reporterUserId: req.user!._id,
+      targetType,
+      targetId,
+      reportedUserId,
+      reason,
+      details,
+      contextSnapshot,
+      status: 'OPEN',
+    });
+
+    res.status(201).json({
+      report: {
+        id: String(created._id),
+        status: created.status,
+      },
+      message: 'Report submitted. Thank you for helping keep MaidanLive safe.',
+    });
+  } catch (err) {
+    console.error('[SocialModeration] POST /community/reports error:', err);
+    res.status(500).json({ message: 'Failed to submit report.' });
+  }
+});
+
+// Admin moderation queue for reported social content & explicitly flagged DM messages
+router.get(
+  '/admin/social/reports',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!canModerateSocial(req.user)) {
+        res.status(403).json({ message: 'Forbidden: Moderation permission required.' });
+        return;
+      }
+
+      const statusParam = String(req.query.status || 'OPEN').toUpperCase();
+      const targetTypeParam = String(req.query.targetType || '').trim();
+      const query: Record<string, unknown> = {};
+      if (statusParam !== 'ALL' && ['OPEN', 'REVIEWED', 'RESOLVED', 'DISMISSED'].includes(statusParam)) {
+        query.status = statusParam as ReportStatus;
+      }
+      if (VALID_TARGET_TYPES.includes(targetTypeParam as ReportTargetType)) {
+        query.targetType = targetTypeParam;
+      }
+
+      const reports: any[] = await ContentReport.find(query)
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean();
+
+      const userIds = Array.from(
+        new Set(
+          reports.flatMap((r) => [
+            r.reporterUserId ? String(r.reporterUserId) : '',
+            r.reportedUserId ? String(r.reportedUserId) : '',
+          ])
+        )
+      ).filter((id) => mongoose.Types.ObjectId.isValid(id));
+
+      const users: any[] =
+        userIds.length > 0
+          ? await User.find({ _id: { $in: userIds } })
+              .select('name username email warningCount suspendedUntil')
+              .lean()
+          : [];
+      const userMap = new Map<string, any>(users.map((u) => [String(u._id), u]));
+
+      res.json({
+        reports: reports.map((r) => {
+          const rep = r.reporterUserId ? userMap.get(String(r.reporterUserId)) : null;
+          const targetU = r.reportedUserId ? userMap.get(String(r.reportedUserId)) : null;
+          return {
+            id: String(r._id),
+            targetType: r.targetType,
+            targetId: r.targetId,
+            reason: r.reason,
+            details: r.details || '',
+            contextSnapshot: r.contextSnapshot || {},
+            status: r.status,
+            actionTaken: r.actionTaken || '',
+            adminNotes: r.adminNotes || '',
+            createdAt: r.createdAt,
+            reviewedAt: r.reviewedAt || null,
+            reporter: rep
+              ? {
+                  id: String(rep._id),
+                  name: rep.name,
+                  username: rep.username || '',
+                }
+              : null,
+            reportedUser: targetU
+              ? {
+                  id: String(targetU._id),
+                  name: targetU.name,
+                  username: targetU.username || '',
+                  warningCount: targetU.warningCount || 0,
+                  suspendedUntil: targetU.suspendedUntil || null,
+                }
+              : null,
+          };
+        }),
+      });
+    } catch (err) {
+      console.error('[SocialModeration] GET /admin/social/reports error:', err);
+      res.status(500).json({ message: 'Failed to load social moderation queue.' });
+    }
+  }
+);
+
+// Admin moderation action on a report
+router.post(
+  '/admin/social/reports/:id/action',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!canModerateSocial(req.user)) {
+        res.status(403).json({ message: 'Forbidden: Moderation permission required.' });
+        return;
+      }
+
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid report ID.' });
+        return;
+      }
+
+      const report: any = await ContentReport.findById(id).lean();
+      if (!report) {
+        res.status(404).json({ message: 'Report not found.' });
+        return;
+      }
+
+      const action = String(req.body.action || '').toUpperCase();
+      const adminNotes = sanitizeText(req.body.adminNotes, 400);
+
+      if (
+        !['DISMISS', 'HIDE_CONTENT', 'DELETE_CONTENT', 'WARN_USER', 'SUSPEND_USER'].includes(
+          action
+        )
+      ) {
+        res.status(400).json({ message: 'Invalid moderation action.' });
+        return;
+      }
+
+      if (action === 'HIDE_CONTENT' || action === 'DELETE_CONTENT') {
+        const isDelete = action === 'DELETE_CONTENT';
+        if (report.targetType === 'post' && mongoose.Types.ObjectId.isValid(report.targetId)) {
+          await SocialPost.updateOne(
+            { _id: report.targetId },
+            { $set: isDelete ? { isDeleted: true, isHidden: true } : { isHidden: true } }
+          );
+        } else if (
+          report.targetType === 'comment' &&
+          mongoose.Types.ObjectId.isValid(report.targetId)
+        ) {
+          await PostComment.updateOne(
+            { _id: report.targetId },
+            { $set: { isDeleted: true } }
+          );
+        } else if (
+          report.targetType === 'huddle' &&
+          mongoose.Types.ObjectId.isValid(report.targetId)
+        ) {
+          if (isDelete) {
+            await deleteHuddleWithMedia(report.targetId).catch(() => {});
+          } else {
+            await Huddle.updateOne({ _id: report.targetId }, { $set: { isHidden: true } });
+          }
+        }
+      } else if (action === 'WARN_USER' && report.reportedUserId) {
+        const targetUid = String(report.reportedUserId);
+        await User.updateOne({ _id: targetUid }, { $inc: { warningCount: 1 } });
+        await notifyUser({
+          userId: targetUid,
+          type: 'MODERATION_WARNING',
+          title: 'Community Guidelines Warning',
+          message:
+            adminNotes ||
+            'Your recent community activity violated MaidanLive guidelines. Please keep interactions respectful.',
+          entityType: 'ContentReport',
+          entityId: id,
+          link: '/notifications',
+          dedupeKey: `mod-warn-${id}-${Date.now()}`,
+        });
+      } else if (action === 'SUSPEND_USER' && report.reportedUserId) {
+        const targetUid = String(report.reportedUserId);
+        const daysRaw = Number(req.body.suspendDays);
+        const suspendDays = Number.isFinite(daysRaw) && daysRaw >= 1 && daysRaw <= 365 ? daysRaw : 7;
+        const until = new Date(Date.now() + suspendDays * 24 * 60 * 60 * 1000);
+        await User.updateOne(
+          { _id: targetUid },
+          {
+            $set: {
+              suspendedUntil: until,
+              suspensionReason: adminNotes || `Suspended for ${suspendDays} day(s) due to reported violation.`,
+            },
+          }
+        );
+        await UserSession.updateMany({ userId: targetUid }, { $set: { revokedAt: new Date() } }).catch(
+          () => {}
+        );
+        invalidateAuthUserCache(targetUid);
+        await notifyUser({
+          userId: targetUid,
+          type: 'MODERATION_WARNING',
+          title: `Account Suspended (${suspendDays}d)`,
+          message:
+            adminNotes ||
+            `Your community access has been suspended until ${until.toLocaleDateString()}.`,
+          entityType: 'ContentReport',
+          entityId: id,
+          link: '/notifications',
+          dedupeKey: `mod-suspend-${id}-${Date.now()}`,
+        });
+      }
+
+      const nextStatus: ReportStatus = action === 'DISMISS' ? 'DISMISSED' : 'RESOLVED';
+      await ContentReport.updateOne(
+        { _id: id },
+        {
+          $set: {
+            status: nextStatus,
+            actionTaken: action,
+            adminNotes,
+            reviewedBy: req.user!._id,
+            reviewedAt: new Date(),
+          },
+        }
+      );
+
+      await recordActivity(
+        req.user!,
+        `SOCIAL_MOD_${action}`,
+        'ContentReport',
+        id,
+        `${report.targetType}:${report.targetId} -> ${nextStatus}`
+      );
+
+      res.json({ ok: true, status: nextStatus, actionTaken: action });
+    } catch (err) {
+      console.error('[SocialModeration] POST /admin/social/reports/:id/action error:', err);
+      res.status(500).json({ message: 'Failed to process moderation action.' });
+    }
+  }
+);
+
+export default router;

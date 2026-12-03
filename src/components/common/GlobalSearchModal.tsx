@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import {
   ArrowRight,
+  Building2,
   Clock,
   Loader2,
   MapPin,
@@ -18,7 +19,7 @@ import { extractApiError } from '../../services/api/httpClient.ts';
 import { SearchResultsPayload } from '../../types/index.ts';
 import { TeamAvatar } from './TeamAvatar.tsx';
 
-type QuickSearchCategory = 'all' | 'tournaments' | 'teams' | 'players';
+type QuickSearchCategory = 'all' | 'users' | 'tournaments' | 'teams' | 'players' | 'academies';
 
 const RECENT_SEARCHES_KEY = 'maidanlive_recent_searches';
 
@@ -122,6 +123,12 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
     };
   }, [open, debouncedQuery, category]);
 
+  const visibleUsers = useMemo(() => {
+    if (!results?.users) return [];
+    if (category !== 'all' && category !== 'users') return [];
+    return results.users.slice(0, category === 'all' ? 4 : 12);
+  }, [results, category]);
+
   const visibleTournaments = useMemo(() => {
     if (!results) return [];
     if (category !== 'all' && category !== 'tournaments') return [];
@@ -140,8 +147,20 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
     return results.players.slice(0, category === 'all' ? 5 : 12);
   }, [results, category]);
 
+  const visibleAcademies = useMemo(() => {
+    if (!results?.academies) return [];
+    if (category !== 'all' && category !== 'academies') return [];
+    return results.academies.slice(0, category === 'all' ? 4 : 12);
+  }, [results, category]);
+
   const flatItems = useMemo<NavigableItem[]>(() => {
     const items: NavigableItem[] = [];
+    for (const u of visibleUsers) {
+      items.push({
+        key: `u-${u.id}`,
+        to: u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`,
+      });
+    }
     for (const t of visibleTournaments) {
       items.push({ key: `t-${t.id}`, to: `/tournaments/${t.id}` });
     }
@@ -151,8 +170,11 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
     for (const p of visiblePlayers) {
       items.push({ key: `p-${p.id}`, to: `/players/${p.id}` });
     }
+    for (const ac of visibleAcademies) {
+      items.push({ key: `ac-${ac.id}`, to: `/academies/${ac.id}` });
+    }
     return items;
-  }, [visibleTournaments, visibleTeams, visiblePlayers]);
+  }, [visibleUsers, visibleTournaments, visibleTeams, visiblePlayers, visibleAcademies]);
 
   const indexByKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -214,11 +236,16 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
 
   const hasQuery = query.trim().length > 0;
   const totalEntityMatches =
-    visibleTournaments.length + visibleTeams.length + visiblePlayers.length;
+    visibleUsers.length +
+    visibleTournaments.length +
+    visibleTeams.length +
+    visiblePlayers.length +
+    visibleAcademies.length;
   const extraMatchesCount =
     (results?.matches.length ?? 0) +
     (results?.venues.length ?? 0) +
-    (results?.organizers.length ?? 0);
+    (results?.organizers.length ?? 0) +
+    (results?.posts?.length ?? 0);
 
   return (
     <div
@@ -277,6 +304,10 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
           {[
             { id: 'all' as const, label: 'All' },
             {
+              id: 'users' as const,
+              label: `People${results?.users ? ` (${results.users.length})` : ''}`,
+            },
+            {
               id: 'tournaments' as const,
               label: `Tournaments${results ? ` (${results.tournaments.length})` : ''}`,
             },
@@ -287,6 +318,10 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
             {
               id: 'players' as const,
               label: `Players${results ? ` (${results.players.length})` : ''}`,
+            },
+            {
+              id: 'academies' as const,
+              label: `Academies${results?.academies ? ` (${results.academies.length})` : ''}`,
             },
           ].map((tab) => (
             <button
@@ -418,6 +453,56 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
             </div>
           ) : (
             <div className="space-y-4">
+              {/* Community People / Usernames */}
+              {visibleUsers.length > 0 && (
+                <section className="space-y-1.5">
+                  <h3 className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <UserCheck className="w-3.5 h-3.5 text-[#EA580C]" />
+                    <span>People (@username)</span>
+                  </h3>
+                  <div className="space-y-1">
+                    {visibleUsers.map((u) => {
+                      const idx = indexByKey.get(`u-${u.id}`);
+                      const isActive = idx === activeIndex;
+                      const to = u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`;
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onMouseEnter={() => {
+                            if (typeof idx === 'number') setActiveIndex(idx);
+                          }}
+                          onClick={() => handleNavigateTo(to)}
+                          className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 transition-colors ${
+                            isActive
+                              ? 'bg-orange-50 border border-orange-200'
+                              : 'hover:bg-slate-50 border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size="sm" />
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 truncate">
+                                {u.name}{' '}
+                                {u.username && (
+                                  <span className="text-xs font-mono text-slate-500">
+                                    @{u.username}
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-xs text-slate-500 truncate">
+                                {[u.favoriteSport, u.city].filter(Boolean).join(' · ') || 'MaidanLive Member'}
+                              </p>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               {/* Tournaments */}
               {visibleTournaments.length > 0 && (
                 <section className="space-y-1.5">
@@ -561,6 +646,51 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
                               </p>
                               <p className="text-xs text-slate-500 truncate">
                                 {[p.sportType, p.role || p.position, teamObj?.name]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+              {/* Academies */}
+              {visibleAcademies.length > 0 && (
+                <section className="space-y-1.5">
+                  <h3 className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-sky-600" />
+                    <span>Academies</span>
+                  </h3>
+                  <div className="space-y-1">
+                    {visibleAcademies.map((ac) => {
+                      const idx = indexByKey.get(`ac-${ac.id}`);
+                      const isActive = idx === activeIndex;
+                      return (
+                        <button
+                          key={ac.id}
+                          type="button"
+                          onMouseEnter={() => {
+                            if (typeof idx === 'number') setActiveIndex(idx);
+                          }}
+                          onClick={() => handleNavigateTo(`/academies/${ac.id}`)}
+                          className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 transition-colors ${
+                            isActive
+                              ? 'bg-sky-50 border border-sky-200'
+                              : 'hover:bg-slate-50 border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <TeamAvatar name={ac.name} logoUrl={ac.logoUrl} size="sm" />
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 truncate">
+                                {ac.name}
+                              </p>
+                              <p className="text-xs text-slate-500 truncate">
+                                {[ac.city, ac.state, ac.admissionOpen ? 'Admissions Open' : '']
                                   .filter(Boolean)
                                   .join(' · ')}
                               </p>

@@ -60,6 +60,18 @@ const KNOWN_COLLECTIONS = [
   'academyreports',
   'verificationauditlogs',
   'approvalcelebrationevents',
+  'socialposts',
+  'postlikes',
+  'postbookmarks',
+  'postcomments',
+  'huddles',
+  'huddleviews',
+  'userfollows',
+  'directconversations',
+  'directmessages',
+  'teammemberships',
+  'teaminvitations',
+  'contentreports',
 ];
 
 export function resolveSqliteDbPath(): string {

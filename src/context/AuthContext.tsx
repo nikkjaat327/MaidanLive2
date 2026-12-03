@@ -32,13 +32,15 @@ interface AuthContextValue {
   refreshNotifications: () => Promise<void>;
   refreshAdminNotifications: () => Promise<void>;
   updateCustomerUser: (user: AuthUser) => void;
-  loginCustomer: (email: string, password: string, totpCode?: string) => Promise<LoginResult>;
+  loginCustomer: (identifier: string, password: string, totpCode?: string) => Promise<LoginResult>;
   registerCustomer: (payload: {
     name: string;
+    username: string;
     email: string;
     password: string;
     phone?: string;
     favoriteSport?: string;
+    city?: string;
   }) => Promise<AuthUser>;
   logoutCustomer: () => void;
   refreshCustomer: () => Promise<void>;
@@ -433,8 +435,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loginCustomer = useCallback(
-    async (email: string, password: string, totpCode?: string): Promise<LoginResult> => {
-      const res = await authService.loginCustomer({ email, password, totpCode });
+    async (identifier: string, password: string, totpCode?: string): Promise<LoginResult> => {
+      const res = await authService.loginCustomer({
+        identifier,
+        email: identifier,
+        password,
+        totpCode,
+      });
       if (res.requires2FA) {
         return { requires2FA: true, message: res.message };
       }
@@ -451,10 +458,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const registerCustomer = useCallback(
     async (payload: {
       name: string;
+      username: string;
       email: string;
       password: string;
       phone?: string;
       favoriteSport?: string;
+      city?: string;
     }) => {
       const res = await authService.registerCustomer(payload);
       authService.saveCustomerToken(res.token);

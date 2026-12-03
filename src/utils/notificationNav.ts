@@ -94,6 +94,16 @@ export function resolveNotificationTarget(
       return '/my-academy?tab=enquiries';
     case 'TournamentRegistration':
       return meta.tournamentId ? `/tournaments/${meta.tournamentId}?tab=register` : '/tournaments';
+    case 'SocialPost':
+      return n.entityId ? `/updates/${n.entityId}` : '/updates';
+    case 'DirectConversation':
+      return n.entityId ? `/messages/${n.entityId}` : '/messages';
+    case 'TeamInvitation':
+      return meta.inviteToken ? `/teams/invite/${meta.inviteToken}` : '/teams?tab=my-teams';
+    case 'User':
+      return n.entityId ? `/users/${n.entityId}` : '/updates';
+    case 'ContentReport':
+      return '/notifications';
     default:
       return '/tournaments';
   }

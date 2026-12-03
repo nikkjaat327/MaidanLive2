@@ -25,6 +25,8 @@ export interface UserPermissions {
   declareResults?: boolean;
 }
 
+export type ChatPrivacySetting = 'everyone' | 'followers' | 'mutuals';
+
 export interface NotificationPreferences {
   matchStart: boolean;
   matchLive: boolean;
@@ -36,11 +38,19 @@ export interface NotificationPreferences {
   matchResults: boolean;
   tournamentUpdates: boolean;
   browserPushEnabled: boolean;
+  socialFollows?: boolean;
+  socialLikes?: boolean;
+  socialComments?: boolean;
+  socialMentions?: boolean;
+  followedUserPosts?: boolean;
+  teamInvites?: boolean;
+  directMessages?: boolean;
 }
 
 export interface AuthUser {
   id: string;
   name: string;
+  username?: string;
   email: string;
   role: UserRole;
   permissions: UserPermissions;
@@ -51,6 +61,17 @@ export interface AuthUser {
   followedPlayerIds?: string[];
   followedTournamentIds?: string[];
   notificationPreferences?: NotificationPreferences;
+  avatarUrl?: string;
+  bio?: string;
+  city?: string;
+  isPrivateProfile?: boolean;
+  chatPrivacy?: ChatPrivacySetting;
+  blockedUserIds?: string[];
+  mutedUserIds?: string[];
+  followersCount?: number;
+  followingCount?: number;
+  suspendedUntil?: string | null;
+  suspensionReason?: string;
   chatMutedUntil?: string | null;
   chatMutedReason?: string;
   isActive: boolean;
@@ -984,6 +1005,29 @@ export interface SearchResultsPayload {
   players: PlayerData[];
   venues: VenueData[];
   organizers: SearchOrganizerResult[];
+  users?: Array<{
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl: string;
+    city: string;
+    favoriteSport: string;
+  }>;
+  academies?: Array<{
+    id: string;
+    name: string;
+    logoUrl: string;
+    city: string;
+    state: string;
+    admissionOpen: boolean;
+  }>;
+  posts?: Array<{
+    id: string;
+    caption: string;
+    category: string;
+    sportType: string;
+    createdAt: string;
+  }>;
 }
 
 export interface TournamentTemplateData {

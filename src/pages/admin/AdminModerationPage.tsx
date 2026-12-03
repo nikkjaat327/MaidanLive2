@@ -4,14 +4,21 @@ import {
   Ban,
   BarChart2,
   CheckCircle2,
+  EyeOff,
+  Flag,
   MessageSquareWarning,
   Plus,
+  ShieldAlert,
   Trash2,
   Volume2,
 } from 'lucide-react';
 import { ChatMessageData, LiveStreamData, PollData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
+import {
+  communityService,
+  type ContentReportItem,
+} from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
@@ -44,6 +51,10 @@ export function AdminModerationPage() {
   const [question, setQuestion] = useState('');
   const [optionsText, setOptionsText] = useState('Team A\nTeam B');
   const [creatingPoll, setCreatingPoll] = useState(false);
+
+  const [socialReports, setSocialReports] = useState<ContentReportItem[]>([]);
+  const [socialStatusFilter, setSocialStatusFilter] = useState<string>('OPEN');
+  const [socialBusyId, setSocialBusyId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,9 +98,22 @@ export function AdminModerationPage() {
     }
   }, []);
 
+  const loadSocialReports = useCallback(async (statusFilter = socialStatusFilter) => {
+    try {
+      const list = await communityService.listAdminSocialReports({ status: statusFilter });
+      setSocialReports(list);
+    } catch {
+      // Keep non-blocking if user only has match chat perm
+    }
+  }, [socialStatusFilter]);
+
   useEffect(() => {
     loadModeration();
   }, [loadModeration]);
+
+  useEffect(() => {
+    loadSocialReports(socialStatusFilter);
+  }, [socialStatusFilter, loadSocialReports]);
 
   useEffect(() => {
     return subscribeStickyMatchId((nextId) => {
@@ -104,6 +128,26 @@ export function AdminModerationPage() {
       loadPolls(selectedStreamId);
     }
   }, [selectedStreamId, loadPolls]);
+
+  async function handleSocialAction(
+    reportId: string,
+    action: 'DISMISS' | 'HIDE_CONTENT' | 'DELETE_CONTENT' | 'WARN_USER' | 'SUSPEND_USER'
+  ) {
+    try {
+      setSocialBusyId(reportId);
+      setError(null);
+      await communityService.actionAdminSocialReport(reportId, {
+        action,
+        ...(action === 'SUSPEND_USER' ? { suspendDays: 7 } : {}),
+      });
+      setSuccess(`Community report updated (${action.replace(/_/g, ' ')}).`);
+      await loadSocialReports(socialStatusFilter);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to apply moderation action.'));
+    } finally {
+      setSocialBusyId(null);
+    }
+  }
 
   async function handleDeleteMessage(id: string) {
     try {
@@ -451,6 +495,179 @@ export function AdminModerationPage() {
           </div>
         </div>
       )}
+
+      {/* Community & Social Moderation Queue */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
+              <Flag className="w-4 h-4 text-red-600" />
+              <span>Community &amp; Social Reports Queue ({socialReports.length})</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Review flagged Updates, Huddles, profiles, and explicitly reported DM messages. Private DMs are never exposed unless flagged by a participant.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(['OPEN', 'RESOLVED', 'DISMISSED', 'ALL'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setSocialStatusFilter(st)}
+                className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  socialStatusFilter === st
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {socialReports.length === 0 ? (
+          <p className="text-xs text-slate-500 py-6 text-center">
+            No {socialStatusFilter === 'ALL' ? '' : socialStatusFilter.toLowerCase()} community reports found.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {socialReports.map((rep) => {
+              const snap = rep.contextSnapshot || {};
+              const previewText =
+                snap.captionPreview ||
+                snap.commentPreview ||
+                snap.messagePreview ||
+                snap.bioPreview ||
+                snap.userName ||
+                '';
+              return (
+                <div
+                  key={rep.id}
+                  className="py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0 space-y-1 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-bold uppercase text-[10px]">
+                        {rep.targetType.replace(/_/g, ' ')}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 font-semibold text-[10px]">
+                        {rep.reason}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded font-semibold text-[10px] ${
+                          rep.status === 'OPEN'
+                            ? 'bg-amber-100 text-amber-800'
+                            : rep.status === 'RESOLVED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {rep.status}
+                      </span>
+                      <span className="text-slate-400">
+                        {new Date(rep.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+
+                    {previewText && (
+                      <p className="text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 break-words">
+                        &ldquo;{String(previewText)}&rdquo;
+                      </p>
+                    )}
+
+                    {rep.details && (
+                      <p className="text-slate-600">
+                        <strong className="text-slate-800">Reporter note:</strong> {rep.details}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                      {rep.reporter && (
+                        <span>
+                          Reported by: <strong>{rep.reporter.name}</strong>
+                          {rep.reporter.username ? ` (@${rep.reporter.username})` : ''}
+                        </span>
+                      )}
+                      {rep.reportedUser && (
+                        <span>
+                          Account: <strong>{rep.reportedUser.name}</strong>
+                          {rep.reportedUser.username ? ` (@${rep.reportedUser.username})` : ''}
+                          {rep.reportedUser.warningCount > 0
+                            ? ` · ${rep.reportedUser.warningCount} warning(s)`
+                            : ''}
+                        </span>
+                      )}
+                      {rep.actionTaken && (
+                        <span className="text-emerald-700 font-semibold">
+                          Action: {rep.actionTaken}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {rep.status === 'OPEN' && (
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {['post', 'comment', 'huddle'].includes(rep.targetType) && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={socialBusyId === rep.id}
+                            onClick={() => handleSocialAction(rep.id, 'HIDE_CONTENT')}
+                            className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 font-semibold"
+                          >
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Hide</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={socialBusyId === rep.id}
+                            onClick={() => handleSocialAction(rep.id, 'DELETE_CONTENT')}
+                            className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 font-semibold"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        </>
+                      )}
+                      {rep.reportedUser && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={socialBusyId === rep.id}
+                            onClick={() => handleSocialAction(rep.id, 'WARN_USER')}
+                            className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 font-semibold"
+                          >
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                            <span>Warn</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={socialBusyId === rep.id}
+                            onClick={() => handleSocialAction(rep.id, 'SUSPEND_USER')}
+                            className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white hover:bg-red-700 font-semibold"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                            <span>Suspend 7d</span>
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        disabled={socialBusyId === rep.id}
+                        onClick={() => handleSocialAction(rep.id, 'DISMISS')}
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

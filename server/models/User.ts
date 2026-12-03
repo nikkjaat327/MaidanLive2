@@ -75,6 +75,8 @@ export interface UserPermissions {
   declareResults: boolean;
 }
 
+export type ChatPrivacySetting = 'everyone' | 'followers' | 'mutuals';
+
 export interface INotificationPreferences {
   matchStart: boolean;
   matchLive: boolean;
@@ -86,10 +88,19 @@ export interface INotificationPreferences {
   matchResults: boolean;
   tournamentUpdates: boolean;
   browserPushEnabled: boolean;
+  socialFollows?: boolean;
+  socialLikes?: boolean;
+  socialComments?: boolean;
+  socialMentions?: boolean;
+  followedUserPosts?: boolean;
+  teamInvites?: boolean;
+  directMessages?: boolean;
 }
 
 export interface IUser extends Document {
   name: string;
+  username?: string;
+  usernameNormalized?: string;
   email: string;
   passwordHash: string;
   role: UserRole;
@@ -101,6 +112,18 @@ export interface IUser extends Document {
   followedPlayerIds: mongoose.Types.ObjectId[];
   followedTournamentIds: mongoose.Types.ObjectId[];
   notificationPreferences: INotificationPreferences;
+  avatarUrl?: string;
+  bio?: string;
+  city?: string;
+  isPrivateProfile?: boolean;
+  chatPrivacy?: ChatPrivacySetting;
+  blockedUserIds?: mongoose.Types.ObjectId[];
+  mutedUserIds?: mongoose.Types.ObjectId[];
+  followersCount?: number;
+  followingCount?: number;
+  suspendedUntil?: Date | null;
+  suspensionReason?: string;
+  warningCount?: number;
   chatMutedUntil?: Date | null;
   chatMutedReason: string;
   isActive: boolean;
@@ -121,6 +144,22 @@ export interface IUser extends Document {
 const userSchema = new Schema<IUser>(
   {
     name: { type: String, required: true, trim: true, maxlength: 120 },
+    username: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      maxlength: 30,
+      unique: true,
+      sparse: true,
+    },
+    usernameNormalized: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      maxlength: 30,
+      unique: true,
+      sparse: true,
+    },
     email: {
       type: String,
       required: true,
@@ -173,7 +212,30 @@ const userSchema = new Schema<IUser>(
       matchResults: { type: Boolean, default: true },
       tournamentUpdates: { type: Boolean, default: true },
       browserPushEnabled: { type: Boolean, default: false },
+      socialFollows: { type: Boolean, default: true },
+      socialLikes: { type: Boolean, default: true },
+      socialComments: { type: Boolean, default: true },
+      socialMentions: { type: Boolean, default: true },
+      followedUserPosts: { type: Boolean, default: true },
+      teamInvites: { type: Boolean, default: true },
+      directMessages: { type: Boolean, default: true },
     },
+    avatarUrl: { type: String, trim: true, default: '' },
+    bio: { type: String, trim: true, default: '', maxlength: 300 },
+    city: { type: String, trim: true, default: '', maxlength: 100 },
+    isPrivateProfile: { type: Boolean, default: false },
+    chatPrivacy: {
+      type: String,
+      enum: ['everyone', 'followers', 'mutuals'],
+      default: 'everyone',
+    },
+    blockedUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    mutedUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    followersCount: { type: Number, default: 0, min: 0 },
+    followingCount: { type: Number, default: 0, min: 0 },
+    suspendedUntil: { type: Date, default: null },
+    suspensionReason: { type: String, trim: true, default: '', maxlength: 240 },
+    warningCount: { type: Number, default: 0, min: 0 },
     chatMutedUntil: { type: Date, default: null },
     chatMutedReason: { type: String, trim: true, default: '', maxlength: 240 },
     isActive: { type: Boolean, default: true, index: true },

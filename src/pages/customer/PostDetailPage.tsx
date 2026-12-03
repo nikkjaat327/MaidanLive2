@@ -1,0 +1,189 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Check, Loader2 } from 'lucide-react';
+import {
+  communityService,
+  type SocialPostData,
+} from '../../services/community/communityService.ts';
+import { useAuth } from '../../hooks/useAuth.ts';
+import { extractApiError } from '../../services/api/httpClient.ts';
+import { PostCard } from '../../components/community/PostCard.tsx';
+import { CreatePostModal } from '../../components/community/CreatePostModal.tsx';
+import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
+import {
+  ReportContentModal,
+  type ReportTargetSpec,
+} from '../../components/community/ReportContentModal.tsx';
+
+export function PostDetailPage() {
+  const { postId = '' } = useParams<{ postId: string }>();
+  const navigate = useNavigate();
+  const { customerUser } = useAuth();
+
+  const [post, setPost] = useState<SocialPostData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  function showToast(msg: string) {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg((c) => (c === msg ? null : c)), 2500);
+  }
+
+  useEffect(() => {
+    if (!postId) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    communityService
+      .getPost(postId, Boolean(customerUser))
+      .then((data) => {
+        if (!cancelled) setPost(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(extractApiError(err, 'Post not found or unavailable.'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [postId, customerUser?.id]);
+
+  async function handleToggleLike(id: string) {
+    if (!customerUser || !post) {
+      showToast('Please sign in to like updates.');
+      return;
+    }
+    const res = await communityService.toggleLike(id).catch(() => null);
+    if (res) {
+      setPost((p) => (p ? { ...p, likedByMe: res.liked, likesCount: res.likesCount } : p));
+    }
+  }
+
+  async function handleToggleBookmark(id: string) {
+    if (!customerUser || !post) {
+      showToast('Please sign in to save updates.');
+      return;
+    }
+    const res = await communityService.toggleBookmark(id).catch(() => null);
+    if (res) {
+      setPost((p) =>
+        p ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount } : p
+      );
+      showToast(res.bookmarked ? 'Saved to bookmarks.' : 'Removed from bookmarks.');
+    }
+  }
+
+  async function handleShare(p: SocialPostData) {
+    const shareUrl = `${window.location.origin}/updates/${encodeURIComponent(p.id)}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: p.author?.name ? `${p.author.name} on MaidanLive` : 'MaidanLive Update',
+          text: p.caption?.slice(0, 140) || 'Check out this sports update',
+          url: shareUrl,
+        });
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('Link copied.');
+      }
+      const res = await communityService.recordShare(p.id);
+      setPost((curr) => (curr ? { ...curr, sharesCount: res.sharesCount } : curr));
+    } catch {
+      // Ignore cancel
+    }
+  }
+
+  async function handleDelete(p: SocialPostData) {
+    try {
+      await communityService.deletePost(p.id);
+      navigate('/updates', { replace: true });
+    } catch (err) {
+      showToast(extractApiError(err, 'Unable to delete post.'));
+    }
+  }
+
+  return (
+    <div className="max-w-2xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
+      <div className="flex items-center justify-between">
+        <Link
+          to="/updates"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-slate-900"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Updates</span>
+        </Link>
+      </div>
+
+      {loading ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 flex justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-[#EA580C]" />
+        </div>
+      ) : error || !post ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
+          <p className="text-sm font-semibold text-slate-800">{error || 'Update not found.'}</p>
+          <Link
+            to="/updates"
+            className="inline-flex items-center px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold"
+          >
+            Go to Updates Feed
+          </Link>
+        </div>
+      ) : (
+        <>
+          <PostCard
+            post={post}
+            onToggleLike={handleToggleLike}
+            onToggleBookmark={handleToggleBookmark}
+            onOpenComments={() => setCommentsOpen(true)}
+            onShare={handleShare}
+            onEdit={() => setEditOpen(true)}
+            onDelete={handleDelete}
+            onReport={(p) =>
+              setReportTarget({
+                targetType: 'post',
+                targetId: p.id,
+                label: 'Update',
+              })
+            }
+          />
+
+          <CreatePostModal
+            open={editOpen}
+            editingPost={post}
+            onClose={() => setEditOpen(false)}
+            onSaved={(saved) => setPost(saved)}
+          />
+
+          <CommentsSheetModal
+            open={commentsOpen}
+            postId={post.id}
+            postAuthorId={post.authorUserId}
+            onClose={() => setCommentsOpen(false)}
+            onCommentsCountChange={(count) =>
+              setPost((curr) => (curr ? { ...curr, commentsCount: count } : curr))
+            }
+          />
+
+          <ReportContentModal
+            target={reportTarget}
+            onClose={() => setReportTarget(null)}
+            onSubmitted={(msg) => showToast(msg)}
+          />
+        </>
+      )}
+
+      {toastMsg && (
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2">
+          <Check className="w-4 h-4 text-emerald-400" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+    </div>
+  );
+}

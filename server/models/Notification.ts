@@ -40,6 +40,20 @@ export type NotificationType =
   | 'ACADEMY_SUSPENDED'
   | 'ACADEMY_ENQUIRY_NEW'
   | 'APPROVAL_CELEBRATION'
+  | 'NEW_FOLLOWER'
+  | 'FOLLOW_BACK'
+  | 'POST_LIKE'
+  | 'POST_COMMENT'
+  | 'COMMENT_REPLY'
+  | 'USER_MENTION'
+  | 'FOLLOWED_USER_POST'
+  | 'DIRECT_MESSAGE'
+  | 'TEAM_INVITE'
+  | 'TEAM_JOIN_REQUEST'
+  | 'TEAM_JOIN_APPROVED'
+  | 'TEAM_JOIN_REJECTED'
+  | 'TEAM_MEMBER_REMOVED'
+  | 'MODERATION_WARNING'
   | 'SYSTEM';
 
 export interface INotification extends Document {
@@ -100,6 +114,20 @@ const notificationSchema = new Schema<INotification>(
         'ACADEMY_SUSPENDED',
         'ACADEMY_ENQUIRY_NEW',
         'APPROVAL_CELEBRATION',
+        'NEW_FOLLOWER',
+        'FOLLOW_BACK',
+        'POST_LIKE',
+        'POST_COMMENT',
+        'COMMENT_REPLY',
+        'USER_MENTION',
+        'FOLLOWED_USER_POST',
+        'DIRECT_MESSAGE',
+        'TEAM_INVITE',
+        'TEAM_JOIN_REQUEST',
+        'TEAM_JOIN_APPROVED',
+        'TEAM_JOIN_REJECTED',
+        'TEAM_MEMBER_REMOVED',
+        'MODERATION_WARNING',
         'SYSTEM',
       ],
       default: 'SYSTEM',

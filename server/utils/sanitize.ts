@@ -12,7 +12,8 @@ export function sanitizeImageUrl(value: unknown): string {
   if (!trimmed) return '';
   if (
     trimmed.startsWith('/src/assets/') ||
-    /^\/api\/media\/public\/[a-zA-Z0-9_-]+$/.test(trimmed)
+    /^\/api\/media\/public\/[a-zA-Z0-9_-]+$/.test(trimmed) ||
+    /^\/api\/community\/media\/files\/[a-zA-Z0-9._-]+$/.test(trimmed)
   ) {
     return trimmed;
   }

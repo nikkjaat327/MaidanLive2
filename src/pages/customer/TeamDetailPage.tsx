@@ -1,9 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BadgeCheck, BellPlus, Calendar, Check, Trophy, Users } from 'lucide-react';
+import QRCode from 'qrcode';
+import {
+  ArrowLeft,
+  BadgeCheck,
+  BellPlus,
+  Calendar,
+  Check,
+  Copy,
+  Download,
+  Link2,
+  LogOut,
+  QrCode,
+  Search,
+  Share2,
+  ShieldCheck,
+  Trash2,
+  Trophy,
+  UserPlus,
+  Users,
+} from 'lucide-react';
 import { FixtureData, LiveStreamData, PlayerData, TeamData } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
+import {
+  communityService,
+  type TeamActiveInviteItem,
+  type TeamInviteCandidateItem,
+  type TeamRosterManagementPayload,
+} from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
@@ -28,21 +53,54 @@ export function TeamDetailPage() {
     lost: 0,
     drawn: 0,
   });
+  const [rosterMgmt, setRosterMgmt] = useState<TeamRosterManagementPayload | null>(null);
+
+  // Captain Invite / Search / QR states
+  const [candidateQuery, setCandidateQuery] = useState('');
+  const [candidates, setCandidates] = useState<TeamInviteCandidateItem[]>([]);
+  const [searchingCandidates, setSearchingCandidates] = useState(false);
+  const [inviteBusyId, setInviteBusyId] = useState<string | null>(null);
+  const [requireApproval, setRequireApproval] = useState(false);
+  const [creatingLink, setCreatingLink] = useState(false);
+  const [qrInvite, setQrInvite] = useState<{
+    invite: TeamActiveInviteItem;
+    dataUrl: string;
+    fullUrl: string;
+  } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+
   const [followBusy, setFollowBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadRosterMgmt = useCallback(async () => {
+    if (!id) return;
+    try {
+      const mgmt = await communityService.getTeamRosterManagement(id, Boolean(customerUser));
+      setRosterMgmt(mgmt);
+    } catch {
+      // Non-blocking fallback
+    }
+  }, [id, customerUser]);
 
   const loadTeamProfile = useCallback(
     async (quiet = false) => {
       if (!id) return;
       if (!quiet) setLoading(true);
       try {
-        const res = await entityService.getTeamProfile(id);
+        const [res, mgmt] = await Promise.all([
+          entityService.getTeamProfile(id),
+          communityService.getTeamRosterManagement(id, Boolean(customerUser)).catch(() => null),
+        ]);
         setTeam(res.team);
         setPlayers(res.players || []);
         setStreams(res.streams || []);
         setFixtures(res.fixtures || []);
         setRecord(res.record || { played: 0, won: 0, lost: 0, drawn: 0 });
+        if (mgmt) setRosterMgmt(mgmt);
         if (res.team) {
           recentlyWatchedStore.recordTeam({
             id: res.team.id,
@@ -57,7 +115,7 @@ export function TeamDetailPage() {
         setLoading(false);
       }
     },
-    [id]
+    [id, customerUser]
   );
 
   usePullToRefresh(() => loadTeamProfile(true));
@@ -65,6 +123,24 @@ export function TeamDetailPage() {
   useEffect(() => {
     void loadTeamProfile(false);
   }, [loadTeamProfile]);
+
+  useEffect(() => {
+    if (!id || !rosterMgmt?.isCaptainOrManager) return;
+    const q = candidateQuery.trim();
+    if (!q) {
+      setCandidates([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSearchingCandidates(true);
+      communityService
+        .searchTeamInviteCandidates(id, q)
+        .then((list) => setCandidates(list))
+        .catch(() => setCandidates([]))
+        .finally(() => setSearchingCandidates(false));
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [id, candidateQuery, rosterMgmt?.isCaptainOrManager]);
 
   useEffect(() => {
     if (!id) return;
@@ -165,6 +241,177 @@ export function TeamDetailPage() {
     }
   }
 
+  function buildAbsoluteInviteUrl(invitePath: string, viaQr = false): string {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const base = `${origin}${invitePath}`;
+    return viaQr ? `${base}?qr=1` : base;
+  }
+
+  async function handleInviteCandidate(candidate: TeamInviteCandidateItem) {
+    if (!id) return;
+    try {
+      setInviteBusyId(candidate.userId);
+      setError(null);
+      await communityService.inviteUserToTeam(id, {
+        targetUserId: candidate.userId,
+        roleInTeam: 'PLAYER',
+      });
+      setCandidates((prev) =>
+        prev.map((c) => (c.userId === candidate.userId ? { ...c, membershipStatus: 'INVITED' } : c))
+      );
+      setNotice(`Invitation sent to ${candidate.name}.`);
+      await loadRosterMgmt();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to send invitation.'));
+    } finally {
+      setInviteBusyId(null);
+    }
+  }
+
+  async function handleGenerateInviteLink(openQrAfter = false) {
+    if (!id) return;
+    try {
+      setCreatingLink(true);
+      setError(null);
+      const inv = await communityService.createTeamInviteLink(id, {
+        requiresCaptainApproval: requireApproval,
+        expiresInDays: 14,
+      });
+      setNotice('Shareable team invite link created.');
+      await loadRosterMgmt();
+      if (openQrAfter) {
+        await handleShowQr(inv);
+      }
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to create team invite link.'));
+    } finally {
+      setCreatingLink(false);
+    }
+  }
+
+  async function handleShowQr(inv: TeamActiveInviteItem) {
+    try {
+      const fullUrl = buildAbsoluteInviteUrl(inv.inviteUrl, true);
+      const dataUrl = await QRCode.toDataURL(fullUrl, {
+        width: 320,
+        margin: 2,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      });
+      setQrInvite({ invite: inv, dataUrl, fullUrl });
+    } catch {
+      setError('Could not generate QR code for this invite link.');
+    }
+  }
+
+  function handleDownloadQr() {
+    if (!qrInvite || !team) return;
+    const link = document.createElement('a');
+    link.href = qrInvite.dataUrl;
+    link.download = `${team.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-invite-qr.png`;
+    link.click();
+  }
+
+  async function handleShareQr() {
+    if (!qrInvite || !team) return;
+    try {
+      const res = await fetch(qrInvite.dataUrl);
+      const blob = await res.blob();
+      const file = new File([blob], 'team-invite-qr.png', { type: 'image/png' });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({
+          title: `Join ${team.name} on MaidanLive`,
+          text: `Scan or open this invite to review and join ${team.name}`,
+          url: qrInvite.fullUrl,
+          files: [file],
+        });
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({
+          title: `Join ${team.name} on MaidanLive`,
+          url: qrInvite.fullUrl,
+        });
+        return;
+      }
+    } catch {
+      // Fallback copy below
+    }
+    await handleCopyInviteUrl(qrInvite.invite.id, qrInvite.fullUrl);
+  }
+
+  async function handleCopyInviteUrl(inviteId: string, fullUrl: string) {
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedId(inviteId);
+      setNotice('Invite link copied to clipboard.');
+      window.setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      setError('Unable to copy link. Copy it manually from the box.');
+    }
+  }
+
+  async function handleShareInviteUrl(fullUrl: string) {
+    if (!team) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `Join ${team.name} on MaidanLive`,
+          text: `Review and join ${team.name} (${team.sportType}) on MaidanLive:`,
+          url: fullUrl,
+        });
+        return;
+      } catch {
+        // Fallback copy
+      }
+    }
+    await handleCopyInviteUrl('share-fallback', fullUrl);
+  }
+
+  async function handleRevokeInvite(inviteId: string) {
+    if (!id) return;
+    try {
+      await communityService.revokeTeamInvite(id, inviteId);
+      if (qrInvite?.invite.id === inviteId) setQrInvite(null);
+      setNotice('Invite link revoked.');
+      await loadRosterMgmt();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to revoke invite.'));
+    }
+  }
+
+  async function handleMembershipAction(
+    membershipId: string,
+    action: 'APPROVE' | 'REJECT' | 'REMOVE'
+  ) {
+    if (!id) return;
+    try {
+      await communityService.updateTeamMembership(id, membershipId, { action });
+      setConfirmRemoveId(null);
+      setNotice(
+        action === 'APPROVE'
+          ? 'Player approved into squad!'
+          : action === 'REJECT'
+            ? 'Join request declined.'
+            : 'Member removed from active squad.'
+      );
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update squad membership.'));
+    }
+  }
+
+  async function handleLeaveTeam() {
+    if (!id) return;
+    try {
+      await communityService.leaveTeam(id);
+      setConfirmLeaveOpen(false);
+      setNotice('You left this team. Your historical match records remain preserved.');
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to leave team.'));
+    }
+  }
+
   if (loading) {
     return (
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 animate-pulse space-y-4">
@@ -188,18 +435,32 @@ export function TeamDetailPage() {
 
   const isFollowing = Boolean(customerUser?.followedTeamIds?.includes(team.id));
   const tourObj = typeof team.tournamentId === 'object' && team.tournamentId ? team.tournamentId : null;
+  const connectedMembers = rosterMgmt?.members || [];
+  const isApprovedMember = rosterMgmt?.myMembership?.status === 'APPROVED';
+  const isCreator = Boolean(rosterMgmt?.myMembership?.isCreator);
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-8">
-      <Link
-        to="/teams"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>All Teams</span>
-      </Link>
+      <div className="flex items-center justify-between gap-3">
+        <Link
+          to="/teams"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>All Teams</span>
+        </Link>
+        {customerUser && (
+          <Link
+            to="/teams?tab=my-teams"
+            className="text-xs font-semibold text-[#EA580C] hover:underline"
+          >
+            My Teams
+          </Link>
+        )}
+      </div>
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="success" message={notice} onDismiss={() => setNotice(null)} />
 
       {/* Team Hero Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -219,6 +480,11 @@ export function TeamDetailPage() {
                   <span aria-hidden="true">·</span>
                   <span>{team.city}</span>
                 </>
+              )}
+              {isApprovedMember && (
+                <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[11px]">
+                  {rosterMgmt?.myMembership?.roleInTeam || 'MEMBER'}
+                </span>
               )}
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
@@ -247,7 +513,7 @@ export function TeamDetailPage() {
             type="button"
             disabled={followBusy}
             onClick={handleToggleFollow}
-            className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
               isFollowing
                 ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                 : 'bg-slate-900 text-white hover:bg-slate-800'
@@ -256,6 +522,16 @@ export function TeamDetailPage() {
             {isFollowing ? <Check className="w-3.5 h-3.5" /> : <BellPlus className="w-3.5 h-3.5" />}
             <span>{isFollowing ? 'Following Team' : 'Follow Team'}</span>
           </button>
+          {isApprovedMember && !isCreator && (
+            <button
+              type="button"
+              onClick={() => setConfirmLeaveOpen(true)}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Leave Team</span>
+            </button>
+          )}
           <ShareButton
             compact
             title={team.name}
@@ -284,6 +560,309 @@ export function TeamDetailPage() {
         </div>
       </div>
 
+      {/* Inline Leave Confirmation */}
+      {confirmLeaveOpen && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-amber-950">
+            Leave <strong>{team.name}</strong>? You will no longer see it under My Teams, while your past match stats stay preserved.
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleLeaveTeam}
+              className="min-h-[40px] px-4 rounded-lg bg-red-600 text-white text-xs font-semibold"
+            >
+              Confirm Leave
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmLeaveOpen(false)}
+              className="min-h-[40px] px-4 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Captain / Manager Invite & Squad Management Panel */}
+      {rosterMgmt?.isCaptainOrManager && (
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-[#EA580C]" />
+                <span>Squad Invites &amp; Member Management</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Invite players by @username / Player ID, share an invite link, or generate a scannable QR code.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Method 1: Search & Invite Registered Player */}
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">
+                1. Invite by @username, Name, or Player ID
+              </h3>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={candidateQuery}
+                  onChange={(e) => setCandidateQuery(e.target.value)}
+                  placeholder="Search @username, player name, or ML-PLY-..."
+                  className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]/30"
+                />
+              </div>
+              {searchingCandidates ? (
+                <p className="text-xs text-slate-500">Searching registered players...</p>
+              ) : candidates.length > 0 ? (
+                <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                  {candidates.map((c) => (
+                    <div
+                      key={c.userId}
+                      className="p-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <TeamAvatar name={c.name} logoUrl={c.avatarUrl} size="sm" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1">
+                            <span className="font-semibold text-slate-900 truncate">{c.name}</span>
+                            {c.isVerifiedPlayer && (
+                              <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {c.username ? `@${c.username}` : 'No username'}
+                            {c.uniquePlayerId ? ` · ${c.uniquePlayerId}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      {c.membershipStatus === 'APPROVED' ? (
+                        <span className="px-2.5 py-1 rounded bg-emerald-100 text-emerald-800 font-semibold shrink-0">
+                          In Squad
+                        </span>
+                      ) : c.membershipStatus === 'INVITED' ? (
+                        <span className="px-2.5 py-1 rounded bg-amber-100 text-amber-800 font-semibold shrink-0">
+                          Invited
+                        </span>
+                      ) : c.membershipStatus === 'PENDING_REQUEST' ? (
+                        <span className="px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-semibold shrink-0">
+                          Pending
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={inviteBusyId === c.userId}
+                          onClick={() => handleInviteCandidate(c)}
+                          className="min-h-[36px] px-3 rounded-lg bg-[#EA580C] text-white font-semibold hover:bg-[#c2410c] shrink-0 disabled:opacity-60"
+                        >
+                          {inviteBusyId === c.userId ? 'Sending...' : 'Invite'}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : candidateQuery.trim() ? (
+                <p className="text-xs text-slate-500">No matching players found.</p>
+              ) : null}
+            </div>
+
+            {/* Method 2 & 3: Shareable Invite Link & QR Code */}
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">
+                2. Shareable Invite Link &amp; Scannable QR Code
+              </h3>
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={requireApproval}
+                  onChange={(e) => setRequireApproval(e.target.checked)}
+                  className="rounded border-slate-300 text-[#EA580C] focus:ring-[#EA580C]"
+                />
+                <span>Require captain approval before player joins via link/QR</span>
+              </label>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={creatingLink}
+                  onClick={() => handleGenerateInviteLink(false)}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-60"
+                >
+                  <Link2 className="w-4 h-4" />
+                  <span>{creatingLink ? 'Generating...' : 'Create Invite Link'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={creatingLink}
+                  onClick={() => handleGenerateInviteLink(true)}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 disabled:opacity-60"
+                >
+                  <QrCode className="w-4 h-4 text-[#EA580C]" />
+                  <span>Generate QR Code</span>
+                </button>
+              </div>
+
+              {rosterMgmt.activeInvites.filter((i) => i.inviteType === 'LINK_OR_QR').length > 0 && (
+                <div className="space-y-2 pt-1">
+                  {rosterMgmt.activeInvites
+                    .filter((i) => i.inviteType === 'LINK_OR_QR')
+                    .slice(0, 4)
+                    .map((inv) => {
+                      const fullUrl = buildAbsoluteInviteUrl(inv.inviteUrl, false);
+                      return (
+                        <div
+                          key={inv.id}
+                          className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-mono text-[11px] text-slate-700 truncate">{fullUrl}</p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              {inv.requiresCaptainApproval ? 'Requires Approval' : 'Instant Join'} ·{' '}
+                              {inv.usesCount || 0} use{(inv.usesCount || 0) === 1 ? '' : 's'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyInviteUrl(inv.id, fullUrl)}
+                              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-100"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>{copiedId === inv.id ? 'Copied' : 'Copy'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleShareInviteUrl(fullUrl)}
+                              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-100"
+                              title="Share Invite Link"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleShowQr(inv)}
+                              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg bg-white border border-slate-300 text-slate-800 font-semibold hover:bg-slate-100"
+                              title="Show QR Code"
+                            >
+                              <QrCode className="w-3.5 h-3.5 text-[#EA580C]" />
+                              <span>QR</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRevokeInvite(inv.id)}
+                              className="min-h-[34px] inline-flex items-center px-2 rounded-lg text-red-600 hover:bg-red-50"
+                              title="Revoke Invite"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* QR Code Preview Box */}
+          {qrInvite && (
+            <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-5">
+              <img
+                src={qrInvite.dataUrl}
+                alt={`Invite QR code for ${team.name}`}
+                className="w-44 h-44 rounded-xl bg-white p-2 border border-slate-200 shrink-0"
+              />
+              <div className="space-y-3 text-center sm:text-left min-w-0 flex-1">
+                <div>
+                  <h4 className="font-display text-base font-bold text-slate-900">
+                    Scan to Join {team.name}
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Players who scan this QR open the read-only team preview page where they can choose Join or Decline.
+                  </p>
+                  <p className="font-mono text-[11px] text-slate-500 truncate mt-1">
+                    {qrInvite.fullUrl}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadQr}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download QR</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShareQr}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-[#EA580C] text-white text-xs font-semibold"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    <span>Share QR</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQrInvite(null)}
+                    className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Pending Join Requests (Requires Approval) */}
+          {rosterMgmt.pendingRequests.length > 0 && (
+            <div className="space-y-2.5 pt-2 border-t border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900">
+                Pending Join Requests ({rosterMgmt.pendingRequests.length})
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {rosterMgmt.pendingRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="p-3 rounded-xl border border-amber-200 bg-amber-50/50 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <TeamAvatar name={req.name} logoUrl={req.avatarUrl} size="sm" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 truncate">{req.name}</p>
+                        <p className="text-[11px] text-slate-600 truncate">
+                          {req.username ? `@${req.username}` : 'Player'}
+                          {req.uniquePlayerId ? ` · ${req.uniquePlayerId}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleMembershipAction(req.id, 'APPROVE')}
+                        className="min-h-[34px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMembershipAction(req.id, 'REJECT')}
+                        className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Confirmed Match Record */}
       {record.played > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -306,7 +885,77 @@ export function TeamDetailPage() {
         </div>
       )}
 
-      {/* Squad Roster */}
+      {/* Connected Squad Accounts (Common Team Membership) */}
+      {connectedMembers.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-[#EA580C]" />
+            <h2 className="font-display text-xl font-bold text-slate-900">
+              Connected Squad Members ({connectedMembers.length})
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {connectedMembers.map((m) => (
+              <div
+                key={m.id}
+                className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3"
+              >
+                <Link
+                  to={m.username ? `/u/${m.username}` : `/users/${m.userId}`}
+                  className="flex items-center gap-3 min-w-0 flex-1"
+                >
+                  <TeamAvatar name={m.name} logoUrl={m.avatarUrl} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="font-semibold text-slate-900 truncate hover:text-[#EA580C]">
+                        {m.name}
+                      </p>
+                      {m.isVerifiedPlayer && (
+                        <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 truncate">
+                      {m.roleInTeam}
+                      {m.username ? ` · @${m.username}` : ''}
+                    </p>
+                  </div>
+                </Link>
+                {rosterMgmt?.isCaptainOrManager && !m.isCreator && (
+                  confirmRemoveId === m.id ? (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleMembershipAction(m.id, 'REMOVE')}
+                        className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                      >
+                        Remove
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemoveId(null)}
+                        className="px-2 py-1 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold"
+                      >
+                        No
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRemoveId(m.id)}
+                      className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0"
+                      title="Remove from squad"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Official Match Roster */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Users className="w-5 h-5 text-emerald-600" />

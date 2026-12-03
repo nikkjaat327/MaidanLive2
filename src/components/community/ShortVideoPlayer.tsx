@@ -1,0 +1,146 @@
+import { useEffect, useRef, useState } from 'react';
+import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+
+interface ShortVideoPlayerProps {
+  src: string;
+  poster?: string;
+  durationSeconds?: number | null;
+  className?: string;
+  autoPlayWhenVisible?: boolean;
+}
+
+export function ShortVideoPlayer({
+  src,
+  poster,
+  durationSeconds,
+  className = '',
+  autoPlayWhenVisible = true,
+}: ShortVideoPlayerProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [inView, setInView] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [progress, setProgress] = useState(0);
+  const [duration, setDuration] = useState<number>(durationSeconds || 0);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const visible = entry.isIntersecting && entry.intersectionRatio >= 0.45;
+        setInView(visible);
+        const video = videoRef.current;
+        if (!video) return;
+        if (visible && autoPlayWhenVisible) {
+          video.play().catch(() => {});
+        } else if (!visible && !video.paused) {
+          video.pause();
+        }
+      },
+      { threshold: [0.1, 0.45, 0.75] }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [autoPlayWhenVisible]);
+
+  function togglePlay() {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  }
+
+  function toggleMute(e: React.MouseEvent) {
+    e.stopPropagation();
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    setMuted(video.muted);
+  }
+
+  const displaySec = Math.min(15, Math.round(duration || durationSeconds || 0));
+
+  return (
+    <div
+      ref={containerRef}
+      onClick={togglePlay}
+      className={`relative bg-slate-950 overflow-hidden select-none cursor-pointer group ${className}`}
+    >
+      <video
+        ref={videoRef}
+        src={inView ? src : undefined}
+        poster={poster || undefined}
+        muted={muted}
+        playsInline
+        loop
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          if (v.duration > 0) {
+            setProgress((v.currentTime / v.duration) * 100);
+          }
+        }}
+        className="w-full h-full max-h-[540px] object-contain mx-auto bg-black"
+      />
+
+      {/* Top right duration indicator & audio toggle */}
+      <div className="absolute top-3 right-3 flex items-center gap-2">
+        {displaySec > 0 && (
+          <span className="px-2 py-0.5 rounded bg-black/65 text-white font-mono text-[11px] font-semibold">
+            0:{displaySec.toString().padStart(2, '0')}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={toggleMute}
+          aria-label={muted ? 'Unmute video' : 'Mute video'}
+          className="min-h-[34px] min-w-[34px] rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/80 transition"
+        >
+          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        </button>
+      </div>
+
+      {/* Center play/pause indicator */}
+      {!playing && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+          <div className="w-12 h-12 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg">
+            <Play className="w-5 h-5 fill-white ml-0.5" />
+          </div>
+        </div>
+      )}
+      {playing && (
+        <div className="absolute bottom-4 left-3 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center">
+            <Pause className="w-3.5 h-3.5" />
+          </div>
+        </div>
+      )}
+
+      {/* Bottom progress bar */}
+      <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/20">
+        <div
+          className="h-full bg-[#EA580C] transition-all duration-100"
+          style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
+        />
+      </div>
+    </div>
+  );
+}

@@ -23,6 +23,26 @@ function preferenceKeyForType(type: NotificationType): string {
     case 'MATCH_RESULT':
     case 'MATCH_COMPLETED':
       return 'matchResults';
+    case 'NEW_FOLLOWER':
+    case 'FOLLOW_BACK':
+      return 'socialFollows';
+    case 'POST_LIKE':
+      return 'socialLikes';
+    case 'POST_COMMENT':
+    case 'COMMENT_REPLY':
+      return 'socialComments';
+    case 'USER_MENTION':
+      return 'socialMentions';
+    case 'FOLLOWED_USER_POST':
+      return 'followedUserPosts';
+    case 'DIRECT_MESSAGE':
+      return 'directMessages';
+    case 'TEAM_INVITE':
+    case 'TEAM_JOIN_REQUEST':
+    case 'TEAM_JOIN_APPROVED':
+    case 'TEAM_JOIN_REJECTED':
+    case 'TEAM_MEMBER_REMOVED':
+      return 'teamInvites';
     case 'TOURNAMENT_PUBLISHED':
     case 'TOURNAMENT_APPLICATION_SUBMITTED':
     case 'TOURNAMENT_APPLICATION_UNDER_REVIEW':
@@ -61,10 +81,21 @@ export async function notifyUser(params: {
   link: string;
   dedupeKey: string;
   metadata?: Record<string, string>;
+  respectPreference?: boolean;
 }): Promise<void> {
   try {
     const uid = params.userId.toString();
     if (!mongoose.Types.ObjectId.isValid(uid)) return;
+
+    if (params.respectPreference) {
+      const targetUser: any = await User.findById(uid).select('isActive notificationPreferences').lean();
+      if (!targetUser || !targetUser.isActive) return;
+      const prefKey = preferenceKeyForType(params.type);
+      if (targetUser.notificationPreferences?.[prefKey] === false) {
+        return;
+      }
+    }
+
     const doc = await Notification.findOneAndUpdate(
       { userId: new mongoose.Types.ObjectId(uid), dedupeKey: params.dedupeKey },
       {

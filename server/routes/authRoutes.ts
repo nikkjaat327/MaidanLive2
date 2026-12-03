@@ -19,8 +19,13 @@ import {
   signAuthToken,
 } from '../middleware/auth.ts';
 import type { AuthenticatedRequest } from '../middleware/auth.ts';
-import { sanitizeText } from '../utils/sanitize.ts';
+import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
+import {
+  generateUniqueUsernameForUser,
+  normalizeUsername,
+  validateUsernameFormat,
+} from '../utils/username.ts';
 import {
   buildOtpAuthUri,
   generateTotpQrDataUrl,
@@ -90,6 +95,7 @@ export function serializeUser(user: any) {
   return {
     id: user._id.toString(),
     name: user.name,
+    username: user.username || '',
     email: user.email,
     role: user.role,
     permissions: {
@@ -121,7 +127,25 @@ export function serializeUser(user: any) {
       matchResults: user.notificationPreferences?.matchResults !== false,
       tournamentUpdates: user.notificationPreferences?.tournamentUpdates !== false,
       browserPushEnabled: Boolean(user.notificationPreferences?.browserPushEnabled),
+      socialFollows: user.notificationPreferences?.socialFollows !== false,
+      socialLikes: user.notificationPreferences?.socialLikes !== false,
+      socialComments: user.notificationPreferences?.socialComments !== false,
+      socialMentions: user.notificationPreferences?.socialMentions !== false,
+      followedUserPosts: user.notificationPreferences?.followedUserPosts !== false,
+      teamInvites: user.notificationPreferences?.teamInvites !== false,
+      directMessages: user.notificationPreferences?.directMessages !== false,
     },
+    avatarUrl: user.avatarUrl || '',
+    bio: user.bio || '',
+    city: user.city || '',
+    isPrivateProfile: Boolean(user.isPrivateProfile),
+    chatPrivacy: (user.chatPrivacy || 'everyone') as 'everyone' | 'followers' | 'mutuals',
+    blockedUserIds: (user.blockedUserIds || []).map((id: any) => id.toString()),
+    mutedUserIds: (user.mutedUserIds || []).map((id: any) => id.toString()),
+    followersCount: Number(user.followersCount || 0),
+    followingCount: Number(user.followingCount || 0),
+    suspendedUntil: user.suspendedUntil || null,
+    suspensionReason: user.suspensionReason || '',
     chatMutedUntil: user.chatMutedUntil || null,
     chatMutedReason: user.chatMutedReason || '',
     isActive: user.isActive,
@@ -132,19 +156,71 @@ export function serializeUser(user: any) {
   };
 }
 
-// Customer Registration (Single unified member account with team & tournament capabilities)
+// Live Username Availability Check (case-insensitive)
+router.get('/username-availability', async (req: Request, res: Response) => {
+  try {
+    const raw = typeof req.query.username === 'string' ? req.query.username : '';
+    const check = validateUsernameFormat(raw);
+    if (!check.valid) {
+      res.json({
+        available: false,
+        valid: false,
+        normalized: check.normalized,
+        message: check.reason || 'Invalid username format.',
+      });
+      return;
+    }
+
+    const existing = await User.findOne({
+      $or: [{ username: check.normalized }, { usernameNormalized: check.normalized }],
+    })
+      .select('_id')
+      .lean();
+
+    if (existing) {
+      res.json({
+        available: false,
+        valid: true,
+        normalized: check.normalized,
+        message: 'Username is already taken.',
+      });
+      return;
+    }
+
+    res.json({
+      available: true,
+      valid: true,
+      normalized: check.normalized,
+      message: `@${check.normalized} is available.`,
+    });
+  } catch (err) {
+    console.error('[Auth] Username availability check error:', err);
+    res.status(500).json({ message: 'Unable to check username availability.' });
+  }
+});
+
+// Customer Registration (Single unified member account with mandatory unique username)
 router.post('/register', async (req: Request, res: Response) => {
   try {
     const name = sanitizeText(req.body.name, 120);
+    const usernameCheck = validateUsernameFormat(req.body.username);
     const email = sanitizeText(req.body.email, 160).toLowerCase();
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     const phone = sanitizeText(req.body.phone, 30);
     const favoriteSport = sanitizeText(req.body.favoriteSport, 40);
+    const city = sanitizeText(req.body.city, 100);
     const role = 'SPECTATOR';
 
     if (!name || !email || password.length < 6) {
       res.status(400).json({
         message: 'Name, valid email, and password (minimum 6 characters) are required.',
+      });
+      return;
+    }
+
+    if (!usernameCheck.valid) {
+      res.status(400).json({
+        message: usernameCheck.reason || 'Please enter a valid unique username.',
       });
       return;
     }
@@ -155,15 +231,30 @@ router.post('/register', async (req: Request, res: Response) => {
       return;
     }
 
-    const existing = await User.findOne({ email });
-    if (existing) {
+    const existingEmail = await User.findOne({ email }).select('_id').lean();
+    if (existingEmail) {
       res.status(409).json({ message: 'An account with this email already exists.' });
+      return;
+    }
+
+    const existingUsername = await User.findOne({
+      $or: [
+        { username: usernameCheck.normalized },
+        { usernameNormalized: usernameCheck.normalized },
+      ],
+    })
+      .select('_id')
+      .lean();
+    if (existingUsername) {
+      res.status(409).json({ message: 'This username is already taken. Please choose another.' });
       return;
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await User.create({
       name,
+      username: usernameCheck.normalized,
+      usernameNormalized: usernameCheck.normalized,
       email,
       passwordHash,
       role,
@@ -181,6 +272,7 @@ router.post('/register', async (req: Request, res: Response) => {
       granularPermissions: ['teams:register'],
       phone,
       favoriteSport,
+      city,
       lastLoginAt: new Date(),
     });
 
@@ -191,27 +283,62 @@ router.post('/register', async (req: Request, res: Response) => {
       sessionId: session.sessionId,
       user: serializeUser(user),
     });
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      const key = Object.keys(err?.keyPattern || {})[0] || '';
+      res.status(409).json({
+        message: key.includes('username')
+          ? 'This username is already taken.'
+          : 'An account with this email or username already exists.',
+      });
+      return;
+    }
     console.error('[Auth] Register error:', err);
     res.status(500).json({ message: 'Failed to create account.' });
   }
 });
 
-// Customer Portal Login (with lockout protection)
+// Customer Portal Login (supports username or email with lockout protection)
 router.post('/login', async (req: Request, res: Response) => {
   try {
-    const email = sanitizeText(req.body.email, 160).toLowerCase();
+    const rawIdentifier = sanitizeText(
+      req.body.identifier ?? req.body.username ?? req.body.email,
+      160
+    ).toLowerCase();
+    const cleanedIdentifier = rawIdentifier.startsWith('@')
+      ? rawIdentifier.slice(1)
+      : rawIdentifier;
     const password = typeof req.body.password === 'string' ? req.body.password : '';
 
-    if (!email || !password) {
-      res.status(400).json({ message: 'Email and password are required.' });
+    if (!cleanedIdentifier || !password) {
+      res.status(400).json({ message: 'Username or email and password are required.' });
       return;
     }
 
     const policy = await getOrCreateSecurityPolicy();
-    const user = await User.findOne({ email }).select('+passwordHash');
+    const isEmail = cleanedIdentifier.includes('@');
+    const user = await User.findOne(
+      isEmail
+        ? { email: cleanedIdentifier }
+        : {
+            $or: [
+              { username: cleanedIdentifier },
+              { usernameNormalized: cleanedIdentifier },
+            ],
+          }
+    ).select('+passwordHash');
+
     if (!user || !user.isActive) {
-      res.status(401).json({ message: 'Invalid email or password.' });
+      res.status(401).json({ message: 'Invalid username/email or password.' });
+      return;
+    }
+
+    if (user.suspendedUntil && new Date(user.suspendedUntil).getTime() > Date.now()) {
+      res.status(403).json({
+        message: user.suspensionReason
+          ? `Account suspended: ${user.suspensionReason}`
+          : 'Your account is temporarily suspended.',
+      });
       return;
     }
 
@@ -233,8 +360,16 @@ router.post('/login', async (req: Request, res: Response) => {
         user.failedLoginAttempts = 0;
       }
       await user.save();
-      res.status(401).json({ message: 'Invalid email or password.' });
+      res.status(401).json({ message: 'Invalid username/email or password.' });
       return;
+    }
+
+    if (!user.username) {
+      const assigned = await generateUniqueUsernameForUser(user);
+      user.username = assigned;
+      user.usernameNormalized = assigned;
+    } else if (!user.usernameNormalized) {
+      user.usernameNormalized = normalizeUsername(user.username);
     }
 
     user.failedLoginAttempts = 0;
@@ -1075,6 +1210,34 @@ router.patch(
           typeof prefs.browserPushEnabled === 'boolean'
             ? prefs.browserPushEnabled
             : Boolean(user.notificationPreferences?.browserPushEnabled),
+        socialFollows:
+          typeof prefs.socialFollows === 'boolean'
+            ? prefs.socialFollows
+            : user.notificationPreferences?.socialFollows !== false,
+        socialLikes:
+          typeof prefs.socialLikes === 'boolean'
+            ? prefs.socialLikes
+            : user.notificationPreferences?.socialLikes !== false,
+        socialComments:
+          typeof prefs.socialComments === 'boolean'
+            ? prefs.socialComments
+            : user.notificationPreferences?.socialComments !== false,
+        socialMentions:
+          typeof prefs.socialMentions === 'boolean'
+            ? prefs.socialMentions
+            : user.notificationPreferences?.socialMentions !== false,
+        followedUserPosts:
+          typeof prefs.followedUserPosts === 'boolean'
+            ? prefs.followedUserPosts
+            : user.notificationPreferences?.followedUserPosts !== false,
+        teamInvites:
+          typeof prefs.teamInvites === 'boolean'
+            ? prefs.teamInvites
+            : user.notificationPreferences?.teamInvites !== false,
+        directMessages:
+          typeof prefs.directMessages === 'boolean'
+            ? prefs.directMessages
+            : user.notificationPreferences?.directMessages !== false,
       };
       await user.save();
       res.json({
@@ -1100,14 +1263,62 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
       }
       user.name = cleanName;
     }
+    if (req.body.username !== undefined) {
+      const usernameCheck = validateUsernameFormat(req.body.username);
+      if (!usernameCheck.valid) {
+        res.status(400).json({ message: usernameCheck.reason || 'Invalid username format.' });
+        return;
+      }
+      if (usernameCheck.normalized !== (user.usernameNormalized || user.username)) {
+        const taken = await User.findOne({
+          _id: { $ne: user._id },
+          $or: [
+            { username: usernameCheck.normalized },
+            { usernameNormalized: usernameCheck.normalized },
+          ],
+        })
+          .select('_id')
+          .lean();
+        if (taken) {
+          res.status(409).json({ message: 'This username is already taken.' });
+          return;
+        }
+        user.username = usernameCheck.normalized;
+        user.usernameNormalized = usernameCheck.normalized;
+      }
+    }
     if (req.body.phone !== undefined) user.phone = sanitizeText(req.body.phone, 30);
     if (req.body.favoriteSport !== undefined) {
       user.favoriteSport = sanitizeText(req.body.favoriteSport, 40);
     }
+    if (req.body.bio !== undefined) {
+      user.bio = sanitizeText(req.body.bio, 300);
+    }
+    if (req.body.city !== undefined) {
+      user.city = sanitizeText(req.body.city, 100);
+    }
+    if (req.body.avatarUrl !== undefined) {
+      const rawAvatar = typeof req.body.avatarUrl === 'string' ? req.body.avatarUrl.trim() : '';
+      user.avatarUrl = rawAvatar ? sanitizeImageUrl(rawAvatar) : '';
+    }
+    if (typeof req.body.isPrivateProfile === 'boolean') {
+      user.isPrivateProfile = req.body.isPrivateProfile;
+    }
+    if (
+      typeof req.body.chatPrivacy === 'string' &&
+      ['everyone', 'followers', 'mutuals'].includes(req.body.chatPrivacy)
+    ) {
+      user.chatPrivacy = req.body.chatPrivacy as 'everyone' | 'followers' | 'mutuals';
+    }
 
     await user.save();
+    invalidateAuthUserCache(user._id.toString());
     res.json({ user: serializeUser(user) });
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      res.status(409).json({ message: 'This username is already taken.' });
+      return;
+    }
     console.error('[Auth] Update profile error:', err);
     res.status(500).json({ message: 'Failed to update profile.' });
   }
