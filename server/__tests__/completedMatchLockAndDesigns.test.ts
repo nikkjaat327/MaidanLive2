@@ -25,7 +25,7 @@ const { buildOverlayPreviewMockData } = await import('../../src/utils/overlayPre
 const { normalizeOverlayConfig } = await import('../../src/utils/overlayConfig.ts');
 const { buildScoreboardViewModel } = await import('../../src/components/obs/scoreboardViewModel.ts');
 const { resolveObsTheme } = await import('../../src/components/obs/obsTheme.ts');
-const { SPORT_OPTIONS } = await import('../../src/constants/sports.ts');
+const TEST_SPORT_OPTIONS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
 
 let server: http.Server;
 let baseUrl = '';
@@ -179,6 +179,24 @@ describe('Completed Match Lock, OPEN MATCH AGAIN, Mock Preview Data & Cricket De
     assert.equal(blockedRes.json.locked, true);
     assert.equal(blockedRes.json.matchCompletedLocked, true);
 
+    const blockedEventRes = await apiJson('POST', `/api/live/${id}/score/event`, adminToken, {
+      sportType: 'Football',
+      action: { type: 'GOAL', team: 'A', delta: 1 },
+    });
+    assert.equal(blockedEventRes.status, 409);
+    assert.equal(blockedEventRes.json.locked, true);
+    assert.equal(blockedEventRes.json.matchCompletedLocked, true);
+
+    const blockedUndoRes = await apiJson('POST', `/api/live/${id}/score/undo`, adminToken, {});
+    assert.equal(blockedUndoRes.status, 409);
+    assert.equal(blockedUndoRes.json.locked, true);
+    assert.equal(blockedUndoRes.json.matchCompletedLocked, true);
+
+    const blockedResetRes = await apiJson('POST', `/api/live/${id}/score/reset`, adminToken, {});
+    assert.equal(blockedResetRes.status, 409);
+    assert.equal(blockedResetRes.json.locked, true);
+    assert.equal(blockedResetRes.json.matchCompletedLocked, true);
+
     // Clicking OPEN MATCH AGAIN unlocks scoring while preserving 3-1 score
     const reopenRes = await apiJson('POST', `/api/live/${id}/score/reopen`, adminToken, {
       reason: 'Correction needed for final goal',
@@ -205,7 +223,7 @@ describe('Completed Match Lock, OPEN MATCH AGAIN, Mock Preview Data & Cricket De
   });
 
   it('provides isolated static mock preview bundles for all 5 sports and populates cricketStripDetail for Image 2 styles', () => {
-    for (const sport of SPORT_OPTIONS) {
+    for (const sport of TEST_SPORT_OPTIONS) {
       const bundle = buildOverlayPreviewMockData(sport);
       assert.equal(bundle.stream.gameName, sport);
       assert.equal(bundle.score.sportType, sport);

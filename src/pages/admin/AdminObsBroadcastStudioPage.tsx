@@ -2632,6 +2632,24 @@ export function AdminObsBroadcastStudioPage() {
         ...(patch.customScoreboardDesign as Record<string, unknown>),
       };
     }
+    if (patch.sponsorAdDesign && typeof patch.sponsorAdDesign === 'object') {
+      apiPatch.sponsorAdDesign = {
+        ...current.sponsorAdDesign,
+        ...(patch.sponsorAdDesign as Record<string, unknown>),
+      };
+    }
+    if (patch.timeoutAdDesign && typeof patch.timeoutAdDesign === 'object') {
+      apiPatch.timeoutAdDesign = {
+        ...current.timeoutAdDesign,
+        ...(patch.timeoutAdDesign as Record<string, unknown>),
+      };
+    }
+    if (patch.fullScoreboardDesign && typeof patch.fullScoreboardDesign === 'object') {
+      apiPatch.fullScoreboardDesign = {
+        ...current.fullScoreboardDesign,
+        ...(patch.fullScoreboardDesign as Record<string, unknown>),
+      };
+    }
     const next = normalizeOverlayConfig({ ...current, ...apiPatch });
 
     setStudio((prev) =>
@@ -4718,6 +4736,7 @@ export function AdminObsBroadcastStudioPage() {
           {activeTab === 'ads' && matchId && (
             <BroadcastSponsorAndTimeoutTab
               matchId={matchId}
+              matchSport={studio.match.gameName}
               sponsors={studio.sponsors}
               selectedSponsorIds={profile.selectedSponsorIds}
               overlayConfig={currentOverlay}
@@ -6889,7 +6908,21 @@ export function AdminObsBroadcastStudioPage() {
                 stream={buildPreviewStreamFromStudioMatch(studio.match, currentOverlay)}
                 score={liveMatchScore}
                 onScoreChange={(next) => setLiveMatchScore(next)}
-                onRefresh={() => void refetchLiveMatchScore()}
+                onStreamChange={(nextStream) =>
+                  setStudio((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          match: {
+                            ...prev.match,
+                            status: nextStream.status,
+                            endedAt: nextStream.endedAt ?? null,
+                          },
+                        }
+                      : prev
+                  )
+                }
+                onRefresh={() => void refreshStudioPage()}
                 themeVariant="dark"
               />
             </div>

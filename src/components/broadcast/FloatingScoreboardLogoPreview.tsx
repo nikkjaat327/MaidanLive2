@@ -1,8 +1,10 @@
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { GripHorizontal, LocateFixed, Monitor, Smartphone, Sparkles, X } from 'lucide-react';
+import type { SportOption } from '../../constants/sports.ts';
 import { useBroadcastPreview } from '../../context/BroadcastPreviewContext.tsx';
+import { buildOverlayPreviewMockData } from '../../utils/overlayPreviewMockData.ts';
 import { HotstarBroadcastOverlay } from '../obs/HotstarBroadcastOverlay.tsx';
 import { BroadcastBrandLogoBug } from '../obs/ObsBrandMark.tsx';
 import { BroadcastSponsorAdBanner } from '../obs/BroadcastSponsorAdBanner.tsx';
@@ -196,6 +198,10 @@ export function FloatingScoreboardLogoPreview() {
     setPos(getDefaultCornerPosition(panelRef.current, isPortrait));
   }
 
+  const previewSport: SportOption =
+    (overlayPreview.score?.sportType || overlayPreview.stream?.gameName || 'Cricket') as SportOption;
+  const mockPreview = useMemo(() => buildOverlayPreviewMockData(previewSport), [previewSport]);
+
   if (!isVisible || !overlayPreview.stream || !overlayPreview.config) {
     return null;
   }
@@ -205,7 +211,7 @@ export function FloatingScoreboardLogoPreview() {
   const boxW = isPortrait ? 240 : 420;
   const boxH = Math.round((boxW * canvasH) / canvasW);
   const scale = boxW / canvasW;
-  const timeoutInfo = resolveMatchTimeoutState(overlayPreview.stream, overlayPreview.score);
+  const timeoutInfo = resolveMatchTimeoutState(mockPreview.stream, mockPreview.score);
   const timeoutDecision = resolveTimeoutOverlayDecision(overlayPreview.config, timeoutInfo);
 
   return (
@@ -238,7 +244,7 @@ export function FloatingScoreboardLogoPreview() {
           <Sparkles className="w-3.5 h-3.5 text-pink-400 shrink-0" />
           <div className="min-w-0">
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-white truncate">
-              Live Style &amp; Logo Preview
+              Style &amp; Logo Preview ({previewSport} Mock)
             </p>
             <p className="text-[10px] font-mono tabular-nums text-slate-400 truncate">
               {overlayPreview.config.style} · {Math.round(overlayPreview.config.customScale * 100)}%
@@ -331,8 +337,8 @@ export function FloatingScoreboardLogoPreview() {
             />
             {!timeoutDecision.isAnyTakeoverActive && (
               <HotstarBroadcastOverlay
-                stream={overlayPreview.stream}
-                score={overlayPreview.score}
+                stream={mockPreview.stream}
+                score={mockPreview.score}
                 config={{
                   ...overlayPreview.config,
                   visible: true,
@@ -346,8 +352,8 @@ export function FloatingScoreboardLogoPreview() {
               />
             )}
             <JioHotstarFullScoreboard
-              stream={overlayPreview.stream}
-              score={overlayPreview.score}
+              stream={mockPreview.stream}
+              score={mockPreview.score}
               config={overlayPreview.config}
               timeoutInfo={timeoutInfo}
               isPortrait={isPortrait}
@@ -357,8 +363,8 @@ export function FloatingScoreboardLogoPreview() {
               visible={timeoutDecision.showFullScoreboard}
             />
             <TimeoutFullscreenSponsorAd
-              stream={overlayPreview.stream}
-              score={overlayPreview.score}
+              stream={mockPreview.stream}
+              score={mockPreview.score}
               config={overlayPreview.config}
               timeoutInfo={timeoutInfo}
               variant="canvas"

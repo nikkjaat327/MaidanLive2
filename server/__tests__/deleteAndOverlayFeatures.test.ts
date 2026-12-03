@@ -565,4 +565,176 @@ describe('Match Deletion RBAC, Sponsor Ad Overlay & YouTube Header Link Parsing'
     assert.equal(withParams.sponsorAdScale, 1.3);
     assert.equal(withParams.timeoutAdScale, 0.9);
   });
+
+  it('normalizes, clamps, and deep-merges Sponsor Ad, Timeout Ad, and Full Scoreboard dimensions, designs & animations', async () => {
+    const match = await LiveStream.create({
+      matchTitle: 'Full Customization Suite Match',
+      teamAName: 'Falcons',
+      teamBName: 'Hawks',
+      gameName: 'Cricket',
+      status: 'LIVE',
+      activeStreamingProvider: 'youtube',
+    });
+
+    // Initial full customization save
+    const firstPatch = await apiJson(
+      'PATCH',
+      `/api/live/${match._id.toString()}/overlay`,
+      adminToken,
+      {
+        sponsorAdLayout: 'ribbon_strip',
+        sponsorAdWidthPx: 680,
+        sponsorAdHeightPx: 96,
+        sponsorAdDesign: {
+          useCustomColors: true,
+          backgroundColor: '#112233',
+          accentColor: '#FF5500',
+          borderRadius: 20,
+          glowIntensity: 32,
+          badgeText: 'TITLE SPONSOR',
+        },
+        timeoutAdWidthPct: 72,
+        timeoutAdHeightPct: 60,
+        timeoutAdOffsetX: -40,
+        timeoutAdOffsetY: 24,
+        timeoutAdDesign: {
+          useCustomColors: true,
+          cardColor: '#0A192F',
+          borderWidth: 3,
+          showLiveScoreBar: false,
+        },
+        fullScoreboardWidthPct: 84,
+        fullScoreboardHeightPct: 76,
+        fullScoreboardHeightPx: 720,
+        fullScoreboardPosition: 'bottom-center',
+        fullScoreboardScale: 1.1,
+        fullScoreboardOffsetX: 16,
+        fullScoreboardOffsetY: -20,
+        fullScoreboardAnimation: 'glow',
+        fullScoreboardTransition: 'slide-bottom',
+        fullScoreboardTransitionMs: 600,
+        fullScoreboardDesign: {
+          useCustomColors: true,
+          heroArchitecture: 'center_medallion',
+          fontFamily: 'mono',
+          accentColor: '#22C55E',
+          borderRadius: 24,
+          showHeader: false,
+          showRecentBalls: false,
+        },
+      }
+    );
+
+    assert.equal(firstPatch.status, 200);
+    const saved1 = firstPatch.json.overlayConfig;
+    assert.equal(saved1.sponsorAdLayout, 'ribbon_strip');
+    assert.equal(saved1.sponsorAdWidthPx, 680);
+    assert.equal(saved1.sponsorAdHeightPx, 96);
+    assert.equal(saved1.sponsorAdDesign.useCustomColors, true);
+    assert.equal(saved1.sponsorAdDesign.backgroundColor, '#112233');
+    assert.equal(saved1.sponsorAdDesign.badgeText, 'TITLE SPONSOR');
+
+    assert.equal(saved1.timeoutAdWidthPct, 72);
+    assert.equal(saved1.timeoutAdHeightPct, 60);
+    assert.equal(saved1.timeoutAdOffsetX, -40);
+    assert.equal(saved1.timeoutAdOffsetY, 24);
+    assert.equal(saved1.timeoutAdDesign.useCustomColors, true);
+    assert.equal(saved1.timeoutAdDesign.cardColor, '#0A192F');
+    assert.equal(saved1.timeoutAdDesign.showLiveScoreBar, false);
+
+    assert.equal(saved1.fullScoreboardWidthPct, 84);
+    assert.equal(saved1.fullScoreboardHeightPct, 76);
+    assert.equal(saved1.fullScoreboardHeightPx, 720);
+    assert.equal(saved1.fullScoreboardPosition, 'bottom-center');
+    assert.equal(saved1.fullScoreboardScale, 1.1);
+    assert.equal(saved1.fullScoreboardOffsetX, 16);
+    assert.equal(saved1.fullScoreboardOffsetY, -20);
+    assert.equal(saved1.fullScoreboardAnimation, 'glow');
+    assert.equal(saved1.fullScoreboardTransition, 'slide-bottom');
+    assert.equal(saved1.fullScoreboardTransitionMs, 600);
+    assert.equal(saved1.fullScoreboardDesign.heroArchitecture, 'center_medallion');
+    assert.equal(saved1.fullScoreboardDesign.fontFamily, 'mono');
+    assert.equal(saved1.fullScoreboardDesign.showHeader, false);
+    assert.equal(saved1.fullScoreboardDesign.showRecentBalls, false);
+
+    // Partial nested update must NOT overwrite sibling keys
+    const secondPatch = await apiJson(
+      'PATCH',
+      `/api/live/${match._id.toString()}/overlay`,
+      adminToken,
+      {
+        sponsorAdDesign: { glowIntensity: 48 },
+        timeoutAdDesign: { showResumeStrip: false },
+        fullScoreboardDesign: { showFooter: false },
+      }
+    );
+    assert.equal(secondPatch.status, 200);
+    const saved2 = secondPatch.json.overlayConfig;
+    assert.equal(saved2.sponsorAdDesign.glowIntensity, 48);
+    assert.equal(saved2.sponsorAdDesign.backgroundColor, '#112233');
+    assert.equal(saved2.sponsorAdDesign.badgeText, 'TITLE SPONSOR');
+    assert.equal(saved2.timeoutAdDesign.showResumeStrip, false);
+    assert.equal(saved2.timeoutAdDesign.cardColor, '#0A192F');
+    assert.equal(saved2.timeoutAdDesign.showLiveScoreBar, false);
+    assert.equal(saved2.fullScoreboardDesign.showFooter, false);
+    assert.equal(saved2.fullScoreboardDesign.heroArchitecture, 'center_medallion');
+    assert.equal(saved2.fullScoreboardDesign.showHeader, false);
+
+    // Clamping & invalid fallback bounds
+    const clamped = normalizeOverlayConfig({
+      sponsorAdLayout: 'invalid' as any,
+      sponsorAdWidthPx: 50,
+      sponsorAdHeightPx: 9999,
+      timeoutAdWidthPct: 10,
+      timeoutAdHeightPct: 200,
+      timeoutAdOffsetX: -999,
+      fullScoreboardWidthPct: 5,
+      fullScoreboardHeightPct: 200,
+      fullScoreboardHeightPx: 50,
+      fullScoreboardScale: 4,
+      fullScoreboardTransitionMs: 99999,
+      fullScoreboardDesign: {
+        heroArchitecture: 'bad_arch' as any,
+        fontFamily: 'comic_sans' as any,
+        borderWidth: 99,
+      },
+    });
+    assert.equal(clamped.sponsorAdLayout, 'classic_card');
+    assert.equal(clamped.sponsorAdWidthPx, 160);
+    assert.equal(clamped.sponsorAdHeightPx, 480);
+    assert.equal(clamped.timeoutAdWidthPct, 25);
+    assert.equal(clamped.timeoutAdHeightPct, 100);
+    assert.equal(clamped.timeoutAdOffsetX, -400);
+    assert.equal(clamped.fullScoreboardWidthPct, 35);
+    assert.equal(clamped.fullScoreboardHeightPct, 100);
+    assert.equal(clamped.fullScoreboardHeightPx, 240);
+    assert.equal(clamped.fullScoreboardScale, 1.5);
+    assert.equal(clamped.fullScoreboardTransitionMs, 3000);
+    assert.equal(clamped.fullScoreboardDesign.heroArchitecture, 'auto');
+    assert.equal(clamped.fullScoreboardDesign.fontFamily, 'display');
+    assert.equal(clamped.fullScoreboardDesign.borderWidth, 6);
+
+    // Query param overrides
+    const queried = applyOverlayQueryParams(
+      normalizeOverlayConfig({}),
+      '?sponsorAdLayout=floating_pill&sponsorAdWidthPx=520&sponsorAdHeightPx=120&timeoutAdWidthPct=80&timeoutAdHeightPct=55&timeoutAdOffsetX=28&timeoutAdOffsetY=-16&fullScoreboardWidthPct=75&fullScoreboardHeightPct=68&fullScoreboardHeightPx=640&fullScoreboardPosition=top-right&fullScoreboardScale=0.85&fullScoreboardOffsetX=-24&fullScoreboardOffsetY=32&fullScoreboardAnimation=shimmer&fullScoreboardTransition=pop&fullScoreboardTransitionMs=750'
+    );
+    assert.equal(queried.sponsorAdLayout, 'floating_pill');
+    assert.equal(queried.sponsorAdWidthPx, 520);
+    assert.equal(queried.sponsorAdHeightPx, 120);
+    assert.equal(queried.timeoutAdWidthPct, 80);
+    assert.equal(queried.timeoutAdHeightPct, 55);
+    assert.equal(queried.timeoutAdOffsetX, 28);
+    assert.equal(queried.timeoutAdOffsetY, -16);
+    assert.equal(queried.fullScoreboardWidthPct, 75);
+    assert.equal(queried.fullScoreboardHeightPct, 68);
+    assert.equal(queried.fullScoreboardHeightPx, 640);
+    assert.equal(queried.fullScoreboardPosition, 'top-right');
+    assert.equal(queried.fullScoreboardScale, 0.85);
+    assert.equal(queried.fullScoreboardOffsetX, -24);
+    assert.equal(queried.fullScoreboardOffsetY, 32);
+    assert.equal(queried.fullScoreboardAnimation, 'shimmer');
+    assert.equal(queried.fullScoreboardTransition, 'pop');
+    assert.equal(queried.fullScoreboardTransitionMs, 750);
+  });
 });

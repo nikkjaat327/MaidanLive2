@@ -33,6 +33,7 @@ type StudioSponsorItem = ObsStudioPayload['sponsors'][number];
 
 interface BroadcastSponsorAndTimeoutTabProps {
   matchId: string;
+  matchSport?: string | null;
   sponsors: StudioSponsorItem[];
   selectedSponsorIds: string[];
   overlayConfig: BroadcastOverlayConfig;

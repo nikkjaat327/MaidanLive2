@@ -962,7 +962,7 @@ export function AdminLayout() {
       >
         {/* Compact Sticky Header */}
         <header
-          className={`sticky top-0 z-20 h-14 flex items-center justify-between gap-4 border-b transition-colors ${
+          className={`sticky top-0 z-40 h-14 flex items-center justify-between gap-4 border-b transition-colors ${
             sidebarCollapsed ? 'px-2.5' : 'px-4 sm:px-6'
           } ${
             theme === 'dark'

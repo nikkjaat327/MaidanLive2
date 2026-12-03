@@ -51,6 +51,7 @@ import {
 import { deriveShortTeamName } from '../../utils/matchResultValidation.ts';
 import { STANDARD_MATCH_STATUSES } from '../../utils/matchStatus.ts';
 import { resolveMatchTimeoutState } from '../../utils/matchTimeout.ts';
+import { isMatchCompletedLocked } from '../../utils/matchCompletionLock.ts';
 import { ScoreboardStyleSelector } from './ScoreboardStyleSelector.tsx';
 import {
   dispatchTabChangedEvent,
@@ -64,6 +65,7 @@ interface DraggableObsScorePanelProps {
   overlayConfig?: BroadcastOverlayConfig;
   onOverlayConfigChange?: (config: BroadcastOverlayConfig) => void;
   onScoreChange: (score: LiveScoreData) => void;
+  onStreamChange?: (stream: LiveStreamData) => void;
   onRefresh?: () => void;
   onClose?: () => void;
 }
@@ -145,6 +147,7 @@ export function DraggableObsScorePanel({
   overlayConfig,
   onOverlayConfigChange,
   onScoreChange,
+  onStreamChange,
   onRefresh,
   onClose,
 }: DraggableObsScorePanelProps) {
@@ -188,6 +191,7 @@ export function DraggableObsScorePanel({
     dispatchTabChangedEvent(`draggable_panel_${tab}`);
   }, []);
   const [busy, setBusy] = useState(false);
+  const [reopeningMatch, setReopeningMatch] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const overlaySliderDebounceRef = useRef<number | null>(null);
   const pendingOverlaySliderRef = useRef<Partial<BroadcastOverlayConfig>>({});
@@ -203,6 +207,10 @@ export function DraggableObsScorePanel({
     [score?.sportSpecificDetails]
   );
 
+  const matchCompletionLock = useMemo(
+    () => isMatchCompletedLocked(stream, score),
+    [stream, score]
+  );
   const cricketLock = useMemo(() => isCricketScoringLocked(cricketDetails), [cricketDetails]);
   const volleyballLock = useMemo(
     () =>
@@ -211,6 +219,8 @@ export function DraggableObsScorePanel({
         : { locked: false, reason: '' },
     [sport, score?.sportSpecificDetails, score?.resultStatus]
   );
+  const isScoreLocked = volleyballLock.locked || matchCompletionLock.locked;
+  const effectiveCricketEventsLocked = cricketLock.locked || matchCompletionLock.locked;
   const cricketChase = useMemo(
     () => computeCricketChaseState(cricketDetails, nameA, nameB),
     [cricketDetails, nameA, nameB]
@@ -393,6 +403,10 @@ export function DraggableObsScorePanel({
     action: string;
     allowLockedOverride?: boolean;
   }) {
+    if (matchCompletionLock.locked) {
+      setFeedback({ type: 'error', text: matchCompletionLock.reason });
+      return;
+    }
     try {
       setBusy(true);
       setFeedback(null);
@@ -418,6 +432,10 @@ export function DraggableObsScorePanel({
     successFallback: string,
     sportTypeOverride?: string
   ) {
+    if (matchCompletionLock.locked) {
+      setFeedback({ type: 'error', text: matchCompletionLock.reason });
+      return;
+    }
     try {
       setBusy(true);
       setFeedback(null);
@@ -449,6 +467,10 @@ export function DraggableObsScorePanel({
   }
 
   async function handleUndo() {
+    if (matchCompletionLock.locked) {
+      setFeedback({ type: 'error', text: matchCompletionLock.reason });
+      return;
+    }
     try {
       setBusy(true);
       setFeedback(null);
@@ -463,7 +485,30 @@ export function DraggableObsScorePanel({
     }
   }
 
+  async function handleOpenMatchAgain() {
+    try {
+      setReopeningMatch(true);
+      setFeedback(null);
+      const res = await scoreboardService.reopenMatch(stream.id);
+      if (res.score) onScoreChange(res.score);
+      if (res.stream) onStreamChange?.(res.stream);
+      onRefresh?.();
+      setFeedback({
+        type: 'success',
+        text: 'Match reopened — scores preserved and scoring unlocked.',
+      });
+    } catch (err) {
+      setFeedback({ type: 'error', text: extractApiError(err, 'Failed to reopen match.') });
+    } finally {
+      setReopeningMatch(false);
+    }
+  }
+
   async function handleTimeoutAction(side: 'A' | 'B' | 'END') {
+    if (matchCompletionLock.locked) {
+      setFeedback({ type: 'error', text: matchCompletionLock.reason });
+      return;
+    }
     try {
       setBusy(true);
       setFeedback(null);
@@ -699,7 +744,7 @@ export function DraggableObsScorePanel({
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || matchCompletionLock.locked}
             onClick={handleUndo}
             title="Undo last score action"
             className="min-h-[30px] px-2 py-1 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-40"
@@ -781,17 +826,17 @@ export function DraggableObsScorePanel({
                 ? (score?.matchStatus || 'LIVE').toUpperCase()
                 : ''
             }
-            disabled={busy || volleyballLock.locked}
+            disabled={busy || isScoreLocked}
             onChange={(e) => {
               if (!e.target.value) return;
               submitPatch({
                 matchStatus: e.target.value,
                 action: `Status -> ${e.target.value}`,
-                allowLockedOverride: sport !== 'Volleyball',
+                allowLockedOverride: sport !== 'Volleyball' && !matchCompletionLock.locked,
               });
             }}
             aria-label="Match status"
-            className="min-h-[30px] px-2 py-1 text-[11px] font-semibold rounded-lg border border-slate-700 bg-slate-900 text-slate-200 max-w-[130px]"
+            className="min-h-[30px] px-2 py-1 text-[11px] font-semibold rounded-lg border border-slate-700 bg-slate-900 text-slate-200 max-w-[130px] disabled:opacity-40"
           >
             <option value="">{score?.matchStatus || 'LIVE'}</option>
             {STANDARD_MATCH_STATUSES.map((st) => (
@@ -801,6 +846,24 @@ export function DraggableObsScorePanel({
             ))}
           </select>
         </div>
+
+        {isScoreLocked && (
+          <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-200">
+            <div className="flex items-center gap-1.5 font-semibold min-w-0">
+              <Lock className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span className="leading-snug">{matchCompletionLock.locked ? matchCompletionLock.reason : volleyballLock.reason}</span>
+            </div>
+            <button
+              type="button"
+              disabled={reopeningMatch}
+              onClick={handleOpenMatchAgain}
+              className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold uppercase tracking-wide whitespace-nowrap disabled:opacity-50"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>{reopeningMatch ? 'Reopening...' : 'OPEN MATCH AGAIN'}</span>
+            </button>
+          </div>
+        )}
 
         {/* Inline Feedback */}
         {feedback && (
@@ -878,9 +941,9 @@ export function DraggableObsScorePanel({
           )}
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || matchCompletionLock.locked}
             onClick={() => handleTimeoutAction('A')}
-            className={`min-h-[28px] px-2 py-1 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 border ${
+            className={`min-h-[28px] px-2 py-1 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 border disabled:opacity-40 ${
               timeoutInfo.isTimeout && timeoutInfo.teamSide === 'A'
                 ? 'bg-amber-500 text-slate-950 border-amber-300'
                 : 'bg-slate-800 text-amber-300 border-slate-700 hover:bg-slate-700'
@@ -891,9 +954,9 @@ export function DraggableObsScorePanel({
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || matchCompletionLock.locked}
             onClick={() => handleTimeoutAction('B')}
-            className={`min-h-[28px] px-2 py-1 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 border ${
+            className={`min-h-[28px] px-2 py-1 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 border disabled:opacity-40 ${
               timeoutInfo.isTimeout && timeoutInfo.teamSide === 'B'
                 ? 'bg-amber-500 text-slate-950 border-amber-300'
                 : 'bg-slate-800 text-sky-300 border-slate-700 hover:bg-slate-700'
@@ -905,9 +968,9 @@ export function DraggableObsScorePanel({
           {timeoutInfo.isTimeout && (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || matchCompletionLock.locked}
               onClick={() => handleTimeoutAction('END')}
-              className="min-h-[28px] px-2 py-1 rounded-md text-[10px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400"
+              className="min-h-[28px] px-2 py-1 rounded-md text-[10px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400 disabled:opacity-40"
             >
               Resume
             </button>
@@ -916,7 +979,7 @@ export function DraggableObsScorePanel({
 
         {/* MANUAL ADJUSTMENTS TAB */}
         {activeTab === 'manual' && sport === 'Cricket' && (
-          <div className="space-y-2.5">
+          <fieldset disabled={busy || matchCompletionLock.locked} className="space-y-2.5 disabled:opacity-60">
             <div className="flex items-center justify-between gap-2">
               <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800">
                 {(['A', 'B'] as const).map((side) => {
@@ -1142,15 +1205,15 @@ export function DraggableObsScorePanel({
                 <span>Apply Score</span>
               </button>
             </div>
-          </div>
+          </fieldset>
         )}
 
         {activeTab === 'manual' && sport !== 'Cricket' && (
           <div className="space-y-2.5">
-            {volleyballLock.locked && (
+            {isScoreLocked && (
               <div className="p-2 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center gap-1.5 text-[11px] text-amber-200 font-semibold">
                 <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>Match Completed &amp; Locked. Open Full Scorer to reopen.</span>
+                <span>Match Completed &amp; Locked. Click OPEN MATCH AGAIN above to edit.</span>
               </div>
             )}
             <div className="grid grid-cols-2 gap-2.5">
@@ -1182,7 +1245,7 @@ export function DraggableObsScorePanel({
                   <ClearableNumberInput
                     min={0}
                     integer
-                    disabled={busy || volleyballLock.locked}
+                    disabled={busy || isScoreLocked}
                     value={tm.value}
                     onNumberChange={(next) => tm.setter(next)}
                     placeholder="0"
@@ -1192,7 +1255,7 @@ export function DraggableObsScorePanel({
                   <div className="grid grid-cols-4 gap-1">
                     <button
                       type="button"
-                      disabled={busy || volleyballLock.locked || tm.value <= 0}
+                      disabled={busy || isScoreLocked || tm.value <= 0}
                       onClick={() =>
                         applyManualGenericScore(
                           tm.side === 'A' ? Math.max(0, manualTeamAScore - 1) : manualTeamAScore,
@@ -1206,7 +1269,7 @@ export function DraggableObsScorePanel({
                     </button>
                     <button
                       type="button"
-                      disabled={busy || volleyballLock.locked}
+                      disabled={busy || isScoreLocked}
                       onClick={() =>
                         applyManualGenericScore(
                           tm.side === 'A' ? manualTeamAScore + 1 : manualTeamAScore,
@@ -1220,7 +1283,7 @@ export function DraggableObsScorePanel({
                     </button>
                     <button
                       type="button"
-                      disabled={busy || volleyballLock.locked}
+                      disabled={busy || isScoreLocked}
                       onClick={() =>
                         applyManualGenericScore(
                           tm.side === 'A' ? manualTeamAScore + 2 : manualTeamAScore,
@@ -1234,7 +1297,7 @@ export function DraggableObsScorePanel({
                     </button>
                     <button
                       type="button"
-                      disabled={busy || volleyballLock.locked}
+                      disabled={busy || isScoreLocked}
                       onClick={() =>
                         applyManualGenericScore(
                           tm.side === 'A' ? manualTeamAScore + 3 : manualTeamAScore,
@@ -1254,7 +1317,7 @@ export function DraggableObsScorePanel({
             <div className="flex items-center justify-end">
               <button
                 type="button"
-                disabled={busy || volleyballLock.locked}
+                disabled={busy || isScoreLocked}
                 onClick={() => applyManualGenericScore(manualTeamAScore, manualTeamBScore)}
                 className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap disabled:opacity-40"
               >
@@ -1268,7 +1331,7 @@ export function DraggableObsScorePanel({
         {/* QUICK LIVE EVENTS TAB */}
         {activeTab === 'events' && sport === 'Cricket' && (
           <div className="space-y-2">
-            {cricketLock.locked && (
+            {cricketLock.locked && !matchCompletionLock.locked && (
               <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
                 {cricketLock.reason} — use Manual Adjust to edit or open Full Scorer.
               </p>
@@ -1278,7 +1341,7 @@ export function DraggableObsScorePanel({
                 <button
                   key={runs}
                   type="button"
-                  disabled={busy || cricketLock.locked}
+                  disabled={busy || effectiveCricketEventsLocked}
                   onClick={() =>
                     submitEvent(
                       {
@@ -1306,7 +1369,7 @@ export function DraggableObsScorePanel({
             <div className="grid grid-cols-4 gap-1.5">
               <button
                 type="button"
-                disabled={busy || cricketLock.locked}
+                disabled={busy || effectiveCricketEventsLocked}
                 onClick={() =>
                   submitEvent(
                     {
@@ -1325,7 +1388,7 @@ export function DraggableObsScorePanel({
               </button>
               <button
                 type="button"
-                disabled={busy || cricketLock.locked}
+                disabled={busy || effectiveCricketEventsLocked}
                 onClick={() =>
                   submitEvent(
                     {
@@ -1345,7 +1408,7 @@ export function DraggableObsScorePanel({
               </button>
               <button
                 type="button"
-                disabled={busy || cricketLock.locked}
+                disabled={busy || effectiveCricketEventsLocked}
                 onClick={() =>
                   submitEvent(
                     {
@@ -1365,7 +1428,7 @@ export function DraggableObsScorePanel({
               </button>
               <button
                 type="button"
-                disabled={busy || cricketLock.locked}
+                disabled={busy || effectiveCricketEventsLocked}
                 onClick={() => submitEvent({ type: 'CHANGE_STRIKER' }, 'Swapped striker')}
                 className="min-h-[34px] inline-flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold disabled:opacity-40"
               >
@@ -1380,17 +1443,17 @@ export function DraggableObsScorePanel({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || isScoreLocked}
               onClick={() => submitEvent({ type: 'GOAL', team: 'A', delta: 1 }, `${shortA} Goal`, 'Football')}
-              className="min-h-[38px] rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold"
+              className="min-h-[38px] rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold disabled:opacity-40"
             >
               +1 Goal ({shortA})
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || isScoreLocked}
               onClick={() => submitEvent({ type: 'GOAL', team: 'B', delta: 1 }, `${shortB} Goal`, 'Football')}
-              className="min-h-[38px] rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold"
+              className="min-h-[38px] rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold disabled:opacity-40"
             >
               +1 Goal ({shortB})
             </button>
@@ -1407,7 +1470,7 @@ export function DraggableObsScorePanel({
                   <div className="grid grid-cols-2 gap-1">
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || isScoreLocked}
                       onClick={() =>
                         submitEvent(
                           { type: 'ADD_POINTS', team: side, category: 'raidPoints', points: 1 },
@@ -1415,13 +1478,13 @@ export function DraggableObsScorePanel({
                           'Kabaddi'
                         )
                       }
-                      className="min-h-[32px] rounded bg-[#EA580C] hover:bg-orange-600 text-white text-[11px] font-bold"
+                      className="min-h-[32px] rounded bg-[#EA580C] hover:bg-orange-600 text-white text-[11px] font-bold disabled:opacity-40"
                     >
                       +1 Raid
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || isScoreLocked}
                       onClick={() =>
                         submitEvent(
                           { type: 'ADD_POINTS', team: side, category: 'tacklePoints', points: 1 },
@@ -1429,13 +1492,13 @@ export function DraggableObsScorePanel({
                           'Kabaddi'
                         )
                       }
-                      className="min-h-[32px] rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold"
+                      className="min-h-[32px] rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold disabled:opacity-40"
                     >
                       +1 Tackle
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || isScoreLocked}
                       onClick={() =>
                         submitEvent(
                           { type: 'ADD_POINTS', team: side, category: 'bonusPoints', points: 1 },
@@ -1443,13 +1506,13 @@ export function DraggableObsScorePanel({
                           'Kabaddi'
                         )
                       }
-                      className="min-h-[32px] rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+                      className="min-h-[32px] rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-40"
                     >
                       +1 Bonus
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || isScoreLocked}
                       onClick={() =>
                         submitEvent(
                           { type: 'ADD_POINTS', team: side, category: 'superRaids', points: 3 },
@@ -1457,7 +1520,7 @@ export function DraggableObsScorePanel({
                           'Kabaddi'
                         )
                       }
-                      className="min-h-[32px] rounded bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold"
+                      className="min-h-[32px] rounded bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold disabled:opacity-40"
                     >
                       +3 Super
                     </button>
@@ -1472,13 +1535,13 @@ export function DraggableObsScorePanel({
           const vd = normalizeVolleyballDetails(
             (score?.sportSpecificDetails || {}) as Partial<VolleyballDetails>
           );
-          const disabled = busy || volleyballLock.locked;
+          const disabled = busy || isScoreLocked;
           return (
             <div className="space-y-2">
-              {volleyballLock.locked && (
+              {isScoreLocked && (
                 <div className="p-2 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center gap-1.5 text-[11px] text-amber-200 font-semibold">
                   <Lock className="w-3.5 h-3.5 shrink-0" />
-                  <span>Match Completed &amp; Locked. Open Full Scorer to reopen.</span>
+                  <span>Match Completed &amp; Locked. Click OPEN MATCH AGAIN above to edit.</span>
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1564,7 +1627,7 @@ export function DraggableObsScorePanel({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || isScoreLocked}
               onClick={() =>
                 applyManualGenericScore(
                   (score?.teamAScore ?? 0) + 1,
@@ -1572,13 +1635,13 @@ export function DraggableObsScorePanel({
                   `${shortA} +1`
                 )
               }
-              className="min-h-[36px] rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold"
+              className="min-h-[36px] rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold disabled:opacity-40"
             >
               +1 {shortA}
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || isScoreLocked}
               onClick={() =>
                 applyManualGenericScore(
                   score?.teamAScore ?? 0,
@@ -1586,7 +1649,7 @@ export function DraggableObsScorePanel({
                   `${shortB} +1`
                 )
               }
-              className="min-h-[36px] rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold"
+              className="min-h-[36px] rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold disabled:opacity-40"
             >
               +1 {shortB}
             </button>

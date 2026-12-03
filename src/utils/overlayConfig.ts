@@ -78,6 +78,16 @@ export type TimeoutAdPosition = 'center' | OverlayPosition;
 
 export type TimeoutAdLayout = 'fullscreen_card' | 'floating_showcase' | 'banner_strip';
 
+export type SponsorAdLayout = 'classic_card' | 'ribbon_strip' | 'floating_pill' | 'spotlight_box';
+
+export type FullScoreboardHeroArch =
+  | 'auto'
+  | 'classic_bar'
+  | 'center_medallion'
+  | 'split_towers'
+  | 'chamfer_versus'
+  | 'heritage_plaque';
+
 export type EventAnimationDisplayMode = 'scoreboard_takeover' | 'floating_overlay' | 'both';
 
 export const EVENT_ANIMATION_DISPLAY_MODES: readonly EventAnimationDisplayMode[] = [
@@ -369,6 +379,22 @@ export const TIMEOUT_DISPLAY_MODES: readonly TimeoutDisplayMode[] = [
   'none',
 ];
 
+export const SPONSOR_AD_LAYOUTS: readonly SponsorAdLayout[] = [
+  'classic_card',
+  'ribbon_strip',
+  'floating_pill',
+  'spotlight_box',
+];
+
+export const FULL_SCOREBOARD_HERO_ARCHS: readonly FullScoreboardHeroArch[] = [
+  'auto',
+  'classic_bar',
+  'center_medallion',
+  'split_towers',
+  'chamfer_versus',
+  'heritage_plaque',
+];
+
 export const SPONSOR_AD_TIMING_BOUNDS = {
   sponsorAdDurationSeconds: { min: 2, max: 300, step: 1, defaultVal: 12 },
   sponsorAdTransitionMs: { min: 100, max: 3000, step: 50, defaultVal: 450 },
@@ -376,9 +402,32 @@ export const SPONSOR_AD_TIMING_BOUNDS = {
   sponsorAdScale: { min: 0.65, max: 1.5, step: 0.05, defaultVal: 1 },
   sponsorAdOffsetX: { min: 0, max: 240, step: 4, defaultVal: 34 },
   sponsorAdOffsetY: { min: 0, max: 240, step: 4, defaultVal: 28 },
+  sponsorAdWidthPx: { min: 160, max: 1200, step: 10, defaultVal: 0 },
+  sponsorAdHeightPx: { min: 44, max: 480, step: 4, defaultVal: 0 },
   timeoutAdDurationSeconds: { min: 0, max: 300, step: 1, defaultVal: 0 },
   timeoutAdTransitionMs: { min: 100, max: 3000, step: 50, defaultVal: 450 },
   timeoutAdScale: { min: 0.65, max: 1.4, step: 0.05, defaultVal: 1 },
+  timeoutAdWidthPct: { min: 25, max: 100, step: 1, defaultVal: 0 },
+  timeoutAdHeightPct: { min: 20, max: 100, step: 1, defaultVal: 0 },
+  timeoutAdOffsetX: { min: -400, max: 400, step: 4, defaultVal: 0 },
+  timeoutAdOffsetY: { min: -400, max: 400, step: 4, defaultVal: 0 },
+} as const;
+
+export const FULL_SCOREBOARD_BOUNDS = {
+  fullScoreboardWidthPct: { min: 35, max: 100, step: 1, defaultVal: 100 },
+  fullScoreboardHeightPct: { min: 30, max: 100, step: 1, defaultVal: 100 },
+  fullScoreboardHeightPx: { min: 240, max: 1080, step: 10, defaultVal: 0 },
+  fullScoreboardScale: { min: 0.5, max: 1.5, step: 0.05, defaultVal: 1 },
+  fullScoreboardOffsetX: { min: -400, max: 400, step: 4, defaultVal: 0 },
+  fullScoreboardOffsetY: { min: -400, max: 400, step: 4, defaultVal: 0 },
+  fullScoreboardTransitionMs: { min: 100, max: 3000, step: 50, defaultVal: 450 },
+} as const;
+
+export const AD_DESIGN_BOUNDS = {
+  opacity: { min: 0.15, max: 1, step: 0.05, defaultVal: 0.92 },
+  borderWidth: { min: 0, max: 6, step: 1, defaultVal: 1 },
+  borderRadius: { min: 0, max: 36, step: 2, defaultVal: 16 },
+  glowIntensity: { min: 0, max: 60, step: 2, defaultVal: 20 },
 } as const;
 
 export interface ScoreboardStyleMeta {
@@ -665,6 +714,110 @@ export const DEFAULT_CUSTOM_SCOREBOARD_DESIGN: CustomScoreboardDesign = {
   showTelemetryBar: true,
 };
 
+export interface SponsorAdDesignConfig {
+  useCustomColors: boolean;
+  backgroundColor: string;
+  backgroundOpacity: number;
+  accentColor: string;
+  ctaBgColor: string;
+  ctaTextColor: string;
+  textColor: string;
+  borderColor: string;
+  borderWidth: number;
+  borderRadius: number;
+  glowIntensity: number;
+  showBadge: boolean;
+  badgeText: string;
+}
+
+export const DEFAULT_SPONSOR_AD_DESIGN: SponsorAdDesignConfig = {
+  useCustomColors: false,
+  backgroundColor: '#020617',
+  backgroundOpacity: 0.92,
+  accentColor: '#F59E0B',
+  ctaBgColor: '#EA580C',
+  ctaTextColor: '#FFFFFF',
+  textColor: '#FFFFFF',
+  borderColor: '#FBBF24',
+  borderWidth: 1,
+  borderRadius: 14,
+  glowIntensity: 24,
+  showBadge: true,
+  badgeText: 'SPONSORED AD',
+};
+
+export interface TimeoutAdDesignConfig {
+  useCustomColors: boolean;
+  backdropColor: string;
+  backdropOpacity: number;
+  cardColor: string;
+  cardOpacity: number;
+  accentColor: string;
+  ctaBgColor: string;
+  textColor: string;
+  borderColor: string;
+  borderWidth: number;
+  borderRadius: number;
+  glowIntensity: number;
+  showLiveScoreBar: boolean;
+  showResumeStrip: boolean;
+}
+
+export const DEFAULT_TIMEOUT_AD_DESIGN: TimeoutAdDesignConfig = {
+  useCustomColors: false,
+  backdropColor: '#050814',
+  backdropOpacity: 0.96,
+  cardColor: '#0B1228',
+  cardOpacity: 0.95,
+  accentColor: '#F59E0B',
+  ctaBgColor: '#EA580C',
+  textColor: '#FFFFFF',
+  borderColor: '#FBBF24',
+  borderWidth: 1,
+  borderRadius: 20,
+  glowIntensity: 24,
+  showLiveScoreBar: true,
+  showResumeStrip: true,
+};
+
+export interface FullScoreboardDesignConfig {
+  useCustomColors: boolean;
+  heroArchitecture: FullScoreboardHeroArch;
+  fontFamily: CustomScoreboardFontFamily;
+  backgroundColor: string;
+  backgroundOpacity: number;
+  panelColor: string;
+  panelOpacity: number;
+  accentColor: string;
+  textColor: string;
+  borderColor: string;
+  borderWidth: number;
+  borderRadius: number;
+  glowIntensity: number;
+  showHeader: boolean;
+  showFooter: boolean;
+  showRecentBalls: boolean;
+}
+
+export const DEFAULT_FULL_SCOREBOARD_DESIGN: FullScoreboardDesignConfig = {
+  useCustomColors: false,
+  heroArchitecture: 'auto',
+  fontFamily: 'display',
+  backgroundColor: '#061026',
+  backgroundOpacity: 0.98,
+  panelColor: '#0B1A3A',
+  panelOpacity: 0.92,
+  accentColor: '#38BDF8',
+  textColor: '#FFFFFF',
+  borderColor: '#38BDF8',
+  borderWidth: 1,
+  borderRadius: 18,
+  glowIntensity: 16,
+  showHeader: true,
+  showFooter: true,
+  showRecentBalls: true,
+};
+
 export interface ScoreboardGeometryBox {
   enabled: boolean;
   xPct: number;
@@ -759,6 +912,10 @@ export interface BroadcastOverlayConfig {
   sponsorAdScale: number;
   sponsorAdOffsetX: number;
   sponsorAdOffsetY: number;
+  sponsorAdLayout: SponsorAdLayout;
+  sponsorAdWidthPx: number;
+  sponsorAdHeightPx: number;
+  sponsorAdDesign: SponsorAdDesignConfig;
   timeoutDisplayMode: TimeoutDisplayMode;
   timeoutFullscreenSponsorAdActive: boolean;
   timeoutAdSponsorId: string;
@@ -774,8 +931,24 @@ export interface BroadcastOverlayConfig {
   timeoutAdTransition: SponsorAdTransition;
   timeoutAdTransitionMs: number;
   timeoutAdScale: number;
+  timeoutAdWidthPct: number;
+  timeoutAdHeightPct: number;
+  timeoutAdOffsetX: number;
+  timeoutAdOffsetY: number;
+  timeoutAdDesign: TimeoutAdDesignConfig;
   fullScoreboardVisible: boolean;
   fullScoreboardStyle: FullScoreboardStyleId;
+  fullScoreboardWidthPct: number;
+  fullScoreboardHeightPct: number;
+  fullScoreboardHeightPx: number;
+  fullScoreboardPosition: TimeoutAdPosition;
+  fullScoreboardScale: number;
+  fullScoreboardOffsetX: number;
+  fullScoreboardOffsetY: number;
+  fullScoreboardAnimation: SponsorAdAnimation;
+  fullScoreboardTransition: SponsorAdTransition;
+  fullScoreboardTransitionMs: number;
+  fullScoreboardDesign: FullScoreboardDesignConfig;
   customScoreboardDesign: CustomScoreboardDesign;
   eventAnimations: EventAnimationConfigMap;
   eventAnimationDisplayMode: EventAnimationDisplayMode;
@@ -888,6 +1061,10 @@ export const DEFAULT_OVERLAY_CONFIG: BroadcastOverlayConfig = {
   sponsorAdScale: SPONSOR_AD_TIMING_BOUNDS.sponsorAdScale.defaultVal,
   sponsorAdOffsetX: SPONSOR_AD_TIMING_BOUNDS.sponsorAdOffsetX.defaultVal,
   sponsorAdOffsetY: SPONSOR_AD_TIMING_BOUNDS.sponsorAdOffsetY.defaultVal,
+  sponsorAdLayout: 'classic_card',
+  sponsorAdWidthPx: SPONSOR_AD_TIMING_BOUNDS.sponsorAdWidthPx.defaultVal,
+  sponsorAdHeightPx: SPONSOR_AD_TIMING_BOUNDS.sponsorAdHeightPx.defaultVal,
+  sponsorAdDesign: { ...DEFAULT_SPONSOR_AD_DESIGN },
   timeoutDisplayMode: 'fullscreen_ad',
   timeoutFullscreenSponsorAdActive: false,
   timeoutAdSponsorId: '',
@@ -903,8 +1080,24 @@ export const DEFAULT_OVERLAY_CONFIG: BroadcastOverlayConfig = {
   timeoutAdTransition: 'zoom',
   timeoutAdTransitionMs: SPONSOR_AD_TIMING_BOUNDS.timeoutAdTransitionMs.defaultVal,
   timeoutAdScale: SPONSOR_AD_TIMING_BOUNDS.timeoutAdScale.defaultVal,
+  timeoutAdWidthPct: SPONSOR_AD_TIMING_BOUNDS.timeoutAdWidthPct.defaultVal,
+  timeoutAdHeightPct: SPONSOR_AD_TIMING_BOUNDS.timeoutAdHeightPct.defaultVal,
+  timeoutAdOffsetX: SPONSOR_AD_TIMING_BOUNDS.timeoutAdOffsetX.defaultVal,
+  timeoutAdOffsetY: SPONSOR_AD_TIMING_BOUNDS.timeoutAdOffsetY.defaultVal,
+  timeoutAdDesign: { ...DEFAULT_TIMEOUT_AD_DESIGN },
   fullScoreboardVisible: false,
   fullScoreboardStyle: 'multisport_jiohotstar_prime',
+  fullScoreboardWidthPct: FULL_SCOREBOARD_BOUNDS.fullScoreboardWidthPct.defaultVal,
+  fullScoreboardHeightPct: FULL_SCOREBOARD_BOUNDS.fullScoreboardHeightPct.defaultVal,
+  fullScoreboardHeightPx: FULL_SCOREBOARD_BOUNDS.fullScoreboardHeightPx.defaultVal,
+  fullScoreboardPosition: 'center',
+  fullScoreboardScale: FULL_SCOREBOARD_BOUNDS.fullScoreboardScale.defaultVal,
+  fullScoreboardOffsetX: FULL_SCOREBOARD_BOUNDS.fullScoreboardOffsetX.defaultVal,
+  fullScoreboardOffsetY: FULL_SCOREBOARD_BOUNDS.fullScoreboardOffsetY.defaultVal,
+  fullScoreboardAnimation: 'none',
+  fullScoreboardTransition: 'zoom',
+  fullScoreboardTransitionMs: FULL_SCOREBOARD_BOUNDS.fullScoreboardTransitionMs.defaultVal,
+  fullScoreboardDesign: { ...DEFAULT_FULL_SCOREBOARD_DESIGN },
   customScoreboardDesign: { ...DEFAULT_CUSTOM_SCOREBOARD_DESIGN },
   eventAnimations: normalizeEventAnimationsConfig(DEFAULT_EVENT_ANIMATIONS),
   eventAnimationDisplayMode: 'scoreboard_takeover',
@@ -1108,6 +1301,194 @@ export function normalizeCustomScoreboardDesign(
   };
 }
 
+function clampOptionalPositiveInt(val: unknown, min: number, max: number): number {
+  const num =
+    typeof val === 'number'
+      ? val
+      : typeof val === 'string' && val.trim() !== ''
+        ? Number(val)
+        : NaN;
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.round(clampScaleNumber(num, min, max, min));
+}
+
+export function normalizeSponsorAdDesign(
+  raw?: Partial<SponsorAdDesignConfig> | Record<string, unknown> | null
+): SponsorAdDesignConfig {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<SponsorAdDesignConfig>;
+  const bool = (val: unknown, def: boolean): boolean => (typeof val === 'boolean' ? val : def);
+  return {
+    useCustomColors: bool(src.useCustomColors, DEFAULT_SPONSOR_AD_DESIGN.useCustomColors),
+    backgroundColor: sanitizeHexColor(src.backgroundColor, DEFAULT_SPONSOR_AD_DESIGN.backgroundColor),
+    backgroundOpacity: clampScaleNumber(
+      src.backgroundOpacity,
+      AD_DESIGN_BOUNDS.opacity.min,
+      AD_DESIGN_BOUNDS.opacity.max,
+      DEFAULT_SPONSOR_AD_DESIGN.backgroundOpacity
+    ),
+    accentColor: sanitizeHexColor(src.accentColor, DEFAULT_SPONSOR_AD_DESIGN.accentColor),
+    ctaBgColor: sanitizeHexColor(src.ctaBgColor, DEFAULT_SPONSOR_AD_DESIGN.ctaBgColor),
+    ctaTextColor: sanitizeHexColor(src.ctaTextColor, DEFAULT_SPONSOR_AD_DESIGN.ctaTextColor),
+    textColor: sanitizeHexColor(src.textColor, DEFAULT_SPONSOR_AD_DESIGN.textColor),
+    borderColor: sanitizeHexColor(src.borderColor, DEFAULT_SPONSOR_AD_DESIGN.borderColor),
+    borderWidth: Math.round(
+      clampScaleNumber(
+        src.borderWidth,
+        AD_DESIGN_BOUNDS.borderWidth.min,
+        AD_DESIGN_BOUNDS.borderWidth.max,
+        DEFAULT_SPONSOR_AD_DESIGN.borderWidth
+      )
+    ),
+    borderRadius: Math.round(
+      clampScaleNumber(
+        src.borderRadius,
+        AD_DESIGN_BOUNDS.borderRadius.min,
+        AD_DESIGN_BOUNDS.borderRadius.max,
+        DEFAULT_SPONSOR_AD_DESIGN.borderRadius
+      )
+    ),
+    glowIntensity: Math.round(
+      clampScaleNumber(
+        src.glowIntensity,
+        AD_DESIGN_BOUNDS.glowIntensity.min,
+        AD_DESIGN_BOUNDS.glowIntensity.max,
+        DEFAULT_SPONSOR_AD_DESIGN.glowIntensity
+      )
+    ),
+    showBadge: bool(src.showBadge, DEFAULT_SPONSOR_AD_DESIGN.showBadge),
+    badgeText:
+      typeof src.badgeText === 'string' && src.badgeText.trim()
+        ? src.badgeText.trim().slice(0, 60)
+        : DEFAULT_SPONSOR_AD_DESIGN.badgeText,
+  };
+}
+
+export function normalizeTimeoutAdDesign(
+  raw?: Partial<TimeoutAdDesignConfig> | Record<string, unknown> | null
+): TimeoutAdDesignConfig {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<TimeoutAdDesignConfig>;
+  const bool = (val: unknown, def: boolean): boolean => (typeof val === 'boolean' ? val : def);
+  return {
+    useCustomColors: bool(src.useCustomColors, DEFAULT_TIMEOUT_AD_DESIGN.useCustomColors),
+    backdropColor: sanitizeHexColor(src.backdropColor, DEFAULT_TIMEOUT_AD_DESIGN.backdropColor),
+    backdropOpacity: clampScaleNumber(
+      src.backdropOpacity,
+      AD_DESIGN_BOUNDS.opacity.min,
+      AD_DESIGN_BOUNDS.opacity.max,
+      DEFAULT_TIMEOUT_AD_DESIGN.backdropOpacity
+    ),
+    cardColor: sanitizeHexColor(src.cardColor, DEFAULT_TIMEOUT_AD_DESIGN.cardColor),
+    cardOpacity: clampScaleNumber(
+      src.cardOpacity,
+      AD_DESIGN_BOUNDS.opacity.min,
+      AD_DESIGN_BOUNDS.opacity.max,
+      DEFAULT_TIMEOUT_AD_DESIGN.cardOpacity
+    ),
+    accentColor: sanitizeHexColor(src.accentColor, DEFAULT_TIMEOUT_AD_DESIGN.accentColor),
+    ctaBgColor: sanitizeHexColor(src.ctaBgColor, DEFAULT_TIMEOUT_AD_DESIGN.ctaBgColor),
+    textColor: sanitizeHexColor(src.textColor, DEFAULT_TIMEOUT_AD_DESIGN.textColor),
+    borderColor: sanitizeHexColor(src.borderColor, DEFAULT_TIMEOUT_AD_DESIGN.borderColor),
+    borderWidth: Math.round(
+      clampScaleNumber(
+        src.borderWidth,
+        AD_DESIGN_BOUNDS.borderWidth.min,
+        AD_DESIGN_BOUNDS.borderWidth.max,
+        DEFAULT_TIMEOUT_AD_DESIGN.borderWidth
+      )
+    ),
+    borderRadius: Math.round(
+      clampScaleNumber(
+        src.borderRadius,
+        AD_DESIGN_BOUNDS.borderRadius.min,
+        AD_DESIGN_BOUNDS.borderRadius.max,
+        DEFAULT_TIMEOUT_AD_DESIGN.borderRadius
+      )
+    ),
+    glowIntensity: Math.round(
+      clampScaleNumber(
+        src.glowIntensity,
+        AD_DESIGN_BOUNDS.glowIntensity.min,
+        AD_DESIGN_BOUNDS.glowIntensity.max,
+        DEFAULT_TIMEOUT_AD_DESIGN.glowIntensity
+      )
+    ),
+    showLiveScoreBar: bool(src.showLiveScoreBar, DEFAULT_TIMEOUT_AD_DESIGN.showLiveScoreBar),
+    showResumeStrip: bool(src.showResumeStrip, DEFAULT_TIMEOUT_AD_DESIGN.showResumeStrip),
+  };
+}
+
+export function normalizeFullScoreboardDesign(
+  raw?: Partial<FullScoreboardDesignConfig> | Record<string, unknown> | null
+): FullScoreboardDesignConfig {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<FullScoreboardDesignConfig>;
+  const bool = (val: unknown, def: boolean): boolean => (typeof val === 'boolean' ? val : def);
+
+  const heroArchitecture: FullScoreboardHeroArch = FULL_SCOREBOARD_HERO_ARCHS.includes(
+    src.heroArchitecture as FullScoreboardHeroArch
+  )
+    ? (src.heroArchitecture as FullScoreboardHeroArch)
+    : DEFAULT_FULL_SCOREBOARD_DESIGN.heroArchitecture;
+
+  const fontFamily: CustomScoreboardFontFamily = CUSTOM_FONT_FAMILIES.includes(
+    src.fontFamily as CustomScoreboardFontFamily
+  )
+    ? (src.fontFamily as CustomScoreboardFontFamily)
+    : DEFAULT_FULL_SCOREBOARD_DESIGN.fontFamily;
+
+  return {
+    useCustomColors: bool(src.useCustomColors, DEFAULT_FULL_SCOREBOARD_DESIGN.useCustomColors),
+    heroArchitecture,
+    fontFamily,
+    backgroundColor: sanitizeHexColor(
+      src.backgroundColor,
+      DEFAULT_FULL_SCOREBOARD_DESIGN.backgroundColor
+    ),
+    backgroundOpacity: clampScaleNumber(
+      src.backgroundOpacity,
+      AD_DESIGN_BOUNDS.opacity.min,
+      AD_DESIGN_BOUNDS.opacity.max,
+      DEFAULT_FULL_SCOREBOARD_DESIGN.backgroundOpacity
+    ),
+    panelColor: sanitizeHexColor(src.panelColor, DEFAULT_FULL_SCOREBOARD_DESIGN.panelColor),
+    panelOpacity: clampScaleNumber(
+      src.panelOpacity,
+      AD_DESIGN_BOUNDS.opacity.min,
+      AD_DESIGN_BOUNDS.opacity.max,
+      DEFAULT_FULL_SCOREBOARD_DESIGN.panelOpacity
+    ),
+    accentColor: sanitizeHexColor(src.accentColor, DEFAULT_FULL_SCOREBOARD_DESIGN.accentColor),
+    textColor: sanitizeHexColor(src.textColor, DEFAULT_FULL_SCOREBOARD_DESIGN.textColor),
+    borderColor: sanitizeHexColor(src.borderColor, DEFAULT_FULL_SCOREBOARD_DESIGN.borderColor),
+    borderWidth: Math.round(
+      clampScaleNumber(
+        src.borderWidth,
+        AD_DESIGN_BOUNDS.borderWidth.min,
+        AD_DESIGN_BOUNDS.borderWidth.max,
+        DEFAULT_FULL_SCOREBOARD_DESIGN.borderWidth
+      )
+    ),
+    borderRadius: Math.round(
+      clampScaleNumber(
+        src.borderRadius,
+        AD_DESIGN_BOUNDS.borderRadius.min,
+        AD_DESIGN_BOUNDS.borderRadius.max,
+        DEFAULT_FULL_SCOREBOARD_DESIGN.borderRadius
+      )
+    ),
+    glowIntensity: Math.round(
+      clampScaleNumber(
+        src.glowIntensity,
+        AD_DESIGN_BOUNDS.glowIntensity.min,
+        AD_DESIGN_BOUNDS.glowIntensity.max,
+        DEFAULT_FULL_SCOREBOARD_DESIGN.glowIntensity
+      )
+    ),
+    showHeader: bool(src.showHeader, DEFAULT_FULL_SCOREBOARD_DESIGN.showHeader),
+    showFooter: bool(src.showFooter, DEFAULT_FULL_SCOREBOARD_DESIGN.showFooter),
+    showRecentBalls: bool(src.showRecentBalls, DEFAULT_FULL_SCOREBOARD_DESIGN.showRecentBalls),
+  };
+}
+
 export function normalizeOverlayConfig(
   raw?: Partial<BroadcastOverlayConfig> | Record<string, unknown> | null
 ): BroadcastOverlayConfig {
@@ -1192,6 +1573,30 @@ export function normalizeOverlayConfig(
   )
     ? (src.fullScoreboardStyle as FullScoreboardStyleId)
     : DEFAULT_OVERLAY_CONFIG.fullScoreboardStyle;
+
+  const sponsorAdLayout: SponsorAdLayout = SPONSOR_AD_LAYOUTS.includes(
+    src.sponsorAdLayout as SponsorAdLayout
+  )
+    ? (src.sponsorAdLayout as SponsorAdLayout)
+    : DEFAULT_OVERLAY_CONFIG.sponsorAdLayout;
+
+  const fullScoreboardPosition: TimeoutAdPosition = TIMEOUT_AD_POSITIONS.includes(
+    src.fullScoreboardPosition as TimeoutAdPosition
+  )
+    ? (src.fullScoreboardPosition as TimeoutAdPosition)
+    : DEFAULT_OVERLAY_CONFIG.fullScoreboardPosition;
+
+  const fullScoreboardAnimation: SponsorAdAnimation = SPONSOR_AD_ANIMATIONS.includes(
+    src.fullScoreboardAnimation as SponsorAdAnimation
+  )
+    ? (src.fullScoreboardAnimation as SponsorAdAnimation)
+    : DEFAULT_OVERLAY_CONFIG.fullScoreboardAnimation;
+
+  const fullScoreboardTransition: SponsorAdTransition = SPONSOR_AD_TRANSITIONS.includes(
+    src.fullScoreboardTransition as SponsorAdTransition
+  )
+    ? (src.fullScoreboardTransition as SponsorAdTransition)
+    : DEFAULT_OVERLAY_CONFIG.fullScoreboardTransition;
 
   const liveMvpPosition: OverlayPosition = OVERLAY_POSITIONS.includes(
     src.liveMvpPosition as OverlayPosition
@@ -1358,6 +1763,18 @@ export function normalizeOverlayConfig(
         DEFAULT_OVERLAY_CONFIG.sponsorAdOffsetY
       )
     ),
+    sponsorAdLayout,
+    sponsorAdWidthPx: clampOptionalPositiveInt(
+      src.sponsorAdWidthPx,
+      SPONSOR_AD_TIMING_BOUNDS.sponsorAdWidthPx.min,
+      SPONSOR_AD_TIMING_BOUNDS.sponsorAdWidthPx.max
+    ),
+    sponsorAdHeightPx: clampOptionalPositiveInt(
+      src.sponsorAdHeightPx,
+      SPONSOR_AD_TIMING_BOUNDS.sponsorAdHeightPx.min,
+      SPONSOR_AD_TIMING_BOUNDS.sponsorAdHeightPx.max
+    ),
+    sponsorAdDesign: normalizeSponsorAdDesign(src.sponsorAdDesign),
     timeoutDisplayMode,
     timeoutFullscreenSponsorAdActive: bool(
       src.timeoutFullscreenSponsorAdActive,
@@ -1402,11 +1819,93 @@ export function normalizeOverlayConfig(
       SPONSOR_AD_TIMING_BOUNDS.timeoutAdScale.max,
       DEFAULT_OVERLAY_CONFIG.timeoutAdScale
     ),
+    timeoutAdWidthPct: clampOptionalPositiveInt(
+      src.timeoutAdWidthPct,
+      SPONSOR_AD_TIMING_BOUNDS.timeoutAdWidthPct.min,
+      SPONSOR_AD_TIMING_BOUNDS.timeoutAdWidthPct.max
+    ),
+    timeoutAdHeightPct: clampOptionalPositiveInt(
+      src.timeoutAdHeightPct,
+      SPONSOR_AD_TIMING_BOUNDS.timeoutAdHeightPct.min,
+      SPONSOR_AD_TIMING_BOUNDS.timeoutAdHeightPct.max
+    ),
+    timeoutAdOffsetX: Math.round(
+      clampScaleNumber(
+        src.timeoutAdOffsetX,
+        SPONSOR_AD_TIMING_BOUNDS.timeoutAdOffsetX.min,
+        SPONSOR_AD_TIMING_BOUNDS.timeoutAdOffsetX.max,
+        DEFAULT_OVERLAY_CONFIG.timeoutAdOffsetX
+      )
+    ),
+    timeoutAdOffsetY: Math.round(
+      clampScaleNumber(
+        src.timeoutAdOffsetY,
+        SPONSOR_AD_TIMING_BOUNDS.timeoutAdOffsetY.min,
+        SPONSOR_AD_TIMING_BOUNDS.timeoutAdOffsetY.max,
+        DEFAULT_OVERLAY_CONFIG.timeoutAdOffsetY
+      )
+    ),
+    timeoutAdDesign: normalizeTimeoutAdDesign(src.timeoutAdDesign),
     fullScoreboardVisible: bool(
       src.fullScoreboardVisible,
       DEFAULT_OVERLAY_CONFIG.fullScoreboardVisible
     ),
     fullScoreboardStyle,
+    fullScoreboardWidthPct: Math.round(
+      clampScaleNumber(
+        src.fullScoreboardWidthPct,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardWidthPct.min,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardWidthPct.max,
+        DEFAULT_OVERLAY_CONFIG.fullScoreboardWidthPct
+      )
+    ),
+    fullScoreboardHeightPct: Math.round(
+      clampScaleNumber(
+        src.fullScoreboardHeightPct,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardHeightPct.min,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardHeightPct.max,
+        DEFAULT_OVERLAY_CONFIG.fullScoreboardHeightPct
+      )
+    ),
+    fullScoreboardHeightPx: clampOptionalPositiveInt(
+      src.fullScoreboardHeightPx,
+      FULL_SCOREBOARD_BOUNDS.fullScoreboardHeightPx.min,
+      FULL_SCOREBOARD_BOUNDS.fullScoreboardHeightPx.max
+    ),
+    fullScoreboardPosition,
+    fullScoreboardScale: clampScaleNumber(
+      src.fullScoreboardScale,
+      FULL_SCOREBOARD_BOUNDS.fullScoreboardScale.min,
+      FULL_SCOREBOARD_BOUNDS.fullScoreboardScale.max,
+      DEFAULT_OVERLAY_CONFIG.fullScoreboardScale
+    ),
+    fullScoreboardOffsetX: Math.round(
+      clampScaleNumber(
+        src.fullScoreboardOffsetX,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardOffsetX.min,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardOffsetX.max,
+        DEFAULT_OVERLAY_CONFIG.fullScoreboardOffsetX
+      )
+    ),
+    fullScoreboardOffsetY: Math.round(
+      clampScaleNumber(
+        src.fullScoreboardOffsetY,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardOffsetY.min,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardOffsetY.max,
+        DEFAULT_OVERLAY_CONFIG.fullScoreboardOffsetY
+      )
+    ),
+    fullScoreboardAnimation,
+    fullScoreboardTransition,
+    fullScoreboardTransitionMs: Math.round(
+      clampScaleNumber(
+        src.fullScoreboardTransitionMs,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardTransitionMs.min,
+        FULL_SCOREBOARD_BOUNDS.fullScoreboardTransitionMs.max,
+        DEFAULT_OVERLAY_CONFIG.fullScoreboardTransitionMs
+      )
+    ),
+    fullScoreboardDesign: normalizeFullScoreboardDesign(src.fullScoreboardDesign),
     customScoreboardDesign: normalizeCustomScoreboardDesign(src.customScoreboardDesign),
     eventAnimations: normalizeEventAnimationsConfig(src.eventAnimations),
     eventAnimationDisplayMode,
@@ -1442,6 +1941,9 @@ export function applyOverlayQueryParams(
   const params = new URLSearchParams(search);
   const next: BroadcastOverlayConfig = {
     ...base,
+    sponsorAdDesign: { ...base.sponsorAdDesign },
+    timeoutAdDesign: { ...base.timeoutAdDesign },
+    fullScoreboardDesign: { ...base.fullScoreboardDesign },
     customScoreboardDesign: { ...base.customScoreboardDesign },
     eventAnimations: normalizeEventAnimationsConfig(base.eventAnimations),
     obsBox: { ...base.obsBox },
@@ -1546,6 +2048,35 @@ export function applyOverlayQueryParams(
     next.fullScoreboardStyle = fullScoreboardStyle as FullScoreboardStyleId;
   }
 
+  const sponsorAdLayout = params.get('sponsorAdLayout');
+  if (sponsorAdLayout && SPONSOR_AD_LAYOUTS.includes(sponsorAdLayout as SponsorAdLayout)) {
+    next.sponsorAdLayout = sponsorAdLayout as SponsorAdLayout;
+  }
+
+  const fullScoreboardPosition = params.get('fullScoreboardPosition');
+  if (
+    fullScoreboardPosition &&
+    TIMEOUT_AD_POSITIONS.includes(fullScoreboardPosition as TimeoutAdPosition)
+  ) {
+    next.fullScoreboardPosition = fullScoreboardPosition as TimeoutAdPosition;
+  }
+
+  const fullScoreboardAnimation = params.get('fullScoreboardAnimation');
+  if (
+    fullScoreboardAnimation &&
+    SPONSOR_AD_ANIMATIONS.includes(fullScoreboardAnimation as SponsorAdAnimation)
+  ) {
+    next.fullScoreboardAnimation = fullScoreboardAnimation as SponsorAdAnimation;
+  }
+
+  const fullScoreboardTransition = params.get('fullScoreboardTransition');
+  if (
+    fullScoreboardTransition &&
+    SPONSOR_AD_TRANSITIONS.includes(fullScoreboardTransition as SponsorAdTransition)
+  ) {
+    next.fullScoreboardTransition = fullScoreboardTransition as SponsorAdTransition;
+  }
+
   const eventAnimationDisplayMode = params.get('eventAnimationDisplayMode');
   if (
     eventAnimationDisplayMode &&
@@ -1621,6 +2152,8 @@ export function applyOverlayQueryParams(
     'sponsorAdOffsetY',
     'timeoutAdDurationSeconds',
     'timeoutAdTransitionMs',
+    'timeoutAdOffsetX',
+    'timeoutAdOffsetY',
   ] as const;
 
   for (const key of sponsorTimingKeys) {
@@ -1631,6 +2164,21 @@ export function applyOverlayQueryParams(
     }
   }
 
+  const sponsorOptionalIntKeys = [
+    'sponsorAdWidthPx',
+    'sponsorAdHeightPx',
+    'timeoutAdWidthPct',
+    'timeoutAdHeightPct',
+  ] as const;
+
+  for (const key of sponsorOptionalIntKeys) {
+    const raw = params.get(key);
+    if (raw !== null) {
+      const bounds = SPONSOR_AD_TIMING_BOUNDS[key];
+      next[key] = clampOptionalPositiveInt(raw, bounds.min, bounds.max);
+    }
+  }
+
   const sponsorFloatKeys = ['sponsorAdScale', 'timeoutAdScale'] as const;
   for (const key of sponsorFloatKeys) {
     const raw = params.get(key);
@@ -1638,6 +2186,40 @@ export function applyOverlayQueryParams(
       const bounds = SPONSOR_AD_TIMING_BOUNDS[key];
       next[key] = clampScaleNumber(raw, bounds.min, bounds.max, next[key]);
     }
+  }
+
+  const fullIntKeys = [
+    'fullScoreboardWidthPct',
+    'fullScoreboardHeightPct',
+    'fullScoreboardOffsetX',
+    'fullScoreboardOffsetY',
+    'fullScoreboardTransitionMs',
+  ] as const;
+  for (const key of fullIntKeys) {
+    const raw = params.get(key);
+    if (raw !== null) {
+      const bounds = FULL_SCOREBOARD_BOUNDS[key];
+      next[key] = Math.round(clampScaleNumber(raw, bounds.min, bounds.max, next[key]));
+    }
+  }
+
+  const rawFullHeightPx = params.get('fullScoreboardHeightPx');
+  if (rawFullHeightPx !== null) {
+    next.fullScoreboardHeightPx = clampOptionalPositiveInt(
+      rawFullHeightPx,
+      FULL_SCOREBOARD_BOUNDS.fullScoreboardHeightPx.min,
+      FULL_SCOREBOARD_BOUNDS.fullScoreboardHeightPx.max
+    );
+  }
+
+  const rawFullScale = params.get('fullScoreboardScale');
+  if (rawFullScale !== null) {
+    next.fullScoreboardScale = clampScaleNumber(
+      rawFullScale,
+      FULL_SCOREBOARD_BOUNDS.fullScoreboardScale.min,
+      FULL_SCOREBOARD_BOUNDS.fullScoreboardScale.max,
+      next.fullScoreboardScale
+    );
   }
 
   return next;

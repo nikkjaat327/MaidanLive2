@@ -1164,6 +1164,27 @@ router.patch(
       const mergedRaw: Record<string, unknown> = {
         ...currentConfig,
         ...incoming,
+        sponsorAdDesign:
+          incoming.sponsorAdDesign && typeof incoming.sponsorAdDesign === 'object'
+            ? {
+                ...currentConfig.sponsorAdDesign,
+                ...incoming.sponsorAdDesign,
+              }
+            : currentConfig.sponsorAdDesign,
+        timeoutAdDesign:
+          incoming.timeoutAdDesign && typeof incoming.timeoutAdDesign === 'object'
+            ? {
+                ...currentConfig.timeoutAdDesign,
+                ...incoming.timeoutAdDesign,
+              }
+            : currentConfig.timeoutAdDesign,
+        fullScoreboardDesign:
+          incoming.fullScoreboardDesign && typeof incoming.fullScoreboardDesign === 'object'
+            ? {
+                ...currentConfig.fullScoreboardDesign,
+                ...incoming.fullScoreboardDesign,
+              }
+            : currentConfig.fullScoreboardDesign,
         customScoreboardDesign:
           incoming.customScoreboardDesign && typeof incoming.customScoreboardDesign === 'object'
             ? {

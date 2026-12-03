@@ -6923,10 +6923,31 @@ export async function switchMatchBroadcastInObs(
       matchDetailsUpdated = true;
     }
     if (d.overlayPatch && typeof d.overlayPatch === 'object') {
-      const mergedOverlay = normalizeOverlayConfig({
-        ...((stream as any).overlayConfig || {}),
-        ...d.overlayPatch,
-      });
+      const existingOverlay =
+        (stream as any).overlayConfig && typeof (stream as any).overlayConfig === 'object'
+          ? ((stream as any).overlayConfig as Record<string, unknown>)
+          : {};
+      const patchObj = d.overlayPatch as Record<string, unknown>;
+      const mergedOverlayRaw: Record<string, unknown> = {
+        ...existingOverlay,
+        ...patchObj,
+      };
+      for (const nestedKey of [
+        'sponsorAdDesign',
+        'timeoutAdDesign',
+        'fullScoreboardDesign',
+        'customScoreboardDesign',
+      ] as const) {
+        if (patchObj[nestedKey] && typeof patchObj[nestedKey] === 'object') {
+          mergedOverlayRaw[nestedKey] = {
+            ...(existingOverlay[nestedKey] && typeof existingOverlay[nestedKey] === 'object'
+              ? (existingOverlay[nestedKey] as Record<string, unknown>)
+              : {}),
+            ...(patchObj[nestedKey] as Record<string, unknown>),
+          };
+        }
+      }
+      const mergedOverlay = normalizeOverlayConfig(mergedOverlayRaw);
       (stream as any).overlayConfig = mergedOverlay;
       if (typeof (stream as any).markModified === 'function') {
         (stream as any).markModified('overlayConfig');
@@ -6944,6 +6965,35 @@ export async function switchMatchBroadcastInObs(
       ...curCfg,
       style: srcCfg.style,
       fullScoreboardStyle: srcCfg.fullScoreboardStyle,
+      fullScoreboardWidthPct: srcCfg.fullScoreboardWidthPct,
+      fullScoreboardHeightPct: srcCfg.fullScoreboardHeightPct,
+      fullScoreboardHeightPx: srcCfg.fullScoreboardHeightPx,
+      fullScoreboardPosition: srcCfg.fullScoreboardPosition,
+      fullScoreboardScale: srcCfg.fullScoreboardScale,
+      fullScoreboardOffsetX: srcCfg.fullScoreboardOffsetX,
+      fullScoreboardOffsetY: srcCfg.fullScoreboardOffsetY,
+      fullScoreboardAnimation: srcCfg.fullScoreboardAnimation,
+      fullScoreboardTransition: srcCfg.fullScoreboardTransition,
+      fullScoreboardTransitionMs: srcCfg.fullScoreboardTransitionMs,
+      fullScoreboardDesign: srcCfg.fullScoreboardDesign,
+      sponsorAdLayout: srcCfg.sponsorAdLayout,
+      sponsorAdWidthPx: srcCfg.sponsorAdWidthPx,
+      sponsorAdHeightPx: srcCfg.sponsorAdHeightPx,
+      sponsorAdPosition: srcCfg.sponsorAdPosition,
+      sponsorAdScale: srcCfg.sponsorAdScale,
+      sponsorAdAnimation: srcCfg.sponsorAdAnimation,
+      sponsorAdTransition: srcCfg.sponsorAdTransition,
+      sponsorAdTransitionMs: srcCfg.sponsorAdTransitionMs,
+      sponsorAdDesign: srcCfg.sponsorAdDesign,
+      timeoutAdLayout: srcCfg.timeoutAdLayout,
+      timeoutAdPosition: srcCfg.timeoutAdPosition,
+      timeoutAdWidthPct: srcCfg.timeoutAdWidthPct,
+      timeoutAdHeightPct: srcCfg.timeoutAdHeightPct,
+      timeoutAdScale: srcCfg.timeoutAdScale,
+      timeoutAdAnimation: srcCfg.timeoutAdAnimation,
+      timeoutAdTransition: srcCfg.timeoutAdTransition,
+      timeoutAdTransitionMs: srcCfg.timeoutAdTransitionMs,
+      timeoutAdDesign: srcCfg.timeoutAdDesign,
       position: srcCfg.position,
       scale: srcCfg.scale,
       customScale: srcCfg.customScale,

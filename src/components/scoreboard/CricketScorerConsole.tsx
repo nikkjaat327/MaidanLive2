@@ -21,6 +21,7 @@ import {
   isCricketScoringLocked,
   normalizeCricketDetails,
 } from '../../utils/cricketScoring.ts';
+import { isMatchCompletedLocked } from '../../utils/matchCompletionLock.ts';
 import { scoreboardService } from '../../services/scoreboard/scoreboardService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx';
@@ -36,6 +37,9 @@ interface CricketScorerConsoleProps {
   players: PlayerData[];
   saving: boolean;
   pendingOps?: number;
+  matchLocked?: boolean;
+  matchLockReason?: string;
+  onOpenMatchAgain?: () => Promise<void> | void;
   onScoreChange: (score: LiveScoreData) => void;
   onRefreshHistory: () => void;
   onRefreshStats?: () => void;
@@ -74,6 +78,9 @@ export function CricketScorerConsole({
   players,
   saving,
   pendingOps = 0,
+  matchLocked = false,
+  matchLockReason = '',
+  onOpenMatchAgain,
   onScoreChange,
   onRefreshHistory,
   onRefreshStats,
@@ -96,7 +103,15 @@ export function CricketScorerConsole({
     () => computeCricketChaseState(details, teamA, teamB),
     [details, teamA, teamB]
   );
-  const lockState = useMemo(() => isCricketScoringLocked(details), [details]);
+  const baseLockState = useMemo(() => isCricketScoringLocked(details), [details]);
+  const completionLock = useMemo(() => isMatchCompletedLocked(stream, score), [stream, score]);
+  const fullMatchLocked = Boolean(matchLocked || completionLock.locked);
+  const lockState = {
+    locked: baseLockState.locked || fullMatchLocked,
+    reason: fullMatchLocked
+      ? matchLockReason || completionLock.reason || baseLockState.reason
+      : baseLockState.reason,
+  };
   const terminalBusy = saving || pendingOps > 0;
 
   const [batsman1, setBatsman1] = useState(details.batsman1 || '');
@@ -597,7 +612,7 @@ export function CricketScorerConsole({
       )}
 
       {/* Locked State Banner: MATCH COMPLETED */}
-      {chase.isMatchCompleted && (
+      {(chase.isMatchCompleted || fullMatchLocked) && (
         <div className="rounded-xl border-2 border-emerald-500 bg-emerald-50 p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -609,21 +624,35 @@ export function CricketScorerConsole({
                   Match Completed · Scoring Locked
                 </p>
                 <p className="text-base sm:text-lg font-bold text-slate-900 mt-0.5">
-                  {chase.chaseSummaryText}
+                  {chase.isMatchCompleted ? chase.chaseSummaryText : lockState.reason}
                 </p>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Use Undo Last in the top toolbar if the final ball was recorded by mistake.
+                  Click OPEN MATCH AGAIN to unlock score updates and corrections.
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onOpenResultModal}
-              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
-            >
-              <Trophy className="w-4 h-4 text-amber-400" />
-              <span>Review Official Result</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenMatchAgain && (
+                <button
+                  type="button"
+                  disabled={terminalBusy}
+                  onClick={() => void onOpenMatchAgain()}
+                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold uppercase tracking-wide hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>OPEN MATCH AGAIN</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenResultModal}
+                disabled={fullMatchLocked}
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-40"
+              >
+                <Trophy className="w-4 h-4 text-amber-400" />
+                <span>Review Official Result</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -677,9 +706,9 @@ export function CricketScorerConsole({
             {details.innings === 1 && !details.innings1Completed && !details.innings1Locked && (
               <button
                 type="button"
-                disabled={terminalBusy}
+                disabled={terminalBusy || fullMatchLocked}
                 onClick={() => setCompleteInningsConfirmOpen(true)}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-amber-500 text-slate-950 hover:bg-amber-400"
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-amber-500 text-slate-950 hover:bg-amber-400 disabled:opacity-40"
               >
                 <ShieldAlert className="w-4 h-4" />
                 <span>Complete 1st Innings</span>
@@ -689,9 +718,9 @@ export function CricketScorerConsole({
             {details.innings === 1 && (details.innings1Completed || details.innings1Locked) && (
               <button
                 type="button"
-                disabled={terminalBusy}
+                disabled={terminalBusy || fullMatchLocked}
                 onClick={openSecondInningsModal}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
               >
                 <Play className="w-4 h-4" />
                 <span>Start 2nd Innings</span>
@@ -905,7 +934,7 @@ export function CricketScorerConsole({
         </fieldset>
 
         {/* Active Crease Batters, Bowler & Config Editor */}
-        <div className="pt-3 border-t border-slate-200 space-y-3">
+        <fieldset disabled={fullMatchLocked} className="pt-3 border-t border-slate-200 space-y-3 disabled:opacity-55">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -1123,7 +1152,7 @@ export function CricketScorerConsole({
               )}
             </div>
           </div>
-        </div>
+        </fieldset>
       </div>
 
       {/* Live Inline Scorecard Drawer */}

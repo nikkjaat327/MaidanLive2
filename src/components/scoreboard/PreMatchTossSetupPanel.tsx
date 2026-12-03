@@ -3,6 +3,7 @@ import { Coins, Lock, ShieldCheck } from 'lucide-react';
 import type { LiveScoreData, LiveStreamData } from '../../types/index.ts';
 import { scoreboardService } from '../../services/scoreboard/scoreboardService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { isMatchCompletedLocked } from '../../utils/matchCompletionLock.ts';
 import {
   CricketDetails,
   deriveCricketBattingTeamFromToss,
@@ -29,6 +30,7 @@ interface PreMatchTossSetupPanelProps {
   stream: LiveStreamData;
   score: LiveScoreData | null;
   userRole?: string;
+  locked?: boolean;
   onScoreChange: (score: LiveScoreData) => void;
   onRefreshHistory: () => void;
   onError: (msg: string | null) => void;
@@ -39,6 +41,7 @@ export function PreMatchTossSetupPanel({
   stream,
   score,
   userRole,
+  locked = false,
   onScoreChange,
   onRefreshHistory,
   onError,
@@ -128,7 +131,8 @@ export function PreMatchTossSetupPanel({
     return null;
   }
 
-  const controlsLocked = matchStarted && !(isAdmin && adminOverride);
+  const matchCompletionLocked = locked || isMatchCompletedLocked(stream, score).locked;
+  const controlsLocked = matchCompletionLocked || (matchStarted && !(isAdmin && adminOverride));
 
   const hasSavedSetup = (() => {
     if (sport === 'Cricket') return Boolean(cricketWinner && cricketDecision);

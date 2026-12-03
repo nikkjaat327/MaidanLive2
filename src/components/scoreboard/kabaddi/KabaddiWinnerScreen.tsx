@@ -1,4 +1,4 @@
-import { Award, Clock, Shield, Trophy, X } from 'lucide-react';
+import { Award, Clock, Play, Shield, Trophy, X } from 'lucide-react';
 import type { LiveScoreData, LiveStreamData } from '../../../types/index.ts';
 import type { KabaddiCourtPlayer, KabaddiDetails } from '../../../utils/kabaddiScoring.ts';
 import { TeamAvatar } from '../../common/TeamAvatar.tsx';
@@ -6,6 +6,7 @@ import { TeamAvatar } from '../../common/TeamAvatar.tsx';
 interface KabaddiWinnerScreenProps {
   open?: boolean;
   onClose?: () => void;
+  onReopenMatch?: () => Promise<void> | void;
   stream: LiveStreamData;
   score: LiveScoreData | null;
   details: KabaddiDetails;
@@ -38,6 +39,7 @@ function pickLeader(
 export function KabaddiWinnerScreen({
   open = true,
   onClose,
+  onReopenMatch,
   stream,
   score,
   details,
@@ -194,15 +196,27 @@ export function KabaddiWinnerScreen({
           </div>
         </div>
 
-        {onClose && (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[42px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-600 text-white font-bold text-xs uppercase tracking-wider"
-            >
-              Return to Scoreboard
-            </button>
+        {(onClose || onReopenMatch) && (
+          <div className="flex flex-wrap justify-end gap-2">
+            {onReopenMatch && (
+              <button
+                type="button"
+                onClick={() => void onReopenMatch()}
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-extrabold text-xs uppercase tracking-wider"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>OPEN MATCH AGAIN</span>
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[42px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-600 text-white font-bold text-xs uppercase tracking-wider"
+              >
+                Return to Scoreboard
+              </button>
+            )}
           </div>
         )}
       </div>

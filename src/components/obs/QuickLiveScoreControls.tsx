@@ -44,6 +44,7 @@ import { normalizeOverlayConfig } from '../../utils/overlayConfig.ts';
 import { Modal } from '../common/Modal.tsx';
 import { PlayerPickerField } from '../scoreboard/PlayerPickerField.tsx';
 import { mergeMatchRoster, UnifiedMatchPlayer } from '../../utils/sportPositions.ts';
+import { isMatchCompletedLocked } from '../../utils/matchCompletionLock.ts';
 import {
   applyOptimisticKabaddiEngineEvent,
   applyOptimisticPatch,
@@ -62,6 +63,7 @@ interface QuickLiveScoreControlsProps {
   score: LiveScoreData | null;
   players?: PlayerData[];
   onScoreChange: (score: LiveScoreData) => void;
+  onStreamChange?: (stream: LiveStreamData) => void;
   onRefresh?: () => void;
   themeVariant?: 'dark' | 'light';
 }
@@ -81,10 +83,12 @@ export function QuickLiveScoreControls({
   score,
   players: propPlayers,
   onScoreChange,
+  onStreamChange,
   onRefresh,
   themeVariant = 'dark',
 }: QuickLiveScoreControlsProps) {
   const [busy, setBusy] = useState(false);
+  const [reopeningMatch, setReopeningMatch] = useState(false);
   const [pendingOps, setPendingOps] = useState(0);
   const scoreRef = useRef<LiveScoreData | null>(score);
   const confirmedScoreRef = useRef<LiveScoreData | null>(score);
@@ -197,6 +201,10 @@ export function QuickLiveScoreControls({
     return pool.find((p) => p.name.trim().toLowerCase() === norm)?.dbPlayerId;
   };
 
+  const matchCompletionLock = useMemo(
+    () => isMatchCompletedLocked(stream, score),
+    [stream, score]
+  );
   const cricketLock = useMemo(() => isCricketScoringLocked(cricketDetails), [cricketDetails]);
   const volleyballLock = useMemo(
     () =>
@@ -205,6 +213,8 @@ export function QuickLiveScoreControls({
         : { locked: false, reason: '' },
     [sport, score?.sportSpecificDetails, score?.resultStatus]
   );
+  const effectiveCricketLock = cricketLock.locked || matchCompletionLock.locked;
+  const effectiveVolleyballLock = volleyballLock.locked || matchCompletionLock.locked;
   const cricketChase = useMemo(
     () => computeCricketChaseState(cricketDetails, nameA, nameB),
     [cricketDetails, nameA, nameB]
@@ -215,8 +225,8 @@ export function QuickLiveScoreControls({
     [stream.overlayConfig]
   );
 
-  // Show strictly when stream is LIVE
-  if (stream.status !== 'LIVE') {
+  // Show when stream is LIVE or ENDED (locked until OPEN MATCH AGAIN is clicked)
+  if (stream.status !== 'LIVE' && stream.status !== 'ENDED') {
     return null;
   }
 
@@ -242,6 +252,10 @@ export function QuickLiveScoreControls({
       assistPlayerName?: string;
     }
   ) {
+    if (matchCompletionLock.locked) {
+      setFeedback({ type: 'error', text: matchCompletionLock.reason });
+      return;
+    }
     const baseScore = scoreRef.current || score;
     const effectiveSport = sportTypeOverride || sport;
     const traceId = makeClientEventId('quick');
@@ -315,6 +329,10 @@ export function QuickLiveScoreControls({
     sportSpecificDetails?: Record<string, unknown>;
     action: string;
   }) {
+    if (matchCompletionLock.locked) {
+      setFeedback({ type: 'error', text: matchCompletionLock.reason });
+      return;
+    }
     const baseScore = scoreRef.current || score;
     const traceId = makeClientEventId('quick_patch');
     const apiStartAtMs = Date.now();
@@ -370,6 +388,10 @@ export function QuickLiveScoreControls({
   }
 
   async function handleUndo() {
+    if (matchCompletionLock.locked) {
+      setFeedback({ type: 'error', text: matchCompletionLock.reason });
+      return;
+    }
     const traceId = makeClientEventId('quick_undo');
     const apiStartAtMs = Date.now();
     startScoreTrace(traceId, 'Quick Undo', apiStartAtMs);
@@ -398,7 +420,36 @@ export function QuickLiveScoreControls({
     }
   }
 
+  async function handleOpenMatchAgain() {
+    try {
+      setReopeningMatch(true);
+      setFeedback(null);
+      const res = await scoreboardService.reopenMatch(stream.id);
+      if (res.score) {
+        confirmedScoreRef.current = res.score;
+        scoreRef.current = res.score;
+        onScoreChange(res.score);
+      }
+      if (res.stream) {
+        onStreamChange?.(res.stream);
+      }
+      onRefresh?.();
+      setFeedback({
+        type: 'success',
+        text: 'Match reopened — previous scores preserved and scoring unlocked.',
+      });
+    } catch (err) {
+      setFeedback({ type: 'error', text: extractApiError(err, 'Failed to reopen match.') });
+    } finally {
+      setReopeningMatch(false);
+    }
+  }
+
   async function handleTimeoutAction(side: 'A' | 'B' | 'END') {
+    if (matchCompletionLock.locked) {
+      setFeedback({ type: 'error', text: matchCompletionLock.reason });
+      return;
+    }
     try {
       setBusy(true);
       setFeedback(null);
@@ -535,7 +586,7 @@ export function QuickLiveScoreControls({
                 ? (score?.matchStatus || 'LIVE').toUpperCase()
                 : ''
             }
-            disabled={terminalBusy || volleyballLock.locked}
+            disabled={terminalBusy || effectiveVolleyballLock || matchCompletionLock.locked}
             onChange={(e) => {
               if (!e.target.value) return;
               submitPatch({
@@ -560,7 +611,7 @@ export function QuickLiveScoreControls({
 
           <button
             type="button"
-            disabled={terminalBusy}
+            disabled={terminalBusy || matchCompletionLock.locked}
             onClick={handleUndo}
             className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap disabled:opacity-40 ${btnNeutral}`}
           >
@@ -569,6 +620,24 @@ export function QuickLiveScoreControls({
           </button>
         </div>
       </div>
+
+      {matchCompletionLock.locked && (
+        <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+          <div className="flex items-center gap-2 font-semibold">
+            <Lock className="w-4 h-4 shrink-0 text-amber-400" />
+            <span>{matchCompletionLock.reason}</span>
+          </div>
+          <button
+            type="button"
+            disabled={reopeningMatch}
+            onClick={handleOpenMatchAgain}
+            className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold uppercase tracking-wide whitespace-nowrap disabled:opacity-50"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{reopeningMatch ? 'Reopening...' : 'OPEN MATCH AGAIN'}</span>
+          </button>
+        </div>
+      )}
 
       {/* Inline Feedback */}
       {feedback && (
@@ -624,9 +693,9 @@ export function QuickLiveScoreControls({
 
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || matchCompletionLock.locked}
           onClick={() => handleTimeoutAction('A')}
-          className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+          className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40 ${
             timeoutInfo.isTimeout && timeoutInfo.teamSide === 'A'
               ? 'bg-amber-500 text-slate-950 border-amber-400'
               : btnNeutral
@@ -638,9 +707,9 @@ export function QuickLiveScoreControls({
 
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || matchCompletionLock.locked}
           onClick={() => handleTimeoutAction('B')}
-          className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+          className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40 ${
             timeoutInfo.isTimeout && timeoutInfo.teamSide === 'B'
               ? 'bg-amber-500 text-slate-950 border-amber-400'
               : btnNeutral
@@ -653,9 +722,9 @@ export function QuickLiveScoreControls({
         {timeoutInfo.isTimeout && (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || matchCompletionLock.locked}
             onClick={() => handleTimeoutAction('END')}
-            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-40"
           >
             Resume Live
           </button>
@@ -665,7 +734,7 @@ export function QuickLiveScoreControls({
       {/* CRICKET QUICK CONTROLS */}
       {sport === 'Cricket' && (
         <div className="space-y-3">
-          {cricketLock.locked && (
+          {cricketLock.locked && !matchCompletionLock.locked && (
             <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
               <div className="flex items-center gap-2 font-semibold">
                 <Lock className="w-4 h-4 shrink-0" />
@@ -674,14 +743,14 @@ export function QuickLiveScoreControls({
               {cricketChase.isInningsBreak && (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || matchCompletionLock.locked}
                   onClick={() => {
                     setSecondBatter1('');
                     setSecondBatter2('');
                     setSecondBowler('');
                     setSecondInningsOpen(true);
                   }}
-                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#EA580C] text-white font-semibold hover:bg-orange-600"
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#EA580C] text-white font-semibold hover:bg-orange-600 disabled:opacity-40"
                 >
                   <Play className="w-3.5 h-3.5" />
                   <span>Start 2nd Innings</span>
@@ -710,7 +779,7 @@ export function QuickLiveScoreControls({
               <button
                 key={b.runs}
                 type="button"
-                disabled={cricketLock.locked}
+                disabled={effectiveCricketLock}
                 onClick={() => {
                   const s = quickStriker.trim() || cricketDetails.batsman1 || '';
                   const ns = quickNonStriker.trim() || cricketDetails.batsman2 || '';
@@ -741,7 +810,7 @@ export function QuickLiveScoreControls({
 
             <button
               type="button"
-              disabled={cricketLock.locked}
+              disabled={effectiveCricketLock}
               onClick={() => {
                 const s = quickStriker.trim() || cricketDetails.batsman1 || '';
                 const ns = quickNonStriker.trim() || cricketDetails.batsman2 || '';
@@ -771,7 +840,7 @@ export function QuickLiveScoreControls({
 
             <button
               type="button"
-              disabled={cricketLock.locked}
+              disabled={effectiveCricketLock}
               onClick={() => {
                 const s = quickStriker.trim() || cricketDetails.batsman1 || '';
                 const ns = quickNonStriker.trim() || cricketDetails.batsman2 || '';
@@ -802,7 +871,7 @@ export function QuickLiveScoreControls({
 
             <button
               type="button"
-              disabled={cricketLock.locked}
+              disabled={effectiveCricketLock}
               onClick={() => {
                 setWicketType('CAUGHT');
                 setNewBatsman('');
@@ -816,7 +885,7 @@ export function QuickLiveScoreControls({
 
             <button
               type="button"
-              disabled={cricketLock.locked}
+              disabled={effectiveCricketLock}
               onClick={() => submitEvent({ type: 'CHANGE_STRIKER' }, 'Swapped striker')}
               className={`min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold disabled:opacity-40 whitespace-nowrap ${btnNeutral}`}
             >
@@ -826,7 +895,7 @@ export function QuickLiveScoreControls({
 
             <button
               type="button"
-              disabled={terminalBusy}
+              disabled={terminalBusy || effectiveCricketLock}
               onClick={() => {
                 setSubRole('STRIKER');
                 setSubOut(quickStriker || cricketDetails.batsman1 || '');
@@ -843,7 +912,7 @@ export function QuickLiveScoreControls({
             {cricketDetails.innings === 1 && !cricketDetails.innings1Completed && (
               <button
                 type="button"
-                disabled={terminalBusy}
+                disabled={terminalBusy || matchCompletionLock.locked}
                 onClick={handleCompleteFirstInnings}
                 className="min-h-[42px] px-3 py-2 rounded-lg border border-orange-500/40 bg-[#EA580C]/20 text-orange-300 hover:bg-[#EA580C]/30 text-xs font-semibold disabled:opacity-40 whitespace-nowrap"
               >
@@ -853,7 +922,7 @@ export function QuickLiveScoreControls({
           </div>
 
           {/* Quick Striker / Non-Striker / Bowler Dropdown Strip (Optional) */}
-          {!cricketLock.locked && (
+          {!effectiveCricketLock && (
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-end">
               <div>
                 <label className="block text-[10px] font-semibold uppercase tracking-wider opacity-75 mb-1">
@@ -982,6 +1051,7 @@ export function QuickLiveScoreControls({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button
               type="button"
+              disabled={terminalBusy || matchCompletionLock.locked}
               onClick={() => {
                 const pName = quickPlayerA.trim();
                 const fdCur = {
@@ -1008,21 +1078,23 @@ export function QuickLiveScoreControls({
                     : undefined
                 );
               }}
-              className="min-h-[42px] px-3 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap"
+              className="min-h-[42px] px-3 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap disabled:opacity-40"
             >
               +1 Goal ({shortA})
             </button>
             <button
               type="button"
+              disabled={terminalBusy || matchCompletionLock.locked}
               onClick={() =>
                 submitEvent({ type: 'GOAL', team: 'A', delta: -1 }, `${shortA} -1`, 'Football')
               }
-              className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap ${btnNeutral}`}
+              className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap disabled:opacity-40 ${btnNeutral}`}
             >
               -1 ({shortA})
             </button>
             <button
               type="button"
+              disabled={terminalBusy || matchCompletionLock.locked}
               onClick={() => {
                 const pName = quickPlayerB.trim();
                 const fdCur = {
@@ -1049,16 +1121,17 @@ export function QuickLiveScoreControls({
                     : undefined
                 );
               }}
-              className="min-h-[42px] px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold whitespace-nowrap"
+              className="min-h-[42px] px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold whitespace-nowrap disabled:opacity-40"
             >
               +1 Goal ({shortB})
             </button>
             <button
               type="button"
+              disabled={terminalBusy || matchCompletionLock.locked}
               onClick={() =>
                 submitEvent({ type: 'GOAL', team: 'B', delta: -1 }, `${shortB} -1`, 'Football')
               }
-              className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap ${btnNeutral}`}
+              className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap disabled:opacity-40 ${btnNeutral}`}
             >
               -1 ({shortB})
             </button>
@@ -1091,6 +1164,10 @@ export function QuickLiveScoreControls({
               action: Record<string, unknown>,
               fallbackText: string
             ) => {
+              if (matchCompletionLock.locked) {
+                setFeedback({ type: 'error', text: matchCompletionLock.reason });
+                return;
+              }
               const baseScore = scoreRef.current || score;
               const traceId = makeClientEventId('quick_kbd');
               const apiStartAtMs = Date.now();
@@ -1169,7 +1246,7 @@ export function QuickLiveScoreControls({
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
-                    disabled={kd.matchCompleted}
+                    disabled={kd.matchCompleted || matchCompletionLock.locked}
                     onClick={() =>
                       triggerKabaddi(
                         {
@@ -1187,7 +1264,7 @@ export function QuickLiveScoreControls({
                   </button>
                   <button
                     type="button"
-                    disabled={kd.matchCompleted}
+                    disabled={kd.matchCompleted || matchCompletionLock.locked}
                     onClick={() =>
                       triggerKabaddi(
                         {
@@ -1205,7 +1282,7 @@ export function QuickLiveScoreControls({
                   </button>
                   <button
                     type="button"
-                    disabled={kd.matchCompleted}
+                    disabled={kd.matchCompleted || matchCompletionLock.locked}
                     onClick={() =>
                       triggerKabaddi(
                         {
@@ -1223,7 +1300,7 @@ export function QuickLiveScoreControls({
                   </button>
                   <button
                     type="button"
-                    disabled={kd.matchCompleted}
+                    disabled={kd.matchCompleted || matchCompletionLock.locked}
                     onClick={() =>
                       triggerKabaddi(
                         {
@@ -1243,6 +1320,7 @@ export function QuickLiveScoreControls({
                     type="button"
                     disabled={
                       kd.matchCompleted ||
+                      matchCompletionLock.locked ||
                       courtCount > kd.rules.superTackleMaxDefenders
                     }
                     onClick={() =>
@@ -1270,7 +1348,7 @@ export function QuickLiveScoreControls({
       {/* VOLLEYBALL QUICK CONTROLS */}
       {sport === 'Volleyball' && (
         <div className="space-y-2">
-          {volleyballLock.locked && (
+          {volleyballLock.locked && !matchCompletionLock.locked && (
             <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center gap-2 text-xs text-amber-200 font-semibold">
               <Lock className="w-3.5 h-3.5 shrink-0" />
               <span>{volleyballLock.reason}</span>
@@ -1305,7 +1383,7 @@ export function QuickLiveScoreControls({
               const vd = normalizeVolleyballDetails(
                 (score?.sportSpecificDetails || {}) as Partial<VolleyballDetails>
               );
-              const disabled = volleyballLock.locked;
+              const disabled = effectiveVolleyballLock;
               return (
                 <>
                   <button
@@ -1495,6 +1573,7 @@ export function QuickLiveScoreControls({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={terminalBusy || matchCompletionLock.locked}
               onClick={() => {
                 const pName = quickPlayerA.trim();
                 void submitPatch({
@@ -1502,24 +1581,26 @@ export function QuickLiveScoreControls({
                   action: `${shortA} +1${pName ? ` (${pName})` : ''}`,
                 });
               }}
-              className="min-h-[42px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold"
+              className="min-h-[42px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold disabled:opacity-40"
             >
               +1 {shortA} ({score?.teamAScore ?? 0})
             </button>
             <button
               type="button"
+              disabled={terminalBusy || matchCompletionLock.locked}
               onClick={() =>
                 submitPatch({
                   teamAScore: Math.max(0, (scoreRef.current?.teamAScore ?? score?.teamAScore ?? 0) - 1),
                   action: `${shortA} -1`,
                 })
               }
-              className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold ${btnNeutral}`}
+              className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold disabled:opacity-40 ${btnNeutral}`}
             >
               -1
             </button>
             <button
               type="button"
+              disabled={terminalBusy || matchCompletionLock.locked}
               onClick={() => {
                 const pName = quickPlayerB.trim();
                 void submitPatch({
@@ -1527,19 +1608,20 @@ export function QuickLiveScoreControls({
                   action: `${shortB} +1${pName ? ` (${pName})` : ''}`,
                 });
               }}
-              className="min-h-[42px] px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold"
+              className="min-h-[42px] px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold disabled:opacity-40"
             >
               +1 {shortB} ({score?.teamBScore ?? 0})
             </button>
             <button
               type="button"
+              disabled={terminalBusy || matchCompletionLock.locked}
               onClick={() =>
                 submitPatch({
                   teamBScore: Math.max(0, (scoreRef.current?.teamBScore ?? score?.teamBScore ?? 0) - 1),
                   action: `${shortB} -1`,
                 })
               }
-              className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold ${btnNeutral}`}
+              className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold disabled:opacity-40 ${btnNeutral}`}
             >
               -1
             </button>

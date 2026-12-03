@@ -547,7 +547,7 @@ export function BroadcasterLayout() {
         }`}
       >
         <header
-          className={`sticky top-0 z-20 h-14 flex items-center justify-between gap-4 border-b border-slate-800/80 bg-[#0B0F17]/95 backdrop-blur-xs ${
+          className={`sticky top-0 z-40 h-14 flex items-center justify-between gap-4 border-b border-slate-800/80 bg-[#0B0F17]/95 backdrop-blur-xs ${
             sidebarCollapsed ? 'px-2.5' : 'px-4 sm:px-6'
           }`}
         >

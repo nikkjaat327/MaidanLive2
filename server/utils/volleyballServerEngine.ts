@@ -18,6 +18,7 @@ import {
 } from '../../src/utils/volleyballScoring.ts';
 import type { VolleyballDetails, VolleyballRules } from '../../src/utils/volleyballScoring.ts';
 import { sanitizeText } from './sanitize.ts';
+import { isMatchCompletedLocked } from '../../src/utils/matchCompletionLock.ts';
 import { emitStreamEvent, emitTournamentEvent } from '../socket/index.ts';
 import { recordActivity } from './audit.ts';
 import { dispatchMatchNotifications } from './notifications.ts';
@@ -128,7 +129,9 @@ export async function revertVolleyballFixtureOnReopenOrUndo(params: {
   actorId: mongoose.Types.ObjectId;
 }) {
   const { stream, previousWinnerName, previousWinnerTeamId, actorId } = params;
-  const linkedFixture = await Fixture.findOne({ liveStreamId: stream._id });
+  const linkedFixture =
+    (stream.fixtureId ? await Fixture.findById(stream.fixtureId) : null) ||
+    (await Fixture.findOne({ liveStreamId: stream._id }));
   if (!linkedFixture) return;
 
   if (linkedFixture.nextFixtureId) {
@@ -432,6 +435,19 @@ export async function handleVolleyballRulesRoute(
 
     if (score.sportType !== 'Volleyball') {
       res.status(400).json({ message: 'Match rules route is only applicable to Volleyball matches.' });
+      return;
+    }
+
+    const completedLock = isMatchCompletedLocked(
+      { status: stream.status, gameName: stream.gameName },
+      score as any
+    );
+    if (completedLock.locked) {
+      res.status(409).json({
+        message: completedLock.reason,
+        locked: true,
+        matchCompletedLocked: true,
+      });
       return;
     }
 
@@ -757,13 +773,21 @@ export async function handleVolleyballReopenRoute(
     });
 
     const populatedHistory = buildInMemoryPopulatedHistory(hist, req.user);
+    const streamObj = stream.toObject ? stream.toObject() : (stream as any);
 
     const payload = {
       streamId: id,
+      stream: { ...streamObj, id: stream._id.toString() },
       score: score.toObject(),
       historyItem: populatedHistory,
     };
 
+    emitStreamEvent(id, 'live:updated', {
+      ...streamObj,
+      id: stream._id.toString(),
+      status: stream.status,
+      endedAt: stream.endedAt ?? null,
+    });
     emitStreamEvent(id, 'volleyball:match_reopened', payload);
     emitStreamEvent(id, 'match:result:updated', { ...payload, isCorrection: true });
     emitStreamEvent(id, 'score:updated', payload);

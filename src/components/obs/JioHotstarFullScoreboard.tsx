@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Clock, Flame, Radio, Shield, Trophy } from 'lucide-react';
 import type {
   BroadcastOverlayConfig,
@@ -6,11 +7,19 @@ import type {
 } from '../../types/index.ts';
 import type { MatchTimeoutInfo } from '../../utils/matchTimeout.ts';
 import {
+  DEFAULT_FULL_SCOREBOARD_DESIGN,
   DEFAULT_OVERLAY_CONFIG,
+  hexToRgba,
+  normalizeFullScoreboardDesign,
   sanitizeHexColor,
   VALID_FULL_SCOREBOARD_STYLES,
   type FullScoreboardStyleId,
+  type TimeoutAdPosition,
 } from '../../utils/overlayConfig.ts';
+import {
+  getSponsorLoopAnimation,
+  getSponsorTransitionAnimation,
+} from '../../utils/sponsorAnimation.ts';
 import { normalizeBroadcast } from '../../utils/normalizeBroadcast.ts';
 import {
   computeCricketChaseState,
@@ -459,6 +468,25 @@ function formatTimeoutCountdown(sec: number | null | undefined): string {
   return m > 0 ? `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}` : `${rem}s`;
 }
 
+function resolveFlexAlignment(pos: TimeoutAdPosition): string {
+  switch (pos) {
+    case 'top-left':
+      return 'items-start justify-start';
+    case 'top-center':
+      return 'items-start justify-center';
+    case 'top-right':
+      return 'items-start justify-end';
+    case 'bottom-left':
+      return 'items-end justify-start';
+    case 'bottom-center':
+      return 'items-end justify-center';
+    case 'bottom-right':
+      return 'items-end justify-end';
+    default:
+      return 'items-center justify-center';
+  }
+}
+
 export function JioHotstarFullScoreboard({
   stream,
   score,
@@ -486,154 +514,335 @@ export function JioHotstarFullScoreboard({
       : DEFAULT_OVERLAY_CONFIG.fullScoreboardStyle;
   const theme = THEME_MAP[styleId];
 
+  const widthPct = config?.fullScoreboardWidthPct ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardWidthPct;
+  const heightPct =
+    config?.fullScoreboardHeightPct ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardHeightPct;
+  const heightPx = config?.fullScoreboardHeightPx ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardHeightPx;
+  const position: TimeoutAdPosition =
+    config?.fullScoreboardPosition ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardPosition;
+  const fsScale = config?.fullScoreboardScale ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardScale;
+  const cfgOffsetX =
+    config?.fullScoreboardOffsetX ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardOffsetX;
+  const cfgOffsetY =
+    config?.fullScoreboardOffsetY ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardOffsetY;
+  const animation =
+    config?.fullScoreboardAnimation ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardAnimation;
+  const transition =
+    config?.fullScoreboardTransition ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardTransition;
+  const transitionMs =
+    config?.fullScoreboardTransitionMs ?? DEFAULT_OVERLAY_CONFIG.fullScoreboardTransitionMs;
+  const design = normalizeFullScoreboardDesign(
+    config?.fullScoreboardDesign ?? DEFAULT_FULL_SCOREBOARD_DESIGN
+  );
+
   const timeoutCountdown = formatTimeoutCountdown(timeoutInfo?.remainingSec);
 
-  const isSplitTowers = theme.heroArch === 'split_towers';
-  const isMedallion = theme.heroArch === 'center_medallion';
-  const isChamfer = theme.heroArch === 'chamfer_versus';
-  const isHeritage = theme.heroArch === 'heritage_plaque';
+  const effectiveArch: HeroArchitecture =
+    design.heroArchitecture !== 'auto' ? design.heroArchitecture : theme.heroArch;
+  const isSplitTowers = effectiveArch === 'split_towers';
+  const isMedallion = effectiveArch === 'center_medallion';
+  const isChamfer = effectiveArch === 'chamfer_versus';
+  const isHeritage = effectiveArch === 'heritage_plaque';
 
-  const heroClipStyle =
+  const heroClipStyle: CSSProperties | undefined =
     isChamfer && isCanvas
-      ? { clipPath: 'polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% calc(100% - 18px), calc(100% - 18px) 100%, 18px 100%, 0 calc(100% - 18px), 0 18px)' }
+      ? {
+          clipPath:
+            'polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% calc(100% - 18px), calc(100% - 18px) 100%, 18px 100%, 0 calc(100% - 18px), 0 18px)',
+        }
       : undefined;
+
+  const offsetX = isCanvas ? cfgOffsetX : Math.round(cfgOffsetX * 0.35);
+  const offsetY = isCanvas ? cfgOffsetY : Math.round(cfgOffsetY * 0.35);
+  const transformParts: string[] = [];
+  if (offsetX !== 0 || offsetY !== 0) {
+    transformParts.push(`translate3d(${offsetX}px, ${offsetY}px, 0)`);
+  }
+  if (fsScale !== 1) {
+    transformParts.push(`scale(${fsScale})`);
+  }
+
+  const isFramed =
+    widthPct < 100 ||
+    heightPct < 100 ||
+    heightPx > 0 ||
+    fsScale !== 1 ||
+    offsetX !== 0 ||
+    offsetY !== 0;
+
+  const resolvedHeight =
+    heightPx > 0
+      ? isCanvas
+        ? `${heightPx}px`
+        : `${Math.min(100, Math.max(22, Math.round((heightPx / 1080) * 100)))}%`
+      : `${heightPct}%`;
+
+  const transitionAnim = getSponsorTransitionAnimation(transition, 'visible', transitionMs);
+  const loopAnim = getSponsorLoopAnimation(animation);
+  const alignClass = resolveFlexAlignment(position);
+
+  const accentColor = design.useCustomColors ? design.accentColor : theme.accentHex;
+  const rootBg = design.useCustomColors
+    ? hexToRgba(design.backgroundColor, design.backgroundOpacity)
+    : theme.rootBg;
+  const radiusPx = isFramed || design.useCustomColors
+    ? isCanvas
+      ? design.borderRadius
+      : Math.max(6, Math.round(design.borderRadius * 0.65))
+    : 0;
+  const glowShadow =
+    design.glowIntensity > 0
+      ? `0 0 ${design.glowIntensity}px ${hexToRgba(accentColor, 0.45)}`
+      : '';
+  const boxShadow = isFramed
+    ? `0 24px 72px rgba(0,0,0,0.85)${glowShadow ? `, ${glowShadow}` : ''}`
+    : glowShadow
+      ? `inset 0 0 ${Math.round(design.glowIntensity * 1.4)}px ${hexToRgba(accentColor, 0.35)}`
+      : undefined;
+
+  const frameBoxStyle: CSSProperties = {
+    width: `${widthPct}%`,
+    height: resolvedHeight,
+    maxWidth: '100%',
+    maxHeight: '100%',
+    transformOrigin: 'center center',
+    ...(transformParts.length > 0 ? { transform: transformParts.join(' ') } : {}),
+  };
+
+  const boardRootStyle: CSSProperties = {
+    background: rootBg,
+    borderRadius: radiusPx > 0 ? `${radiusPx}px` : undefined,
+    ...(isFramed || (design.useCustomColors && design.borderWidth > 0)
+      ? {
+          borderWidth: `${design.borderWidth}px`,
+          borderStyle: design.borderWidth > 0 ? 'solid' : 'none',
+          borderColor: design.useCustomColors
+            ? design.borderColor
+            : hexToRgba(accentColor, 0.45),
+        }
+      : {}),
+    ...(boxShadow ? { boxShadow } : {}),
+    ...(design.useCustomColors ? { color: design.textColor } : {}),
+    ...(loopAnim ? { animation: loopAnim } : {}),
+  };
+
+  const fontOverrideClass =
+    design.fontFamily === 'mono'
+      ? 'font-mono'
+      : design.fontFamily === 'sans'
+        ? 'font-sans'
+        : '';
+
+  const customHeaderStyle: CSSProperties | undefined = design.useCustomColors
+    ? {
+        backgroundColor: hexToRgba(design.backgroundColor, Math.min(1, design.backgroundOpacity)),
+        borderColor: hexToRgba(design.borderColor, 0.35),
+        color: design.textColor,
+      }
+    : undefined;
+
+  const customFooterStyle: CSSProperties | undefined = design.useCustomColors
+    ? {
+        backgroundColor: hexToRgba(design.backgroundColor, Math.min(1, design.backgroundOpacity)),
+        borderColor: hexToRgba(design.borderColor, 0.35),
+        color: design.textColor,
+      }
+    : undefined;
+
+  const customHeroStyle: CSSProperties | undefined = design.useCustomColors
+    ? {
+        ...heroClipStyle,
+        backgroundColor: hexToRgba(design.panelColor, Math.min(1, design.panelOpacity + 0.04)),
+        borderColor: hexToRgba(design.borderColor, 0.65),
+        color: design.textColor,
+      }
+    : heroClipStyle;
+
+  const customPanelStyle: CSSProperties | undefined = design.useCustomColors
+    ? {
+        backgroundColor: hexToRgba(design.panelColor, design.panelOpacity),
+        borderColor: hexToRgba(design.borderColor, 0.4),
+        color: design.textColor,
+      }
+    : undefined;
+
+  const customPanelHeaderStyle: CSSProperties | undefined = design.useCustomColors
+    ? {
+        backgroundColor: hexToRgba(design.accentColor, 0.14),
+        borderColor: hexToRgba(design.borderColor, 0.3),
+      }
+    : undefined;
+
+  const customHeadingStyle: CSSProperties | undefined = design.useCustomColors
+    ? { color: design.textColor }
+    : undefined;
+  const customMutedStyle: CSSProperties | undefined = design.useCustomColors
+    ? { color: hexToRgba(design.textColor, 0.72) }
+    : undefined;
+  const customAccentStyle: CSSProperties | undefined = design.useCustomColors
+    ? { color: design.accentColor }
+    : undefined;
 
   return (
     <div
       data-jiohotstar-full-scoreboard="true"
       data-full-scoreboard-style={styleId}
-      style={{
-        zIndex,
-        background: theme.rootBg,
-      }}
-      className={`absolute inset-0 overflow-hidden select-none text-white flex flex-col ${
-        isCanvas ? 'pointer-events-none' : 'pointer-events-auto overflow-y-auto'
+      style={{ zIndex }}
+      className={`absolute inset-0 pointer-events-none select-none flex ${alignClass} ${
+        isFramed ? (isCanvas ? 'p-6' : 'p-2 sm:p-4') : ''
       }`}
     >
-      {/* Top Broadcast Accent Beams */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-1.5 flex"
-      >
-        <div className="flex-1" style={{ backgroundColor: teamAColor }} />
-        <div className="w-28" style={{ backgroundColor: theme.accentHex }} />
-        <div className="flex-1" style={{ backgroundColor: teamBColor }} />
-      </div>
-
-      {/* Header Strip */}
-      <header
-        className={`relative z-10 border-b backdrop-blur-md flex items-center justify-between gap-3 shrink-0 ${theme.headerBgClass} ${
-          isCanvas ? 'px-12 py-5' : 'px-3 py-2 sm:px-5 sm:py-3'
-        }`}
-      >
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <span
-            style={{ backgroundColor: theme.accentHex }}
-            className={`inline-flex items-center justify-center rounded-lg text-white shadow shrink-0 ${
-              isCanvas ? 'w-11 h-11' : 'w-6 h-6 sm:w-8 sm:h-8'
-            }`}
-          >
-            <Trophy className={isCanvas ? 'w-6 h-6' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} />
-          </span>
-          <div className="min-w-0">
-            <p
-              className={`font-display font-extrabold uppercase tracking-wider truncate ${
-                theme.isLight ? 'text-slate-900' : theme.accentTextClass
-              } ${isCanvas ? 'text-xl' : 'text-[10px] sm:text-xs'}`}
-            >
-              {broadcast.tournamentName || 'MATCH CENTER'}
-              {broadcast.roundName ? ` · ${broadcast.roundName}` : ''}
-            </p>
-            <p
-              className={`truncate ${theme.mutedColorClass} ${
-                isCanvas ? 'text-base' : 'text-[9px] sm:text-[11px]'
-              }`}
-            >
-              {sport}
-              {broadcast.venueName ? ` · ${broadcast.venueName}` : ''}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {timeoutInfo?.isTimeout ? (
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full bg-amber-500 text-slate-950 font-display font-black uppercase tracking-wider shadow-lg ${
-                isCanvas ? 'px-5 py-1.5 text-lg' : 'px-2.5 py-0.5 text-[10px] sm:text-xs'
-              }`}
-            >
-              <Clock className={isCanvas ? 'w-5 h-5' : 'w-3 h-3'} />
-              <span>
-                {timeoutInfo.label || 'TEAM TIMEOUT'}
-                {timeoutCountdown ? ` · ${timeoutCountdown}` : ''}
-              </span>
-            </span>
-          ) : (
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border font-mono font-extrabold uppercase tracking-wider ${
-                broadcast.centerMeta.isLive
-                  ? theme.isLight
-                    ? 'bg-red-600 border-red-700 text-white'
-                    : 'bg-red-600/20 border-red-400/50 text-red-200'
-                  : theme.isLight
-                    ? 'bg-emerald-600 border-emerald-700 text-white'
-                    : 'bg-emerald-600/20 border-emerald-400/50 text-emerald-200'
-              } ${isCanvas ? 'px-5 py-1.5 text-lg' : 'px-2.5 py-0.5 text-[10px] sm:text-xs'}`}
-            >
-              <Radio className={isCanvas ? 'w-4 h-4' : 'w-3 h-3'} />
-              <span>{broadcast.centerMeta.statusLabel}</span>
-            </span>
-          )}
-        </div>
-      </header>
-
-      {/* Main Content Container */}
-      <div
-        className={`relative z-10 flex-1 min-h-0 flex flex-col justify-between gap-2 sm:gap-4 ${
-          isCanvas
-            ? isPortrait
-              ? 'px-10 py-8 gap-6'
-              : 'px-12 py-7 gap-5'
-            : 'px-3 py-2.5 sm:px-6 sm:py-4'
-        }`}
-      >
-        {/* VS HERO SCOREBOARD CARD (Architecture varies across designs) */}
-        <section
-          style={heroClipStyle}
-          className={`shadow-2xl overflow-hidden shrink-0 ${
-            isSplitTowers ? '' : theme.heroCardClass
-          } ${
-            isSplitTowers
-              ? ''
-              : isHeritage
-                ? isCanvas
-                  ? 'p-7'
-                  : 'p-3 sm:p-5'
-                : isCanvas
-                  ? 'p-6 sm:p-8'
-                  : 'p-2.5 sm:p-5'
-          }`}
+      <div style={frameBoxStyle} className="relative flex flex-col">
+        <div
+          key={`fs-tr-${styleId}-${transition}-${transitionMs}`}
+          style={transitionAnim ? { animation: transitionAnim } : undefined}
+          className="w-full h-full flex flex-col"
         >
-          {isHeritage && (
-            <div
-              className={`mb-2 sm:mb-3 pb-2 border-b ${
-                theme.isLight ? 'border-slate-300' : 'border-amber-400/25'
-              } flex items-center justify-between text-[10px] sm:text-xs font-mono font-bold uppercase tracking-widest ${
-                theme.accentTextClass
-              }`}
-            >
-              <span>OFFICIAL MATCH SCORECARD</span>
-              <span>{broadcast.centerMeta.periodLabel || sport}</span>
-            </div>
-          )}
-
           <div
-            className={`grid items-center gap-2 sm:gap-4 ${
-              isCanvas && isPortrait ? 'grid-cols-1 gap-5' : 'grid-cols-12'
+            style={boardRootStyle}
+            className={`relative w-full h-full overflow-hidden text-white flex flex-col ${fontOverrideClass} ${
+              isCanvas ? 'pointer-events-none' : 'pointer-events-auto overflow-y-auto'
             }`}
           >
+            {animation === 'shimmer' && (
+              <div
+                aria-hidden="true"
+                style={{ animation: 'mlSponsorShimmerSweep 2.4s ease-in-out infinite' }}
+                className="pointer-events-none absolute inset-y-0 left-0 w-1/3 z-20 bg-gradient-to-r from-transparent via-white/15 to-transparent"
+              />
+            )}
+
+            {/* Top Broadcast Accent Beams */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1.5 flex z-20"
+            >
+              <div className="flex-1" style={{ backgroundColor: teamAColor }} />
+              <div className="w-28" style={{ backgroundColor: accentColor }} />
+              <div className="flex-1" style={{ backgroundColor: teamBColor }} />
+            </div>
+
+            {/* Header Strip */}
+            {design.showHeader && (
+              <header
+                style={customHeaderStyle}
+                className={`relative z-10 border-b backdrop-blur-md flex items-center justify-between gap-3 shrink-0 ${theme.headerBgClass} ${
+                  isCanvas ? 'px-12 py-5' : 'px-3 py-2 sm:px-5 sm:py-3'
+                }`}
+              >
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                  <span
+                    style={{ backgroundColor: accentColor }}
+                    className={`inline-flex items-center justify-center rounded-lg text-white shadow shrink-0 ${
+                      isCanvas ? 'w-11 h-11' : 'w-6 h-6 sm:w-8 sm:h-8'
+                    }`}
+                  >
+                    <Trophy className={isCanvas ? 'w-6 h-6' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} />
+                  </span>
+                  <div className="min-w-0">
+                    <p
+                      style={customAccentStyle}
+                      className={`font-display font-extrabold uppercase tracking-wider truncate ${
+                        theme.isLight ? 'text-slate-900' : theme.accentTextClass
+                      } ${isCanvas ? 'text-xl' : 'text-[10px] sm:text-xs'}`}
+                    >
+                      {broadcast.tournamentName || 'MATCH CENTER'}
+                      {broadcast.roundName ? ` · ${broadcast.roundName}` : ''}
+                    </p>
+                    <p
+                      style={customMutedStyle}
+                      className={`truncate ${theme.mutedColorClass} ${
+                        isCanvas ? 'text-base' : 'text-[9px] sm:text-[11px]'
+                      }`}
+                    >
+                      {sport}
+                      {broadcast.venueName ? ` · ${broadcast.venueName}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {timeoutInfo?.isTimeout ? (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full bg-amber-500 text-slate-950 font-display font-black uppercase tracking-wider shadow-lg ${
+                        isCanvas ? 'px-5 py-1.5 text-lg' : 'px-2.5 py-0.5 text-[10px] sm:text-xs'
+                      }`}
+                    >
+                      <Clock className={isCanvas ? 'w-5 h-5' : 'w-3 h-3'} />
+                      <span>
+                        {timeoutInfo.label || 'TEAM TIMEOUT'}
+                        {timeoutCountdown ? ` · ${timeoutCountdown}` : ''}
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border font-mono font-extrabold uppercase tracking-wider ${
+                        broadcast.centerMeta.isLive
+                          ? theme.isLight
+                            ? 'bg-red-600 border-red-700 text-white'
+                            : 'bg-red-600/20 border-red-400/50 text-red-200'
+                          : theme.isLight
+                            ? 'bg-emerald-600 border-emerald-700 text-white'
+                            : 'bg-emerald-600/20 border-emerald-400/50 text-emerald-200'
+                      } ${isCanvas ? 'px-5 py-1.5 text-lg' : 'px-2.5 py-0.5 text-[10px] sm:text-xs'}`}
+                    >
+                      <Radio className={isCanvas ? 'w-4 h-4' : 'w-3 h-3'} />
+                      <span>{broadcast.centerMeta.statusLabel}</span>
+                    </span>
+                  )}
+                </div>
+              </header>
+            )}
+
+            {/* Main Content Container */}
+            <div
+              className={`relative z-10 flex-1 min-h-0 flex flex-col justify-between gap-2 sm:gap-4 ${
+                isCanvas
+                  ? isPortrait
+                    ? 'px-10 py-8 gap-6'
+                    : 'px-12 py-7 gap-5'
+                  : 'px-3 py-2.5 sm:px-6 sm:py-4'
+              }`}
+            >
+              {/* VS HERO SCOREBOARD CARD (Architecture varies across designs) */}
+              <section
+                style={customHeroStyle}
+                className={`shadow-2xl overflow-hidden shrink-0 ${
+                  isSplitTowers ? '' : theme.heroCardClass
+                } ${
+                  isSplitTowers
+                    ? ''
+                    : isHeritage
+                      ? isCanvas
+                        ? 'p-7'
+                        : 'p-3 sm:p-5'
+                      : isCanvas
+                        ? 'p-6 sm:p-8'
+                        : 'p-2.5 sm:p-5'
+                }`}
+              >
+                {isHeritage && (
+                  <div
+                    style={customAccentStyle}
+                    className={`mb-2 sm:mb-3 pb-2 border-b ${
+                      theme.isLight ? 'border-slate-300' : 'border-amber-400/25'
+                    } flex items-center justify-between text-[10px] sm:text-xs font-mono font-bold uppercase tracking-widest ${
+                      theme.accentTextClass
+                    }`}
+                  >
+                    <span>OFFICIAL MATCH SCORECARD</span>
+                    <span>{broadcast.centerMeta.periodLabel || sport}</span>
+                  </div>
+                )}
+
+                <div
+                  className={`grid items-center gap-2 sm:gap-4 ${
+                    isCanvas && isPortrait ? 'grid-cols-1 gap-5' : 'grid-cols-12'
+                  }`}
+                >
             {/* Team A */}
             <div
+              style={isSplitTowers ? customPanelStyle : undefined}
               className={`${isCanvas && isPortrait ? '' : 'col-span-5'} ${
                 isSplitTowers
                   ? `${theme.heroCardClass} ${isCanvas ? 'p-5' : 'p-2.5 sm:p-4'}`
@@ -653,6 +862,7 @@ export function JioHotstarFullScoreboard({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span
+                    style={customHeadingStyle}
                     className={`font-display font-black uppercase tracking-tight truncate ${
                       theme.headingColorClass
                     } ${isCanvas ? 'text-4xl' : 'text-sm sm:text-2xl'}`}
@@ -675,6 +885,7 @@ export function JioHotstarFullScoreboard({
                 </div>
                 <div className="flex items-baseline gap-2 sm:gap-3 mt-0.5">
                   <span
+                    style={customHeadingStyle}
                     className={`font-mono font-black tabular-nums leading-none ${
                       theme.headingColorClass
                     } ${isCanvas ? 'text-6xl' : 'text-xl sm:text-4xl'}`}
@@ -683,6 +894,7 @@ export function JioHotstarFullScoreboard({
                   </span>
                   {broadcast.teamA.secondaryText && (
                     <span
+                      style={customMutedStyle}
                       className={`font-mono truncate ${theme.mutedColorClass} ${
                         isCanvas ? 'text-2xl' : 'text-[10px] sm:text-sm'
                       }`}
@@ -707,6 +919,11 @@ export function JioHotstarFullScoreboard({
               }`}
             >
               <span
+                style={
+                  design.useCustomColors
+                    ? { backgroundColor: design.accentColor, color: '#020617', borderColor: design.borderColor }
+                    : undefined
+                }
                 className={`inline-flex items-center justify-center font-display font-black ${
                   theme.vsBadgeClass
                 } ${
@@ -723,6 +940,7 @@ export function JioHotstarFullScoreboard({
               </span>
               {broadcast.centerMeta.periodLabel && (
                 <span
+                  style={customHeadingStyle}
                   className={`font-display font-bold uppercase tracking-wider mt-1.5 truncate max-w-full ${
                     theme.headingColorClass
                   } ${isCanvas ? 'text-lg' : 'text-[9px] sm:text-xs'}`}
@@ -732,6 +950,7 @@ export function JioHotstarFullScoreboard({
               )}
               {broadcast.centerMeta.timerOrClock && (
                 <span
+                  style={customAccentStyle}
                   className={`font-mono font-bold truncate max-w-full ${
                     theme.accentTextClass
                   } ${isCanvas ? 'text-xl' : 'text-[9px] sm:text-xs'}`}
@@ -743,6 +962,7 @@ export function JioHotstarFullScoreboard({
 
             {/* Team B */}
             <div
+              style={isSplitTowers ? customPanelStyle : undefined}
               className={`${isCanvas && isPortrait ? '' : 'col-span-5'} ${
                 isSplitTowers
                   ? `${theme.heroCardClass} ${isCanvas ? 'p-5' : 'p-2.5 sm:p-4'}`
@@ -765,6 +985,7 @@ export function JioHotstarFullScoreboard({
                     </span>
                   )}
                   <span
+                    style={customHeadingStyle}
                     className={`font-display font-black uppercase tracking-tight truncate ${
                       theme.headingColorClass
                     } ${isCanvas ? 'text-4xl' : 'text-sm sm:text-2xl'}`}
@@ -775,6 +996,7 @@ export function JioHotstarFullScoreboard({
                 <div className="flex items-baseline justify-end gap-2 sm:gap-3 mt-0.5">
                   {broadcast.teamB.secondaryText && (
                     <span
+                      style={customMutedStyle}
                       className={`font-mono truncate ${theme.mutedColorClass} ${
                         isCanvas ? 'text-2xl' : 'text-[10px] sm:text-sm'
                       }`}
@@ -783,6 +1005,7 @@ export function JioHotstarFullScoreboard({
                     </span>
                   )}
                   <span
+                    style={customHeadingStyle}
                     className={`font-mono font-black tabular-nums leading-none ${
                       theme.headingColorClass
                     } ${isCanvas ? 'text-6xl' : 'text-xl sm:text-4xl'}`}
@@ -836,11 +1059,12 @@ export function JioHotstarFullScoreboard({
             <div className="flex-1 min-h-0 flex flex-col gap-2 sm:gap-4">
               {/* Chase / Rate Banner */}
               <div
+                style={customPanelStyle}
                 className={`${theme.panelCardClass} flex flex-wrap items-center justify-between gap-2 shrink-0 ${
                   isCanvas ? 'px-6 py-3.5 text-xl' : 'px-3 py-1.5 text-[10px] sm:text-xs'
                 }`}
               >
-                <span className={`font-semibold truncate ${theme.accentTextClass}`}>
+                <span style={customAccentStyle} className={`font-semibold truncate ${theme.accentTextClass}`}>
                   {chase.chaseSummaryText}
                 </span>
                 <div className="flex flex-wrap items-center gap-3 sm:gap-5 font-mono tabular-nums font-bold">
@@ -852,7 +1076,7 @@ export function JioHotstarFullScoreboard({
                       RRR {chase.rrr}
                     </span>
                   )}
-                  <span className={theme.mutedColorClass}>Extras {card.extras.total}</span>
+                  <span style={customMutedStyle} className={theme.mutedColorClass}>Extras {card.extras.total}</span>
                 </div>
               </div>
 
@@ -863,22 +1087,24 @@ export function JioHotstarFullScoreboard({
                 }`}
               >
                 {/* Batting Table */}
-                <div className={`${theme.panelCardClass} overflow-hidden flex flex-col`}>
+                <div style={customPanelStyle} className={`${theme.panelCardClass} overflow-hidden flex flex-col`}>
                   <div
+                    style={customPanelHeaderStyle}
                     className={`${theme.panelHeaderClass} flex items-center justify-between font-display font-bold uppercase tracking-wider ${
                       isCanvas ? 'px-5 py-3 text-lg' : 'px-3 py-1.5 text-[10px] sm:text-xs'
                     }`}
                   >
-                    <span className={`truncate ${theme.accentTextClass}`}>
+                    <span style={customAccentStyle} className={`truncate ${theme.accentTextClass}`}>
                       {card.battingTeamName} Batting
                     </span>
-                    <span className={`font-mono ${theme.headingColorClass}`}>
+                    <span style={customHeadingStyle} className={`font-mono ${theme.headingColorClass}`}>
                       {card.runs}/{card.wickets} ({card.oversText} ov)
                     </span>
                   </div>
                   <div className={`flex-1 divide-y ${theme.dividerClass}`}>
                     {batters.length === 0 ? (
                       <div
+                        style={customMutedStyle}
                         className={`${theme.mutedColorClass} ${
                           isCanvas ? 'p-6 text-lg' : 'p-3 text-xs'
                         }`}
@@ -894,12 +1120,13 @@ export function JioHotstarFullScoreboard({
                           }`}
                         >
                           <div className="min-w-0 flex-1">
-                            <p className={`font-bold truncate ${theme.headingColorClass}`}>
+                            <p style={customHeadingStyle} className={`font-bold truncate ${theme.headingColorClass}`}>
                               {b.name}
                               {b.onStrike ? ' *' : ''}
                             </p>
                             {b.dismissalText && (
                               <p
+                                style={customMutedStyle}
                                 className={`truncate ${theme.mutedColorClass} ${
                                   isCanvas ? 'text-sm' : 'text-[9px]'
                                 }`}
@@ -909,16 +1136,16 @@ export function JioHotstarFullScoreboard({
                             )}
                           </div>
                           <div className="flex items-center gap-3 sm:gap-4 font-mono tabular-nums shrink-0">
-                            <span className={`font-black ${theme.headingColorClass}`}>
+                            <span style={customHeadingStyle} className={`font-black ${theme.headingColorClass}`}>
                               {b.runs}
-                              <span className={`font-normal ${theme.mutedColorClass}`}>
+                              <span style={customMutedStyle} className={`font-normal ${theme.mutedColorClass}`}>
                                 ({b.balls})
                               </span>
                             </span>
-                            <span className={`hidden sm:inline ${theme.mutedColorClass}`}>
+                            <span style={customMutedStyle} className={`hidden sm:inline ${theme.mutedColorClass}`}>
                               {b.fours}×4 {b.sixes}×6
                             </span>
-                            <span className={theme.accentTextClass}>SR {b.strikeRate}</span>
+                            <span style={customAccentStyle} className={theme.accentTextClass}>SR {b.strikeRate}</span>
                           </div>
                         </div>
                       ))
@@ -927,21 +1154,23 @@ export function JioHotstarFullScoreboard({
                 </div>
 
                 {/* Bowling + Recent Balls */}
-                <div className={`${theme.panelCardClass} overflow-hidden flex flex-col justify-between`}>
+                <div style={customPanelStyle} className={`${theme.panelCardClass} overflow-hidden flex flex-col justify-between`}>
                   <div>
                     <div
+                      style={customPanelHeaderStyle}
                       className={`${theme.panelHeaderClass} flex items-center justify-between font-display font-bold uppercase tracking-wider ${
                         isCanvas ? 'px-5 py-3 text-lg' : 'px-3 py-1.5 text-[10px] sm:text-xs'
                       }`}
                     >
-                      <span className={`truncate ${theme.accentTextClass}`}>
+                      <span style={customAccentStyle} className={`truncate ${theme.accentTextClass}`}>
                         {card.bowlingTeamName} Bowling
                       </span>
-                      <span className={`font-mono ${theme.mutedColorClass}`}>O · R · W · ECON</span>
+                      <span style={customMutedStyle} className={`font-mono ${theme.mutedColorClass}`}>O · R · W · ECON</span>
                     </div>
                     <div className={`divide-y ${theme.dividerClass}`}>
                       {bowlers.length === 0 ? (
                         <div
+                          style={customMutedStyle}
                           className={`${theme.mutedColorClass} ${
                             isCanvas ? 'p-6 text-lg' : 'p-3 text-xs'
                           }`}
@@ -956,13 +1185,13 @@ export function JioHotstarFullScoreboard({
                               isCanvas ? 'px-5 py-2.5 text-xl' : 'px-3 py-1 text-[10px] sm:text-xs'
                             }`}
                           >
-                            <span className={`font-bold truncate ${theme.headingColorClass}`}>
+                            <span style={customHeadingStyle} className={`font-bold truncate ${theme.headingColorClass}`}>
                               {bw.name}
                             </span>
                             <div className="flex items-center gap-3 sm:gap-4 font-mono tabular-nums shrink-0">
-                              <span className={theme.mutedColorClass}>{bw.overs}</span>
-                              <span className={theme.headingColorClass}>{bw.runsConceded}</span>
-                              <span className={`font-black ${theme.accentTextClass}`}>
+                              <span style={customMutedStyle} className={theme.mutedColorClass}>{bw.overs}</span>
+                              <span style={customHeadingStyle} className={theme.headingColorClass}>{bw.runsConceded}</span>
+                              <span style={customAccentStyle} className={`font-black ${theme.accentTextClass}`}>
                                 {bw.wickets}W
                               </span>
                               <span
@@ -977,7 +1206,7 @@ export function JioHotstarFullScoreboard({
                     </div>
                   </div>
 
-                  {cd.recentBalls.length > 0 && (
+                  {design.showRecentBalls && cd.recentBalls.length > 0 && (
                     <div
                       className={`border-t ${
                         theme.isLight ? 'border-slate-200 bg-slate-100' : 'border-white/10 bg-white/5'
@@ -986,6 +1215,7 @@ export function JioHotstarFullScoreboard({
                       }`}
                     >
                       <span
+                        style={customMutedStyle}
                         className={`font-display font-bold uppercase tracking-wider shrink-0 ${
                           theme.mutedColorClass
                         } ${isCanvas ? 'text-base' : 'text-[9px] sm:text-xs'}`}
@@ -1050,17 +1280,18 @@ export function JioHotstarFullScoreboard({
               }`}
             >
               {/* Team Comparison Breakdown */}
-              <div className={`${theme.panelCardClass} overflow-hidden flex flex-col`}>
+              <div style={customPanelStyle} className={`${theme.panelCardClass} overflow-hidden flex flex-col`}>
                 <div
+                  style={customPanelHeaderStyle}
                   className={`${theme.panelHeaderClass} flex items-center justify-between font-display font-bold uppercase tracking-wider ${
                     isCanvas ? 'px-5 py-3 text-lg' : 'px-3 py-1.5 text-[10px] sm:text-xs'
                   }`}
                 >
-                  <span className={`truncate ${theme.accentTextClass}`}>
+                  <span style={customAccentStyle} className={`truncate ${theme.accentTextClass}`}>
                     {broadcast.teamA.shortName}
                   </span>
-                  <span className={theme.mutedColorClass}>Match Stats</span>
-                  <span className={`truncate ${theme.headingColorClass}`}>
+                  <span style={customMutedStyle} className={theme.mutedColorClass}>Match Stats</span>
+                  <span style={customHeadingStyle} className={`truncate ${theme.headingColorClass}`}>
                     {broadcast.teamB.shortName}
                   </span>
                 </div>
@@ -1072,13 +1303,13 @@ export function JioHotstarFullScoreboard({
                         isCanvas ? 'px-6 py-2.5 text-xl' : 'px-3 py-1 text-[10px] sm:text-xs'
                       }`}
                     >
-                      <span className={`font-mono font-black tabular-nums w-10 ${theme.accentTextClass}`}>
+                      <span style={customAccentStyle} className={`font-mono font-black tabular-nums w-10 ${theme.accentTextClass}`}>
                         {row.a}
                       </span>
-                      <span className={`font-semibold text-center flex-1 ${theme.headingColorClass}`}>
+                      <span style={customHeadingStyle} className={`font-semibold text-center flex-1 ${theme.headingColorClass}`}>
                         {row.label}
                       </span>
-                      <span className={`font-mono font-black tabular-nums w-10 text-right ${theme.headingColorClass}`}>
+                      <span style={customHeadingStyle} className={`font-mono font-black tabular-nums w-10 text-right ${theme.headingColorClass}`}>
                         {row.b}
                       </span>
                     </div>
@@ -1087,17 +1318,18 @@ export function JioHotstarFullScoreboard({
               </div>
 
               {/* Mat Strength + Recent Raids */}
-              <div className={`${theme.panelCardClass} overflow-hidden flex flex-col justify-between`}>
+              <div style={customPanelStyle} className={`${theme.panelCardClass} overflow-hidden flex flex-col justify-between`}>
                 <div
+                  style={customPanelHeaderStyle}
                   className={`${theme.panelHeaderClass} flex items-center justify-between ${
                     isCanvas ? 'px-5 py-3 text-lg' : 'px-3 py-1.5 text-[10px] sm:text-xs'
                   }`}
                 >
-                  <span className={`inline-flex items-center gap-1.5 font-display font-bold uppercase ${theme.accentTextClass}`}>
+                  <span style={customAccentStyle} className={`inline-flex items-center gap-1.5 font-display font-bold uppercase ${theme.accentTextClass}`}>
                     <Flame className="w-4 h-4" />
                     <span>Court Strength &amp; Raids</span>
                   </span>
-                  <span className={`font-mono font-bold ${theme.headingColorClass}`}>
+                  <span style={customHeadingStyle} className={`font-mono font-bold ${theme.headingColorClass}`}>
                     Clock {eff.formattedClock}
                   </span>
                 </div>
@@ -1111,6 +1343,7 @@ export function JioHotstarFullScoreboard({
                   ).map((row) => (
                     <div key={row.name} className="flex items-center justify-between gap-2">
                       <span
+                        style={customHeadingStyle}
                         className={`font-bold truncate ${theme.headingColorClass} ${
                           isCanvas ? 'text-lg w-28' : 'text-[10px] sm:text-xs w-16'
                         }`}
@@ -1138,6 +1371,7 @@ export function JioHotstarFullScoreboard({
                 <div className={`border-t divide-y ${theme.dividerClass}`}>
                   {recentRaids.length === 0 ? (
                     <p
+                      style={customMutedStyle}
                       className={`${theme.mutedColorClass} ${
                         isCanvas ? 'px-5 py-3 text-base' : 'px-3 py-1.5 text-[10px]'
                       }`}
@@ -1152,8 +1386,8 @@ export function JioHotstarFullScoreboard({
                           isCanvas ? 'px-5 py-2 text-base' : 'px-3 py-1 text-[10px] sm:text-xs'
                         }`}
                       >
-                        <span className={`truncate ${theme.headingColorClass}`}>
-                          <strong className={theme.accentTextClass}>
+                        <span style={customHeadingStyle} className={`truncate ${theme.headingColorClass}`}>
+                          <strong style={customAccentStyle} className={theme.accentTextClass}>
                             {raid.team === 'A' ? broadcast.teamA.shortName : broadcast.teamB.shortName}
                           </strong>{' '}
                           {raid.description || raid.eventType.replace(/_/g, ' ')}
@@ -1181,10 +1415,12 @@ export function JioHotstarFullScoreboard({
           const sets = vd.setScores || [];
           return (
             <div
+              style={customPanelStyle}
               className={`flex-1 min-h-0 flex flex-col justify-between gap-2 sm:gap-4 ${theme.panelCardClass} p-3 sm:p-6`}
             >
               <div className={`flex flex-wrap items-center justify-between gap-2 border-b pb-2 ${theme.dividerClass}`}>
                 <span
+                  style={customAccentStyle}
                   className={`font-display font-bold uppercase tracking-wider ${theme.accentTextClass} ${
                     isCanvas ? 'text-2xl' : 'text-xs sm:text-base'
                   }`}
@@ -1192,6 +1428,7 @@ export function JioHotstarFullScoreboard({
                   Set-by-Set Scoreboard (Best of {vd.bestOfSets})
                 </span>
                 <span
+                  style={customHeadingStyle}
                   className={`font-mono font-bold ${theme.headingColorClass} ${
                     isCanvas ? 'text-xl' : 'text-[10px] sm:text-sm'
                   }`}
@@ -1209,7 +1446,7 @@ export function JioHotstarFullScoreboard({
                   return (
                     <div
                       key={setNo}
-                      style={isCurrent ? { borderColor: theme.accentHex } : undefined}
+                      style={isCurrent ? { borderColor: accentColor } : undefined}
                       className={`rounded-xl border text-center ${
                         isCurrent
                           ? theme.isLight
@@ -1221,6 +1458,7 @@ export function JioHotstarFullScoreboard({
                       } ${isCanvas ? 'p-5 space-y-2' : 'p-2 sm:p-3 space-y-1'}`}
                     >
                       <p
+                        style={isCurrent ? customAccentStyle : customMutedStyle}
                         className={`font-mono font-bold uppercase ${
                           isCurrent ? theme.accentTextClass : theme.mutedColorClass
                         } ${isCanvas ? 'text-lg' : 'text-[10px] sm:text-xs'}`}
@@ -1228,6 +1466,7 @@ export function JioHotstarFullScoreboard({
                         Set {setNo}
                       </p>
                       <p
+                        style={customHeadingStyle}
                         className={`font-mono font-black tabular-nums ${theme.headingColorClass} ${
                           isCanvas ? 'text-4xl' : 'text-sm sm:text-2xl'
                         }`}
@@ -1255,6 +1494,7 @@ export function JioHotstarFullScoreboard({
               }`}
             >
               <div
+                style={customPanelStyle}
                 className={`${theme.panelCardClass} overflow-hidden flex flex-col justify-center divide-y ${theme.dividerClass}`}
               >
                 {[
@@ -1268,15 +1508,16 @@ export function JioHotstarFullScoreboard({
                       isCanvas ? 'px-6 py-4 text-2xl' : 'px-3 py-1.5 text-xs sm:text-sm'
                     }`}
                   >
-                    <span className={`font-mono font-black ${theme.accentTextClass}`}>{row.a}</span>
-                    <span className={`font-semibold ${theme.headingColorClass}`}>{row.label}</span>
-                    <span className={`font-mono font-black ${theme.headingColorClass}`}>{row.b}</span>
+                    <span style={customAccentStyle} className={`font-mono font-black ${theme.accentTextClass}`}>{row.a}</span>
+                    <span style={customHeadingStyle} className={`font-semibold ${theme.headingColorClass}`}>{row.label}</span>
+                    <span style={customHeadingStyle} className={`font-mono font-black ${theme.headingColorClass}`}>{row.b}</span>
                   </div>
                 ))}
               </div>
 
-              <div className={`${theme.panelCardClass} overflow-hidden flex flex-col`}>
+              <div style={customPanelStyle} className={`${theme.panelCardClass} overflow-hidden flex flex-col`}>
                 <div
+                  style={customPanelHeaderStyle}
                   className={`${theme.panelHeaderClass} font-display font-bold uppercase tracking-wider ${theme.accentTextClass} ${
                     isCanvas ? 'px-5 py-3 text-lg' : 'px-3 py-1.5 text-[10px] sm:text-xs'
                   }`}
@@ -1286,6 +1527,7 @@ export function JioHotstarFullScoreboard({
                 <div className={`divide-y ${theme.dividerClass} flex-1`}>
                   {events.length === 0 ? (
                     <p
+                      style={customMutedStyle}
                       className={`${theme.mutedColorClass} ${
                         isCanvas ? 'p-5 text-lg' : 'p-3 text-xs'
                       }`}
@@ -1300,13 +1542,13 @@ export function JioHotstarFullScoreboard({
                           isCanvas ? 'px-5 py-2.5 text-lg' : 'px-3 py-1 text-[10px] sm:text-xs'
                         }`}
                       >
-                        <span className={`font-mono font-bold shrink-0 ${theme.accentTextClass}`}>
+                        <span style={customAccentStyle} className={`font-mono font-bold shrink-0 ${theme.accentTextClass}`}>
                           {ev.minuteLabel}
                         </span>
-                        <span className={`truncate flex-1 ${theme.headingColorClass}`}>
+                        <span style={customHeadingStyle} className={`truncate flex-1 ${theme.headingColorClass}`}>
                           {ev.playerName || ev.eventType.replace(/_/g, ' ')}
                         </span>
-                        <span className={`font-mono shrink-0 ${theme.mutedColorClass}`}>
+                        <span style={customMutedStyle} className={`font-mono shrink-0 ${theme.mutedColorClass}`}>
                           {ev.team === 'A' ? broadcast.teamA.shortName : broadcast.teamB.shortName}
                         </span>
                       </div>
@@ -1320,12 +1562,14 @@ export function JioHotstarFullScoreboard({
 
         {sport === 'Other' && (
           <div
+            style={customPanelStyle}
             className={`flex-1 min-h-0 ${theme.panelCardClass} flex flex-col items-center justify-center text-center gap-2 ${
               isCanvas ? 'p-8' : 'p-3 sm:p-5'
             }`}
           >
-            <Shield className={`${isCanvas ? 'w-14 h-14' : 'w-6 h-6'} ${theme.accentTextClass}`} />
+            <Shield style={customAccentStyle} className={`${isCanvas ? 'w-14 h-14' : 'w-6 h-6'} ${theme.accentTextClass}`} />
             <p
+              style={customHeadingStyle}
               className={`font-display font-bold ${theme.headingColorClass} ${
                 isCanvas ? 'text-3xl' : 'text-sm sm:text-lg'
               }`}
@@ -1333,6 +1577,7 @@ export function JioHotstarFullScoreboard({
               {broadcast.title}
             </p>
             <p
+              style={customMutedStyle}
               className={`${theme.mutedColorClass} ${
                 isCanvas ? 'text-xl' : 'text-[11px] sm:text-sm'
               }`}
@@ -1341,24 +1586,30 @@ export function JioHotstarFullScoreboard({
             </p>
           </div>
         )}
-      </div>
+            </div>
 
-      {/* Bottom Ticker Strip */}
-      <footer
-        className={`relative z-10 border-t flex items-center justify-between gap-3 shrink-0 ${theme.footerBgClass} ${
-          isCanvas ? 'px-12 py-3.5 text-base' : 'px-3 py-1.5 sm:px-5 sm:py-2 text-[10px] sm:text-xs'
-        }`}
-      >
-        <span className={`font-mono uppercase tracking-wider truncate ${theme.mutedColorClass}`}>
-          MaidanLive Broadcast Center · Full Match Scoreboard
-        </span>
-        <span className={`font-semibold shrink-0 ${theme.accentTextClass}`}>
-          {broadcast.subStripItems
-            .slice(0, 2)
-            .map((item) => `${item.label}: ${item.value}`)
-            .join(' · ') || 'Live Telemetry Sync'}
-        </span>
-      </footer>
+            {/* Bottom Ticker Strip */}
+            {design.showFooter && (
+              <footer
+                style={customFooterStyle}
+                className={`relative z-10 border-t flex items-center justify-between gap-3 shrink-0 ${theme.footerBgClass} ${
+                  isCanvas ? 'px-12 py-3.5 text-base' : 'px-3 py-1.5 sm:px-5 sm:py-2 text-[10px] sm:text-xs'
+                }`}
+              >
+                <span style={customMutedStyle} className={`font-mono uppercase tracking-wider truncate ${theme.mutedColorClass}`}>
+                  MaidanLive Broadcast Center · Full Match Scoreboard
+                </span>
+                <span style={customAccentStyle} className={`font-semibold shrink-0 ${theme.accentTextClass}`}>
+                  {broadcast.subStripItems
+                    .slice(0, 2)
+                    .map((item) => `${item.label}: ${item.value}`)
+                    .join(' · ') || 'Live Telemetry Sync'}
+                </span>
+              </footer>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

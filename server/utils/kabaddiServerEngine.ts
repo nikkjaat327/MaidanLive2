@@ -23,6 +23,7 @@ import type {
   KabaddiEngineActionPayload,
 } from '../../src/utils/kabaddiScoring.ts';
 import { sanitizeText } from './sanitize.ts';
+import { isMatchCompletedLocked } from '../../src/utils/matchCompletionLock.ts';
 import { emitStreamEvent, emitTournamentEvent } from '../socket/index.ts';
 import { recordActivity } from './audit.ts';
 import { runWithOptionalTransaction } from './dbTransaction.ts';
@@ -240,15 +241,15 @@ export async function handleKabaddiEventRoute(
         actionPayload.type === 'SYNC_ROSTER' ||
         actionPayload.type === 'CLEAR_DO_OR_DIE';
 
-      if (
-        (detailsNorm.matchCompleted || score.resultStatus !== 'NOT_DECLARED') &&
-        !isControlOrAdmin &&
-        req.body?.allowPostCompletionOverride !== true
-      ) {
+      const completedLock = isMatchCompletedLocked(
+        { status: stream.status, gameName: stream.gameName },
+        score as any
+      );
+      if (completedLock.locked) {
         return {
           locked: true as const,
-          reason:
-            'Match is completed and locked. Use Reopen or Correction with authorization to adjust.',
+          matchCompletedLocked: true as const,
+          reason: completedLock.reason,
         };
       }
 
@@ -389,7 +390,11 @@ export async function handleKabaddiEventRoute(
       return;
     }
     if (txResult.locked) {
-      res.status(409).json({ message: txResult.reason, locked: true });
+      res.status(409).json({
+        message: txResult.reason,
+        locked: true,
+        ...((txResult as any).matchCompletedLocked ? { matchCompletedLocked: true } : {}),
+      });
       return;
     }
 
@@ -544,9 +549,25 @@ export async function handleKabaddiClockRoute(
       return;
     }
 
-    const score = await ensureKabaddiScore(id);
-    if (!score) {
+    const [stream, score] = await Promise.all([
+      resolveKabaddiStream(id),
+      ensureKabaddiScore(id),
+    ]);
+    if (!score || !stream) {
       res.status(404).json({ message: 'Live stream not found.' });
+      return;
+    }
+
+    const completedLock = isMatchCompletedLocked(
+      { status: stream.status, gameName: stream.gameName },
+      score as any
+    );
+    if (completedLock.locked) {
+      res.status(409).json({
+        message: completedLock.reason,
+        locked: true,
+        matchCompletedLocked: true,
+      });
       return;
     }
 
@@ -1102,6 +1123,7 @@ export async function handleKabaddiReopenRoute(
 
     if (stream.status === 'ENDED') {
       stream.status = 'LIVE';
+      stream.endedAt = null;
       await stream.save();
     }
 
@@ -1129,13 +1151,28 @@ export async function handleKabaddiReopenRoute(
         teamBScore: score.teamBScore,
         sportSpecificDetails: score.sportSpecificDetails,
         matchStatus: score.matchStatus,
+        resultStatus: score.resultStatus,
+        streamStatus: stream.status,
       },
       action: `Match reopened for correction: ${reason}`,
       updatedBy: req.user!._id,
     });
     const populatedHistory = buildInMemoryPopulatedHistory(hist, req.user);
+    const streamObj = stream.toObject ? stream.toObject() : (stream as any);
 
-    const payload = { streamId: id, score: score.toObject(), historyItem: populatedHistory };
+    const payload = {
+      streamId: id,
+      stream: { ...streamObj, id: stream._id.toString() },
+      score: score.toObject(),
+      historyItem: populatedHistory,
+    };
+    emitStreamEvent(id, 'live:updated', {
+      ...streamObj,
+      id: stream._id.toString(),
+      status: stream.status,
+      endedAt: stream.endedAt ?? null,
+    });
+    emitStreamEvent(id, 'match:result:updated', { ...payload, isCorrection: true });
     emitStreamEvent(id, 'score:updated', payload);
     emitStreamEvent(id, 'match:timeline:updated', { streamId: id, historyItem: populatedHistory });
     res.json(payload);

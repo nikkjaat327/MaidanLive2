@@ -90,6 +90,7 @@ export function ObsOverlayViewerPage() {
   const { adminUser, adminLoading } = useAuth();
   const {
     stream,
+    setStream,
     score,
     setScore,
     overlayConfig,
@@ -359,6 +360,7 @@ export function ObsOverlayViewerPage() {
             overlayConfig={overlayConfig}
             onOverlayConfigChange={setOverlayConfig}
             onScoreChange={setScore}
+            onStreamChange={setStream}
             onRefresh={refetch}
             onClose={() => setControlsOpen(false)}
           />

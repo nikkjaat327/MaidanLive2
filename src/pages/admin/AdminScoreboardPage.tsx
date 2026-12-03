@@ -17,6 +17,7 @@ import {
   PlayerMatchStatRecord,
 } from '../../types/index.ts';
 import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
+import { scoreboardService } from '../../services/scoreboard/scoreboardService.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import {
   DEFAULT_OVERLAY_CONFIG,
@@ -62,6 +63,7 @@ export function AdminScoreboardPage() {
   const [showVideoMonitor, setShowVideoMonitor] = useState(false);
   const [showMomentumCharts, setShowMomentumCharts] = useState(true);
   const [diagOpen, setDiagOpen] = useState(false);
+  const [reopeningMatch, setReopeningMatch] = useState(false);
 
   const [players, setPlayers] = useState<PlayerData[]>([]);
   const [highlights, setHighlights] = useState<MatchHighlightData[]>([]);
@@ -78,6 +80,7 @@ export function AdminScoreboardPage() {
 
   const {
     stream,
+    setStream,
     loading: streamLoading,
     notFound: streamNotFound,
     clearError: clearStreamError,
@@ -338,8 +341,33 @@ export function AdminScoreboardPage() {
             </div>
           )}
           {stream.status === 'ENDED' && (
-            <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700">
-              <strong>Match Ended:</strong> Final score and match history are preserved. Start or switch to an active/prepared match in the selector above.
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+              <span>
+                <strong>Match Completed &amp; Locked:</strong> Scores cannot be updated after match completion unless you reopen the match.
+              </span>
+              <button
+                type="button"
+                disabled={reopeningMatch}
+                onClick={async () => {
+                  try {
+                    setReopeningMatch(true);
+                    const res = await scoreboardService.reopenMatch(
+                      stream.id,
+                      'Reopened via OPEN MATCH AGAIN'
+                    );
+                    if (res.stream) setStream(res.stream);
+                    if (res.score) setScore(res.score);
+                    await Promise.all([loadStreams(), refetchStream(), refetchScore(), loadPlayerStats()]);
+                  } catch (err) {
+                    setListError(extractApiError(err, 'Failed to reopen match.'));
+                  } finally {
+                    setReopeningMatch(false);
+                  }
+                }}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold uppercase tracking-wide whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                {reopeningMatch ? 'REOPENING...' : 'OPEN MATCH AGAIN'}
+              </button>
             </div>
           )}
           {showVideoMonitor && normalized && (
@@ -353,12 +381,13 @@ export function AdminScoreboardPage() {
                   title={normalized.title}
                 />
               </div>
-              {stream.status === 'LIVE' && (
+              {(stream.status === 'LIVE' || stream.status === 'ENDED') && (
                 <QuickLiveScoreControls
                   stream={stream}
                   score={score}
                   onScoreChange={setScore}
-                  onRefresh={refreshHistoryOnly}
+                  onStreamChange={setStream}
+                  onRefresh={refreshScoreboardPage}
                   themeVariant="light"
                 />
               )}
@@ -436,6 +465,8 @@ export function AdminScoreboardPage() {
             highlights={highlights}
             playerStats={playerStats}
             onScoreChange={setScore}
+            onStreamChange={setStream}
+            onRefreshStream={refetchStream}
             onRefreshHistory={refreshHistoryOnly}
             onAddHistoryItem={addHistoryItem}
             onApplyUndoHistory={applyUndoHistory}

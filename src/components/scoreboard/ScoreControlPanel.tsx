@@ -38,6 +38,7 @@ import { MatchHighlightsManager } from './MatchHighlightsManager.tsx';
 import { PlayerMatchStatsRecorder } from './PlayerMatchStatsRecorder.tsx';
 import { LiveMvpTrackerPanel } from './LiveMvpTrackerPanel.tsx';
 import type { MatchResultType } from '../../utils/matchResultValidation.ts';
+import { isMatchCompletedLocked } from '../../utils/matchCompletionLock.ts';
 import { STANDARD_MATCH_STATUSES } from '../../utils/matchStatus.ts';
 import { generateAutoCommentary } from '../../utils/autoCommentary.ts';
 import {
@@ -98,6 +99,8 @@ interface ScoreControlPanelProps {
   highlights?: MatchHighlightData[];
   playerStats?: PlayerMatchStatRecord[];
   onScoreChange: (score: LiveScoreData) => void;
+  onStreamChange?: (stream: LiveStreamData) => void;
+  onRefreshStream?: () => Promise<void> | void;
   onRefreshHistory: () => void;
   onAddHistoryItem?: (item?: ScoreHistoryItem) => void;
   onApplyUndoHistory?: (payload: {
@@ -117,6 +120,8 @@ export function ScoreControlPanel({
   highlights = [],
   playerStats = [],
   onScoreChange,
+  onStreamChange,
+  onRefreshStream,
   onRefreshHistory,
   onAddHistoryItem,
   onApplyUndoHistory,
@@ -182,7 +187,9 @@ export function ScoreControlPanel({
     sport === 'Volleyball'
       ? isVolleyballScoringLocked(score?.sportSpecificDetails, score?.resultStatus)
       : { locked: false, reason: '' };
-  const controlLocked = volleyballLock.locked;
+  const matchCompletionLock = useMemo(() => isMatchCompletedLocked(stream, score), [stream, score]);
+  const controlLocked = volleyballLock.locked || matchCompletionLock.locked;
+  const activeLockReason = matchCompletionLock.reason || volleyballLock.reason;
   const terminalBusy = saving || pendingOps > 0;
   const scoreRef = useRef<LiveScoreData | null>(score);
   const confirmedScoreRef = useRef<LiveScoreData | null>(score);
@@ -277,6 +284,10 @@ export function ScoreControlPanel({
     tossDecision?: string;
     action: string;
   }) {
+    if (controlLocked) {
+      setError(activeLockReason || 'Match is completed and locked. Click OPEN MATCH AGAIN to edit scores.');
+      return;
+    }
     const baseScore = scoreRef.current || score;
     const actionUpper = payload.action.toUpperCase();
     triggerScorerHaptic(
@@ -367,6 +378,10 @@ export function ScoreControlPanel({
     assistPlayerName?: string;
     eventPhase?: string;
   }) {
+    if (controlLocked) {
+      setError(activeLockReason || 'Match is completed and locked. Click OPEN MATCH AGAIN to edit scores.');
+      return;
+    }
     const baseScore = scoreRef.current || score;
     const traceId = payload.clientEventId || makeClientEventId('evt');
     const apiStartAtMs = Date.now();
@@ -502,6 +517,10 @@ export function ScoreControlPanel({
   }
 
   async function handleUndo() {
+    if (controlLocked) {
+      setError(activeLockReason || 'Match is completed and locked. Click OPEN MATCH AGAIN to edit scores.');
+      return;
+    }
     triggerScorerHaptic('undo');
     flashQuickConfirm('Undoing last action...');
     const traceId = makeClientEventId('undo');
@@ -533,6 +552,10 @@ export function ScoreControlPanel({
   }
 
   async function handleReset() {
+    if (controlLocked) {
+      setError(activeLockReason || 'Match is completed and locked. Click OPEN MATCH AGAIN to edit scores.');
+      return;
+    }
     try {
       setSaving(true);
       setError(null);
@@ -555,6 +578,10 @@ export function ScoreControlPanel({
   }
 
   async function handleSportChange(nextSport: SportOption) {
+    if (controlLocked) {
+      setError(activeLockReason || 'Match is completed and locked. Click OPEN MATCH AGAIN to edit scores.');
+      return;
+    }
     await commitUpdate({
       sportType: nextSport,
       teamAScore: 0,
@@ -676,13 +703,44 @@ export function ScoreControlPanel({
       setSaving(true);
       setError(null);
       const res = await scoreboardService.reopenVolleyballMatch(stream.id, reason);
+      confirmedScoreRef.current = res.score;
+      scoreRef.current = res.score;
       onScoreChange(res.score);
+      if (res.stream) onStreamChange?.(res.stream);
+      await onRefreshStream?.();
       onRefreshHistory();
       onRefreshStats?.();
-      setSuccessMsg('Match reopened and returned to active scoring state. All set scores preserved.');
+      setSuccessMsg('Match opened again and returned to active scoring state. All set scores preserved.');
     } catch (err) {
       setError(extractApiError(err, 'Failed to reopen Volleyball match.'));
       throw err;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleOpenMatchAgain(reason?: string) {
+    try {
+      setSaving(true);
+      setError(null);
+      const res = await scoreboardService.reopenMatch(
+        stream.id,
+        reason || 'Reopened via OPEN MATCH AGAIN'
+      );
+      if (res.score) {
+        confirmedScoreRef.current = res.score;
+        scoreRef.current = res.score;
+        onScoreChange(res.score);
+      }
+      if (res.stream) {
+        onStreamChange?.(res.stream);
+      }
+      await onRefreshStream?.();
+      onRefreshHistory();
+      onRefreshStats?.();
+      setSuccessMsg('Match reopened for live scoring. Previous scores and history preserved.');
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to open match again.'));
     } finally {
       setSaving(false);
     }
@@ -923,6 +981,33 @@ export function ScoreControlPanel({
         />
       )}
 
+      {controlLocked && (
+        <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-amber-400/30 text-amber-950 flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-extrabold text-slate-950">
+                Match Completed &amp; Scoring Locked
+              </p>
+              <p className="text-xs text-slate-700">
+                {activeLockReason || 'Scores cannot be updated after completion until you click OPEN MATCH AGAIN.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={terminalBusy}
+            onClick={() => void handleOpenMatchAgain()}
+            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold uppercase tracking-wide whitespace-nowrap shrink-0 disabled:opacity-50"
+          >
+            <Play className="w-3.5 h-3.5" />
+            <span>{saving ? 'Reopening...' : 'OPEN MATCH AGAIN'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Top Toolbar: Sport Mode, Standardized Match Status, Undo, Reset */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -934,7 +1019,7 @@ export function ScoreControlPanel({
               <select
                 value={sport}
                 disabled={terminalBusy || controlLocked}
-                title={controlLocked ? volleyballLock.reason : undefined}
+                title={controlLocked ? activeLockReason : undefined}
                 onChange={(e) => handleSportChange(e.target.value as SportOption)}
                 className="min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 disabled:opacity-50"
               >
@@ -1018,7 +1103,8 @@ export function ScoreControlPanel({
             </button>
             <button
               type="button"
-              disabled={terminalBusy}
+              disabled={terminalBusy || controlLocked}
+              title={controlLocked ? activeLockReason : undefined}
               onClick={() => setResultModalOpen(true)}
               className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-xs font-bold tracking-wide uppercase text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300 whitespace-nowrap shrink-0 disabled:opacity-40"
             >
@@ -1027,7 +1113,8 @@ export function ScoreControlPanel({
             </button>
             <button
               type="button"
-              disabled={terminalBusy || scoreUpdateCount === 0}
+              disabled={terminalBusy || controlLocked || scoreUpdateCount === 0}
+              title={controlLocked ? activeLockReason : undefined}
               onClick={() => setUndoOpen(true)}
               className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0"
             >
@@ -1037,7 +1124,7 @@ export function ScoreControlPanel({
             <button
               type="button"
               disabled={terminalBusy || controlLocked}
-              title={controlLocked ? volleyballLock.reason : undefined}
+              title={controlLocked ? activeLockReason : undefined}
               onClick={() => setResetOpen(true)}
               className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-40 whitespace-nowrap shrink-0"
             >
@@ -1056,13 +1143,24 @@ export function ScoreControlPanel({
                 {score.declaredByName ? ` (by ${score.declaredByName})` : ''}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setResultModalOpen(true)}
-              className="text-emerald-800 font-semibold underline hover:text-emerald-950"
-            >
-              Edit / Correct
-            </button>
+            {!controlLocked ? (
+              <button
+                type="button"
+                onClick={() => setResultModalOpen(true)}
+                className="text-emerald-800 font-semibold underline hover:text-emerald-950"
+              >
+                Edit / Correct
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={terminalBusy}
+                onClick={() => void handleOpenMatchAgain()}
+                className="px-2.5 py-1 rounded bg-slate-900 text-white font-bold uppercase tracking-wide hover:bg-slate-800 disabled:opacity-50"
+              >
+                OPEN MATCH AGAIN
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1072,6 +1170,7 @@ export function ScoreControlPanel({
         stream={stream}
         score={score}
         userRole={adminUser?.role}
+        locked={controlLocked}
         onScoreChange={onScoreChange}
         onRefreshHistory={onRefreshHistory}
         onError={setError}
@@ -1229,6 +1328,9 @@ export function ScoreControlPanel({
           players={players}
           saving={saving}
           pendingOps={pendingOps}
+          matchLocked={controlLocked}
+          matchLockReason={activeLockReason}
+          onOpenMatchAgain={handleOpenMatchAgain}
           onScoreChange={onScoreChange}
           onRefreshHistory={onRefreshHistory}
           onRefreshStats={onRefreshStats}
@@ -1246,7 +1348,10 @@ export function ScoreControlPanel({
           history={history}
           players={players}
           playerStats={playerStats}
+          matchLocked={controlLocked}
+          onOpenMatchAgain={handleOpenMatchAgain}
           onScoreChange={onScoreChange}
+          onStreamChange={onStreamChange}
           onRefreshHistory={onRefreshHistory}
           onAddHistoryItem={onAddHistoryItem}
           onApplyUndoHistory={onApplyUndoHistory}
@@ -1269,6 +1374,7 @@ export function ScoreControlPanel({
           rosterA={mergedRoster.teamA}
           rosterB={mergedRoster.teamB}
           saving={false}
+          locked={controlLocked}
           onStructuredEvent={handleSubmitStructuredEvent}
           onApply={(next) =>
             commitUpdate({
@@ -1315,6 +1421,7 @@ export function ScoreControlPanel({
           rosterA={mergedRoster.teamA}
           rosterB={mergedRoster.teamB}
           saving={false}
+          locked={controlLocked}
           onCommit={commitUpdate}
         />
       )}
@@ -1652,6 +1759,7 @@ function FootballControls({
   rosterA,
   rosterB,
   saving,
+  locked = false,
   onStructuredEvent,
   onApply,
 }: {
@@ -1663,6 +1771,7 @@ function FootballControls({
   rosterA: UnifiedMatchPlayer[];
   rosterB: UnifiedMatchPlayer[];
   saving: boolean;
+  locked?: boolean;
   onStructuredEvent: (payload: {
     clientEventId: string;
     sportType: string;
@@ -1740,15 +1849,15 @@ function FootballControls({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || locked}
             onClick={() => dispatchTeamAction(team, 'GOAL', { type: 'GOAL', team, delta: 1 })}
-            className="min-h-[46px] rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700"
+            className="min-h-[46px] rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-40"
           >
             +1 Goal
           </button>
           <button
             type="button"
-            disabled={saving || goals <= 0}
+            disabled={saving || locked || goals <= 0}
             onClick={() =>
               onApply(applyFootballAction(details, scoreA, scoreB, { type: 'GOAL', team, delta: -1 }))
             }
@@ -1758,7 +1867,7 @@ function FootballControls({
           </button>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || locked}
             onClick={() =>
               dispatchTeamAction(team, 'YELLOW_CARD', {
                 type: 'CARD',
@@ -1767,13 +1876,13 @@ function FootballControls({
                 delta: 1,
               })
             }
-            className="min-h-[42px] rounded-lg bg-amber-100 text-amber-900 text-xs font-semibold hover:bg-amber-200"
+            className="min-h-[42px] rounded-lg bg-amber-100 text-amber-900 text-xs font-semibold hover:bg-amber-200 disabled:opacity-40"
           >
             +1 Yellow Card
           </button>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || locked}
             onClick={() =>
               dispatchTeamAction(team, 'RED_CARD', {
                 type: 'CARD',
@@ -1782,13 +1891,13 @@ function FootballControls({
                 delta: 1,
               })
             }
-            className="min-h-[42px] rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700"
+            className="min-h-[42px] rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-40"
           >
             +1 Red Card
           </button>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || locked}
             onClick={() =>
               dispatchTeamAction(team, 'FOUL', {
                 type: 'FOUL',
@@ -1796,17 +1905,17 @@ function FootballControls({
                 delta: 1,
               })
             }
-            className="min-h-[42px] rounded-lg bg-orange-100 text-orange-900 text-xs font-semibold hover:bg-orange-200"
+            className="min-h-[42px] rounded-lg bg-orange-100 text-orange-900 text-xs font-semibold hover:bg-orange-200 disabled:opacity-40"
           >
             +1 Foul ({(team === 'A' ? details.teamAFouls : details.teamBFouls) || 0})
           </button>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || locked}
             onClick={() =>
               dispatchTeamAction(team, 'SHOOTOUT_SCORED', { type: 'PENALTY', team, delta: 1 })
             }
-            className="min-h-[42px] rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+            className="min-h-[42px] rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-40"
           >
             +1 Shootout Penalty
           </button>
@@ -1822,7 +1931,7 @@ function FootballControls({
         {renderTeam('B', teamB, scoreB)}
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-end gap-3">
+      <fieldset disabled={locked} className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-end gap-3 disabled:opacity-55">
         <div>
           <label className="block text-xs font-medium text-slate-500 mb-1">Period</label>
           <select
@@ -1873,7 +1982,7 @@ function FootballControls({
         </div>
         <button
           type="button"
-          disabled={saving}
+          disabled={saving || locked}
           onClick={() =>
             onApply(
               applyFootballAction(details, scoreA, scoreB, {
@@ -1885,11 +1994,11 @@ function FootballControls({
               })
             )
           }
-          className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+          className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-40"
         >
           Update Time & Period
         </button>
-      </div>
+      </fieldset>
     </div>
   );
 }
@@ -2052,15 +2161,15 @@ function VolleyballControls({
               </p>
             </div>
           </div>
-          {details.rules.allowMatchReopen && (
+          {(details.rules.allowMatchReopen || true) && (
             <button
               type="button"
               disabled={terminalBusy}
               onClick={() => setReopenModalOpen(true)}
-              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold uppercase tracking-wide whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5" />
-              <span>Resume / Reopen Match</span>
+              <span>OPEN MATCH AGAIN</span>
             </button>
           )}
         </div>
@@ -2732,6 +2841,7 @@ function OtherSportControls({
   rosterA,
   rosterB,
   saving,
+  locked = false,
   onCommit,
 }: {
   teamA: string;
@@ -2742,6 +2852,7 @@ function OtherSportControls({
   rosterA: UnifiedMatchPlayer[];
   rosterB: UnifiedMatchPlayer[];
   saving: boolean;
+  locked?: boolean;
   onCommit: (payload: any) => void;
 }) {
   const [valA, setValA] = useState(String(scoreA));
@@ -2759,7 +2870,7 @@ function OtherSportControls({
   }, [scoreA, scoreB, details.periodLabel, details.notes]);
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
+    <fieldset disabled={locked} className="bg-white border border-slate-200 rounded-xl p-4 space-y-4 disabled:opacity-60">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2.5">
           <div className="flex items-center justify-between">
@@ -2780,7 +2891,7 @@ function OtherSportControls({
               <button
                 key={inc}
                 type="button"
-                disabled={saving}
+                disabled={saving || locked}
                 onClick={() => {
                   const pName = playerA.trim();
                   onCommit({
@@ -2788,21 +2899,21 @@ function OtherSportControls({
                     action: `${teamA} +${inc}${pName ? ` (${pName})` : ''}`,
                   });
                 }}
-                className="min-h-[44px] flex-1 px-3 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
+                className="min-h-[44px] flex-1 px-3 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-40"
               >
                 +{inc}
               </button>
             ))}
             <button
               type="button"
-              disabled={saving || scoreA <= 0}
+              disabled={saving || locked || scoreA <= 0}
               onClick={() =>
                 onCommit({
                   teamAScore: Math.max(0, scoreA - 1),
                   action: `${teamA} -1`,
                 })
               }
-              className="min-h-[44px] px-4 rounded-lg bg-white border border-slate-300 text-slate-700 text-sm font-semibold"
+              className="min-h-[44px] px-4 rounded-lg bg-white border border-slate-300 text-slate-700 text-sm font-semibold disabled:opacity-40"
             >
               -1
             </button>
@@ -2828,7 +2939,7 @@ function OtherSportControls({
               <button
                 key={inc}
                 type="button"
-                disabled={saving}
+                disabled={saving || locked}
                 onClick={() => {
                   const pName = playerB.trim();
                   onCommit({
@@ -2836,21 +2947,21 @@ function OtherSportControls({
                     action: `${teamB} +${inc}${pName ? ` (${pName})` : ''}`,
                   });
                 }}
-                className="min-h-[44px] flex-1 px-3 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
+                className="min-h-[44px] flex-1 px-3 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-40"
               >
                 +{inc}
               </button>
             ))}
             <button
               type="button"
-              disabled={saving || scoreB <= 0}
+              disabled={saving || locked || scoreB <= 0}
               onClick={() =>
                 onCommit({
                   teamBScore: Math.max(0, scoreB - 1),
                   action: `${teamB} -1`,
                 })
               }
-              className="min-h-[44px] px-4 rounded-lg bg-white border border-slate-300 text-slate-700 text-sm font-semibold"
+              className="min-h-[44px] px-4 rounded-lg bg-white border border-slate-300 text-slate-700 text-sm font-semibold disabled:opacity-40"
             >
               -1
             </button>
@@ -2892,7 +3003,7 @@ function OtherSportControls({
         <div className="flex items-end">
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || locked}
             onClick={() =>
               onCommit({
                 teamAScore: Math.max(0, Number(valA) || 0),
@@ -2901,7 +3012,7 @@ function OtherSportControls({
                 action: `Manual score update (${Number(valA) || 0} - ${Number(valB) || 0})`,
               })
             }
-            className="w-full min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+            className="w-full min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-40"
           >
             Apply Manual Score
           </button>
@@ -2918,6 +3029,6 @@ function OtherSportControls({
           className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
         />
       </div>
-    </div>
+    </fieldset>
   );
 }

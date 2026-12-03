@@ -1,4 +1,4 @@
-import { LiveScoreData, ScoreHistoryItem } from '../../types/index.ts';
+import { LiveScoreData, LiveStreamData, ScoreHistoryItem } from '../../types/index.ts';
 import type { CommentaryCategory } from '../../utils/commentaryFeed.ts';
 import {
   getDiagRequestHeaders,
@@ -417,10 +417,24 @@ export const scoreboardService = {
     reason?: string
   ): Promise<{
     streamId: string;
+    stream?: LiveStreamData;
     score: LiveScoreData;
     historyItem?: ScoreHistoryItem;
   }> {
     const { data } = await adminApi.post(`/live/${streamId}/volleyball/reopen`, { reason });
+    return data;
+  },
+
+  async reopenMatch(
+    streamId: string,
+    reason?: string
+  ): Promise<{
+    streamId: string;
+    stream: LiveStreamData;
+    score: LiveScoreData;
+    historyItem?: ScoreHistoryItem;
+  }> {
+    const { data } = await adminApi.post(`/live/${streamId}/score/reopen`, { reason });
     return data;
   },
 };

@@ -878,8 +878,8 @@ export function BroadcastOverlayConfigPage() {
 
   return (
     <div className="min-h-full bg-slate-950 text-slate-100 rounded-xl overflow-x-clip">
-      {/* Top Broadcast Studio Header (non-sticky so OBS Stage Preview sticks cleanly at top: 10px) */}
-      <header className="relative z-30 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">
+      {/* Top Broadcast Studio Header (non-sticky z-10 so Admin sticky header z-40 and sticky preview stay cleanly layered) */}
+      <header className="relative z-10 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
             <Link

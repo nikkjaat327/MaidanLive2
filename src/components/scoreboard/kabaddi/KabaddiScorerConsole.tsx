@@ -35,6 +35,7 @@ import {
   type KabaddiSide,
   type KabaddiViewerDisplaySettings,
 } from '../../../utils/kabaddiScoring.ts';
+import { isMatchCompletedLocked } from '../../../utils/matchCompletionLock.ts';
 import { TeamAvatar } from '../../common/TeamAvatar.tsx';
 import { EventCorrectionModal } from '../EventCorrectionModal.tsx';
 import { KabaddiAnimations } from './KabaddiAnimations.tsx';
@@ -73,7 +74,10 @@ interface KabaddiScorerConsoleProps {
   history: ScoreHistoryItem[];
   players: PlayerData[];
   playerStats: PlayerMatchStatRecord[];
+  matchLocked?: boolean;
+  onOpenMatchAgain?: (reason?: string) => Promise<void> | void;
   onScoreChange: (score: LiveScoreData) => void;
+  onStreamChange?: (stream: LiveStreamData) => void;
   onRefreshHistory: () => void;
   onAddHistoryItem?: (item?: ScoreHistoryItem) => void;
   onApplyUndoHistory?: (payload: {
@@ -92,7 +96,10 @@ export function KabaddiScorerConsole({
   history,
   players,
   playerStats,
+  matchLocked = false,
+  onOpenMatchAgain,
   onScoreChange,
+  onStreamChange,
   onRefreshHistory,
   onAddHistoryItem,
   onApplyUndoHistory,
@@ -154,7 +161,8 @@ export function KabaddiScorerConsole({
     }
   }, [score, stream.id]);
 
-  const isCompleted = Boolean(details.matchCompleted);
+  const completionLock = useMemo(() => isMatchCompletedLocked(stream, score), [stream, score]);
+  const isCompleted = Boolean(details.matchCompleted || matchLocked || completionLock.locked);
   const isSuspended = details.clock.status === 'SUSPENDED';
 
   const isClockTicking = Boolean(
@@ -448,11 +456,19 @@ export function KabaddiScorerConsole({
   }
 
   async function handleReopenMatch() {
+    if (onOpenMatchAgain) {
+      await onOpenMatchAgain('Reopened via OPEN MATCH AGAIN');
+      setWinnerOpen(false);
+      return;
+    }
     try {
       setSaving(true);
       onError(null);
-      const res = await scoreboardService.reopenKabaddiMatch(stream.id, 'Reopened by Scorer/Admin');
+      const res = await scoreboardService.reopenKabaddiMatch(stream.id, 'Reopened via OPEN MATCH AGAIN');
+      confirmedScoreRef.current = res.score;
+      scoreRef.current = res.score;
       onScoreChange(res.score);
+      if ((res as any).stream) onStreamChange?.((res as any).stream);
       onRefreshHistory();
       setWinnerOpen(false);
       onSuccess('Match reopened for live scoring.');
@@ -922,7 +938,7 @@ export function KabaddiScorerConsole({
 
           <button
             type="button"
-            disabled={terminalBusy || undoableCount === 0}
+            disabled={terminalBusy || isCompleted || undoableCount === 0}
             onClick={handleUndoLast}
             className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold disabled:opacity-40 whitespace-nowrap"
           >
@@ -931,14 +947,25 @@ export function KabaddiScorerConsole({
           </button>
 
           {isCompleted ? (
-            <button
-              type="button"
-              onClick={() => setWinnerOpen(true)}
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold whitespace-nowrap"
-            >
-              <Award className="w-3.5 h-3.5" />
-              <span>Winner Screen</span>
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={terminalBusy}
+                onClick={() => void handleReopenMatch()}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-white hover:bg-slate-100 text-slate-950 text-xs font-extrabold uppercase tracking-wide whitespace-nowrap disabled:opacity-40"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>OPEN MATCH AGAIN</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWinnerOpen(true)}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold whitespace-nowrap"
+              >
+                <Award className="w-3.5 h-3.5" />
+                <span>Winner Screen</span>
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -1017,6 +1044,7 @@ export function KabaddiScorerConsole({
               stream={stream}
               score={score}
               details={details}
+              onReopenMatch={handleReopenMatch}
             />
           )}
 
@@ -1285,6 +1313,7 @@ export function KabaddiScorerConsole({
         stream={stream}
         score={score}
         details={details}
+        onReopenMatch={handleReopenMatch}
       />
     </section>
   );

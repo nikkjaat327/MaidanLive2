@@ -794,6 +794,12 @@ router.post(
         historyItem: populatedHistory,
       };
 
+      emitStreamEvent(id, 'live:updated', {
+        ...streamObj,
+        id: stream._id.toString(),
+        status: stream.status,
+        endedAt: stream.endedAt ?? null,
+      });
       emitStreamEvent(id, 'match:result:updated', { ...payload, isCorrection: true });
       emitStreamEvent(id, 'score:updated', payload);
       emitStreamEvent(id, 'match:timeline:updated', { streamId: id, historyItem: populatedHistory });
@@ -877,6 +883,18 @@ async function handleStructuredScoreEvent(req: AuthenticatedRequest, res: Respon
       const txResult = await runWithOptionalTransaction(async (session) => {
         const score = await ensureLiveScore(id, session);
         if (!score) return null;
+
+        const completedLock = isMatchCompletedLocked(
+          { status: stream.status, gameName: stream.gameName },
+          score as any
+        );
+        if (completedLock.locked) {
+          return {
+            locked: true as const,
+            matchCompletedLocked: true as const,
+            reason: completedLock.reason,
+          };
+        }
 
         const sport = (req.body.sportType as SportType) || score.sportType || 'Other';
 
@@ -1182,7 +1200,11 @@ async function handleStructuredScoreEvent(req: AuthenticatedRequest, res: Respon
       }
 
       if ((txResult as any).locked) {
-        res.status(409).json({ message: (txResult as any).reason, locked: true });
+        res.status(409).json({
+          message: (txResult as any).reason,
+          locked: true,
+          ...((txResult as any).matchCompletedLocked ? { matchCompletedLocked: true } : {}),
+        });
         return;
       }
 
@@ -1643,6 +1665,19 @@ router.post(
         return;
       }
 
+      const completedLock = isMatchCompletedLocked(
+        { status: stream.status, gameName: stream.gameName },
+        score as any
+      );
+      if (completedLock.locked) {
+        res.status(409).json({
+          message: completedLock.reason,
+          locked: true,
+          matchCompletedLocked: true,
+        });
+        return;
+      }
+
       const currentDetails = normalizeCricketDetails(
         (score.sportSpecificDetails || {}) as Partial<CricketDetails>
       );
@@ -1782,6 +1817,19 @@ router.post(
 
       if (score.sportType !== 'Cricket') {
         res.status(400).json({ message: '2nd innings setup is only applicable to Cricket matches.' });
+        return;
+      }
+
+      const completedLock = isMatchCompletedLocked(
+        { status: stream.status, gameName: stream.gameName },
+        score as any
+      );
+      if (completedLock.locked) {
+        res.status(409).json({
+          message: completedLock.reason,
+          locked: true,
+          matchCompletedLocked: true,
+        });
         return;
       }
 
@@ -1973,9 +2021,25 @@ router.patch(
         return;
       }
 
-      const score = await ensureLiveScore(id);
+      const [stream, score] = await Promise.all([
+        LiveStream.findById(id).lean(),
+        ensureLiveScore(id),
+      ]);
       if (!score) {
         res.status(404).json({ message: 'Score record not found.' });
+        return;
+      }
+
+      const completedLock = isMatchCompletedLocked(
+        stream ? { status: stream.status, gameName: stream.gameName } : null,
+        score as any
+      );
+      if (completedLock.locked) {
+        res.status(409).json({
+          message: completedLock.reason,
+          locked: true,
+          matchCompletedLocked: true,
+        });
         return;
       }
 
@@ -2110,8 +2174,9 @@ async function handleUndoScore(req: AuthenticatedRequest, res: Response): Promis
       }
     }
 
-    const [allowed, score] = await Promise.all([
+    const [allowed, stream, score] = await Promise.all([
       canManageStream(req.user!, id, 'score'),
+      LiveStream.findById(id).lean(),
       ensureLiveScore(id),
     ]);
     if (!allowed) {
@@ -2123,6 +2188,19 @@ async function handleUndoScore(req: AuthenticatedRequest, res: Response): Promis
 
     if (!score) {
       res.status(404).json({ message: 'Stream not found.' });
+      return;
+    }
+
+    const completedLock = isMatchCompletedLocked(
+      stream ? { status: stream.status, gameName: stream.gameName } : null,
+      score as any
+    );
+    if (completedLock.locked) {
+      res.status(409).json({
+        message: completedLock.reason,
+        locked: true,
+        matchCompletedLocked: true,
+      });
       return;
     }
 
@@ -2429,9 +2507,25 @@ router.post(
         return;
       }
 
-      const score = await ensureLiveScore(id);
+      const [stream, score] = await Promise.all([
+        LiveStream.findById(id).lean(),
+        ensureLiveScore(id),
+      ]);
       if (!score) {
         res.status(404).json({ message: 'Stream not found.' });
+        return;
+      }
+
+      const completedLock = isMatchCompletedLocked(
+        stream ? { status: stream.status, gameName: stream.gameName } : null,
+        score as any
+      );
+      if (completedLock.locked) {
+        res.status(409).json({
+          message: completedLock.reason,
+          locked: true,
+          matchCompletedLocked: true,
+        });
         return;
       }
 
@@ -2549,6 +2643,19 @@ router.post(
 
       if (!stream || !score) {
         res.status(404).json({ message: 'Live stream or score not found.' });
+        return;
+      }
+
+      const completedLock = isMatchCompletedLocked(
+        { status: stream.status, gameName: stream.gameName },
+        score as any
+      );
+      if (completedLock.locked) {
+        res.status(409).json({
+          message: completedLock.reason,
+          locked: true,
+          matchCompletedLocked: true,
+        });
         return;
       }
 
