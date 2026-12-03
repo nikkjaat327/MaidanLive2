@@ -14,16 +14,24 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { ActivityLogItem, DashboardStats } from '../../types/index.ts';
+import {
+  ActivityLogItem,
+  DashboardStats,
+  RecentPlayerRegistrationSummary,
+} from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { AdminQuickStatsWidget } from '../../components/admin/AdminQuickStatsWidget.tsx';
+import { AdminRecentPlayerRegistrationsTable } from '../../components/admin/AdminRecentPlayerRegistrationsTable.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 
 export function AdminDashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [activity, setActivity] = useState<ActivityLogItem[]>([]);
+  const [recentPlayerRegistrations, setRecentPlayerRegistrations] = useState<
+    RecentPlayerRegistrationSummary[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,6 +41,9 @@ export function AdminDashboardPage() {
       const data = await entityService.getDashboardStats();
       setStats(data.stats);
       setActivity(data.recentActivity);
+      setRecentPlayerRegistrations(
+        data.recentPlayerRegistrations ?? data.stats?.recentPlayerRegistrations ?? []
+      );
     } catch (err) {
       setError(extractApiError(err, 'Failed to load dashboard statistics.'));
     } finally {
@@ -197,6 +208,12 @@ export function AdminDashboardPage() {
           );
         })}
       </div>
+
+      {/* Summary Table: Last 5 Player Registration Entries */}
+      <AdminRecentPlayerRegistrationsTable
+        rows={recentPlayerRegistrations}
+        loading={loading}
+      />
 
       {/* Quick Actions Grid */}
       <section className="space-y-3">

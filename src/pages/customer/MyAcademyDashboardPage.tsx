@@ -24,7 +24,6 @@ import { authService } from '../../services/auth/authService.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
-import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
 
 function sortThreadsByLatest(list: AcademyEnquiryThread[]): AcademyEnquiryThread[] {
   return [...list].sort(
@@ -427,17 +426,11 @@ export function MyAcademyDashboardPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            {academies.map((ac) => {
-              const pendingDiffs =
-                Array.isArray((ac.pendingUpdates as any)?.changedFields) &&
-                (ac.pendingUpdates as any).changedFields.length > 0
-                  ? (ac.pendingUpdates as any).changedFields
-                  : ac.lastUpdatedFields;
-              return (
-                <div
-                  key={ac.id}
-                  className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4"
-                >
+            {academies.map((ac) => (
+              <div
+                key={ac.id}
+                className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4"
+              >
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -513,18 +506,8 @@ export function MyAcademyDashboardPage() {
                       )}
                     </div>
                   </div>
-
-                  {ac.hasPendingReverification && pendingDiffs && pendingDiffs.length > 0 && (
-                    <UpdatedFieldsDiffPanel
-                      diffs={pendingDiffs}
-                      title="Your Submitted Changes Awaiting Admin Verification"
-                      updatedAt={ac.lastUpdatedAt}
-                      maxVisibleDefault={4}
-                    />
-                  )}
                 </div>
-              );
-            })}
+            ))}
           </div>
         )
       ) : (

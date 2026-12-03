@@ -400,8 +400,15 @@ router.get(
           : Promise.resolve([]),
       ]);
 
+      const isAdminCaller = req.authPortal === 'admin';
+      const {
+        lastUpdatedFields: _omitUpdatedFields,
+        reviewHistory: _omitReviewHistory,
+        ...profileWithoutDiffs
+      } = profile;
+
       const safeProfile = {
-        ...profile,
+        ...(isAdminCaller ? profile : profileWithoutDiffs),
         id: profile._id.toString(),
         identityVerification: {
           verificationMethod: profile.identityVerification?.verificationMethod || 'AADHAAR',

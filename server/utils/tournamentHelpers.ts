@@ -48,6 +48,9 @@ export function stripPrivateTournamentFields(t: any) {
   delete clone.creationFeeProofMeta;
   delete clone.creationFeeProofLink;
   delete clone.creationFeePaymentRef;
+  delete clone.lastUpdatedFields;
+  delete clone.hasUnverifiedUpdates;
+  delete clone.lastUpdatedAt;
   return clone;
 }
 

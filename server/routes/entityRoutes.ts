@@ -6,6 +6,7 @@ import { Tournament } from '../models/Tournament.ts';
 import { TournamentTemplate } from '../models/TournamentTemplate.ts';
 import { Team } from '../models/Team.ts';
 import { Player } from '../models/Player.ts';
+import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
 import { LiveStream } from '../models/LiveStream.ts';
 import { LiveScore } from '../models/LiveScore.ts';
 import { Fixture } from '../models/Fixture.ts';
@@ -53,7 +54,10 @@ import {
   syncSingleTournamentStatus,
   syncTournamentStatuses,
 } from '../utils/tournamentHelpers.ts';
-import { computeAdminQuickStats } from '../../src/utils/adminQuickStats.ts';
+import {
+  buildRecentPlayerRegistrationsSummary,
+  computeAdminQuickStats,
+} from '../../src/utils/adminQuickStats.ts';
 import { computeDateDrivenTournamentStatus } from '../../src/utils/tournamentStatus.ts';
 
 function dedupeDocsById<T extends { _id?: any; id?: string }>(docs: T[]): T[] {
@@ -262,6 +266,7 @@ router.get(
         playersCountRaw,
         registrationsRaw,
         recentActivity,
+        recentPlayerProfilesRaw,
       ] = await Promise.all([
         LiveStream.countDocuments(),
         LiveStream.countDocuments({ status: 'LIVE' }),
@@ -280,7 +285,14 @@ router.get(
           .select('_id tournamentId teamId status createdAt')
           .lean(),
         ActivityLog.find().sort({ createdAt: -1 }).limit(15).lean(),
-      ]);
+        PlayerProfile.find()
+          .sort({ submittedAt: -1, createdAt: -1 })
+          .limit(15)
+          .select(
+            '_id uniquePlayerId fullName profilePhotoUrl city state approvalStatus submittedAt createdAt hasUnverifiedUpdates lastUpdatedFields identityVerification.verificationMethod'
+          )
+          .lean(),
+      ] as any);
 
       const syncedTournaments = await syncTournamentStatuses(
         Tournament,
@@ -297,6 +309,20 @@ router.get(
         registrations: dedupeDocsById(registrationsRaw),
       });
 
+      const dedupedRecentProfiles = dedupeDocsById(recentPlayerProfilesRaw || []).slice(0, 5);
+      const recentProfileIds = dedupedRecentProfiles.map((p: any) => p._id);
+      const recentProfileSports =
+        recentProfileIds.length > 0
+          ? await PlayerSportProfile.find({ playerProfileId: { $in: recentProfileIds } })
+              .select('playerProfileId sportName')
+              .lean()
+          : [];
+      const recentPlayerRegistrations = buildRecentPlayerRegistrationsSummary(
+        dedupedRecentProfiles,
+        recentProfileSports,
+        5
+      );
+
       res.json({
         stats: {
           totalStreams,
@@ -309,8 +335,10 @@ router.get(
           teamsCount,
           playersCount,
           quickStats,
+          recentPlayerRegistrations,
         },
         recentActivity,
+        recentPlayerRegistrations,
       });
     } catch (err) {
       console.error('[Admin] Dashboard stats error:', err);
@@ -1312,11 +1340,14 @@ router.get('/teams', async (req: Request, res: Response) => {
     }
 
     res.json({
-      teams: teams.map((t) => ({
-        ...t,
-        id: t._id.toString(),
-        playerCount: countByTeamId.get(t._id.toString()) || 0,
-      })),
+      teams: teams.map((t: any) => {
+        const { lastUpdatedFields: _omitUpdated, lastUpdatedAt: _omitUpdatedAt, ...cleanTeam } = t;
+        return {
+          ...cleanTeam,
+          id: t._id.toString(),
+          playerCount: countByTeamId.get(t._id.toString()) || 0,
+        };
+      }),
     });
   } catch (err) {
     console.error('[Teams] List error:', err);
@@ -1396,8 +1427,15 @@ router.get('/teams/:id', optionalAuthenticate, async (req: AuthenticatedRequest,
       return req.user ? item : redactStreamPlayback(item);
     });
 
+    const { lastUpdatedFields: _omitTeamDiffs, lastUpdatedAt: _omitTeamUpd, ...publicTeamRest } =
+      team as Record<string, any>;
+
     res.json({
-      team: { ...team, id: team._id.toString(), playerCount: players.length },
+      team: {
+        ...(isAdminViewer ? team : publicTeamRest),
+        id: team._id.toString(),
+        playerCount: players.length,
+      },
       players: players.map(sanitizePublicPlayer),
       streams: enrichedStreams,
       fixtures: fixtures.map((f) => ({ ...f, id: f._id.toString() })),

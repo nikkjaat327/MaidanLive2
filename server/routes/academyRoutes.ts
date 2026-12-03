@@ -393,27 +393,41 @@ router.get(
       }
 
       res.json({
-        academies: owned.map((a) => ({
-          ...a,
-          id: a._id.toString(),
-          identityVerification: {
-            verificationMethod: a.identityVerification?.verificationMethod || 'AADHAAR',
-            aadhaarMasked: a.identityVerification?.aadhaarMasked || '',
-            alternativeIdType: a.identityVerification?.alternativeIdType || '',
-            alternativeIdMasked: a.identityVerification?.alternativeIdMasked || '',
-            hasIdentityDoc: Boolean(a.identityVerification?.identityDocFileId),
-            identityDocName: a.identityVerification?.identityDocName || '',
-            identityDocMimeType: a.identityVerification?.identityDocMimeType || '',
-            status: a.identityVerification?.status || 'PENDING',
-            retentionStatus: a.identityVerification?.retentionStatus || 'ACTIVE',
-          },
-          sports: (sportsMap.get(a._id.toString()) || []).map((s: any) => ({
-            ...s,
-            genderBatches: normalizeGenderBatches(s.genderBatches),
-          })),
-          coaches: coachesMap.get(a._id.toString()) || [],
-          enquiryStats: enquiryMap.get(a._id.toString()) || { total: 0, unread: 0 },
-        })),
+        academies: owned.map((a) => {
+          const {
+            lastUpdatedFields: _omitUpdatedFields,
+            reviewHistory: _omitReviewHistory,
+            pendingUpdates: rawPending,
+            ...restAcademy
+          } = a;
+          let sanitizedPending = rawPending || null;
+          if (sanitizedPending && typeof sanitizedPending === 'object') {
+            const { changedFields: _omitChanged, ...restPending } = sanitizedPending as Record<string, any>;
+            sanitizedPending = restPending;
+          }
+          return {
+            ...restAcademy,
+            pendingUpdates: sanitizedPending,
+            id: a._id.toString(),
+            identityVerification: {
+              verificationMethod: a.identityVerification?.verificationMethod || 'AADHAAR',
+              aadhaarMasked: a.identityVerification?.aadhaarMasked || '',
+              alternativeIdType: a.identityVerification?.alternativeIdType || '',
+              alternativeIdMasked: a.identityVerification?.alternativeIdMasked || '',
+              hasIdentityDoc: Boolean(a.identityVerification?.identityDocFileId),
+              identityDocName: a.identityVerification?.identityDocName || '',
+              identityDocMimeType: a.identityVerification?.identityDocMimeType || '',
+              status: a.identityVerification?.status || 'PENDING',
+              retentionStatus: a.identityVerification?.retentionStatus || 'ACTIVE',
+            },
+            sports: (sportsMap.get(a._id.toString()) || []).map((s: any) => ({
+              ...s,
+              genderBatches: normalizeGenderBatches(s.genderBatches),
+            })),
+            coaches: coachesMap.get(a._id.toString()) || [],
+            enquiryStats: enquiryMap.get(a._id.toString()) || { total: 0, unread: 0 },
+          };
+        }),
       });
     } catch (err) {
       console.error('[AcademiesMe] Error:', err);
@@ -454,6 +468,14 @@ router.get(
       ]);
 
       const outObj: any = { ...academy };
+      if (!isAdmin) {
+        delete outObj.lastUpdatedFields;
+        delete outObj.reviewHistory;
+        if (outObj.pendingUpdates && typeof outObj.pendingUpdates === 'object') {
+          const { changedFields: _omitChanged, ...restPending } = outObj.pendingUpdates;
+          outObj.pendingUpdates = restPending;
+        }
+      }
       outObj.id = academy._id.toString();
       outObj.identityVerification = {
         verificationMethod: academy.identityVerification?.verificationMethod || 'AADHAAR',

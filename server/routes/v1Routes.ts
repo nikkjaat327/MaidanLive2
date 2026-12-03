@@ -453,6 +453,10 @@ function stripPrivateRegistrationFields(reg: any) {
   delete copy.previousApprovalSnapshot;
   delete copy.captainPhone;
   delete copy.captainEmail;
+  delete copy.lastUpdatedFields;
+  delete copy.hasUnverifiedUpdates;
+  delete copy.lastUpdatedAt;
+  delete copy.editHistory;
   if (Array.isArray(copy.roster)) {
     copy.roster = copy.roster.map((p: any) => ({
       name: p?.name || '',
@@ -1021,10 +1025,14 @@ function getTournamentCreationFeeConfig() {
   };
 }
 
-function serializeTournamentApplication(t: any) {
+function serializeTournamentApplication(
+  t: any,
+  options: { includeAdminDiffs?: boolean } = {}
+) {
   if (!t) return null;
+  const includeAdminDiffs = options.includeAdminDiffs !== false;
   const id = t._id ? t._id.toString() : t.id || '';
-  return {
+  const out: Record<string, any> = {
     ...t,
     id,
     approvalStatus: t.approvalStatus || 'APPROVED',
@@ -1056,6 +1064,10 @@ function serializeTournamentApplication(t: any) {
     statusChangedAt: t.statusChangedAt || null,
     statusHistory: Array.isArray(t.statusHistory) ? t.statusHistory : [],
   };
+  if (!includeAdminDiffs) {
+    delete out.lastUpdatedFields;
+  }
+  return out;
 }
 
 router.get('/tournaments/creation-config', (_req: Request, res: Response) => {
@@ -1342,7 +1354,9 @@ router.get(
       const syncedDocs = await syncTournamentStatuses(Tournament, docs as any[]);
 
       res.json({
-        applications: syncedDocs.map((d) => serializeTournamentApplication(d)),
+        applications: syncedDocs.map((d) =>
+          serializeTournamentApplication(d, { includeAdminDiffs: req.authPortal === 'admin' })
+        ),
       });
     } catch (err) {
       console.error('[TournamentApply] My applications error:', err);
@@ -2151,7 +2165,20 @@ router.get(
         .sort({ createdAt: -1 })
         .lean();
 
-      res.json({ registration: reg ? { ...reg, id: reg._id.toString() } : null });
+      let outReg: any = reg ? { ...reg, id: reg._id.toString() } : null;
+      if (outReg && req.authPortal !== 'admin') {
+        delete outReg.lastUpdatedFields;
+        if (Array.isArray(outReg.editHistory)) {
+          outReg.editHistory = outReg.editHistory.map((item: any) => {
+            const { changedFields: _omitChanged, previousData: _omitPrev, ...restItem } = item || {};
+            return {
+              ...restItem,
+              changesSummary: 'Submitted for admin verification',
+            };
+          });
+        }
+      }
+      res.json({ registration: outReg });
     } catch (err) {
       console.error('[Registrations] My registration error:', err);
       res.status(500).json({ message: 'Failed to load your registration.' });

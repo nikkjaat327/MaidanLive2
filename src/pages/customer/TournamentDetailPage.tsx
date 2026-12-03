@@ -2325,7 +2325,7 @@ export function TournamentDetailPage() {
                           >
                             <div className="min-w-0">
                               <span className="font-bold text-slate-800">Edit #{item.editNumber}:</span>{' '}
-                              <span className="text-slate-600">{item.changesSummary}</span>
+                              <span className="text-slate-600">Submitted for admin verification</span>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               <span className="text-slate-400">

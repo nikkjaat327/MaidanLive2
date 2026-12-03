@@ -7,6 +7,7 @@ import {
   PlayerData,
   PlayerMatchStatRecord,
   PointsTableRow,
+  RecentPlayerRegistrationSummary,
   SearchResultsPayload,
   TeamData,
   TournamentData,
@@ -20,12 +21,19 @@ export const entityService = {
   async getDashboardStats(): Promise<{
     stats: DashboardStats;
     recentActivity: ActivityLogItem[];
+    recentPlayerRegistrations: RecentPlayerRegistrationSummary[];
   }> {
     const { data } = await adminApi.get<{
       stats: DashboardStats;
       recentActivity: ActivityLogItem[];
+      recentPlayerRegistrations?: RecentPlayerRegistrationSummary[];
     }>('/admin/dashboard-stats');
-    return data;
+    return {
+      stats: data.stats,
+      recentActivity: data.recentActivity || [],
+      recentPlayerRegistrations:
+        data.recentPlayerRegistrations ?? data.stats?.recentPlayerRegistrations ?? [],
+    };
   },
 
   async getActivityLogs(params?: {

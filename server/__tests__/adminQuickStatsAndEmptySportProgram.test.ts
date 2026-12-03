@@ -19,9 +19,13 @@ const { User } = await import('../models/User.ts');
 const { Tournament } = await import('../models/Tournament.ts');
 const { Team } = await import('../models/Team.ts');
 const { TournamentRegistration } = await import('../models/TournamentRegistration.ts');
+const { PlayerProfile, PlayerSportProfile } = await import('../models/PlayerProfile.ts');
 const { signAuthToken } = await import('../middleware/auth.ts');
 const entityRoutes = (await import('../routes/entityRoutes.ts')).default;
-const { computeAdminQuickStats } = await import('../../src/utils/adminQuickStats.ts');
+const {
+  buildRecentPlayerRegistrationsSummary,
+  computeAdminQuickStats,
+} = await import('../../src/utils/adminQuickStats.ts');
 const { createEmptySportProgram, parseSelectedTrainingDays } = await import(
   '../../src/utils/sportProgram.ts'
 );
@@ -141,6 +145,37 @@ describe('Admin Quick Stats & Empty Sport Program Defaults', () => {
       status: 'APPROVED',
     });
 
+    // Seed 6 PlayerProfile entries to verify Admin Dashboard returns the newest 5
+    const baseTs = Date.now() - 10 * 60_000;
+    for (let i = 1; i <= 6; i++) {
+      const playerUser: any = await User.create({
+        name: `Athlete ${i}`,
+        email: `athlete-${i}@test.local`,
+        passwordHash: 'not_used',
+        role: 'SPECTATOR',
+        isActive: true,
+      });
+      const profile: any = await PlayerProfile.create({
+        userId: playerUser._id,
+        fullName: `Athlete ${i}`,
+        dateOfBirth: '2002-04-10',
+        gender: 'Male',
+        mobileNumber: `980000000${i}`,
+        email: `athlete-${i}@test.local`,
+        city: 'Jaipur',
+        state: 'Rajasthan',
+        approvalStatus: i === 6 ? 'APPROVED' : 'PENDING_APPROVAL',
+        uniquePlayerId: i === 6 ? 'ML-PLY-000106' : null,
+        submittedAt: new Date(baseTs + i * 60_000),
+        lastUpdatedFields: i === 5 ? [{ field: 'city', label: 'City', before: 'Kota', after: 'Jaipur' }] : [],
+      });
+      await PlayerSportProfile.create({
+        playerProfileId: profile._id,
+        userId: playerUser._id,
+        sportName: i % 2 === 0 ? 'Football' : 'Cricket',
+      });
+    }
+
     const app = express();
     app.use(express.json());
     app.use('/api', entityRoutes);
@@ -243,5 +278,42 @@ describe('Admin Quick Stats & Empty Sport Program Defaults', () => {
     assert.deepEqual(parseSelectedTrainingDays(''), []);
     assert.deepEqual(parseSelectedTrainingDays(undefined), []);
     assert.deepEqual(parseSelectedTrainingDays('Mon – Sat'), ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+  });
+
+  it('buildRecentPlayerRegistrationsSummary and dashboard-stats return latest 5 player registrations newest-first', async () => {
+    const unitRows = buildRecentPlayerRegistrationsSummary(
+      [
+        { _id: 'p1', fullName: 'Oldest', submittedAt: '2026-01-01T00:00:00Z' },
+        { _id: 'p2', fullName: 'Second', submittedAt: '2026-01-02T00:00:00Z' },
+        { _id: 'p3', fullName: 'Third', submittedAt: '2026-01-03T00:00:00Z' },
+        { _id: 'p4', fullName: 'Fourth', submittedAt: '2026-01-04T00:00:00Z' },
+        { _id: 'p5', fullName: 'Fifth', submittedAt: '2026-01-05T00:00:00Z' },
+        {
+          _id: 'p6',
+          fullName: 'Newest',
+          submittedAt: '2026-01-06T00:00:00Z',
+          lastUpdatedFields: [{ field: 'city' }],
+        },
+      ],
+      [{ playerProfileId: 'p6', sportName: 'Cricket' }],
+      5
+    );
+    assert.equal(unitRows.length, 5);
+    assert.equal(unitRows[0].fullName, 'Newest');
+    assert.deepEqual(unitRows[0].sports, ['Cricket']);
+    assert.equal(unitRows[0].lastUpdatedFieldsCount, 1);
+    assert.equal(unitRows.some((r) => r.fullName === 'Oldest'), false);
+
+    const res = await apiJson('GET', '/api/admin/dashboard-stats', adminToken);
+    assert.equal(res.status, 200);
+    const recent = res.json?.recentPlayerRegistrations;
+    assert.ok(Array.isArray(recent));
+    assert.equal(recent.length, 5);
+    assert.equal(recent[0].fullName, 'Athlete 6');
+    assert.equal(recent[0].uniquePlayerId, 'ML-PLY-000106');
+    assert.deepEqual(recent[0].sports, ['Football']);
+    assert.equal(recent[1].fullName, 'Athlete 5');
+    assert.equal(recent[1].lastUpdatedFieldsCount, 1);
+    assert.equal(recent.some((r: any) => r.fullName === 'Athlete 1'), false);
   });
 });

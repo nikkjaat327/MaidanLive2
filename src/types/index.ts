@@ -1,9 +1,12 @@
 import type { UserRole } from '../constants/roles.ts';
 import type { SportOption } from '../constants/sports.ts';
 import type { BroadcastOverlayConfig } from '../utils/overlayConfig.ts';
-import type { AdminQuickStatsSummary } from '../utils/adminQuickStats.ts';
+import type {
+  AdminQuickStatsSummary,
+  RecentPlayerRegistrationSummary,
+} from '../utils/adminQuickStats.ts';
 
-export type { BroadcastOverlayConfig };
+export type { BroadcastOverlayConfig, RecentPlayerRegistrationSummary };
 
 export type ScoreboardPosition = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
 export type StreamingProvider = 'youtube' | 'mediamtx';
@@ -907,6 +910,7 @@ export interface DashboardStats {
   openReportsCount?: number;
   totalPlatformViews?: number;
   quickStats?: AdminQuickStatsSummary;
+  recentPlayerRegistrations?: RecentPlayerRegistrationSummary[];
 }
 
 export interface ActivityLogItem {

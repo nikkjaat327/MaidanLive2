@@ -218,3 +218,68 @@ export function computeAdminQuickStats({
     activeTournamentSummaries,
   };
 }
+
+export interface RecentPlayerRegistrationSummary {
+  id: string;
+  fullName: string;
+  uniquePlayerId: string | null;
+  profilePhotoUrl: string;
+  city: string;
+  state: string;
+  sports: string[];
+  approvalStatus: string;
+  verificationMethod: string;
+  submittedAt: string;
+  hasUnverifiedUpdates: boolean;
+  lastUpdatedFieldsCount: number;
+}
+
+export function buildRecentPlayerRegistrationsSummary(
+  rawProfiles: Array<Record<string, any>>,
+  rawSports: Array<Record<string, any>> = [],
+  limit = 5
+): RecentPlayerRegistrationSummary[] {
+  const dedupedProfiles = dedupeById(rawProfiles || []);
+  const sportsByProfile = new Map<string, string[]>();
+
+  for (const sportDoc of Array.isArray(rawSports) ? rawSports : []) {
+    if (!sportDoc || typeof sportDoc !== 'object') continue;
+    const pid = getIdString(sportDoc.playerProfileId);
+    const sportName = String(sportDoc.sportName || '').trim();
+    if (!pid || !sportName) continue;
+    const existing = sportsByProfile.get(pid) || [];
+    if (!existing.includes(sportName)) {
+      existing.push(sportName);
+      sportsByProfile.set(pid, existing);
+    }
+  }
+
+  return [...dedupedProfiles]
+    .sort((a, b) => {
+      const aTime = new Date(a.submittedAt || a.createdAt || 0).getTime() || 0;
+      const bTime = new Date(b.submittedAt || b.createdAt || 0).getTime() || 0;
+      return bTime - aTime;
+    })
+    .slice(0, Math.max(1, limit))
+    .map((p) => {
+      const id = getIdString(p._id ?? p.id);
+      const submittedRaw = p.submittedAt || p.createdAt || '';
+      const submittedAt = submittedRaw ? new Date(submittedRaw).toISOString() : '';
+      return {
+        id,
+        fullName: String(p.fullName || 'Unnamed Athlete'),
+        uniquePlayerId: p.uniquePlayerId ? String(p.uniquePlayerId) : null,
+        profilePhotoUrl: String(p.profilePhotoUrl || ''),
+        city: String(p.city || ''),
+        state: String(p.state || ''),
+        sports: sportsByProfile.get(id) || [],
+        approvalStatus: String(p.approvalStatus || 'PENDING_APPROVAL'),
+        verificationMethod: String(p.identityVerification?.verificationMethod || 'AADHAAR'),
+        submittedAt,
+        hasUnverifiedUpdates: Boolean(p.hasUnverifiedUpdates),
+        lastUpdatedFieldsCount: Array.isArray(p.lastUpdatedFields)
+          ? p.lastUpdatedFields.length
+          : 0,
+      };
+    });
+}

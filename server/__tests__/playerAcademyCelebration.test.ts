@@ -1139,5 +1139,30 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     );
     assert.equal(teamLogs.status, 200);
     assert.ok(teamLogs.json.logs.some((l: any) => l.entityId === regId));
+
+    // 5. Customer GET endpoints MUST NOT expose which fields were edited (only Admins see edited field diffs)
+    const customerPlayerMe = await apiJson('GET', '/api/player-profiles/me', playerUserToken);
+    assert.equal(customerPlayerMe.status, 200);
+    assert.equal(customerPlayerMe.json.profile.lastUpdatedFields, undefined);
+    assert.equal(customerPlayerMe.json.profile.reviewHistory, undefined);
+
+    const customerMyTourApps = await apiJson('GET', '/api/v1/tournaments/my-applications', playerUserToken);
+    assert.equal(customerMyTourApps.status, 200);
+    const myTourApp = customerMyTourApps.json.applications.find((a: any) => a.id === tourId);
+    assert.ok(myTourApp);
+    assert.equal(myTourApp.lastUpdatedFields, undefined);
+
+    const customerMyTeamReg = await apiJson(
+      'GET',
+      `/api/v1/tournaments/${tourId}/my-registration`,
+      enquirerToken
+    );
+    assert.equal(customerMyTeamReg.status, 200);
+    assert.equal(customerMyTeamReg.json.registration.lastUpdatedFields, undefined);
+    assert.equal(customerMyTeamReg.json.registration.editHistory[0].changedFields, undefined);
+    assert.equal(
+      customerMyTeamReg.json.registration.editHistory[0].changesSummary,
+      'Submitted for admin verification'
+    );
   });
 });
