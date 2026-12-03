@@ -29,6 +29,13 @@ export const academyService = {
     return data.academies || [];
   },
 
+  async getOwnerAcademyDetail(id: string): Promise<AcademyData> {
+    const { data } = await customerApi.get<{ academy: AcademyData }>(
+      `/academies/${encodeURIComponent(id)}/owner`
+    );
+    return data.academy;
+  },
+
   async createAcademy(payload: Record<string, unknown>): Promise<AcademyData> {
     const { data } = await customerApi.post<{ academy: AcademyData }>('/academies', payload);
     return data.academy;
@@ -209,6 +216,7 @@ export const academyService = {
     decision:
       | 'APPROVE'
       | 'APPROVE_UPDATES'
+      | 'REJECT_UPDATES'
       | 'REJECT'
       | 'REQUEST_INFO'
       | 'SUSPEND'

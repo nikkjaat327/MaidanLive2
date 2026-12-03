@@ -1177,7 +1177,7 @@ export function PlayerRegistrationPage() {
                         </span>
                         <input
                           type="file"
-                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
                           className="hidden"
                           disabled={uploadingAchIdx === idx}
                           onChange={(e) => handleAchievementProofUpload(idx, e.target.files?.[0] || null)}
@@ -1315,7 +1315,7 @@ export function PlayerRegistrationPage() {
                   <span>{uploadingIdDoc ? 'Uploading...' : 'Upload ID Document'}</span>
                   <input
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
                     className="hidden"
                     disabled={uploadingIdDoc}
                     onChange={(e) => handleIdentityDocUpload(e.target.files?.[0] || null)}

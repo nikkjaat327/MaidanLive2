@@ -6,16 +6,20 @@ import {
   Ban,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Eye,
   Flag,
   History,
   Lock,
+  MapPin,
   RotateCcw,
+  X,
   XCircle,
 } from 'lucide-react';
 import { AcademyData, VerificationAuditLogEntry } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
@@ -30,6 +34,7 @@ export function AdminAcademyVerificationDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [docPreviewUrl, setDocPreviewUrl] = useState<string | null>(null);
+  const [lightboxImgUrl, setLightboxImgUrl] = useState<string | null>(null);
 
   const loadDetail = useCallback(async () => {
     if (!id) return;
@@ -66,6 +71,7 @@ export function AdminAcademyVerificationDetailPage() {
     decision:
       | 'APPROVE'
       | 'APPROVE_UPDATES'
+      | 'REJECT_UPDATES'
       | 'REJECT'
       | 'REQUEST_INFO'
       | 'SUSPEND'
@@ -73,7 +79,13 @@ export function AdminAcademyVerificationDetailPage() {
       | 'UNDER_REVIEW'
   ) => {
     if (!academy) return;
-    if ((decision === 'REJECT' || decision === 'REQUEST_INFO' || decision === 'SUSPEND') && !remarks.trim()) {
+    if (
+      (decision === 'REJECT' ||
+        decision === 'REJECT_UPDATES' ||
+        decision === 'REQUEST_INFO' ||
+        decision === 'SUSPEND') &&
+      !remarks.trim()
+    ) {
       setError('Please enter reviewer remarks for rejecting, suspending, or requesting info.');
       return;
     }
@@ -118,14 +130,47 @@ export function AdminAcademyVerificationDetailPage() {
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {academy.hasPendingReverification && academy.pendingUpdates && (
-        <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 space-y-2">
-          <div className="flex items-center gap-2 text-sm font-bold text-sky-950">
-            <Clock className="w-4 h-4 text-sky-700" />
-            Pending Owner Re-Verification Edits
+        <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-sky-950">
+              <Clock className="w-4 h-4 text-sky-700" />
+              Pending Owner Updates Awaiting Admin Approval
+            </div>
+            {(academy.pendingUpdates as any).requestedAt && (
+              <span className="text-[11px] text-sky-700 tabular-nums">
+                Submitted {new Date((academy.pendingUpdates as any).requestedAt).toLocaleString()}
+              </span>
+            )}
           </div>
-          <pre className="text-xs bg-white border border-sky-200 rounded-lg p-3 overflow-x-auto text-slate-800">
-            {JSON.stringify(academy.pendingUpdates, null, 2)}
-          </pre>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            {Object.entries(academy.pendingUpdates)
+              .filter(([k]) => !['requestedAt', 'identityVerificationUpdate'].includes(k))
+              .map(([key, val]) => (
+                <div key={key} className="bg-white border border-sky-200 rounded-lg p-2.5 space-y-1">
+                  <div className="font-bold text-sky-900 uppercase tracking-wide text-[10px]">{key}</div>
+                  {key === 'images' && Array.isArray(val) ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {val.map((img: any, idx: number) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setLightboxImgUrl(resolveApiMediaUrl(img.url))}
+                          className="w-14 h-10 rounded overflow-hidden border border-slate-200"
+                        >
+                          <img src={resolveApiMediaUrl(img.url)} alt="" className="w-full h-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  ) : typeof val === 'object' && val !== null ? (
+                    <pre className="text-[11px] text-slate-700 overflow-x-auto whitespace-pre-wrap">
+                      {JSON.stringify(val, null, 2)}
+                    </pre>
+                  ) : (
+                    <div className="text-slate-800 break-words">{String(val)}</div>
+                  )}
+                </div>
+              ))}
+          </div>
         </div>
       )}
 
@@ -134,9 +179,18 @@ export function AdminAcademyVerificationDetailPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
             <div>
               <h1 className="font-display text-2xl font-bold text-slate-900">{academy.name}</h1>
-              <p className="text-xs text-slate-500 mt-1">
-                {academy.fullAddress}, {academy.city}, {academy.state}, {academy.country}
-              </p>
+              <a
+                href={buildAcademyMapUrl(academy)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-[#EA580C] hover:underline mt-1"
+              >
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {academy.fullAddress}, {academy.city}, {academy.state}, {academy.country}
+                </span>
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </a>
             </div>
             <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
               {academy.approvalStatus.replace(/_/g, ' ')}
@@ -165,19 +219,18 @@ export function AdminAcademyVerificationDetailPage() {
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {(academy.images || []).map((img, i) => (
-                <a
+                <button
                   key={i}
-                  href={resolveApiMediaUrl(img.url)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 block"
+                  type="button"
+                  onClick={() => setLightboxImgUrl(resolveApiMediaUrl(img.url))}
+                  className="aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 block cursor-zoom-in"
                 >
                   <img
                     src={resolveApiMediaUrl(img.url)}
                     alt={`${academy.name} ${i + 1}`}
                     className="w-full h-full object-cover"
                   />
-                </a>
+                </button>
               ))}
             </div>
           </div>
@@ -242,15 +295,26 @@ export function AdminAcademyVerificationDetailPage() {
 
           <div className="space-y-2">
             {academy.hasPendingReverification && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleDecision('APPROVE_UPDATES')}
-                className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold flex items-center justify-center gap-2"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                Approve Pending Edits
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleDecision('APPROVE_UPDATES')}
+                  className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Approve &amp; Publish Updates
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleDecision('REJECT_UPDATES')}
+                  className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  Reject Pending Updates
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -336,17 +400,68 @@ export function AdminAcademyVerificationDetailPage() {
         open={Boolean(docPreviewUrl)}
         onClose={() => setDocPreviewUrl(null)}
         title={`Restricted Owner Identity Document — ${academy.name}`}
-        subtitle="Audit-logged short-lived document viewer"
+        subtitle={
+          academy.identityVerification?.identityDocName || 'Audit-logged short-lived document viewer'
+        }
         maxWidthClass="max-w-3xl"
       >
-        {docPreviewUrl && (
-          <iframe
-            src={docPreviewUrl}
-            title="Owner ID Document"
-            className="w-full h-[68vh] rounded-lg border border-slate-200 bg-white"
-          />
-        )}
+        {docPreviewUrl && (() => {
+          const mime = String(academy.identityVerification?.identityDocMimeType || '').toLowerCase();
+          const docName = String(academy.identityVerification?.identityDocName || '').toLowerCase();
+          const isImage =
+            mime.startsWith('image/') ||
+            (!mime.includes('pdf') && /\.(jpg|jpeg|png|webp|gif)$/i.test(docName));
+          return (
+            <div className="space-y-3">
+              {isImage ? (
+                <img
+                  src={docPreviewUrl}
+                  alt="Owner identity document"
+                  className="max-h-[68vh] w-auto mx-auto rounded-lg border border-slate-200 object-contain bg-slate-50"
+                />
+              ) : (
+                <iframe
+                  src={docPreviewUrl}
+                  title="Owner ID Document"
+                  className="w-full h-[68vh] rounded-lg border border-slate-200 bg-white"
+                />
+              )}
+              <div className="flex justify-end">
+                <a
+                  href={`${docPreviewUrl}${docPreviewUrl.includes('?') ? '&' : '?'}download=1`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
+                >
+                  Download Document
+                </a>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
+
+      {lightboxImgUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[95] bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxImgUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImgUrl(null)}
+            aria-label="Close image preview"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white text-slate-900 hover:bg-slate-100 flex items-center justify-center shadow-lg"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxImgUrl}
+            alt={academy.name}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-[94vw] max-h-[86vh] rounded-xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

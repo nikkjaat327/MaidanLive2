@@ -23,6 +23,7 @@ import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClie
 import { useAuth } from '../../hooks/useAuth.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { buildAcademyUrl } from '../../utils/shareUrl.ts';
+import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
@@ -543,17 +544,25 @@ export function AcademyDirectoryPage() {
 
                   <div className="p-4 flex-1 flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-2">
-                      <Link to={`/academies/${ac.id}`} className="min-w-0 flex-1">
-                        <h2 className="font-display text-lg font-bold text-slate-900 truncate hover:text-emerald-700">
-                          {ac.name}
-                        </h2>
-                        <p className="inline-flex items-center gap-1 text-xs text-slate-500 mt-0.5 truncate">
+                      <div className="min-w-0 flex-1">
+                        <Link to={`/academies/${ac.id}`} className="block min-w-0">
+                          <h2 className="font-display text-lg font-bold text-slate-900 truncate hover:text-emerald-700">
+                            {ac.name}
+                          </h2>
+                        </Link>
+                        <a
+                          href={buildAcademyMapUrl(ac)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open location in Google Maps"
+                          className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-[#EA580C] hover:underline mt-0.5 max-w-full truncate"
+                        >
                           <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                           <span className="truncate">
                             {[ac.city, ac.state].filter(Boolean).join(', ')}
                           </span>
-                        </p>
-                      </Link>
+                        </a>
+                      </div>
 
                       <div className="flex items-center gap-1 shrink-0">
                         <button

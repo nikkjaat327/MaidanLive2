@@ -428,6 +428,10 @@ export default function App() {
                       element={<AcademyRegistrationPage />}
                     />
                     <Route
+                      path="/academies/:id/edit"
+                      element={<AcademyRegistrationPage />}
+                    />
+                    <Route
                       path="/academies/:id"
                       element={<AcademyDetailPage />}
                     />

@@ -39,11 +39,54 @@ const router = Router();
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024 },
 });
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const DOC_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+
+function normalizeMimeAlias(rawMime: string): string {
+  const m = String(rawMime || '').split(';')[0].trim().toLowerCase();
+  if (m === 'application/x-pdf' || m === 'application/acrobat' || m === 'application/vnd.pdf') {
+    return 'application/pdf';
+  }
+  if (m === 'image/pjpeg' || m === 'image/jpg') {
+    return 'image/jpeg';
+  }
+  if (m === 'image/x-png') {
+    return 'image/png';
+  }
+  return m;
+}
+
+function resolveRestrictedDocMime(file: Express.Multer.File): string {
+  const normalized = normalizeMimeAlias(file.mimetype || '');
+  if (DOC_MIMES.has(normalized)) {
+    return normalized === 'image/jpg' ? 'image/jpeg' : normalized;
+  }
+
+  const lowerName = String(file.originalname || '').toLowerCase();
+  if (lowerName.endsWith('.pdf')) return 'application/pdf';
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+  if (lowerName.endsWith('.png')) return 'image/png';
+  if (lowerName.endsWith('.webp')) return 'image/webp';
+
+  const buf = file.buffer;
+  if (buf && buf.length >= 4) {
+    if (buf.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf';
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+    if (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return 'image/webp';
+    }
+  }
+
+  return normalized;
+}
 
 const ALLOWED_ACHIEVEMENT_LEVELS = new Set<AchievementLevel>([
   'National Player',
@@ -255,7 +298,7 @@ router.post(
         res.status(400).json({ message: 'Please attach a verification or proof file.' });
         return;
       }
-      const mime = String(file.mimetype || '').toLowerCase();
+      const mime = resolveRestrictedDocMime(file);
       if (!DOC_MIMES.has(mime)) {
         res.status(400).json({ message: 'Unsupported document format. Use PDF, JPG, PNG, or WebP.' });
         return;

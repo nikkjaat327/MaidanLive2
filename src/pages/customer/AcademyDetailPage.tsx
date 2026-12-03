@@ -8,19 +8,24 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
+  ExternalLink,
   Eye,
   Flag,
   Globe,
   IndianRupee,
   Mail,
   MapPin,
+  Maximize2,
   MessageCircle,
   Phone,
   Send,
   Share2,
   ShieldCheck,
   Users,
+  X,
 } from 'lucide-react';
 import {
   AcademyData,
@@ -33,6 +38,7 @@ import { authService } from '../../services/auth/authService.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { buildAcademyUrl } from '../../utils/shareUrl.ts';
+import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
@@ -48,6 +54,11 @@ export function AcademyDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [activeImgIdx, setActiveImgIdx] = useState(0);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [galleryPaused, setGalleryPaused] = useState(false);
+  const galleryTrackRef = useRef<HTMLDivElement | null>(null);
+  const activeImgIdxRef = useRef<number>(0);
+  activeImgIdxRef.current = activeImgIdx;
   const [bookmarked, setBookmarked] = useState(false);
 
   // Share + QR Modal
@@ -265,6 +276,46 @@ export function AcademyDetailPage() {
     return [];
   }, [academy]);
 
+  const scrollToSlide = useCallback(
+    (idx: number) => {
+      if (gallery.length === 0) return;
+      const clamped = ((idx % gallery.length) + gallery.length) % gallery.length;
+      setActiveImgIdx(clamped);
+      const track = galleryTrackRef.current;
+      if (track && track.clientWidth > 0) {
+        track.scrollTo({ left: clamped * track.clientWidth, behavior: 'smooth' });
+      }
+    },
+    [gallery.length]
+  );
+
+  // Auto-scroll multiple academy images every 2 seconds when not hovered/interacting/viewing lightbox
+  useEffect(() => {
+    if (gallery.length <= 1 || galleryPaused || lightboxIdx !== null) return;
+    const timer = window.setInterval(() => {
+      scrollToSlide(activeImgIdxRef.current + 1);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [gallery.length, galleryPaused, lightboxIdx, scrollToSlide]);
+
+  // Keyboard navigation inside full-size lightbox modal
+  useEffect(() => {
+    if (lightboxIdx === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxIdx(null);
+      } else if (e.key === 'ArrowRight' && gallery.length > 1) {
+        setLightboxIdx((prev) => (prev === null ? null : (prev + 1) % gallery.length));
+      } else if (e.key === 'ArrowLeft' && gallery.length > 1) {
+        setLightboxIdx((prev) =>
+          prev === null ? null : (prev - 1 + gallery.length) % gallery.length
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxIdx, gallery.length]);
+
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!academy || !messageInput.trim()) return;
@@ -408,14 +459,99 @@ export function AcademyDetailPage() {
 
       {/* Hero Gallery + Key Identity */}
       <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-6">
-        <div className="space-y-3">
-          <div className="aspect-video rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
-            {gallery[activeImgIdx]?.url ? (
-              <img
-                src={resolveApiMediaUrl(gallery[activeImgIdx].url)}
-                alt={academy.name}
-                className="w-full h-full object-cover"
-              />
+        <div
+          className="space-y-3"
+          onMouseEnter={() => setGalleryPaused(true)}
+          onMouseLeave={() => setGalleryPaused(false)}
+          onTouchStart={() => setGalleryPaused(true)}
+          onTouchEnd={() => setGalleryPaused(false)}
+        >
+          <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 group">
+            {gallery.length > 0 ? (
+              <>
+                <div
+                  ref={galleryTrackRef}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    if (el.clientWidth > 0) {
+                      const idx = Math.round(el.scrollLeft / el.clientWidth);
+                      if (idx >= 0 && idx < gallery.length && idx !== activeImgIdx) {
+                        setActiveImgIdx(idx);
+                      }
+                    }
+                  }}
+                  className="flex w-full h-full overflow-x-auto snap-x snap-mandatory scroll-smooth"
+                  style={{ scrollbarWidth: 'none' }}
+                >
+                  {gallery.map((img, i) => (
+                    <div
+                      key={`${img.url}-${i}`}
+                      onClick={() => setLightboxIdx(i)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setLightboxIdx(i);
+                        }
+                      }}
+                      aria-label={`View full size image ${i + 1} of ${gallery.length}`}
+                      className="w-full h-full shrink-0 snap-center cursor-zoom-in relative"
+                    >
+                      <img
+                        src={resolveApiMediaUrl(img.url)}
+                        alt={`${academy.name} photo ${i + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Zoom indicator */}
+                <button
+                  type="button"
+                  onClick={() => setLightboxIdx(activeImgIdx)}
+                  aria-label="Open image in full size"
+                  className="absolute top-3 right-3 px-2.5 py-1.5 rounded-lg bg-slate-950/75 hover:bg-slate-950 text-white text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-xs transition-opacity"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Full Size</span>
+                </button>
+
+                {gallery.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSlide(activeImgIdx - 1)}
+                      aria-label="Previous photo"
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white flex items-center justify-center shadow-md"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSlide(activeImgIdx + 1)}
+                      aria-label="Next photo"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white flex items-center justify-center shadow-md"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                    <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/65 backdrop-blur-xs">
+                      {gallery.map((_, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => scrollToSlide(i)}
+                          aria-label={`Go to photo ${i + 1}`}
+                          className={`h-2 rounded-full transition-all ${
+                            activeImgIdx === i ? 'w-5 bg-[#EA580C]' : 'w-2 bg-white/60 hover:bg-white'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
             ) : (
               <div className="w-full h-full flex items-center justify-center text-white/30">
                 <Building2 className="w-16 h-16" />
@@ -423,13 +559,13 @@ export function AcademyDetailPage() {
             )}
           </div>
           {gallery.length > 1 && (
-            <div className="grid grid-cols-5 gap-2">
+            <div className="flex gap-2 overflow-x-auto pb-1">
               {gallery.map((img, i) => (
                 <button
                   key={i}
                   type="button"
-                  onClick={() => setActiveImgIdx(i)}
-                  className={`aspect-video rounded-lg overflow-hidden border-2 transition-all ${
+                  onClick={() => scrollToSlide(i)}
+                  className={`w-24 sm:w-28 shrink-0 aspect-video rounded-lg overflow-hidden border-2 transition-all ${
                     activeImgIdx === i ? 'border-[#EA580C] scale-[1.02]' : 'border-transparent opacity-75 hover:opacity-100'
                   }`}
                 >
@@ -481,9 +617,18 @@ export function AcademyDetailPage() {
             <div className="space-y-2 pt-2 text-sm text-slate-700">
               <div className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>
-                  {academy.fullAddress}, {academy.city}, {academy.state}, {academy.country}
-                </span>
+                <a
+                  href={buildAcademyMapUrl(academy)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open academy location in Google Maps"
+                  className="text-slate-700 hover:text-[#EA580C] hover:underline inline-flex items-center gap-1 flex-wrap"
+                >
+                  <span>
+                    {academy.fullAddress}, {academy.city}, {academy.state}, {academy.country}
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                </a>
               </div>
               <div className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -520,17 +665,15 @@ export function AcademyDetailPage() {
               <MessageCircle className="w-4 h-4" />
               Enquire About Admission
             </button>
-            {academy.googleMapsUrl && (
-              <a
-                href={academy.googleMapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5"
-              >
-                <MapPin className="w-4 h-4" />
-                Maps
-              </a>
-            )}
+            <a
+              href={buildAcademyMapUrl(academy)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5"
+            >
+              <MapPin className="w-4 h-4" />
+              Open in Maps
+            </a>
           </div>
         </div>
       </div>
@@ -882,6 +1025,68 @@ export function AcademyDetailPage() {
           </button>
         </form>
       </Modal>
+
+      {/* Full-Size In-Page Image Lightbox Modal */}
+      {lightboxIdx !== null && gallery[lightboxIdx] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${academy.name} full-size photo preview`}
+          onClick={() => setLightboxIdx(null)}
+          className="fixed inset-0 z-[95] bg-slate-950/92 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxIdx(null)}
+            aria-label="Close full-size image"
+            className="fixed top-4 right-4 z-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white text-slate-900 hover:bg-slate-100 text-xs font-bold shadow-lg"
+          >
+            <X className="w-4 h-4" />
+            <span>Close</span>
+          </button>
+
+          {gallery.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIdx((lightboxIdx - 1 + gallery.length) % gallery.length);
+                }}
+                aria-label="Previous full-size image"
+                className="fixed left-3 sm:left-6 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center shadow-lg"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIdx((lightboxIdx + 1) % gallery.length);
+                }}
+                aria-label="Next full-size image"
+                className="fixed right-3 sm:right-6 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center shadow-lg"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-[94vw] max-h-[86vh] flex flex-col items-center gap-3"
+          >
+            <img
+              src={resolveApiMediaUrl(gallery[lightboxIdx].url)}
+              alt={`${academy.name} photo ${lightboxIdx + 1}`}
+              className="max-w-[94vw] max-h-[80vh] rounded-xl object-contain shadow-2xl"
+            />
+            <div className="px-3 py-1 rounded-full bg-slate-900/85 text-white text-xs font-semibold tabular-nums">
+              {lightboxIdx + 1} / {gallery.length}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

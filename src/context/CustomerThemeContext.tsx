@@ -13,8 +13,8 @@ interface CustomerThemeContextValue {
 }
 
 const CustomerThemeContext = createContext<CustomerThemeContextValue>({
-  theme: 'dark',
-  isDarkArena: true,
+  theme: 'light',
+  isDarkArena: false,
   setTheme: () => {},
   toggleTheme: () => {},
 });
@@ -26,7 +26,7 @@ function readStoredCustomerTheme(): CustomerTheme {
   } catch {
     // Ignore storage read errors
   }
-  return 'dark';
+  return 'light';
 }
 
 export function CustomerThemeProvider({ children }: { children: ReactNode }) {

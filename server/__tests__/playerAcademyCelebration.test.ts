@@ -59,10 +59,17 @@ async function apiJson(method: string, route: string, token?: string, body?: unk
   return { status: res.status, json };
 }
 
-async function uploadMedia(route: string, token: string, purpose: string, fileName = 'doc.png') {
+async function uploadMedia(
+  route: string,
+  token: string,
+  purpose: string,
+  fileName = 'doc.png',
+  bytes: Buffer = TINY_PNG,
+  mimeType = 'image/png'
+) {
   const fd = new FormData();
   fd.append('purpose', purpose);
-  fd.append('file', new Blob([TINY_PNG], { type: 'image/png' }), fileName);
+  fd.append('file', new Blob([new Uint8Array(bytes)], { type: mimeType }), fileName);
   const res = await fetch(`${baseUrl}${route}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
@@ -499,24 +506,112 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     });
     assert.equal(forbiddenEdit.status, 403);
 
-    // Sensitive edit queues pendingUpdates while live approved name remains intact
-    const sensitiveEdit = await apiJson('PATCH', `/api/academies/${academyId}`, academyOwnerToken, {
+    // PDF Aadhaar upload (even with browser-ambiguous application/octet-stream MIME) & Image upload both succeed
+    const tinyPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'utf8');
+    const pdfAadhaarDoc = await uploadMedia(
+      '/api/media/restricted-doc',
+      academyOwnerToken,
+      'ACADEMY_IDENTITY_DOC',
+      'aadhaar-owner.pdf',
+      tinyPdf,
+      'application/octet-stream'
+    );
+    assert.equal(pdfAadhaarDoc.status, 201);
+    assert.equal(pdfAadhaarDoc.json.mimeType, 'application/pdf');
+
+    // Editing ANY detail after approval (description, fees, facilities, sports, coaches, maps URL, images, ID doc)
+    // queues pendingUpdates & keeps live public listing unchanged until Admin approves to publish
+    const fullPostApprovalEdit = await apiJson('PATCH', `/api/academies/${academyId}`, academyOwnerToken, {
       name: 'Haryana Pro Warriors Academy',
+      description: 'Updated multi-sport campus with night turf and Olympic gym.',
+      googleMapsUrl: 'https://maps.google.com/?q=28.8955,76.6066',
+      feeDetails: {
+        feeDisplayMode: 'exact',
+        currency: 'INR',
+        monthlyFee: 3500,
+      },
+      facilities: {
+        outdoorGround: true,
+        gymFitnessArea: true,
+        hostelAvailable: true,
+      },
+      hostelDetails: {
+        available: true,
+        hostelFee: 6000,
+        roomSharingInfo: '2-bed AC rooms',
+      },
+      sports: [
+        {
+          sportName: 'Kabaddi',
+          skillLevels: ['Intermediate', 'Advanced'],
+          ageGroups: ['U-16', 'U-19'],
+          genderBatches: ['Boys', 'Girls'],
+        },
+      ],
+      coaches: [
+        {
+          name: 'Coach Rajesh Punia',
+          sportName: 'Kabaddi',
+          role: 'Head Coach',
+          experienceYears: 12,
+        },
+      ],
+      identityVerification: {
+        verificationMethod: 'AADHAAR',
+        identityDocFileId: pdfAadhaarDoc.json.fileId,
+        consentAccepted: true,
+      },
     });
-    assert.equal(sensitiveEdit.status, 200);
-    assert.equal(sensitiveEdit.json.pendingReverificationTriggered, true);
+    assert.equal(fullPostApprovalEdit.status, 200);
+    assert.equal(fullPostApprovalEdit.json.pendingReverificationTriggered, true);
 
     const liveWhilePending = await apiJson('GET', `/api/academies/${academyId}`);
     assert.equal(liveWhilePending.status, 200);
     assert.equal(liveWhilePending.json.academy.name, 'Haryana Warriors Academy');
+    assert.equal(liveWhilePending.json.academy.description, 'Dedicated multi-sport sports training campus in Rohtak.');
+    assert.equal(liveWhilePending.json.academy.googleMapsUrl, '');
+    assert.equal(liveWhilePending.json.academy.sports.length, 0);
 
-    // Admin approves pending updates -> live name updates
+    // Owner draft endpoint returns pendingUpdates & current details for re-editing
+    const ownerDraft = await apiJson('GET', `/api/academies/${academyId}/owner`, academyOwnerToken);
+    assert.equal(ownerDraft.status, 200);
+    assert.equal(ownerDraft.json.academy.hasPendingReverification, true);
+    assert.equal(ownerDraft.json.academy.pendingUpdates.name, 'Haryana Pro Warriors Academy');
+
+    // Admin approves pending updates -> ALL edited details publish live
     const approveUpdates = await apiJson('POST', `/api/admin/academies/${academyId}/review`, adminToken, {
       decision: 'APPROVE_UPDATES',
-      remarks: 'Approved updated name',
+      remarks: 'Approved all updated academy details',
     });
     assert.equal(approveUpdates.status, 200);
     assert.equal(approveUpdates.json.academy.name, 'Haryana Pro Warriors Academy');
+
+    const liveAfterApproval = await apiJson('GET', `/api/academies/${academyId}`);
+    assert.equal(liveAfterApproval.status, 200);
+    assert.equal(liveAfterApproval.json.academy.name, 'Haryana Pro Warriors Academy');
+    assert.equal(
+      liveAfterApproval.json.academy.description,
+      'Updated multi-sport campus with night turf and Olympic gym.'
+    );
+    assert.equal(liveAfterApproval.json.academy.googleMapsUrl, 'https://maps.google.com/?q=28.8955,76.6066');
+    assert.equal(liveAfterApproval.json.academy.feeDetails.monthlyFee, 3500);
+    assert.equal(liveAfterApproval.json.academy.facilities.gymFitnessArea, true);
+    assert.equal(liveAfterApproval.json.academy.sports.length, 1);
+    assert.equal(liveAfterApproval.json.academy.coaches.length, 1);
+
+    // Admin can also reject pending updates cleanly without unpublishing the live academy
+    const secondEdit = await apiJson('PATCH', `/api/academies/${academyId}`, academyOwnerToken, {
+      description: 'Unapproved claim',
+    });
+    assert.equal(secondEdit.status, 200);
+    assert.equal(secondEdit.json.pendingReverificationTriggered, true);
+    const rejectUpdates = await apiJson('POST', `/api/admin/academies/${academyId}/review`, adminToken, {
+      decision: 'REJECT_UPDATES',
+      remarks: 'Need supporting brochure',
+    });
+    assert.equal(rejectUpdates.status, 200);
+    assert.equal(rejectUpdates.json.academy.hasPendingReverification, false);
+    assert.equal(rejectUpdates.json.academy.approvalStatus, 'APPROVED');
 
     // Real-Time Admission Enquiry Chat (REST + live Socket.IO verification)
     const connectAndJoin = (tok: string, expectedUid?: string) =>

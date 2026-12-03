@@ -1314,6 +1314,7 @@ export interface AcademyData {
     alternativeIdMasked?: string;
     hasIdentityDoc: boolean;
     identityDocName?: string;
+    identityDocMimeType?: string;
     status?: string;
     remarks?: string;
   };

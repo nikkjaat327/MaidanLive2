@@ -24,7 +24,6 @@ import { authService } from '../../services/auth/authService.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
-import { Modal } from '../../components/common/Modal.tsx';
 
 function sortThreadsByLatest(list: AcademyEnquiryThread[]): AcademyEnquiryThread[] {
   return [...list].sort(
@@ -55,15 +54,6 @@ export function MyAcademyDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-
-  // Edit modal
-  const [editingAcademy, setEditingAcademy] = useState<AcademyData | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editDescription, setEditDescription] = useState('');
-  const [editMobile, setEditMobile] = useState('');
-  const [editMonthlyFee, setEditMonthlyFee] = useState('');
-  const [editAddress, setEditAddress] = useState('');
-  const [savingEdit, setSavingEdit] = useState(false);
 
   // Selected Chat Thread
   const [activeThread, setActiveThread] = useState<AcademyEnquiryThread | null>(null);
@@ -322,49 +312,6 @@ export function MyAcademyDashboardPage() {
     }
   };
 
-  const openEdit = (ac: AcademyData) => {
-    setEditingAcademy(ac);
-    setEditName(ac.name);
-    setEditDescription(ac.description || '');
-    setEditMobile(ac.contactMobile || '');
-    setEditMonthlyFee(
-      ac.feeDetails?.monthlyFee !== null && ac.feeDetails?.monthlyFee !== undefined
-        ? String(ac.feeDetails.monthlyFee)
-        : ''
-    );
-    setEditAddress(ac.fullAddress || '');
-  };
-
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingAcademy) return;
-    setSavingEdit(true);
-    setError(null);
-    try {
-      const res = await academyService.updateAcademy(editingAcademy.id, {
-        name: editName.trim(),
-        description: editDescription.trim(),
-        contactMobile: editMobile.trim(),
-        fullAddress: editAddress.trim(),
-        feeDetails: {
-          ...editingAcademy.feeDetails,
-          monthlyFee: editMonthlyFee.trim() ? Number(editMonthlyFee) : null,
-        },
-      });
-      setEditingAcademy(null);
-      setSuccess(
-        res.pendingReverificationTriggered
-          ? 'Updates submitted! Sensitive field edits are queued for admin re-verification while your approved listing remains live.'
-          : 'Academy details updated.'
-      );
-      await loadAll();
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to update academy.'));
-    } finally {
-      setSavingEdit(false);
-    }
-  };
-
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeThread || !replyInput.trim()) return;
@@ -500,7 +447,7 @@ export function MyAcademyDashboardPage() {
                     {ac.hasPendingReverification && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-xs font-semibold">
                         <Clock className="w-3 h-3" />
-                        Pending Re-Verification (Live Listing Intact)
+                        Updates Pending Admin Approval (Live Listing Intact)
                       </span>
                     )}
                     <span className="inline-flex items-center gap-1 text-xs text-slate-500 tabular-nums">
@@ -539,14 +486,13 @@ export function MyAcademyDashboardPage() {
                     {ac.admissionOpen ? 'Admission Open' : 'Admission Closed'}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => openEdit(ac)}
+                  <Link
+                    to={`/academies/${ac.id}/edit`}
                     className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
                   >
                     <Edit3 className="w-4 h-4" />
-                    Edit
-                  </button>
+                    Edit All Details
+                  </Link>
 
                   {ac.approvalStatus === 'APPROVED' && (
                     <Link
@@ -686,79 +632,6 @@ export function MyAcademyDashboardPage() {
         </div>
       )}
 
-      {/* Quick Edit Academy Modal */}
-      <Modal
-        open={Boolean(editingAcademy)}
-        onClose={() => setEditingAcademy(null)}
-        title={editingAcademy ? `Edit ${editingAcademy.name}` : 'Edit Academy'}
-        subtitle="Non-sensitive updates apply immediately; sensitive address/name edits queue for admin re-verification"
-      >
-        <form onSubmit={handleSaveEdit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Academy Name</label>
-            <input
-              type="text"
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Contact Mobile</label>
-              <input
-                type="text"
-                value={editMobile}
-                onChange={(e) => setEditMobile(e.target.value)}
-                className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Monthly Fee (₹)</label>
-              <input
-                type="number"
-                value={editMonthlyFee}
-                onChange={(e) => setEditMonthlyFee(e.target.value)}
-                className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Full Address</label>
-            <input
-              type="text"
-              value={editAddress}
-              onChange={(e) => setEditAddress(e.target.value)}
-              className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">About Academy</label>
-            <textarea
-              rows={3}
-              value={editDescription}
-              onChange={(e) => setEditDescription(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setEditingAcademy(null)}
-              className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={savingEdit}
-              className="px-5 py-2 rounded-lg bg-[#EA580C] text-white text-xs font-bold"
-            >
-              {savingEdit ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

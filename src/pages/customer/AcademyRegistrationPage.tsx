@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  Clock,
   FileText,
   ImagePlus,
   Lock,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   AcademyCoach,
+  AcademyData,
   AcademyFacilities,
   AcademyImageEntry,
   AcademySportProgram,
@@ -59,7 +61,11 @@ const FACILITY_OPTIONS: Array<{ key: keyof AcademyFacilities; label: string }> =
 export function AcademyRegistrationPage() {
   const { customerUser } = useAuth();
   const navigate = useNavigate();
+  const { id: editAcademyId } = useParams<{ id?: string }>();
+  const isEditMode = Boolean(editAcademyId);
 
+  const [loadingExisting, setLoadingExisting] = useState(isEditMode);
+  const [existingAcademy, setExistingAcademy] = useState<AcademyData | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [uploadingIdDoc, setUploadingIdDoc] = useState(false);
@@ -118,7 +124,105 @@ export function AcademyRegistrationPage() {
   const [alternativeIdMasked, setAlternativeIdMasked] = useState('');
   const [identityDocFileId, setIdentityDocFileId] = useState('');
   const [identityDocName, setIdentityDocName] = useState('');
+  const [identityDocMimeType, setIdentityDocMimeType] = useState('');
+  const [hasExistingIdentityDoc, setHasExistingIdentityDoc] = useState(false);
   const [consentAccepted, setConsentAccepted] = useState(false);
+
+  useEffect(() => {
+    if (!isEditMode || !editAcademyId || !customerUser) {
+      setLoadingExisting(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingExisting(true);
+    setError(null);
+    academyService
+      .getOwnerAcademyDetail(editAcademyId)
+      .then((ac) => {
+        if (cancelled) return;
+        setExistingAcademy(ac);
+        const pending =
+          ac.hasPendingReverification && ac.pendingUpdates && typeof ac.pendingUpdates === 'object'
+            ? (ac.pendingUpdates as Record<string, any>)
+            : null;
+        const draft: any = pending ? { ...ac, ...pending } : ac;
+
+        setName(draft.name || '');
+        setDescription(draft.description || '');
+        setOwnerManagerName(draft.ownerManagerName || customerUser.name || '');
+        setContactMobile(draft.contactMobile || '');
+        setContactEmail(draft.contactEmail || '');
+        setCity(draft.city || '');
+        setStateName(draft.state || '');
+        setCountry(draft.country || 'India');
+        setFullAddress(draft.fullAddress || '');
+        setGoogleMapsUrl(draft.googleMapsUrl || '');
+        setWebsiteUrl(draft.websiteUrl || '');
+        setEstablishmentYear(
+          draft.establishmentYear !== null && draft.establishmentYear !== undefined
+            ? String(draft.establishmentYear)
+            : ''
+        );
+        setAdmissionOpen(draft.admissionOpen !== false);
+        setInstagram(draft.socialLinks?.instagram || '');
+        setYoutube(draft.socialLinks?.youtube || '');
+        setImages(Array.isArray(draft.images) ? draft.images : []);
+        setSports(Array.isArray(draft.sports) ? draft.sports : []);
+        setCoaches(Array.isArray(draft.coaches) ? draft.coaches : []);
+
+        const fd = draft.feeDetails || {};
+        setFeeDisplayMode(
+          fd.feeDisplayMode === 'exact' || fd.feeDisplayMode === 'starting' || fd.feeDisplayMode === 'contact'
+            ? fd.feeDisplayMode
+            : 'exact'
+        );
+        setAdmissionFee(fd.admissionFee !== null && fd.admissionFee !== undefined ? String(fd.admissionFee) : '');
+        setMonthlyFee(fd.monthlyFee !== null && fd.monthlyFee !== undefined ? String(fd.monthlyFee) : '');
+        setQuarterlyFee(fd.quarterlyFee !== null && fd.quarterlyFee !== undefined ? String(fd.quarterlyFee) : '');
+        setAnnualFee(fd.annualFee !== null && fd.annualFee !== undefined ? String(fd.annualFee) : '');
+        setTrialClassAvailable(Boolean(fd.trialClassAvailable));
+        setFreeTrialAvailable(Boolean(fd.freeTrialAvailable));
+        setScholarshipInfo(fd.scholarshipInfo || '');
+        setFeeNotes(fd.notes || '');
+
+        const fac = { ...DEFAULT_FACILITIES, ...(draft.facilities || {}) };
+        setFacilities(fac);
+        const hd = draft.hostelDetails || {};
+        setSeparateBoysGirls(Boolean(hd.separateBoysGirls ?? fac.separateBoysGirlsHostel));
+        setHostelFee(hd.hostelFee !== null && hd.hostelFee !== undefined ? String(hd.hostelFee) : '');
+        setFoodCharges(hd.foodCharges !== null && hd.foodCharges !== undefined ? String(hd.foodCharges) : '');
+        setRoomSharingInfo(hd.roomSharingInfo || '');
+        setHostelDetailsText(hd.detailsText || '');
+
+        const pendingId = pending?.identityVerificationUpdate;
+        const effectiveMethod =
+          pendingId?.verificationMethod || ac.identityVerification?.verificationMethod || 'AADHAAR';
+        setVerificationMethod(effectiveMethod === 'ALTERNATIVE_GOV_ID' ? 'ALTERNATIVE_GOV_ID' : 'AADHAAR');
+        setAlternativeIdType(pendingId?.alternativeIdType || ac.identityVerification?.alternativeIdType || 'Passport');
+        setAlternativeIdMasked(pendingId?.alternativeIdMasked || ac.identityVerification?.alternativeIdMasked || '');
+        if (pendingId?.identityDocFileId) {
+          setIdentityDocFileId(pendingId.identityDocFileId);
+        }
+        setIdentityDocName(pendingId?.identityDocName || ac.identityVerification?.identityDocName || '');
+        setIdentityDocMimeType(
+          pendingId?.identityDocMimeType || ac.identityVerification?.identityDocMimeType || ''
+        );
+        setHasExistingIdentityDoc(Boolean(pendingId?.identityDocFileId || ac.identityVerification?.hasIdentityDoc));
+        setConsentAccepted(true);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(extractApiError(err, 'Unable to load academy details for editing.'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingExisting(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditMode, editAcademyId, customerUser?.id]);
 
   if (!customerUser) {
     return (
@@ -195,6 +299,8 @@ export function AcademyRegistrationPage() {
       const res = await playerProfileService.uploadRestrictedDoc(file, 'ACADEMY_IDENTITY_DOC');
       setIdentityDocFileId(res.fileId);
       setIdentityDocName(res.fileName);
+      setIdentityDocMimeType(res.mimeType || file.type || '');
+      setHasExistingIdentityDoc(true);
     } catch (err) {
       setError(extractApiError(err, 'Failed to upload owner identity document.'));
     } finally {
@@ -240,7 +346,9 @@ export function AcademyRegistrationPage() {
       setError('Between 1 and 5 academy images are required before submission.');
       return;
     }
-    if (verificationMethod === 'AADHAAR' && !/^\d{12}$/.test(aadhaarNumber.replace(/[\s-]/g, ''))) {
+    const cleanedAadhaar = aadhaarNumber.replace(/[\s-]/g, '');
+    const keepingExistingAadhaar = isEditMode && hasExistingIdentityDoc && cleanedAadhaar.length === 0;
+    if (verificationMethod === 'AADHAAR' && !keepingExistingAadhaar && !/^\d{12}$/.test(cleanedAadhaar)) {
       setError('Please enter a valid 12-digit Aadhaar number for Owner Verification.');
       return;
     }
@@ -248,8 +356,8 @@ export function AcademyRegistrationPage() {
       setError('Please enter alternative government ID details.');
       return;
     }
-    if (!identityDocFileId) {
-      setError('Please upload your Owner/Manager Identity Document.');
+    if (!identityDocFileId && !(isEditMode && hasExistingIdentityDoc)) {
+      setError('Please upload your Owner/Manager Identity Document (PDF or Image).');
       return;
     }
     if (!consentAccepted) {
@@ -260,7 +368,7 @@ export function AcademyRegistrationPage() {
     setSubmitting(true);
     try {
       const primaryImg = images.find((i) => i.isPrimary) || images[0];
-      const payload = {
+      const payload: Record<string, unknown> = {
         name: name.trim(),
         description: description.trim(),
         ownerManagerName: ownerManagerName.trim(),
@@ -309,37 +417,94 @@ export function AcademyRegistrationPage() {
           scholarshipInfo: scholarshipInfo.trim(),
           notes: feeNotes.trim(),
         },
-        identityVerification: {
-          verificationMethod,
-          ...(verificationMethod === 'AADHAAR'
-            ? { aadhaarNumber: aadhaarNumber.replace(/[\s-]/g, '') }
-            : { alternativeIdType: alternativeIdType.trim(), alternativeIdMasked: alternativeIdMasked.trim() }),
-          identityDocFileId,
-          consentAccepted,
-        },
       };
 
-      await academyService.createAcademy(payload);
-      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-      setSuccess('Academy submitted for verification! Redirecting to My Academy dashboard...');
-      setTimeout(() => navigate('/my-academy'), 900);
+      const shouldIncludeIdentity =
+        !isEditMode ||
+        Boolean(identityDocFileId) ||
+        cleanedAadhaar.length > 0 ||
+        verificationMethod !== (existingAcademy?.identityVerification?.verificationMethod || 'AADHAAR');
+
+      if (shouldIncludeIdentity) {
+        payload.identityVerification = {
+          verificationMethod,
+          ...(verificationMethod === 'AADHAAR' && cleanedAadhaar
+            ? { aadhaarNumber: cleanedAadhaar }
+            : verificationMethod === 'ALTERNATIVE_GOV_ID'
+              ? { alternativeIdType: alternativeIdType.trim(), alternativeIdMasked: alternativeIdMasked.trim() }
+              : {}),
+          ...(identityDocFileId ? { identityDocFileId } : {}),
+          consentAccepted,
+        };
+      }
+
+      if (isEditMode && editAcademyId) {
+        const res = await academyService.updateAcademy(editAcademyId, payload);
+        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+        setSuccess(
+          res.pendingReverificationTriggered
+            ? 'Academy edits submitted! Admin approval is required before your updated details publish live.'
+            : 'Academy details updated and submitted for review.'
+        );
+        setTimeout(() => navigate('/my-academy'), 1100);
+      } else {
+        await academyService.createAcademy(payload);
+        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+        setSuccess('Academy submitted for verification! Redirecting to My Academy dashboard...');
+        setTimeout(() => navigate('/my-academy'), 900);
+      }
     } catch (err) {
-      setError(extractApiError(err, 'Failed to submit academy registration.'));
+      setError(
+        extractApiError(
+          err,
+          isEditMode ? 'Failed to submit academy edits.' : 'Failed to submit academy registration.'
+        )
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
+  if (loadingExisting) {
+    return (
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-10 space-y-4">
+        <div className="h-10 w-64 rounded-xl bg-slate-200 animate-pulse" />
+        <div className="h-72 rounded-2xl bg-slate-100 animate-pulse" />
+      </div>
+    );
+  }
+
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
-      <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-          Register Your Sports Academy
-        </h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Submit your academy details, 1–5 verified photos, optional programs/fees, and owner ID to get listed in the public directory.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
+            {isEditMode ? `Edit Academy · ${existingAcademy?.name || ''}` : 'Register Your Sports Academy'}
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {isEditMode
+              ? 'Update any details, photos, programs, fees, or verification documents below.'
+              : 'Submit your academy details, 1–5 verified photos, optional programs/fees, and owner ID to get listed in the public directory.'}
+          </p>
+        </div>
+        {isEditMode && (
+          <Link
+            to="/my-academy"
+            className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
+          >
+            Back to My Academy
+          </Link>
+        )}
       </div>
+
+      {isEditMode && existingAcademy?.approvalStatus === 'APPROVED' && (
+        <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 flex items-start gap-3 text-xs text-sky-950">
+          <Clock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+          <div>
+            <strong>Admin Re-Approval Required for Publishing Updates:</strong> Your current approved listing remains live while your edited details are reviewed by Admin. Once approved, all new changes will publish automatically.
+          </div>
+        </div>
+      )}
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
@@ -416,6 +581,16 @@ export function AcademyRegistrationPage() {
                 required
                 value={stateName}
                 onChange={(e) => setStateName(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Country *</label>
+              <input
+                type="text"
+                required
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
@@ -998,14 +1173,16 @@ export function AcademyRegistrationPage() {
 
           {verificationMethod === 'AADHAAR' ? (
             <div className="max-w-sm">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">12-Digit Aadhaar Number *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                12-Digit Aadhaar Number {isEditMode && hasExistingIdentityDoc ? '(Leave blank to keep existing)' : '*'}
+              </label>
               <input
                 type="text"
                 inputMode="numeric"
                 maxLength={14}
                 value={aadhaarNumber}
                 onChange={(e) => setAadhaarNumber(e.target.value)}
-                placeholder="XXXX XXXX 1234"
+                placeholder={existingAcademy?.identityVerification?.aadhaarMasked || 'XXXX XXXX 1234'}
                 className="w-full min-h-[42px] px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
               />
             </div>
@@ -1030,25 +1207,47 @@ export function AcademyRegistrationPage() {
 
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs">
-              {identityDocFileId ? (
+              {identityDocFileId || (isEditMode && hasExistingIdentityDoc) ? (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span className="font-semibold text-emerald-800">Attached: {identityDocName}</span>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="font-semibold text-emerald-800">
+                    Attached: {identityDocName || 'Existing Verified Document'}
+                  </span>
+                  {(identityDocMimeType === 'application/pdf' ||
+                    identityDocName.toLowerCase().endsWith('.pdf')) && (
+                    <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold">
+                      PDF
+                    </span>
+                  )}
+                  {(identityDocMimeType.startsWith('image/') ||
+                    /\.(jpg|jpeg|png|webp)$/i.test(identityDocName)) && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                      IMAGE
+                    </span>
+                  )}
                 </>
               ) : (
                 <>
-                  <FileText className="w-4 h-4 text-slate-500" />
-                  <span className="font-semibold text-slate-700">Upload Owner Identity Document (Image or PDF) *</span>
+                  <FileText className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span className="font-semibold text-slate-700">
+                    Upload Aadhaar / Owner Identity Document (PDF, JPG, PNG, WebP — max 10 MB) *
+                  </span>
                 </>
               )}
             </div>
 
             <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
-              <span>{uploadingIdDoc ? 'Uploading...' : 'Upload Document'}</span>
+              <span>
+                {uploadingIdDoc
+                  ? 'Uploading...'
+                  : identityDocFileId || (isEditMode && hasExistingIdentityDoc)
+                    ? 'Replace Document (PDF / Image)'
+                    : 'Upload PDF or Image'}
+              </span>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp,application/pdf"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
                 className="hidden"
                 disabled={uploadingIdDoc}
                 onChange={(e) => handleIdentityDocUpload(e.target.files?.[0] || null)}
@@ -1071,7 +1270,7 @@ export function AcademyRegistrationPage() {
 
         <div className="flex justify-end gap-3">
           <Link
-            to="/academies"
+            to={isEditMode ? '/my-academy' : '/academies'}
             className="px-5 py-2.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold"
           >
             Cancel
@@ -1081,7 +1280,13 @@ export function AcademyRegistrationPage() {
             disabled={submitting}
             className="min-h-[44px] px-6 py-2.5 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold shadow-sm disabled:opacity-50"
           >
-            {submitting ? 'Submitting Academy...' : 'Submit Academy for Verification'}
+            {submitting
+              ? 'Submitting...'
+              : isEditMode
+                ? existingAcademy?.approvalStatus === 'APPROVED'
+                  ? 'Submit Edits for Admin Approval'
+                  : 'Save & Resubmit Academy'
+                : 'Submit Academy for Verification'}
           </button>
         </div>
       </form>
