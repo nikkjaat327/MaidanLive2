@@ -35,11 +35,13 @@ import { extractApiError } from '../../services/api/httpClient.ts';
 import { getPublicWebOrigin } from '../../utils/appOrigin.ts';
 import { ClearableNumberInput } from '../../components/common/ClearableNumberInput.tsx';
 import { useObsOverlay } from '../../hooks/useObsOverlay.ts';
+import { SPORT_OPTIONS, type SportOption } from '../../constants/sports.ts';
 import {
   DEFAULT_OBS_BOX,
   DEFAULT_OVERLAY_CONFIG,
   DEFAULT_VIEWER_LANDSCAPE_BOX,
   DEFAULT_VIEWER_PORTRAIT_BOX,
+  FULL_SCOREBOARD_STYLES,
   OVERLAY_MODES,
   OVERLAY_POSITIONS,
   OVERLAY_SCALES,
@@ -51,12 +53,15 @@ import {
   OverlayTheme,
   PRESET_SCALE_MULTIPLIERS,
   SCOREBOARD_BOX_BOUNDS,
+  SCOREBOARD_STYLES,
   type ScoreboardGeometryBox,
   clampScoreboardGeometryBox,
   computeOverlayMetrics,
   normalizeOverlayConfig,
 } from '../../utils/overlayConfig.ts';
 import { computeCricketChaseState, formatCricketOvers, normalizeCricketDetails } from '../../utils/cricketScoring.ts';
+import { isMatchCompletedLocked } from '../../utils/matchCompletionLock.ts';
+import { buildOverlayPreviewMockData } from '../../utils/overlayPreviewMockData.ts';
 import { resolveMatchStatus } from '../../utils/matchStatus.ts';
 import {
   resolveMatchTimeoutState,
@@ -227,6 +232,8 @@ export function BroadcastOverlayConfigPage() {
   const [selectedEventKey, setSelectedEventKey] = useState<BroadcastEventKey>('SUPER_RAID');
   const [stagePickActive, setStagePickActive] = useState<boolean>(false);
   const [pinPreview, setPinPreview] = useState<boolean>(true);
+  const [previewSport, setPreviewSport] = useState<SportOption>('Cricket');
+  const previewSportInitStreamIdRef = useRef<string | null>(null);
   const [eventAnimationsDraft, setEventAnimationsDraft] = useState<EventAnimationConfigMap | null>(
     null
   );
@@ -254,6 +261,14 @@ export function BroadcastOverlayConfigPage() {
       setFloatingControlsOpen(true);
     }
   }, [stream?.id, stream?.status]);
+
+  useEffect(() => {
+    if (stream?.id && previewSportInitStreamIdRef.current !== stream.id) {
+      previewSportInitStreamIdRef.current = stream.id;
+      const candidate = (score?.sportType || stream.gameName || 'Cricket') as SportOption;
+      setPreviewSport(SPORT_OPTIONS.includes(candidate) ? candidate : 'Cricket');
+    }
+  }, [stream?.id, stream?.gameName, score?.sportType]);
 
   useEffect(() => {
     const sport = String(score?.sportType || stream?.gameName || '').toLowerCase();
@@ -470,6 +485,12 @@ export function BroadcastOverlayConfigPage() {
     () => resolveTimeoutOverlayDecision(effectiveOverlayConfig, timeoutInfo),
     [effectiveOverlayConfig, timeoutInfo]
   );
+  const matchLock = useMemo(() => isMatchCompletedLocked(stream, score), [stream, score]);
+  const mockPreview = useMemo(() => buildOverlayPreviewMockData(previewSport), [previewSport]);
+  const mockTimeoutInfo = useMemo(
+    () => resolveMatchTimeoutState(mockPreview.stream, mockPreview.score, nowMs + serverClockOffsetMs),
+    [mockPreview, nowMs, serverClockOffsetMs]
+  );
 
   useEffect(() => {
     if (!timeoutInfo.isTimeout) return;
@@ -605,6 +626,10 @@ export function BroadcastOverlayConfigPage() {
 
   async function handleTriggerTeamTimeout(side: 'A' | 'B' | 'END') {
     if (!matchId || !stream) return;
+    if (matchLock.locked) {
+      setActionError(matchLock.reason);
+      return;
+    }
     const activeSport = score?.sportType || stream.gameName || 'Other';
     setSaving(true);
     setActionError(null);
@@ -625,7 +650,6 @@ export function BroadcastOverlayConfigPage() {
           {
             matchStatus: nextStatus,
             action: side === 'END' ? 'Resumed Live' : `Timeout (${side})`,
-            allowLockedOverride: true,
           },
           score
         );
@@ -778,6 +802,10 @@ export function BroadcastOverlayConfigPage() {
   const previewMetrics = useMemo(
     () => computeOverlayMetrics(previewOverlayConfig, isPreviewPortrait),
     [previewOverlayConfig, isPreviewPortrait]
+  );
+  const mockTimeoutDecision = useMemo(
+    () => resolveTimeoutOverlayDecision(previewOverlayConfig, mockTimeoutInfo),
+    [previewOverlayConfig, mockTimeoutInfo]
   );
 
   // Match summary helpers
@@ -1093,22 +1121,37 @@ export function BroadcastOverlayConfigPage() {
             </section>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* LEFT COLUMN (6/12): STICKY LIVE 16:9 / 9:16 OBS STAGE PREVIEW (sticks at top while scrolling customization) */}
+              {/* LEFT COLUMN (6/12): STICKY LIVE 16:9 / 9:16 OBS STAGE PREVIEW (clears h-14 admin top bar cleanly) */}
               <div className="lg:col-span-6">
                 {/* SECTION B: LIVE 16:9 OVERLAY PREVIEW */}
-                <div className="lg:sticky lg:top-3 z-20 space-y-4">
+                <div className="lg:sticky lg:top-[4.25rem] z-10 space-y-4">
                 <section className="rounded-xl border border-slate-800 bg-slate-900/95 overflow-hidden shadow-2xl">
                   <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <Monitor className="w-4 h-4 text-[#EA580C]" />
                       <h2 className="font-display text-sm font-bold uppercase tracking-wide text-white">
                         {isPreviewPortrait
                           ? 'Live 9:16 Portrait Stage Preview (1080 x 1920)'
                           : 'Live 16:9 OBS Stage Preview (1920 x 1080)'}
                       </h2>
+                      <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono font-semibold text-amber-300">
+                        Mock {previewSport} Data
+                      </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        value={previewSport}
+                        onChange={(e) => setPreviewSport(e.target.value as SportOption)}
+                        aria-label="Mock preview sport"
+                        className="px-2 py-1 rounded border border-slate-700 bg-slate-950 text-[11px] font-semibold text-slate-200"
+                      >
+                        {SPORT_OPTIONS.map((sp) => (
+                          <option key={sp} value={sp}>
+                            Preview: {sp}
+                          </option>
+                        ))}
+                      </select>
                       <div className="inline-flex rounded border border-slate-700 bg-slate-950 p-0.5 mr-1">
                         <button
                           type="button"
@@ -1256,12 +1299,12 @@ export function BroadcastOverlayConfigPage() {
                           config={previewOverlayConfig}
                           variant="canvas"
                           zIndex={26}
-                          suppress={timeoutDecision.isAnyTakeoverActive}
+                          suppress={mockTimeoutDecision.isAnyTakeoverActive}
                         />
-                        {!timeoutDecision.isAnyTakeoverActive && (
+                        {!mockTimeoutDecision.isAnyTakeoverActive && (
                           <HotstarBroadcastOverlay
-                            stream={stream}
-                            score={score}
+                            stream={mockPreview.stream}
+                            score={mockPreview.score}
                             config={previewOverlayConfig}
                             isPortrait={isPreviewPortrait}
                             serverClockOffsetMs={serverClockOffsetMs}
@@ -1270,25 +1313,25 @@ export function BroadcastOverlayConfigPage() {
                           />
                         )}
                         <JioHotstarFullScoreboard
-                          stream={stream}
-                          score={score}
+                          stream={mockPreview.stream}
+                          score={mockPreview.score}
                           config={previewOverlayConfig}
-                          timeoutInfo={timeoutInfo}
+                          timeoutInfo={mockTimeoutInfo}
                           isPortrait={isPreviewPortrait}
                           variant="canvas"
                           serverClockOffsetMs={serverClockOffsetMs}
                           zIndex={31}
-                          visible={timeoutDecision.showFullScoreboard}
+                          visible={mockTimeoutDecision.showFullScoreboard}
                         />
                         <TimeoutFullscreenSponsorAd
-                          stream={stream}
-                          score={score}
+                          stream={mockPreview.stream}
+                          score={mockPreview.score}
                           config={previewOverlayConfig}
-                          timeoutInfo={timeoutInfo}
+                          timeoutInfo={mockTimeoutInfo}
                           variant="canvas"
                           isPortrait={isPreviewPortrait}
                           zIndex={32}
-                          visible={timeoutDecision.showFullscreenSponsorAd}
+                          visible={mockTimeoutDecision.showFullscreenSponsorAd}
                         />
                         <BroadcastEventAnimationLayer
                           activeItem={activeEventItem}
@@ -1355,6 +1398,7 @@ export function BroadcastOverlayConfigPage() {
                     overlayConfig={overlayConfig}
                     onOverlayConfigChange={setOverlayConfig}
                     onScoreChange={setScore}
+                    onStreamChange={setStream}
                     onRefresh={refetch}
                     onClose={() => setFloatingControlsOpen(false)}
                     positioning="fixed"
@@ -1405,11 +1449,11 @@ export function BroadcastOverlayConfigPage() {
                   </span>
                 </label>
 
-                {/* Scoreboard Style (25 Layouts + Custom Designer) */}
+                {/* Scoreboard Style */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      Scoreboard Style (25 Layouts + Custom Designer)
+                      Scoreboard Style ({SCOREBOARD_STYLES.length} Layouts + Custom Designer)
                     </label>
                     <span className="text-[10px] font-mono text-purple-300">
                       {overlayConfig.style || 'broadcast_classic'}
@@ -1563,11 +1607,11 @@ export function BroadcastOverlayConfigPage() {
                     </Link>
                   </div>
 
-                  {/* 20 Full Scoreboard Designs */}
+                  {/* Full Scoreboard Designs */}
                   <div className="pt-2 border-t border-slate-800 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                        Full Scoreboard Designs (20 Sport Layouts)
+                        Full Scoreboard Designs ({FULL_SCOREBOARD_STYLES.length} Sport Layouts)
                       </label>
                       <span className="text-[10px] font-mono text-slate-400">
                         {effectiveOverlayConfig.fullScoreboardStyle}
@@ -1588,18 +1632,18 @@ export function BroadcastOverlayConfigPage() {
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     <button
                       type="button"
-                      disabled={saving}
+                      disabled={saving || matchLock.locked}
                       onClick={() => void handleTriggerTeamTimeout('A')}
-                      className="flex-1 min-h-[32px] px-2.5 py-1 rounded-lg bg-orange-600/20 hover:bg-orange-600/35 border border-orange-500/40 text-orange-200 text-[11px] font-bold inline-flex items-center justify-center gap-1"
+                      className="flex-1 min-h-[32px] px-2.5 py-1 rounded-lg bg-orange-600/20 hover:bg-orange-600/35 disabled:opacity-50 border border-orange-500/40 text-orange-200 text-[11px] font-bold inline-flex items-center justify-center gap-1"
                     >
                       <Clock className="w-3 h-3" />
                       <span>{stream.teamAName || 'Team A'} Timeout</span>
                     </button>
                     <button
                       type="button"
-                      disabled={saving}
+                      disabled={saving || matchLock.locked}
                       onClick={() => void handleTriggerTeamTimeout('B')}
-                      className="flex-1 min-h-[32px] px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-200 text-[11px] font-bold inline-flex items-center justify-center gap-1"
+                      className="flex-1 min-h-[32px] px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 disabled:opacity-50 border border-sky-500/40 text-sky-200 text-[11px] font-bold inline-flex items-center justify-center gap-1"
                     >
                       <Clock className="w-3 h-3" />
                       <span>{stream.teamBName || 'Team B'} Timeout</span>
@@ -1607,9 +1651,9 @@ export function BroadcastOverlayConfigPage() {
                     {timeoutInfo.isTimeout && (
                       <button
                         type="button"
-                        disabled={saving}
+                        disabled={saving || matchLock.locked}
                         onClick={() => void handleTriggerTeamTimeout('END')}
-                        className="min-h-[32px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+                        className="min-h-[32px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-bold"
                       >
                         Resume Live
                       </button>

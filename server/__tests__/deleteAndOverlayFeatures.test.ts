@@ -485,9 +485,10 @@ describe('Match Deletion RBAC, Sponsor Ad Overlay & YouTube Header Link Parsing'
     assert.equal(parsedQuery.timeoutDisplayMode, 'full_scoreboard');
   });
 
-  it('persists all 20 Full Scoreboard designs and enhanced Sponsor & Timeout Ad position/layout/timing config', async () => {
-    assert.equal(FULL_SCOREBOARD_STYLES.length, 20);
-    for (const sport of ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Multi-Sport']) {
+  it('persists all 22 Full Scoreboard designs and enhanced Sponsor & Timeout Ad position/layout/timing config', async () => {
+    assert.equal(FULL_SCOREBOARD_STYLES.length, 22);
+    assert.equal(FULL_SCOREBOARD_STYLES.filter((s) => s.sport === 'Cricket').length, 6);
+    for (const sport of ['Kabaddi', 'Football', 'Volleyball', 'Multi-Sport']) {
       assert.equal(
         FULL_SCOREBOARD_STYLES.filter((s) => s.sport === sport).length,
         4,

@@ -48,6 +48,10 @@ export type ScoreboardStyleId =
   | 'stadium_jumboscreen'
   | 'tactical_hex_pod'
   | 'arena_spotlight_bar'
+  | 'cricket_broadcaster_wing'
+  | 'cricket_sony_ticker'
+  | 'cricket_emerald_wing'
+  | 'cricket_gold_ticker'
   | 'custom_designer';
 
 export type SponsorAdAnimation =
@@ -108,6 +112,8 @@ export type FullScoreboardStyleId =
   | 'cricket_world_cup_royal'
   | 'cricket_ipl_stadium_neon'
   | 'cricket_test_heritage'
+  | 'cricket_broadcaster_test_center'
+  | 'cricket_sony_matchday_deck'
   | 'kabaddi_pro_mat_fire'
   | 'kabaddi_championship_gold'
   | 'kabaddi_dugout_tactical'
@@ -167,6 +173,22 @@ export const FULL_SCOREBOARD_STYLES: readonly FullScoreboardStyleMeta[] = [
     sport: 'Cricket',
     accentHex: '#10B981',
     tagline: 'Crisp cream & forest-green Lords-inspired full innings scorecard',
+  },
+  {
+    id: 'cricket_broadcaster_test_center',
+    name: 'Broadcaster Wing Royal',
+    shortName: 'Wing Royal',
+    sport: 'Cricket',
+    accentHex: '#1D4ED8',
+    tagline: 'Royal blue & crimson TV match center with dual crest headers & icy scorecard cards',
+  },
+  {
+    id: 'cricket_sony_matchday_deck',
+    name: 'Cobalt Ticker Matchday',
+    shortName: 'Cobalt Ticker',
+    sport: 'Cricket',
+    accentHex: '#38BDF8',
+    tagline: 'Deep broadcaster cobalt scoreboard deck with crisp white toss & session panels',
   },
   // Kabaddi (4)
   {
@@ -510,6 +532,30 @@ export const SCOREBOARD_STYLES: readonly ScoreboardStyleMeta[] = [
     name: 'Arena Spotlight Bar',
     shortName: 'Spotlight',
     tagline: 'Floodlit broadcast stage deck with oversized high-contrast score tiles',
+  },
+  {
+    id: 'cricket_broadcaster_wing',
+    name: 'Broadcaster Wing & Toss Tab',
+    shortName: 'Cricket Wing',
+    tagline: 'White toss tab, royal batter pods, center crests, crimson bowler wing & 6-ball boxes',
+  },
+  {
+    id: 'cricket_sony_ticker',
+    name: 'Cobalt Broadcast Toss Ticker',
+    shortName: 'Cobalt Ticker',
+    tagline: 'Sleek cobalt full-width bar with white TOSS divider block & inline striker/bowler stats',
+  },
+  {
+    id: 'cricket_emerald_wing',
+    name: 'Emerald & Amber Cricket Wing',
+    shortName: 'Emerald Wing',
+    tagline: 'Same dual-wing 6-ball TV format in championship emerald, mint & amber crimson',
+  },
+  {
+    id: 'cricket_gold_ticker',
+    name: 'Obsidian Gold Toss Ticker',
+    shortName: 'Gold Ticker',
+    tagline: 'Inline white-toss broadcast ticker styled in midnight obsidian & tournament gold',
   },
   {
     id: 'custom_designer',

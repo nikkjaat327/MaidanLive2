@@ -47,6 +47,7 @@ function FullScoreboardMiniSchematic({
     id === 'multisport_olympic_medallion' ||
     id === 'kabaddi_royal_akhada';
   const isSplitTowers =
+    id === 'cricket_broadcaster_test_center' ||
     id === 'football_world_turf' ||
     id === 'volleyball_vnl_court' ||
     id === 'kabaddi_pro_mat_fire';

@@ -24,17 +24,21 @@ import {
   getPreviewMediaStyles,
 } from '../../src/utils/obsTransformGeometry.ts';
 
-describe('Scoreboard Default Position, 25 Styles, Brand Logo & Custom Designer', () => {
-  it('defaults scoreboard position to bottom-center, style to broadcast_classic, and exposes 25 styles', () => {
+describe('Scoreboard Default Position, 29 Styles, Brand Logo & Custom Designer', () => {
+  it('defaults scoreboard position to bottom-center, style to broadcast_classic, and exposes 29 styles', () => {
     assert.equal(DEFAULT_OVERLAY_CONFIG.position, 'bottom-center');
     assert.equal(DEFAULT_OVERLAY_CONFIG.style, 'broadcast_classic');
-    assert.equal(SCOREBOARD_STYLES.length, 25);
-    assert.equal(VALID_SCOREBOARD_STYLES.length, 25);
+    assert.equal(SCOREBOARD_STYLES.length, 29);
+    assert.equal(VALID_SCOREBOARD_STYLES.length, 29);
     assert.ok(VALID_SCOREBOARD_STYLES.includes('custom_designer'));
     assert.ok(VALID_SCOREBOARD_STYLES.includes('ipl_neon_ribbon'));
+    assert.ok(VALID_SCOREBOARD_STYLES.includes('cricket_broadcaster_wing'));
+    assert.ok(VALID_SCOREBOARD_STYLES.includes('cricket_sony_ticker'));
+    assert.ok(VALID_SCOREBOARD_STYLES.includes('cricket_emerald_wing'));
+    assert.ok(VALID_SCOREBOARD_STYLES.includes('cricket_gold_ticker'));
   });
 
-  it('preserves every one of the 25 scoreboard styles through normalizeOverlayConfig and query params', () => {
+  it('preserves every one of the 29 scoreboard styles through normalizeOverlayConfig and query params', () => {
     for (const meta of SCOREBOARD_STYLES) {
       const normalized = normalizeOverlayConfig({
         style: meta.id,

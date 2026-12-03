@@ -3037,7 +3037,522 @@ function AlternativeScoreboardStyles({
   }
 
   // -----------------------------------------------------------------------
-  // STYLE 25: CUSTOM DESIGNED SCOREBOARD — fully customizable admin designer
+  // STYLE 25 & 27: BROADCASTER WING & TOSS TAB (and EMERALD & AMBER WING)
+  // -----------------------------------------------------------------------
+  if (styleId === 'cricket_broadcaster_wing' || styleId === 'cricket_emerald_wing') {
+    const isEmerald = styleId === 'cricket_emerald_wing';
+    const scoreTopBg = isEmerald
+      ? 'linear-gradient(180deg, #059669 0%, #047857 100%)'
+      : 'linear-gradient(180deg, #0D47C5 0%, #09359A 100%)';
+    const scoreBotBg = isEmerald ? '#064E3B' : '#051A52';
+    const batterTopBg = isEmerald ? '#ECFDF5' : '#DCEBFA';
+    const batterTopText = isEmerald ? '#064E3B' : '#052163';
+    const batterBotBg = isEmerald ? '#065F46' : '#062C84';
+    const centerHubBg = isEmerald ? '#0F172A' : '#06194D';
+    const bowlerTopBg = isEmerald
+      ? 'linear-gradient(180deg, #D97706 0%, #B45309 100%)'
+      : 'linear-gradient(180deg, #C81E1E 0%, #A81414 100%)';
+    const bowlerBotBg = isEmerald ? '#78350F' : '#7F1D1D';
+    const ballsTopBg = isEmerald ? '#B45309' : '#B91C1C';
+    const venueBotBg = isEmerald ? '#0F172A' : '#091229';
+    const tossTabText = isEmerald ? '#064E3B' : '#07246A';
+    const avatarBgLeft = isEmerald ? '#047857' : '#0B3EA8';
+    const avatarBgRight = isEmerald ? '#92400E' : '#7F1D1D';
+
+    const cs = vm.cricketStripDetail;
+    const initialsOf = (raw: string) => {
+      const cleaned = raw.replace(/[^A-Za-z0-9 ]/g, '').trim();
+      if (!cleaned) return 'PL';
+      const parts = cleaned.split(/\s+/);
+      if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+      return cleaned.slice(0, 2).toUpperCase();
+    };
+
+    const scoreFont = Math.max(15, Math.round(m.scoreFontPx * 0.92));
+    const playerStatFont = Math.max(13, Math.round(m.scoreFontPx * 0.78));
+    const nameBarFont = Math.max(9, Math.round(m.metaFontPx * 0.9));
+    const metaTinyFont = Math.max(8, Math.round(m.metaLabelPx * 0.92));
+    const ballSize = Math.max(14, Math.round(m.ballChipPx * 0.92));
+    const avatarSize = Math.max(18, Math.round(m.logoSmPx * 0.88));
+    const sixBallSlots = Array.from({ length: 6 }, (_, i) => cs?.recentBalls[i] ?? '');
+
+    if (!cs) {
+      return wrapWithKabaddi(
+        <div className={`${isScoreOnly ? 'inline-flex' : 'w-full flex'} flex-col shadow-2xl`}>
+          {!isScoreOnly && (
+            <div className="flex items-center justify-between">
+              <span
+                style={{ color: tossTabText, fontSize: metaTinyFont }}
+                className="bg-white px-3 py-0.5 font-display font-black uppercase tracking-wider rounded-t-sm shadow"
+              >
+                {vm.tournamentName || vm.sportLabel}
+              </span>
+            </div>
+          )}
+          <div className="w-full grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch overflow-hidden rounded-b-sm shadow-2xl border border-white/15">
+            <div style={{ background: scoreTopBg }} className="flex items-center justify-between gap-2 px-3 py-1.5 text-white min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ObsTeamBadge logoUrl={vm.primaryLogo} shortName={vm.primaryShort} accentColor={vm.primaryAccent} sizePx={m.logoSmPx} showLogo={config.showTeamLogos} />
+                <div className="min-w-0">
+                  <span style={{ fontSize: m.teamNameFontPx }} className="font-display font-black uppercase truncate block leading-none">{teamADisplay}</span>
+                  {!isScoreOnly && <span style={{ fontSize: metaTinyFont }} className="font-mono text-white/80 truncate block mt-0.5">{vm.primarySub}</span>}
+                </div>
+              </div>
+              <span key={`cbw-a-${pulseKey}`} style={{ fontSize: scoreFont }} className="obs-score-pop font-mono tabular-nums font-black shrink-0">{vm.primaryScore}</span>
+            </div>
+            <div style={{ background: centerHubBg }} className="px-3 py-1.5 flex flex-col items-center justify-center text-white border-x border-white/20 shrink-0">
+              <span style={{ fontSize: m.metaFontPx }} className="font-mono tabular-nums font-black leading-none">{vm.centerPrimary || 'LIVE'}</span>
+              {!isScoreOnly && vm.centerSecondary && (
+                <span style={{ fontSize: metaTinyFont }} className="font-bold uppercase tracking-wider text-white/75 mt-0.5 leading-none">{vm.centerSecondary}</span>
+              )}
+            </div>
+            <div style={{ background: bowlerTopBg }} className="flex items-center justify-between gap-2 px-3 py-1.5 text-white min-w-0">
+              <span key={`cbw-b-${pulseKey}`} style={{ fontSize: scoreFont }} className="obs-score-pop font-mono tabular-nums font-black shrink-0">{vm.secondaryScore}</span>
+              <div className="flex items-center gap-2 min-w-0 justify-end text-right">
+                <div className="min-w-0">
+                  <span style={{ fontSize: m.teamNameFontPx }} className="font-display font-black uppercase truncate block leading-none">{teamBDisplay}</span>
+                  {!isScoreOnly && <span style={{ fontSize: metaTinyFont }} className="font-mono text-white/80 truncate block mt-0.5">{vm.secondarySub}</span>}
+                </div>
+                <ObsTeamBadge logoUrl={vm.secondaryLogo} shortName={vm.secondaryShort} accentColor={vm.secondaryAccent} sizePx={m.logoSmPx} showLogo={config.showTeamLogos} />
+              </div>
+            </div>
+          </div>
+          {vm.situationBanner && config.mode === 'full' && (
+            <div style={{ background: venueBotBg, fontSize: metaTinyFont }} className="px-3 py-1 text-center font-display font-bold uppercase tracking-wider text-white border-t border-white/15">
+              {vm.situationBanner}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return wrapWithKabaddi(
+      <div className={`${isScoreOnly ? 'inline-flex' : 'w-full flex'} flex-col select-none`}>
+        {/* Overhanging White Left Toss Tab */}
+        {!isScoreOnly && (
+          <div className="flex items-end justify-between">
+            <div
+              style={{ color: tossTabText, fontSize: Math.max(9, m.metaLabelPx) }}
+              className="bg-white px-3 py-0.5 font-display font-black uppercase tracking-wide rounded-t-sm shadow-md leading-tight"
+            >
+              {cs.tossLabel}
+            </div>
+            {vm.situationBanner && config.mode === 'full' && (
+              <div
+                style={{ background: venueBotBg, fontSize: Math.max(8, m.metaLabelPx - 1) }}
+                className="px-2.5 py-0.5 rounded-t-sm border-x border-t border-white/20 text-amber-300 font-mono font-bold uppercase tracking-wider"
+              >
+                {vm.situationBanner}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Main Dual-Wing Broadcaster Strip */}
+        <div
+          className={`w-full overflow-hidden shadow-[0_14px_36px_rgba(0,0,0,0.72)] border border-white/20 ${
+            isPortrait
+              ? 'grid grid-cols-2'
+              : isScoreOnly
+                ? 'inline-flex items-stretch'
+                : 'grid grid-cols-[minmax(88px,0.9fr)_minmax(115px,1.25fr)_minmax(105px,1.15fr)_auto_minmax(115px,1.25fr)_minmax(130px,1.45fr)] items-stretch'
+          }`}
+        >
+          {/* 1. Left Score + Overs Wing */}
+          <div className="flex flex-col justify-between text-center text-white min-w-0 border-r border-white/20">
+            <div
+              style={{ background: scoreTopBg }}
+              className="flex-1 flex items-center justify-center px-2.5 py-1"
+            >
+              <span
+                key={`cbw-sc-${pulseKey}`}
+                style={{ fontSize: scoreFont }}
+                className="obs-score-pop font-display font-black tabular-nums leading-none tracking-tight"
+              >
+                {cs.battingScoreDash}
+              </span>
+            </div>
+            <div
+              style={{ background: scoreBotBg, fontSize: metaTinyFont }}
+              className="px-2 py-0.5 font-mono font-extrabold uppercase tracking-wider text-white/95 border-t border-white/15 whitespace-nowrap"
+            >
+              {cs.battingOvers} OVERS
+            </div>
+          </div>
+
+          {/* 2. Striker Pod (Light Icy Top + Dark Royal Name Bar) */}
+          {!isScoreOnly && config.showBatters && (
+            <div className="flex flex-col justify-between min-w-0 border-r border-white/25">
+              <div
+                style={{ background: batterTopBg, color: batterTopText }}
+                className="flex-1 flex items-center justify-between gap-1.5 px-2 py-1 min-w-0"
+              >
+                <span
+                  style={{ width: avatarSize, height: avatarSize, background: avatarBgLeft, fontSize: Math.max(8, Math.round(avatarSize * 0.42)) }}
+                  className="rounded-full text-white font-display font-black inline-flex items-center justify-center shrink-0 border border-white/70 shadow-sm"
+                >
+                  {initialsOf(cs.strikerName)}
+                </span>
+                <div className="flex items-baseline gap-1 font-mono tabular-nums leading-none">
+                  <span style={{ fontSize: playerStatFont }} className="font-black">
+                    {cs.strikerRuns}
+                  </span>
+                  <span style={{ fontSize: metaTinyFont }} className="font-bold opacity-80">
+                    ({cs.strikerBalls})
+                  </span>
+                </div>
+              </div>
+              <div
+                style={{ background: batterBotBg, fontSize: nameBarFont }}
+                className="px-2 py-0.5 text-white font-display font-extrabold uppercase tracking-wide flex items-center gap-1 min-w-0 border-t border-white/20"
+              >
+                <span className="text-[0.75em] text-amber-300 shrink-0 leading-none">▶</span>
+                <span className="truncate leading-tight">{cs.strikerName}</span>
+              </div>
+            </div>
+          )}
+
+          {/* 3. Non-Striker Pod */}
+          {!isScoreOnly && config.showBatters && (
+            <div className="flex flex-col justify-between min-w-0 border-r border-white/25">
+              <div
+                style={{ background: batterTopBg, color: batterTopText }}
+                className="flex-1 flex items-center justify-between gap-1.5 px-2 py-1 min-w-0"
+              >
+                <span
+                  style={{ width: avatarSize, height: avatarSize, background: avatarBgLeft, fontSize: Math.max(8, Math.round(avatarSize * 0.42)) }}
+                  className="rounded-full text-white font-display font-black inline-flex items-center justify-center shrink-0 border border-white/70 shadow-sm"
+                >
+                  {initialsOf(cs.nonStrikerName)}
+                </span>
+                <div className="flex items-baseline gap-1 font-mono tabular-nums leading-none">
+                  <span style={{ fontSize: playerStatFont }} className="font-black">
+                    {cs.nonStrikerRuns}
+                  </span>
+                  <span style={{ fontSize: metaTinyFont }} className="font-bold opacity-80">
+                    ({cs.nonStrikerBalls})
+                  </span>
+                </div>
+              </div>
+              <div
+                style={{ background: batterBotBg, fontSize: nameBarFont }}
+                className="px-2 py-0.5 text-white font-display font-extrabold uppercase tracking-wide truncate border-t border-white/20 leading-tight"
+              >
+                {cs.nonStrikerName}
+              </div>
+            </div>
+          )}
+
+          {/* 4. Center Twin Team-Crest Hub */}
+          <div
+            style={{ background: centerHubBg }}
+            className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 border-r border-white/20 shrink-0"
+          >
+            <ObsTeamBadge
+              logoUrl={vm.primaryLogo}
+              shortName={vm.primaryShort}
+              accentColor={vm.primaryAccent}
+              sizePx={Math.max(20, Math.round(m.logoSmPx * 0.95))}
+              showLogo={config.showTeamLogos}
+            />
+            <span className="w-px h-5 bg-white/25 shrink-0" />
+            <ObsTeamBadge
+              logoUrl={vm.secondaryLogo}
+              shortName={vm.secondaryShort}
+              accentColor={vm.secondaryAccent}
+              sizePx={Math.max(20, Math.round(m.logoSmPx * 0.95))}
+              showLogo={config.showTeamLogos}
+            />
+          </div>
+
+          {/* 5. Bowler Crimson/Amber Wing */}
+          {!isScoreOnly && config.showBowler && (
+            <div className="flex flex-col justify-between min-w-0 border-r border-white/20">
+              <div
+                style={{ background: bowlerTopBg }}
+                className="flex-1 flex items-center justify-between gap-1.5 px-2 py-1 text-white min-w-0"
+              >
+                <span
+                  style={{ width: avatarSize, height: avatarSize, background: avatarBgRight, fontSize: Math.max(8, Math.round(avatarSize * 0.42)) }}
+                  className="rounded-full text-white font-display font-black inline-flex items-center justify-center shrink-0 border border-white/60 shadow-sm"
+                >
+                  {initialsOf(cs.bowlerName)}
+                </span>
+                <div className="flex items-baseline gap-1 font-mono tabular-nums leading-none">
+                  <span style={{ fontSize: playerStatFont }} className="font-black">
+                    {cs.bowlerFigures}
+                  </span>
+                  <span style={{ fontSize: metaTinyFont }} className="font-bold opacity-85">
+                    ({cs.bowlerOvers})
+                  </span>
+                </div>
+              </div>
+              <div
+                style={{ background: bowlerBotBg, fontSize: nameBarFont }}
+                className="px-2 py-0.5 text-white font-display font-extrabold uppercase tracking-wide truncate border-t border-white/20 leading-tight"
+              >
+                {cs.bowlerName}
+              </div>
+            </div>
+          )}
+
+          {/* 6. Far-Right 6-Ball Boxes + Venue Strip */}
+          {!isScoreOnly && (
+            <div className={`flex flex-col justify-between min-w-0 ${isPortrait ? 'col-span-2 border-t border-white/20' : ''}`}>
+              <div
+                style={{ background: ballsTopBg }}
+                className="flex-1 flex items-center justify-center gap-1 px-2 py-1"
+              >
+                {sixBallSlots.map((ball, idx) => {
+                  const isWicket = ball.includes('W') && !ball.startsWith('Wd');
+                  const isFour = ball === '4';
+                  const isSix = ball === '6';
+                  return (
+                    <span
+                      key={idx}
+                      style={{ width: ballSize, height: ballSize, fontSize: Math.max(9, m.ballChipFontPx) }}
+                      className={`inline-flex items-center justify-center border border-white/85 font-mono tabular-nums font-black leading-none shrink-0 ${
+                        !ball
+                          ? 'bg-transparent text-transparent'
+                          : isWicket
+                            ? 'bg-white text-red-700'
+                            : isSix
+                              ? 'bg-emerald-500 text-white'
+                              : isFour
+                                ? 'bg-sky-500 text-white'
+                                : 'bg-black/20 text-white'
+                      }`}
+                    >
+                      {ball || ' '}
+                    </span>
+                  );
+                })}
+              </div>
+              <div
+                style={{ background: venueBotBg, fontSize: metaTinyFont }}
+                className="px-2.5 py-0.5 text-white font-display font-extrabold uppercase tracking-wider truncate text-center border-t border-white/15 leading-tight"
+              >
+                {cs.venueText}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // -----------------------------------------------------------------------
+  // STYLE 26 & 28: COBALT TOSS TICKER (and OBSIDIAN GOLD TOSS TICKER)
+  // -----------------------------------------------------------------------
+  if (styleId === 'cricket_sony_ticker' || styleId === 'cricket_gold_ticker') {
+    const isGold = styleId === 'cricket_gold_ticker';
+    const barBg = isGold
+      ? 'linear-gradient(90deg, #111827 0%, #090D16 55%, #111827 100%)'
+      : 'linear-gradient(90deg, #0D1B4C 0%, #11256B 48%, #091338 100%)';
+    const teamCodeColor = isGold ? '#FBBF24' : '#7DD3FC';
+    const tossTextColor = isGold ? '#0F172A' : '#0B1D51';
+    const triangleColor = isGold ? '#FBBF24' : '#60A5FA';
+    const subBorderColor = isGold ? 'rgba(251, 191, 36, 0.35)' : 'rgba(125, 211, 252, 0.3)';
+    const cs = vm.cricketStripDetail;
+
+    const scoreFont = Math.max(14, Math.round(m.scoreFontPx * 0.88));
+    const playerStatFont = Math.max(12, Math.round(m.scoreFontPx * 0.72));
+    const nameFont = Math.max(10, Math.round(m.teamNameFontPx * 0.78));
+    const smallStatFont = Math.max(8.5, Math.round(m.metaLabelPx * 0.95));
+
+    if (!cs) {
+      return wrapWithKabaddi(
+        <div
+          style={{ background: barBg, borderColor: subBorderColor }}
+          className={`${isScoreOnly ? 'inline-flex' : 'w-full flex'} flex-col border-y text-white shadow-2xl overflow-hidden`}
+        >
+          <div className="flex items-stretch justify-between min-w-0">
+            <div className="flex items-center gap-2.5 px-3 py-1.5 min-w-0 flex-1">
+              <ObsTeamBadge logoUrl={vm.primaryLogo} shortName={vm.primaryShort} accentColor={vm.primaryAccent} sizePx={m.logoSmPx} showLogo={config.showTeamLogos} />
+              <span style={{ color: teamCodeColor, fontSize: nameFont }} className="font-display font-black uppercase shrink-0">{vm.primaryShort}</span>
+              <span key={`cst-a-${pulseKey}`} style={{ fontSize: scoreFont }} className="obs-score-pop font-mono tabular-nums font-black shrink-0">{vm.primaryScore}</span>
+            </div>
+            {!isScoreOnly && (
+              <div style={{ color: tossTextColor }} className="bg-white px-3 py-1 flex flex-col items-center justify-center shrink-0">
+                <span style={{ fontSize: Math.max(7.5, smallStatFont - 1) }} className="font-mono font-extrabold uppercase tracking-widest leading-none">
+                  {vm.sportLabel}
+                </span>
+                <span style={{ fontSize: Math.max(9, nameFont - 2) }} className="font-display font-black uppercase leading-tight mt-0.5">
+                  {vm.centerPrimary || 'LIVE'}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2.5 px-3 py-1.5 min-w-0 flex-1">
+              <span key={`cst-b-${pulseKey}`} style={{ fontSize: scoreFont }} className="obs-score-pop font-mono tabular-nums font-black shrink-0">{vm.secondaryScore}</span>
+              <span style={{ color: teamCodeColor, fontSize: nameFont }} className="font-display font-black uppercase shrink-0">{vm.secondaryShort}</span>
+              <ObsTeamBadge logoUrl={vm.secondaryLogo} shortName={vm.secondaryShort} accentColor={vm.secondaryAccent} sizePx={m.logoSmPx} showLogo={config.showTeamLogos} />
+            </div>
+          </div>
+          {vm.situationBanner && config.mode === 'full' && (
+            <div style={{ fontSize: smallStatFont, borderColor: subBorderColor }} className="px-3 py-0.5 text-center font-mono font-bold uppercase tracking-wider border-t bg-black/30 text-amber-300">
+              {vm.situationBanner}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return wrapWithKabaddi(
+      <div
+        style={{ background: barBg, borderColor: subBorderColor }}
+        className={`${isScoreOnly ? 'inline-flex' : 'w-full flex'} flex-col border-y text-white shadow-[0_12px_32px_rgba(0,0,0,0.7)] overflow-hidden select-none`}
+      >
+        <div
+          className={`flex items-stretch justify-between min-w-0 ${
+            isPortrait ? 'flex-wrap' : ''
+          }`}
+        >
+          {/* 1. Left Team Crest + Short Name + Score + Overs */}
+          <div className="flex items-center gap-2 sm:gap-2.5 px-3 py-1.5 shrink-0">
+            <ObsTeamBadge
+              logoUrl={vm.primaryLogo}
+              shortName={cs.battingShort}
+              accentColor={vm.primaryAccent}
+              sizePx={Math.max(20, Math.round(m.logoSmPx * 0.92))}
+              showLogo={config.showTeamLogos}
+            />
+            <span
+              style={{ color: teamCodeColor, fontSize: nameFont }}
+              className="font-display font-black uppercase tracking-wide leading-none"
+            >
+              {cs.battingShort}
+            </span>
+            <span
+              key={`cst-sc-${pulseKey}`}
+              style={{ fontSize: scoreFont }}
+              className="obs-score-pop font-display font-black tabular-nums leading-none text-white"
+            >
+              {cs.battingScoreDash}
+            </span>
+            <span
+              style={{ fontSize: smallStatFont }}
+              className="font-mono tabular-nums font-bold text-white/80 leading-none"
+            >
+              {cs.battingOvers}
+            </span>
+          </div>
+
+          {/* 2. Solid Crisp White Toss Divider Block */}
+          {!isScoreOnly && (
+            <div
+              style={{ color: tossTextColor }}
+              className="bg-white px-3 sm:px-3.5 py-1 flex flex-col items-center justify-center shrink-0 border-x border-white/30"
+            >
+              <span
+                style={{ fontSize: Math.max(7.5, smallStatFont - 1.5) }}
+                className="font-mono font-extrabold uppercase tracking-widest leading-none opacity-80"
+              >
+                TOSS
+              </span>
+              <span
+                style={{ fontSize: Math.max(9.5, smallStatFont + 1) }}
+                className="font-display font-black uppercase tracking-wide leading-tight mt-0.5 whitespace-nowrap"
+              >
+                {cs.tossTeamUpper}
+              </span>
+            </div>
+          )}
+
+          {/* 3. Inline Striker + Non-Striker + Bowler Telemetry */}
+          {!isScoreOnly && (
+            <div className="flex-1 min-w-0 flex items-center justify-between gap-2 sm:gap-4 px-3 py-1.5 overflow-hidden">
+              {config.showBatters && (
+                <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+                  {/* Striker */}
+                  <div className="flex items-baseline gap-1.5 min-w-0">
+                    <span style={{ color: triangleColor, fontSize: Math.max(9, smallStatFont) }} className="shrink-0 leading-none font-black">
+                      ▶
+                    </span>
+                    <span style={{ fontSize: nameFont }} className="font-display font-extrabold uppercase tracking-wide text-white truncate leading-none">
+                      {cs.strikerName}
+                    </span>
+                    <span style={{ fontSize: playerStatFont }} className="font-mono tabular-nums font-black text-white leading-none ml-1">
+                      {cs.strikerRuns}
+                    </span>
+                    <span style={{ fontSize: smallStatFont }} className="font-mono tabular-nums font-bold text-white/75 leading-none">
+                      {cs.strikerBalls}
+                    </span>
+                  </div>
+
+                  {/* Non-Striker */}
+                  <div className="flex items-baseline gap-1.5 min-w-0 border-l border-white/15 pl-3 sm:pl-4">
+                    <span style={{ fontSize: nameFont }} className="font-display font-bold uppercase tracking-wide text-white/90 truncate leading-none">
+                      {cs.nonStrikerName}
+                    </span>
+                    <span style={{ fontSize: playerStatFont }} className="font-mono tabular-nums font-black text-white leading-none ml-1">
+                      {cs.nonStrikerRuns}
+                    </span>
+                    <span style={{ fontSize: smallStatFont }} className="font-mono tabular-nums font-bold text-white/75 leading-none">
+                      {cs.nonStrikerBalls}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Bowler */}
+              {config.showBowler && (
+                <div className="flex items-baseline gap-1.5 shrink-0 border-l border-white/15 pl-3 sm:pl-4">
+                  <span style={{ fontSize: nameFont }} className="font-display font-extrabold uppercase tracking-wide text-white/95 leading-none">
+                    {cs.bowlerName}
+                  </span>
+                  <span style={{ fontSize: playerStatFont }} className="font-mono tabular-nums font-black text-white leading-none ml-1">
+                    {cs.bowlerFigures}
+                  </span>
+                  <span style={{ fontSize: smallStatFont }} className="font-mono tabular-nums font-bold text-white/75 leading-none">
+                    {cs.bowlerOvers}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 4. Right Opponent Crest + Status */}
+          <div className="flex items-center gap-2 px-3 py-1.5 shrink-0">
+            {config.showLiveIndicator && vm.resultDeclared && (
+              <ObsLiveStatusPill
+                label={vm.statusPillLabel}
+                isLive={vm.showLiveDot}
+                variant={vm.statusPillVariant}
+                compact
+                fontPx={m.pillFontPx}
+                padX={6}
+                padY={2}
+              />
+            )}
+            <ObsTeamBadge
+              logoUrl={vm.secondaryLogo}
+              shortName={vm.secondaryShort}
+              accentColor={vm.secondaryAccent}
+              sizePx={Math.max(20, Math.round(m.logoSmPx * 0.92))}
+              showLogo={config.showTeamLogos}
+            />
+          </div>
+        </div>
+
+        {vm.situationBanner && config.mode === 'full' && (
+          <div
+            style={{ fontSize: smallStatFont, borderColor: subBorderColor }}
+            className="px-3 py-0.5 flex items-center justify-between gap-2 border-t bg-black/35 font-mono font-bold uppercase tracking-wider text-amber-300"
+          >
+            <span className="truncate">{vm.situationBanner}</span>
+            {cs.recentBalls.length > 0 && (
+              <span className="text-white/80 shrink-0">
+                THIS OVER: {cs.recentBalls.join(' · ')}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // -----------------------------------------------------------------------
+  // STYLE 29: CUSTOM DESIGNED SCOREBOARD — fully customizable admin designer
   // -----------------------------------------------------------------------
   const d = normalizeCustomScoreboardDesign(config.customScoreboardDesign);
   const fontFamilyClass =

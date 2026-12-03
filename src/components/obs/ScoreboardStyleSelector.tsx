@@ -212,6 +212,55 @@ function StyleMiniSchematic({ styleId, active }: { styleId: ScoreboardStyleId; a
           <rect x="4" y="20" width="72" height="4.5" rx="1" fill="#020617" />
         </>
       )}
+      {(styleId === 'cricket_broadcaster_wing' || styleId === 'cricket_emerald_wing') && (
+        <>
+          {/* White overhanging TOSS tab */}
+          <rect x="2" y="2" width="18" height="4.5" rx="0.8" fill="#FFFFFF" />
+          {/* Score wing */}
+          <rect x="2" y="6.5" width="13" height="11" fill={styleId === 'cricket_emerald_wing' ? '#047857' : '#0B3EA8'} />
+          <rect x="2" y="17.5" width="13" height="6" fill={styleId === 'cricket_emerald_wing' ? '#064E3B' : '#05194D'} />
+          {/* Two light batter pods */}
+          <rect x="15.5" y="6.5" width="11" height="11" fill={styleId === 'cricket_emerald_wing' ? '#ECFDF5' : '#DCEBFA'} />
+          <rect x="15.5" y="17.5" width="11" height="6" fill={styleId === 'cricket_emerald_wing' ? '#065F46' : '#062D86'} />
+          <rect x="27" y="6.5" width="11" height="11" fill={styleId === 'cricket_emerald_wing' ? '#ECFDF5' : '#DCEBFA'} />
+          <rect x="27" y="17.5" width="11" height="6" fill={styleId === 'cricket_emerald_wing' ? '#065F46' : '#062D86'} />
+          {/* Center Twin Crest Hub */}
+          <rect x="38.5" y="6.5" width="10" height="17" fill="#071A4E" />
+          <circle cx="41.5" cy="15" r="2.2" fill="#38BDF8" />
+          <circle cx="45.5" cy="15" r="2.2" fill="#F87171" />
+          {/* Bowler + 6-ball Crimson/Amber Wing */}
+          <rect x="49" y="6.5" width="29" height="11" fill={styleId === 'cricket_emerald_wing' ? '#D97706' : '#B91C1C'} />
+          <rect x="49" y="17.5" width="13" height="6" fill={styleId === 'cricket_emerald_wing' ? '#78350F' : '#7F1D1D'} />
+          <rect x="62.5" y="17.5" width="15.5" height="6" fill="#0F172A" />
+          {/* Miniature 6-ball boxes */}
+          {[0, 1, 2, 3].map((b) => (
+            <rect key={b} x={63.5 + b * 3.4} y="10" width="2.6" height="3.5" fill="none" stroke="#FFFFFF" strokeWidth="0.6" />
+          ))}
+        </>
+      )}
+      {(styleId === 'cricket_sony_ticker' || styleId === 'cricket_gold_ticker') && (
+        <>
+          <rect
+            x="2"
+            y="8"
+            width="76"
+            height="12"
+            fill={styleId === 'cricket_gold_ticker' ? '#111827' : '#0D1B4C'}
+            stroke={styleId === 'cricket_gold_ticker' ? '#F59E0B' : '#38BDF8'}
+            strokeWidth="0.7"
+          />
+          <circle cx="6.5" cy="14" r="2.8" fill={styleId === 'cricket_gold_ticker' ? '#F59E0B' : '#38BDF8'} />
+          <rect x="11" y="11.5" width="11" height="5" rx="0.8" fill="#FFFFFF" fillOpacity="0.2" />
+          {/* Crisp white TOSS divider */}
+          <rect x="24" y="8" width="12" height="12" fill="#FFFFFF" />
+          <rect x="26.5" y="11" width="7" height="1.8" fill="#0D1B4C" />
+          <rect x="25.5" y="14.5" width="9" height="2.2" fill="#0D1B4C" />
+          {/* Inline batter/bowler blocks */}
+          <rect x="39" y="12" width="11" height="4" rx="0.8" fill="#FFFFFF" fillOpacity="0.3" />
+          <rect x="52" y="12" width="10" height="4" rx="0.8" fill="#FFFFFF" fillOpacity="0.22" />
+          <rect x="64" y="12" width="9" height="4" rx="0.8" fill="#FFFFFF" fillOpacity="0.3" />
+        </>
+      )}
       {styleId === 'custom_designer' && (
         <>
           <rect x="2" y="4" width="76" height="14" rx="4" fill="#3B0764" stroke="#EC4899" strokeWidth="1.2" />

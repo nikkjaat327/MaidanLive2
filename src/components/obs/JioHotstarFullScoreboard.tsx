@@ -139,6 +139,40 @@ const THEME_MAP: Record<FullScoreboardStyleId, FullScoreboardThemeTokens> = {
     accentTextClass: 'text-emerald-800',
     vsBadgeClass: 'rounded-full bg-emerald-800 text-amber-100 border border-amber-500',
   },
+  cricket_broadcaster_test_center: {
+    rootBg:
+      'linear-gradient(145deg, #05194D 0%, #0B3EA8 48%, #7F1D1D 100%)',
+    isLight: false,
+    heroArch: 'split_towers',
+    accentHex: '#1D4ED8',
+    headerBgClass: 'border-white/25 bg-[#06194D]/95',
+    footerBgClass: 'border-white/20 bg-[#051238]/95',
+    heroCardClass: 'rounded-xl border-2 border-white/30 bg-[#082468]/95',
+    panelCardClass: 'rounded-xl border border-sky-200/35 bg-[#071D54]/92',
+    panelHeaderClass: 'border-b border-white/20 bg-[#0B3EA8]/85 text-white',
+    dividerClass: 'divide-white/15',
+    headingColorClass: 'text-white',
+    mutedColorClass: 'text-sky-100',
+    accentTextClass: 'text-sky-300',
+    vsBadgeClass: 'rounded-md bg-white text-[#062D86] border border-sky-200',
+  },
+  cricket_sony_matchday_deck: {
+    rootBg:
+      'radial-gradient(ellipse at top center, rgba(56, 189, 248, 0.28) 0%, rgba(13, 27, 76, 0.98) 48%, rgba(6, 13, 40, 0.99) 100%)',
+    isLight: false,
+    heroArch: 'classic_bar',
+    accentHex: '#38BDF8',
+    headerBgClass: 'border-sky-300/25 bg-[#0A143C]/95',
+    footerBgClass: 'border-sky-300/20 bg-[#060E2B]/96',
+    heroCardClass: 'rounded-xl border border-sky-300/35 bg-[#0F205C]/95',
+    panelCardClass: 'rounded-xl border border-sky-300/25 bg-[#0B1745]/92',
+    panelHeaderClass: 'border-b border-sky-300/25 bg-[#152D78]/90 text-white',
+    dividerClass: 'divide-sky-200/15',
+    headingColorClass: 'text-white',
+    mutedColorClass: 'text-sky-100/85',
+    accentTextClass: 'text-sky-300',
+    vsBadgeClass: 'rounded-md bg-white text-[#0D1B4C] border border-sky-300',
+  },
   // Kabaddi (4)
   kabaddi_pro_mat_fire: {
     rootBg:

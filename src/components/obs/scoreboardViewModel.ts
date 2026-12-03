@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../types/index.ts';
 import {
   computeCricketChaseState,
+  deriveCricketInningsScorecard,
   formatCricketOvers,
   getCricketBowlerLine,
   getCurrentOverBalls,
@@ -16,6 +17,26 @@ import { resolveMatchStatus } from '../../utils/matchStatus.ts';
 import type { ObsThemeTokens } from './obsTheme.ts';
 
 export type ScoreboardSportKind = 'Cricket' | 'Kabaddi' | 'Football' | 'Volleyball' | 'Other';
+
+export interface CricketStripDetail {
+  battingShort: string;
+  battingName: string;
+  battingScoreDash: string;
+  battingOvers: string;
+  tossLabel: string;
+  tossTeamUpper: string;
+  strikerName: string;
+  strikerRuns: string;
+  strikerBalls: string;
+  nonStrikerName: string;
+  nonStrikerRuns: string;
+  nonStrikerBalls: string;
+  bowlerName: string;
+  bowlerFigures: string;
+  bowlerOvers: string;
+  recentBalls: string[];
+  venueText: string;
+}
 
 export interface ScoreboardViewModel {
   sport: ScoreboardSportKind;
@@ -45,6 +66,7 @@ export interface ScoreboardViewModel {
   showLiveDot: boolean;
   resultDeclared: boolean;
   isCricket: boolean;
+  cricketStripDetail?: CricketStripDetail;
   // Cricket / Telemetry chips
   situationBanner: string;
   situationAccent: 'chase' | 'break' | 'result' | 'warning' | 'info';
@@ -252,6 +274,34 @@ export function buildScoreboardViewModel(
         ? `${bowlRuns}/${bowlWickets} (${formatCricketOvers(bowlBalls)})`
         : 'Bowling';
 
+    const scorecard = deriveCricketInningsScorecard(details, details.innings, nameA, nameB);
+    const strikerName = (details.batsman1 || '').trim() || scorecard.batting.find((b) => b.onStrike && !b.isOut)?.name || 'BATTER 1';
+    const nonStrikerName =
+      (details.batsman2 || '').trim() ||
+      scorecard.batting.find((b) => !b.isOut && b.name.toLowerCase() !== strikerName.toLowerCase())?.name ||
+      'BATTER 2';
+    const strikerRow = scorecard.batting.find(
+      (b) => b.name.trim().toLowerCase() === strikerName.toLowerCase()
+    );
+    const nonStrikerRow = scorecard.batting.find(
+      (b) => b.name.trim().toLowerCase() === nonStrikerName.toLowerCase()
+    );
+    const bowlerName = (details.bowler || '').trim() || scorecard.bowling[scorecard.bowling.length - 1]?.name || 'BOWLER';
+    const bowlerRow = scorecard.bowling.find(
+      (bw) => bw.name.trim().toLowerCase() === bowlerName.toLowerCase()
+    );
+
+    const effectiveTossWinner = score?.tossWinner || details.tossWinner || '';
+    const tossTeamRaw =
+      effectiveTossWinner === 'A'
+        ? nameA
+        : effectiveTossWinner === 'B'
+          ? nameB
+          : '';
+    const tossTeamUpper = tossTeamRaw ? tossTeamRaw.toUpperCase() : `${details.innings === 2 ? '2ND INN' : '1ST INN'}`;
+    const tossLabel = tossTeamRaw ? `TOSS: ${tossTeamRaw.toUpperCase()}` : `${details.innings === 2 ? '2ND INNINGS' : '1ST INNINGS'}`;
+    const venueText = (stream.location || stream.tournamentName || stream.matchTitle || `${batShort} VS ${bowlShort}`).toUpperCase();
+
     return {
       sport: 'Cricket',
       sportLabel: 'CRICKET',
@@ -278,6 +328,25 @@ export function buildScoreboardViewModel(
       showLiveDot,
       resultDeclared: isCompleted,
       isCricket: true,
+      cricketStripDetail: {
+        battingShort: batShort,
+        battingName: batName,
+        battingScoreDash: `${runs}-${wickets}`,
+        battingOvers: formatCricketOvers(balls),
+        tossLabel,
+        tossTeamUpper,
+        strikerName: strikerName.toUpperCase(),
+        strikerRuns: String(strikerRow?.runs ?? 0),
+        strikerBalls: String(strikerRow?.balls ?? 0),
+        nonStrikerName: nonStrikerName.toUpperCase(),
+        nonStrikerRuns: String(nonStrikerRow?.runs ?? 0),
+        nonStrikerBalls: String(nonStrikerRow?.balls ?? 0),
+        bowlerName: bowlerName.toUpperCase(),
+        bowlerFigures: `${bowlerRow?.wickets ?? 0}-${bowlerRow?.runsConceded ?? 0}`,
+        bowlerOvers: bowlerRow?.overs || formatCricketOvers(balls),
+        recentBalls: getCurrentOverBalls(details).slice(-6),
+        venueText,
+      },
       situationBanner,
       situationAccent,
       statChips,
