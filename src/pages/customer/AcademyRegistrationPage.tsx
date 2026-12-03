@@ -174,8 +174,9 @@ export function AcademyRegistrationPage() {
         setImages(Array.isArray(draft.images) ? draft.images : []);
         setSports(
           Array.isArray(draft.sports)
-            ? draft.sports.map((sp: any) => ({
+            ? draft.sports.map((sp: any, idx: number) => ({
                 ...sp,
+                id: sp?.id || sp?._id || `sp_existing_${idx}`,
                 genderBatches: normalizeGenderBatchList(sp?.genderBatches),
                 feeMode: sp?.feeMode || 'inherit',
               }))
@@ -323,8 +324,8 @@ export function AcademyRegistrationPage() {
 
   const addSportProgram = () => {
     setSports((prev) => [
-      ...prev,
       {
+        id: `sp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         sportName: 'Cricket',
         skillLevels: ['Beginner', 'Intermediate'],
         ageGroups: ['U-14', 'U-19'],
@@ -342,6 +343,7 @@ export function AcademyRegistrationPage() {
         annualFee: null,
         feeNotes: '',
       },
+      ...prev,
     ]);
   };
 
@@ -434,7 +436,7 @@ export function AcademyRegistrationPage() {
         images,
         sports: sports
           .filter((s) => s.sportName.trim())
-          .map((s) => ({
+          .map(({ id: _clientKey, ...s }) => ({
             ...s,
             genderBatches: normalizeGenderBatchList(s.genderBatches),
             feeMode: s.feeMode || 'inherit',
@@ -834,7 +836,7 @@ export function AcademyRegistrationPage() {
             <div className="space-y-4">
               {sports.map((sp, idx) => (
                 <SportProgramEditorCard
-                  key={idx}
+                  key={sp.id || `sport-${idx}`}
                   program={sp}
                   index={idx}
                   totalSports={sports.length}
