@@ -48,6 +48,7 @@ import {
 } from '../utils/rosterOwnershipValidation.ts';
 import { validateMatchResult } from '../../src/utils/matchResultValidation.ts';
 import type { MatchResultType } from '../../src/utils/matchResultValidation.ts';
+import { isMatchCompletedLocked } from '../../src/utils/matchCompletionLock.ts';
 import {
   formatCommentaryScoreSnapshot,
   normalizeCommentaryCategory,
@@ -337,52 +338,64 @@ router.get('/:id/score', async (req: Request, res: Response) => {
   }
 });
 
-// PATCH /api/live/:id/score
-router.patch(
-  '/:id/score',
-  authenticate,
-  requireAdminPortal,
-  async (req: AuthenticatedRequest, res: Response) => {
-    const serverReceivedAtMs = Date.now();
-    try {
-      const { id } = req.params;
-      if (!mongoose.Types.ObjectId.isValid(id)) {
-        res.status(400).json({ message: 'Invalid stream ID.' });
-        return;
-      }
+// PATCH & PUT /api/live/:id/score
+async function handleUpdateScore(req: AuthenticatedRequest, res: Response): Promise<void> {
+  const serverReceivedAtMs = Date.now();
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: 'Invalid stream ID.' });
+      return;
+    }
 
-      const clientEventId = sanitizeText(req.body.clientEventId, 100);
-      const [allowed, existingEvent, score] = await Promise.all([
-        canManageStream(req.user!, id, 'score'),
-        clientEventId
-          ? ScoreHistory.findOne({ liveStreamId: id, clientEventId })
-              .populate('updatedBy', 'name role')
-              .lean()
-          : Promise.resolve(null),
-        ensureLiveScore(id),
-      ]);
+    const clientEventId = sanitizeText(req.body.clientEventId, 100);
+    const [allowed, existingEvent, score, streamDocForPrev] = await Promise.all([
+      canManageStream(req.user!, id, 'score'),
+      clientEventId
+        ? ScoreHistory.findOne({ liveStreamId: id, clientEventId })
+            .populate('updatedBy', 'name role')
+            .lean()
+        : Promise.resolve(null),
+      ensureLiveScore(id),
+      LiveStream.findById(id).lean(),
+    ]);
 
-      if (!allowed) {
-        res.status(403).json({
-          message: 'Forbidden: You are not authorized to update scores for this stream.',
-        });
-        return;
-      }
+    if (!allowed) {
+      res.status(403).json({
+        message: 'Forbidden: You are not authorized to update scores for this stream.',
+      });
+      return;
+    }
 
-      if (existingEvent) {
-        res.json({
-          streamId: id,
-          score: score ? score.toObject() : null,
-          historyItem: existingEvent,
-          duplicatePrevented: true,
-        });
-        return;
-      }
+    if (existingEvent) {
+      res.json({
+        streamId: id,
+        score: score ? score.toObject() : null,
+        historyItem: existingEvent,
+        duplicatePrevented: true,
+      });
+      return;
+    }
 
-      if (!score) {
-        res.status(404).json({ message: 'Live stream not found.' });
-        return;
-      }
+    if (!score) {
+      res.status(404).json({ message: 'Live stream not found.' });
+      return;
+    }
+
+    const completedLock = isMatchCompletedLocked(
+      streamDocForPrev
+        ? { status: streamDocForPrev.status, gameName: streamDocForPrev.gameName }
+        : null,
+      score as any
+    );
+    if (completedLock.locked) {
+      res.status(409).json({
+        message: completedLock.reason,
+        locked: true,
+        matchCompletedLocked: true,
+      });
+      return;
+    }
 
       if (score.sportType === 'Cricket') {
         const lockCheck = isCricketScoringLocked(
@@ -435,7 +448,6 @@ router.patch(
         }
       }
 
-      const streamDocForPrev = await LiveStream.findById(id).lean();
       if (targetSport === 'Cricket' && req.body.sportSpecificDetails && streamDocForPrev) {
         const incD = req.body.sportSpecificDetails as Record<string, unknown>;
         const effBatting: 'A' | 'B' =
@@ -635,6 +647,169 @@ router.patch(
     } catch (err) {
       console.error('[Score] Update error:', err);
       res.status(500).json({ message: 'Failed to update score.' });
+    }
+}
+
+router.patch('/:id/score', authenticate, requireAdminPortal, handleUpdateScore);
+router.put('/:id/score', authenticate, requireAdminPortal, handleUpdateScore);
+
+// POST /api/live/:id/score/reopen - Reopen a completed/ended/declared match while preserving scores
+router.post(
+  '/:id/score/reopen',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid stream ID.' });
+        return;
+      }
+
+      const allowed = await canManageStream(req.user!, id, 'result');
+      if (!allowed) {
+        res.status(403).json({
+          message: 'Forbidden: Only authorized admins or scorers can reopen a completed match.',
+        });
+        return;
+      }
+
+      const [stream, score] = await Promise.all([
+        LiveStream.findById(id),
+        ensureLiveScore(id),
+      ]);
+      if (!stream || !score) {
+        res.status(404).json({ message: 'Live stream not found.' });
+        return;
+      }
+
+      const reason = sanitizeText(req.body?.reason, 240) || 'Match reopened for score correction';
+      const prevSnapshot = {
+        sportType: score.sportType,
+        teamAScore: score.teamAScore,
+        teamBScore: score.teamBScore,
+        sportSpecificDetails: score.sportSpecificDetails,
+        matchStatus: score.matchStatus,
+        resultStatus: score.resultStatus,
+        winnerTeamName: score.winnerTeamName,
+        streamStatus: stream.status,
+      };
+      const prevWinnerName = score.winnerTeamName;
+      const prevWinnerTeamId = score.winnerTeamId;
+
+      if (score.sportType === 'Cricket' && score.sportSpecificDetails) {
+        const nextDetails = normalizeCricketDetails(
+          score.sportSpecificDetails as Partial<CricketDetails>
+        );
+        if (nextDetails.matchPhase === 'COMPLETED' || nextDetails.innings2Locked) {
+          nextDetails.innings2Locked = false;
+          nextDetails.matchPhase = nextDetails.innings === 2 ? 'SECOND_INNINGS' : 'FIRST_INNINGS';
+        }
+        score.sportSpecificDetails = nextDetails as unknown as Record<string, unknown>;
+        score.markModified?.('sportSpecificDetails');
+      } else if (score.sportType === 'Kabaddi' && score.sportSpecificDetails) {
+        const nextDetails: Record<string, any> = {
+          ...(score.sportSpecificDetails as Record<string, any>),
+          matchCompleted: false,
+        };
+        if (nextDetails.clock && typeof nextDetails.clock === 'object') {
+          nextDetails.clock = {
+            ...nextDetails.clock,
+            status: 'PAUSED',
+            matchEndedAtIso: null,
+          };
+        }
+        score.sportSpecificDetails = nextDetails;
+        score.markModified?.('sportSpecificDetails');
+      } else if (score.sportType === 'Volleyball' && score.sportSpecificDetails) {
+        const nextDetails = normalizeVolleyballDetails(
+          score.sportSpecificDetails as Partial<VolleyballDetails>
+        );
+        nextDetails.matchCompleted = false;
+        nextDetails.completedReason = '';
+        nextDetails.manualWinnerSide = null;
+        nextDetails.manualWinnerReason = '';
+        nextDetails.advantageTeam = null;
+        nextDetails.isDeuce = false;
+        nextDetails.reopenedCount = (nextDetails.reopenedCount || 0) + 1;
+        nextDetails.lastReopenedAt = new Date().toISOString();
+        score.sportSpecificDetails = nextDetails as unknown as Record<string, unknown>;
+        score.markModified?.('sportSpecificDetails');
+      }
+
+      score.resultStatus = 'NOT_DECLARED';
+      score.resultType = '';
+      score.winnerTeamId = null;
+      score.winnerTeamName = '';
+      score.winningMargin = '';
+      score.resultDescription = '';
+      score.declaredBy = null;
+      score.declaredByName = '';
+      score.declaredAt = null;
+      score.matchStatus = 'Live';
+      score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
+      score.lastUpdatedAt = new Date();
+      await score.save();
+
+      if (stream.status === 'ENDED') {
+        stream.status = 'LIVE';
+        stream.endedAt = null;
+        await stream.save();
+      }
+
+      await revertVolleyballFixtureOnReopenOrUndo({
+        stream,
+        previousWinnerName: prevWinnerName,
+        previousWinnerTeamId: prevWinnerTeamId,
+        actorId: req.user!._id as mongoose.Types.ObjectId,
+      });
+
+      const hist = await ScoreHistory.create({
+        liveStreamId: score.liveStreamId,
+        entryType: 'CORRECTION',
+        sportType: score.sportType,
+        eventCategory: 'CONTROL',
+        eventType: 'MATCH_REOPENED',
+        details: { reason },
+        previousScore: prevSnapshot,
+        updatedScore: {
+          sportType: score.sportType,
+          teamAScore: score.teamAScore,
+          teamBScore: score.teamBScore,
+          sportSpecificDetails: score.sportSpecificDetails,
+          matchStatus: score.matchStatus,
+          resultStatus: score.resultStatus,
+          streamStatus: stream.status,
+        },
+        action: `Match reopened / resumed: ${reason}`,
+        updatedBy: req.user!._id,
+      });
+
+      const populatedHistory = buildInMemoryPopulatedHistory(hist, req.user);
+      const streamObj = stream.toObject ? stream.toObject() : (stream as any);
+      const payload = {
+        streamId: id,
+        stream: { ...streamObj, id: stream._id.toString() },
+        score: score.toObject(),
+        historyItem: populatedHistory,
+      };
+
+      emitStreamEvent(id, 'match:result:updated', { ...payload, isCorrection: true });
+      emitStreamEvent(id, 'score:updated', payload);
+      emitStreamEvent(id, 'match:timeline:updated', { streamId: id, historyItem: populatedHistory });
+      if (stream.tournamentId) {
+        emitTournamentEvent(stream.tournamentId.toString(), 'tournament:points_updated', {
+          tournamentId: stream.tournamentId.toString(),
+          streamId: id,
+          resultStatus: 'NOT_DECLARED',
+          winnerTeamId: null,
+        });
+      }
+
+      res.json(payload);
+    } catch (err: any) {
+      console.error('[Score] Reopen match error:', err);
+      res.status(500).json({ message: err?.message || 'Failed to reopen match.' });
     }
   }
 );

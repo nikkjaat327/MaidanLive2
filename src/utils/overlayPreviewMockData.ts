@@ -209,7 +209,6 @@ export function buildOverlayPreviewMockData(sport: SportOption): OverlayPreviewM
       bonusPoints: 3,
       allOutPoints: 2,
       superTackles: 1,
-      totalPoints: 30,
     };
     kabaddiDetails.teamB = {
       ...kabaddiDetails.teamB,
@@ -218,11 +217,12 @@ export function buildOverlayPreviewMockData(sport: SportOption): OverlayPreviewM
       bonusPoints: 2,
       allOutPoints: 2,
       superTackles: 2,
-      totalPoints: 25,
     };
+    kabaddiDetails.timerMinutes = 10;
+    kabaddiDetails.timerSeconds = 42;
     kabaddiDetails.clock.status = 'PAUSED';
-    kabaddiDetails.clock.halfLabel = '2ND HALF';
-    kabaddiDetails.clock.remainingSeconds = 642;
+    kabaddiDetails.clock.halfLabel = '2nd Half';
+    kabaddiDetails.clock.remainingMs = 642_000;
 
     const stream = buildBaseMockStream(
       'preview-mock-kabaddi',
@@ -310,7 +310,7 @@ export function buildOverlayPreviewMockData(sport: SportOption): OverlayPreviewM
 
   if (sport === 'Volleyball') {
     const vbDetails = {
-      ...createInitialVolleyballDetails(5),
+      ...createInitialVolleyballDetails({ bestOfSets: 5 }),
       currentSet: 3,
       teamASetsWon: 1,
       teamBSetsWon: 1,

@@ -66,6 +66,7 @@ interface FloatingOverlayScorePanelProps {
   overlayConfig?: BroadcastOverlayConfig;
   onOverlayConfigChange?: (config: BroadcastOverlayConfig) => void;
   onScoreChange: (score: LiveScoreData) => void;
+  onStreamChange?: (stream: LiveStreamData) => void;
   onRefresh?: () => void;
   onClose?: () => void;
   positioning?: 'fixed' | 'absolute';
