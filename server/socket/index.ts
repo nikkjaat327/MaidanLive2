@@ -8,6 +8,8 @@ export {
   registerObsAgentHandlers,
   emitTournamentEvent,
   emitUserNotification,
+  emitUserCelebration,
+  emitUserEnquiryEvent,
   getActiveRoomViewerCount,
   getAllActiveViewerCounts,
   invalidateViewerVisibilityCache,

@@ -1,0 +1,297 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Award,
+  Building2,
+  CheckCircle2,
+  Mail,
+  MapPin,
+  Phone,
+  Share2,
+  Shield,
+  ShieldCheck,
+} from 'lucide-react';
+import { PublicPlayerProfileData } from '../../types/index.ts';
+import { playerProfileService } from '../../services/players/playerProfileService.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
+
+export function VerifiedPlayerProfilePage() {
+  const { identifier = '' } = useParams();
+  const [player, setPlayer] = useState<PublicPlayerProfileData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  useEffect(() => {
+    if (!identifier) return;
+    setLoading(true);
+    setError(null);
+    playerProfileService
+      .getPublicVerifiedPlayer(identifier)
+      .then((res) => setPlayer(res))
+      .catch((err) => setError(extractApiError(err, 'Verified player profile not found.')))
+      .finally(() => setLoading(false));
+  }, [identifier]);
+
+  if (loading) {
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+        <CardGridSkeleton count={3} />
+      </div>
+    );
+  }
+
+  if (error || !player) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-5">
+        <Link
+          to="/players"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Players Directory
+        </Link>
+        <FeedbackBanner type="error" message={error || 'Player profile not found.'} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <div className="flex items-center justify-between gap-3">
+        <Link
+          to="/players"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Players
+        </Link>
+
+        <button
+          type="button"
+          onClick={() => setShareOpen(true)}
+          className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold whitespace-nowrap shadow-sm transition-colors"
+        >
+          <Share2 className="w-4 h-4" />
+          <span>Share Player Card &amp; QR</span>
+        </button>
+      </div>
+
+      {/* Hero Identity Card */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 text-white p-6 sm:p-8 shadow-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-6">
+          <TeamAvatar
+            name={player.fullName}
+            logoUrl={resolveApiMediaUrl(player.profilePhotoUrl)}
+            size="lg"
+          />
+
+          <div className="flex-1 min-w-0 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {player.uniquePlayerId && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-mono text-xs font-bold tabular-nums">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
+                  {player.uniquePlayerId}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-slate-200 text-xs font-semibold">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                Verified MaidanLive Athlete
+              </span>
+              {player.isMinor && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-semibold">
+                  <Shield className="w-3.5 h-3.5" />
+                  Youth Athlete ({player.ageGroupLabel})
+                </span>
+              )}
+            </div>
+
+            <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight truncate">
+              {player.fullName}
+            </h1>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-300">
+              <span>{player.gender}</span>
+              {(player.city || player.state || player.country) && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-emerald-400" />
+                  {[player.city, player.state, player.country].filter(Boolean).join(', ')}
+                </span>
+              )}
+              {player.email && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Mail className="w-4 h-4 text-emerald-400" />
+                  {player.email}
+                </span>
+              )}
+              {player.mobileNumber && (
+                <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                  <Phone className="w-4 h-4 text-emerald-400" />
+                  {player.mobileNumber}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {player.isMinor && (
+        <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-sky-900 flex items-center gap-2.5">
+          <Shield className="w-4 h-4 text-sky-600 shrink-0" />
+          <span>
+            Minor Protection Active: Contact numbers, email, and residential address are automatically hidden on public youth profiles.
+          </span>
+        </div>
+      )}
+
+      {/* Multi-Sport Profiles */}
+      <section className="space-y-3">
+        <h2 className="font-display text-lg font-bold text-slate-900">
+          Registered Sports &amp; Playing Profile
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {player.sports.map((sp, index) => (
+            <div
+              key={`${sp.sportName}-${index}`}
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-lg font-bold text-slate-900">
+                  {sp.sportName}
+                </h3>
+                {sp.jerseyNumber && (
+                  <span className="px-2.5 py-0.5 rounded bg-slate-900 text-white font-mono text-xs font-bold tabular-nums">
+                    #{sp.jerseyNumber}
+                  </span>
+                )}
+              </div>
+              <dl className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm">
+                {sp.playingRole && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Playing Role</dt>
+                    <dd className="font-semibold text-slate-800">{sp.playingRole}</dd>
+                  </div>
+                )}
+                {sp.playingPosition && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Position</dt>
+                    <dd className="font-semibold text-slate-800">{sp.playingPosition}</dd>
+                  </div>
+                )}
+                {sp.battingStyle && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Batting Style</dt>
+                    <dd className="font-semibold text-slate-800">{sp.battingStyle}</dd>
+                  </div>
+                )}
+                {sp.bowlingStyle && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Bowling Style</dt>
+                    <dd className="font-semibold text-slate-800">{sp.bowlingStyle}</dd>
+                  </div>
+                )}
+                {sp.preferredFoot && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Preferred Foot</dt>
+                    <dd className="font-semibold text-slate-800">{sp.preferredFoot}</dd>
+                  </div>
+                )}
+                {sp.experienceLevel && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Experience</dt>
+                    <dd className="font-semibold text-slate-800">{sp.experienceLevel}</dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Verified Achievements ONLY */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-bold text-slate-900">
+            Verified Achievements ({player.verifiedAchievements.length})
+          </h2>
+          <span className="text-xs text-slate-500">
+            Proof-verified by MaidanLive Review Team
+          </span>
+        </div>
+
+        {player.verifiedAchievements.length === 0 ? (
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-sm text-slate-500">
+            No verified achievements have been published on this profile yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {player.verifiedAchievements.map((ach) => (
+              <div
+                key={ach.id}
+                className="bg-white border border-amber-200 rounded-xl p-5 space-y-2 shadow-2xs"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold">
+                    <Award className="w-3.5 h-3.5" />
+                    {ach.level}
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Verified · <span className="tabular-nums">{ach.year}</span>
+                  </span>
+                </div>
+                <h3 className="font-semibold text-slate-900 text-base">{ach.title}</h3>
+                <p className="text-xs font-medium text-slate-600">
+                  {ach.sportName}
+                  {ach.organizationOrTournament ? ` · ${ach.organizationOrTournament}` : ''}
+                </p>
+                {ach.description && (
+                  <p className="text-xs text-slate-500 leading-relaxed">{ach.description}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Linked Academies */}
+      {player.linkedAcademies.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-display text-lg font-bold text-slate-900">
+            Academy Affiliations
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {player.linkedAcademies.map((ac) => (
+              <Link
+                key={ac.id}
+                to={`/academies/${ac.id}`}
+                className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 hover:border-emerald-400 transition-colors"
+              >
+                <div className="w-11 h-11 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-slate-900 truncate">{ac.name}</div>
+                  <div className="text-xs text-slate-500 truncate">
+                    {[ac.city, ac.state].filter(Boolean).join(', ')}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <SharePlayerProfileModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        player={player}
+      />
+    </div>
+  );
+}

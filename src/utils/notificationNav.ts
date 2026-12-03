@@ -86,6 +86,12 @@ export function resolveNotificationTarget(
       return n.entityId ? `/teams/${n.entityId}` : '/teams';
     case 'Player':
       return n.entityId ? `/players/${n.entityId}` : '/leaderboards';
+    case 'PlayerProfile':
+      return n.type === 'PLAYER_PROFILE_APPROVED' ? '/my-player-id' : '/players/register';
+    case 'Academy':
+      return n.entityId ? `/academies/${n.entityId}` : '/academies';
+    case 'AcademyEnquiryThread':
+      return '/my-academy?tab=enquiries';
     case 'TournamentRegistration':
       return meta.tournamentId ? `/tournaments/${meta.tournamentId}?tab=register` : '/tournaments';
     default:

@@ -1,0 +1,443 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Award,
+  Building2,
+  CheckCircle2,
+  Clock,
+  Edit3,
+  ExternalLink,
+  Lock,
+  Share2,
+  Shield,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
+import {
+  PlayerAchievementEntry,
+  PlayerProfileData,
+  PlayerSportEntry,
+  PublicPlayerProfileData,
+} from '../../types/index.ts';
+import { playerProfileService } from '../../services/players/playerProfileService.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { useAuth } from '../../hooks/useAuth.ts';
+import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
+
+export function MyPlayerIdPage() {
+  const { customerUser } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<PlayerProfileData | null>(null);
+  const [sports, setSports] = useState<PlayerSportEntry[]>([]);
+  const [achievements, setAchievements] = useState<PlayerAchievementEntry[]>([]);
+  const [linkedAcademies, setLinkedAcademies] = useState<
+    Array<{ id: string; name: string; city: string; state: string; logoUrl?: string }>
+  >([]);
+  const [publicView, setPublicView] = useState<PublicPlayerProfileData | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
+  const [requestingDeletion, setRequestingDeletion] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const data = await playerProfileService.getMyProfile();
+      setProfile(data.profile);
+      setSports(data.sports || []);
+      setAchievements(data.achievements || []);
+      setLinkedAcademies(data.linkedAcademies || []);
+
+      if (data.profile?.approvalStatus === 'APPROVED') {
+        const pub = await playerProfileService
+          .getPublicVerifiedPlayer(data.profile.uniquePlayerId || data.profile.id)
+          .catch(() => null);
+        setPublicView(pub);
+      } else {
+        setPublicView(null);
+      }
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to load My Player ID.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!customerUser) {
+      setLoading(false);
+      return;
+    }
+    loadData();
+  }, [customerUser]);
+
+  if (!customerUser) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-12 text-center space-y-4">
+        <h1 className="font-display text-2xl font-bold text-slate-900">Sign in Required</h1>
+        <p className="text-sm text-slate-600">Sign in to view your MaidanLive Verified Player ID.</p>
+        <Link
+          to="/login"
+          className="inline-flex px-5 py-2.5 rounded-lg bg-[#EA580C] text-white text-sm font-semibold"
+        >
+          Sign In
+        </Link>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
+        <div className="h-64 rounded-2xl bg-slate-100 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-12">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4">
+          <ShieldCheck className="w-10 h-10 text-emerald-600 mx-auto" />
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            You haven&apos;t registered as a player yet
+          </h1>
+          <p className="text-sm text-slate-600">
+            Complete player registration to receive your permanent Verified MaidanLive Player ID (`ML-PLY-XXXXXX`).
+          </p>
+          <Link
+            to="/players/register"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold"
+          >
+            <UserPlus className="w-4 h-4" />
+            Register as a Player
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const handleTogglePrivacy = async (
+    key: keyof PlayerProfileData['privacySettings'],
+    value: boolean
+  ) => {
+    setSavingPrivacy(true);
+    setError(null);
+    try {
+      const updated = await playerProfileService.updatePrivacy({ [key]: value });
+      setProfile((prev) => (prev ? { ...prev, privacySettings: updated.privacySettings } : prev));
+      if (profile.approvalStatus === 'APPROVED') {
+        const pub = await playerProfileService
+          .getPublicVerifiedPlayer(profile.uniquePlayerId || profile.id)
+          .catch(() => null);
+        setPublicView(pub);
+      }
+      setSuccess('Privacy visibility settings updated.');
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to update privacy settings.'));
+    } finally {
+      setSavingPrivacy(false);
+    }
+  };
+
+  const handleRequestIdentityDeletion = async () => {
+    setRequestingDeletion(true);
+    setError(null);
+    try {
+      const res = await playerProfileService.requestIdentityDeletion();
+      setSuccess(res.message || 'Identity data deletion request submitted.');
+      await loadData();
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to submit deletion request.'));
+    } finally {
+      setRequestingDeletion(false);
+    }
+  };
+
+  const isApproved = profile.approvalStatus === 'APPROVED';
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
+            My Player ID &amp; Verification Dashboard
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Manage your official player credentials, achievements, and privacy visibility.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/players/register"
+            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold whitespace-nowrap"
+          >
+            <Edit3 className="w-4 h-4" />
+            Edit / Add Achievements
+          </Link>
+          {isApproved && publicView && (
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold whitespace-nowrap shadow-sm"
+            >
+              <Share2 className="w-4 h-4" />
+              Share Player Card &amp; QR
+            </button>
+          )}
+        </div>
+      </div>
+
+      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+
+      {/* Official ID Badge Card */}
+      <section className="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 text-white p-6 sm:p-8 shadow-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div className="flex items-center gap-5">
+            <TeamAvatar
+              name={profile.fullName}
+              logoUrl={resolveApiMediaUrl(profile.profilePhotoUrl)}
+              size="lg"
+            />
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {profile.uniquePlayerId ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-mono text-xs font-bold tabular-nums">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
+                    {profile.uniquePlayerId}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold">
+                    <Clock className="w-3.5 h-3.5" />
+                    Player ID Assigned Upon Approval
+                  </span>
+                )}
+                <span className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-semibold">
+                  Status: {profile.approvalStatus.replace(/_/g, ' ')}
+                </span>
+              </div>
+
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold">
+                {profile.fullName}
+              </h2>
+
+              <p className="text-sm text-slate-300">
+                {[profile.city, profile.state, profile.country].filter(Boolean).join(', ')} · {profile.gender}
+              </p>
+            </div>
+          </div>
+
+          {isApproved && profile.uniquePlayerId && (
+            <Link
+              to={`/players/id/${encodeURIComponent(profile.uniquePlayerId)}`}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-sm font-bold whitespace-nowrap self-start sm:self-center"
+            >
+              <span>View Public Profile</span>
+              <ExternalLink className="w-4 h-4" />
+            </Link>
+          )}
+        </div>
+      </section>
+
+      {/* Sports Summary */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <h3 className="font-display text-lg font-bold text-slate-900">
+          Registered Sports ({sports.length})
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {sports.map((sp, i) => (
+            <div key={`${sp.sportName}-${i}`} className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900">{sp.sportName}</span>
+                {sp.jerseyNumber && (
+                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-900 text-white">
+                    #{sp.jerseyNumber}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600 mt-1">
+                {[sp.playingRole, sp.playingPosition, sp.battingStyle, sp.bowlingStyle, sp.preferredFoot, sp.experienceLevel]
+                  .filter(Boolean)
+                  .join(' · ') || 'Registered Athlete'}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Achievements & Per-Achievement Verification Status */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-display text-lg font-bold text-slate-900">
+            My Achievements &amp; Verification Status ({achievements.length})
+          </h3>
+          <Link to="/players/register" className="text-xs font-semibold text-[#EA580C] hover:underline">
+            + Add Achievement
+          </Link>
+        </div>
+
+        {achievements.length === 0 ? (
+          <p className="text-sm text-slate-500">
+            No achievements submitted yet. Only verified achievements appear on your public profile and share cards.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {achievements.map((ach, idx) => (
+              <div
+                key={ach.id || idx}
+                className="border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">
+                      <Award className="w-3 h-3" />
+                      {ach.level}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                        ach.verificationStatus === 'VERIFIED'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : ach.verificationStatus === 'REJECTED'
+                          ? 'bg-red-100 text-red-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {(ach.verificationStatus || 'PENDING').replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="font-semibold text-slate-900 text-sm">{ach.title}</div>
+                  <div className="text-xs text-slate-500">
+                    {ach.sportName} · {ach.year} · Proof: {ach.proofFileName}
+                  </div>
+                  {ach.verificationRemarks && (
+                    <div className="text-xs text-amber-800 mt-1">
+                      Note: {ach.verificationRemarks}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Privacy & Data Retention Controls */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <Shield className="w-5 h-5 text-emerald-700" />
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              Public Privacy Controls
+            </h3>
+          </div>
+          {profile.isMinor && (
+            <p className="text-xs text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2">
+              Youth Protection: Phone and email visibility are locked OFF while under 18.
+            </p>
+          )}
+          <div className="space-y-3 text-sm">
+            {[
+              { key: 'showCity' as const, label: 'Show City & State publicly', locked: false },
+              { key: 'showEmail' as const, label: 'Show Email Address publicly', locked: profile.isMinor },
+              { key: 'showPhone' as const, label: 'Show Mobile Number publicly', locked: profile.isMinor },
+              { key: 'showAcademyAffiliations' as const, label: 'Show Linked Sports Academies', locked: false },
+              { key: 'allowPublicSearch' as const, label: 'Appear in Public Player Directory search', locked: false },
+            ].map((item) => (
+              <label key={item.key} className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className={item.locked ? 'text-slate-400' : 'text-slate-700 font-medium'}>
+                  {item.label}
+                </span>
+                <input
+                  type="checkbox"
+                  disabled={savingPrivacy || item.locked}
+                  checked={item.locked ? false : Boolean(profile.privacySettings?.[item.key])}
+                  onChange={(e) => handleTogglePrivacy(item.key, e.target.checked)}
+                />
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <Lock className="w-5 h-5 text-slate-700" />
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              Identity Security &amp; Retention
+            </h3>
+          </div>
+          <div className="text-xs text-slate-600 space-y-1.5">
+            <div>
+              Method: <strong className="text-slate-900">{profile.identityVerification.verificationMethod}</strong>
+            </div>
+            {profile.identityVerification.aadhaarMasked && (
+              <div>
+                Masked Aadhaar:{' '}
+                <strong className="font-mono text-slate-900">{profile.identityVerification.aadhaarMasked}</strong>
+              </div>
+            )}
+            <div>
+              Verification Status:{' '}
+              <strong className="text-slate-900">{profile.identityVerification.status}</strong>
+            </div>
+            <div>
+              Retention Status:{' '}
+              <strong className="text-slate-900">
+                {profile.identityVerification.retentionStatus || 'ACTIVE'}
+              </strong>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={
+              requestingDeletion ||
+              profile.identityVerification.retentionStatus === 'DELETION_REQUESTED' ||
+              profile.identityVerification.retentionStatus === 'PURGED'
+            }
+            onClick={handleRequestIdentityDeletion}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold disabled:opacity-50"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>
+              {profile.identityVerification.retentionStatus === 'DELETION_REQUESTED'
+                ? 'Identity Deletion Requested'
+                : 'Request Identity Document Deletion / Purge'}
+            </span>
+          </button>
+
+          {linkedAcademies.length > 0 && (
+            <div className="pt-3 border-t border-slate-100 space-y-2">
+              <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5" />
+                Linked Academies
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {linkedAcademies.map((ac) => (
+                  <Link
+                    key={ac.id}
+                    to={`/academies/${ac.id}`}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-xs font-medium text-slate-800"
+                  >
+                    {ac.name}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <SharePlayerProfileModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        player={publicView}
+      />
+    </div>
+  );
+}

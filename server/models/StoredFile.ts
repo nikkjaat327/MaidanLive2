@@ -2,7 +2,14 @@ import mongoose, { Schema } from 'mongoose';
 import type { Document } from 'mongoose';
 import { createDualModel } from '../db/dualModel.ts';
 
-export type StoredFilePurpose = 'VERIFICATION_DOC' | 'PAYMENT_PROOF';
+export type StoredFilePurpose =
+  | 'VERIFICATION_DOC'
+  | 'PAYMENT_PROOF'
+  | 'PLAYER_IDENTITY_DOC'
+  | 'ACHIEVEMENT_PROOF'
+  | 'ACADEMY_IDENTITY_DOC'
+  | 'ACADEMY_IMAGE'
+  | 'PLAYER_AVATAR';
 export type StoredFileSource = 'DEVICE' | 'GOOGLE_DRIVE';
 
 export interface IStoredFile extends Document {
@@ -11,6 +18,7 @@ export interface IStoredFile extends Document {
   registrationId?: mongoose.Types.ObjectId | null;
   purpose: StoredFilePurpose;
   source: StoredFileSource;
+  isRestricted: boolean;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
@@ -35,7 +43,15 @@ const storedFileSchema = new Schema<IStoredFile>(
     },
     purpose: {
       type: String,
-      enum: ['VERIFICATION_DOC', 'PAYMENT_PROOF'],
+      enum: [
+        'VERIFICATION_DOC',
+        'PAYMENT_PROOF',
+        'PLAYER_IDENTITY_DOC',
+        'ACHIEVEMENT_PROOF',
+        'ACADEMY_IDENTITY_DOC',
+        'ACADEMY_IMAGE',
+        'PLAYER_AVATAR',
+      ],
       default: 'VERIFICATION_DOC',
       index: true,
     },
@@ -44,6 +60,7 @@ const storedFileSchema = new Schema<IStoredFile>(
       enum: ['DEVICE', 'GOOGLE_DRIVE'],
       default: 'DEVICE',
     },
+    isRestricted: { type: Boolean, default: false, index: true },
     fileName: { type: String, required: true, trim: true, maxlength: 260 },
     mimeType: { type: String, required: true, trim: true, maxlength: 120 },
     sizeBytes: { type: Number, required: true, min: 0 },

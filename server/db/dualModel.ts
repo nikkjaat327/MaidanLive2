@@ -51,6 +51,18 @@ function refNameToCollection(refName: string): string {
     BroadcastGraphicsAsset: 'broadcastgraphicsassets',
     BroadcastGraphicsState: 'broadcastgraphicsstates',
     BroadcastAdSchedule: 'broadcastadschedules',
+    PlayerProfile: 'playerprofiles',
+    PlayerSportProfile: 'playersportprofiles',
+    PlayerAchievement: 'playerachievements',
+    Academy: 'academies',
+    AcademySportProgram: 'academysportprograms',
+    AcademyCoach: 'academycoaches',
+    AcademyEnquiryThread: 'academyenquirythreads',
+    AcademyEnquiryMessage: 'academyenquirymessages',
+    AcademyBookmark: 'academybookmarks',
+    AcademyReport: 'academyreports',
+    VerificationAuditLog: 'verificationauditlogs',
+    ApprovalCelebrationEvent: 'approvalcelebrationevents',
   };
   return map[refName] || `${refName.toLowerCase()}s`;
 }

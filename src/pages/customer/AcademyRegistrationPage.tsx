@@ -1,0 +1,1090 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
+  FileText,
+  ImagePlus,
+  Lock,
+  Plus,
+  Star,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  AcademyCoach,
+  AcademyFacilities,
+  AcademyImageEntry,
+  AcademySportProgram,
+} from '../../types/index.ts';
+import { academyService } from '../../services/academies/academyService.ts';
+import { playerProfileService } from '../../services/players/playerProfileService.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { useAuth } from '../../hooks/useAuth.ts';
+import { SPORT_OPTIONS } from '../../constants/sports.ts';
+import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+
+const DEFAULT_FACILITIES: AcademyFacilities = {
+  hostelAvailable: false,
+  separateBoysGirlsHostel: false,
+  foodAvailable: false,
+  transportAvailable: false,
+  gymFitnessArea: false,
+  indoorTrainingArea: false,
+  outdoorGround: true,
+  swimmingPool: false,
+  medicalFirstAid: true,
+  equipmentProvided: false,
+  changingRooms: true,
+  washrooms: true,
+  parkingAvailable: false,
+};
+
+const FACILITY_OPTIONS: Array<{ key: keyof AcademyFacilities; label: string }> = [
+  { key: 'hostelAvailable', label: 'Hostel Available' },
+  { key: 'foodAvailable', label: 'Food / Mess Available' },
+  { key: 'transportAvailable', label: 'Transport Available' },
+  { key: 'gymFitnessArea', label: 'Gym & Fitness Area' },
+  { key: 'indoorTrainingArea', label: 'Indoor Training Hall' },
+  { key: 'outdoorGround', label: 'Outdoor Ground' },
+  { key: 'swimmingPool', label: 'Swimming Pool' },
+  { key: 'medicalFirstAid', label: 'Medical & First Aid' },
+  { key: 'equipmentProvided', label: 'Training Equipment Provided' },
+  { key: 'changingRooms', label: 'Changing Rooms' },
+  { key: 'washrooms', label: 'Clean Washrooms' },
+  { key: 'parkingAvailable', label: 'Parking Area' },
+];
+
+export function AcademyRegistrationPage() {
+  const { customerUser } = useAuth();
+  const navigate = useNavigate();
+
+  const [submitting, setSubmitting] = useState(false);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [uploadingIdDoc, setUploadingIdDoc] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  // Basic Info
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [ownerManagerName, setOwnerManagerName] = useState(customerUser?.name || '');
+  const [contactMobile, setContactMobile] = useState('');
+  const [contactEmail, setContactEmail] = useState(customerUser?.email || '');
+  const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [country, setCountry] = useState('India');
+  const [fullAddress, setFullAddress] = useState('');
+  const [googleMapsUrl, setGoogleMapsUrl] = useState('');
+  const [websiteUrl, setWebsiteUrl] = useState('');
+  const [establishmentYear, setEstablishmentYear] = useState('');
+  const [admissionOpen, setAdmissionOpen] = useState(true);
+  const [instagram, setInstagram] = useState('');
+  const [youtube, setYoutube] = useState('');
+
+  // Mandatory 1-5 Gallery Images
+  const [images, setImages] = useState<AcademyImageEntry[]>([]);
+
+  // Optional Sports Programs
+  const [sports, setSports] = useState<AcademySportProgram[]>([]);
+
+  // Optional Fees
+  const [feeDisplayMode, setFeeDisplayMode] = useState<'exact' | 'starting' | 'contact'>('exact');
+  const [admissionFee, setAdmissionFee] = useState('');
+  const [monthlyFee, setMonthlyFee] = useState('');
+  const [quarterlyFee, setQuarterlyFee] = useState('');
+  const [annualFee, setAnnualFee] = useState('');
+  const [trialClassAvailable, setTrialClassAvailable] = useState(false);
+  const [freeTrialAvailable, setFreeTrialAvailable] = useState(false);
+  const [scholarshipInfo, setScholarshipInfo] = useState('');
+  const [feeNotes, setFeeNotes] = useState('');
+
+  // Facilities & Conditional Hostel
+  const [facilities, setFacilities] = useState<AcademyFacilities>(DEFAULT_FACILITIES);
+  const [separateBoysGirls, setSeparateBoysGirls] = useState(false);
+  const [hostelFee, setHostelFee] = useState('');
+  const [foodCharges, setFoodCharges] = useState('');
+  const [roomSharingInfo, setRoomSharingInfo] = useState('');
+  const [hostelDetailsText, setHostelDetailsText] = useState('');
+
+  // Optional Coaches
+  const [coaches, setCoaches] = useState<AcademyCoach[]>([]);
+
+  // Mandatory Owner Identity Verification
+  const [verificationMethod, setVerificationMethod] = useState<'AADHAAR' | 'ALTERNATIVE_GOV_ID'>('AADHAAR');
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
+  const [alternativeIdType, setAlternativeIdType] = useState('Passport');
+  const [alternativeIdMasked, setAlternativeIdMasked] = useState('');
+  const [identityDocFileId, setIdentityDocFileId] = useState('');
+  const [identityDocName, setIdentityDocName] = useState('');
+  const [consentAccepted, setConsentAccepted] = useState(false);
+
+  if (!customerUser) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-12">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4">
+          <Building2 className="w-10 h-10 text-[#EA580C] mx-auto" />
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            Sign in to Register Your Sports Academy
+          </h1>
+          <p className="text-sm text-slate-600">
+            Create or sign in to a MaidanLive account to list your academy, manage admissions, and reply to live student enquiries.
+          </p>
+          <div className="flex justify-center gap-3 pt-2">
+            <Link to="/login" className="px-5 py-2.5 rounded-lg bg-[#EA580C] text-white text-sm font-semibold">
+              Sign In
+            </Link>
+            <Link to="/register" className="px-5 py-2.5 rounded-lg bg-slate-100 text-slate-800 text-sm font-semibold">
+              Create Account
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const handleGalleryUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const remaining = 5 - images.length;
+    if (remaining <= 0) {
+      setError('Maximum 5 academy images are allowed.');
+      return;
+    }
+    const chosen = Array.from(files).slice(0, remaining);
+    setUploadingImages(true);
+    setError(null);
+    try {
+      const uploaded: AcademyImageEntry[] = [];
+      for (const file of chosen) {
+        const res = await playerProfileService.uploadPublicImage(file, 'ACADEMY_IMAGE');
+        uploaded.push({
+          url: res.url,
+          fileId: res.fileId,
+          isPrimary: images.length === 0 && uploaded.length === 0,
+          caption: '',
+        });
+      }
+      setImages((prev) => [...prev, ...uploaded]);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to upload academy image.'));
+    } finally {
+      setUploadingImages(false);
+    }
+  };
+
+  const setPrimaryImage = (idx: number) => {
+    setImages((prev) => prev.map((img, i) => ({ ...img, isPrimary: i === idx })));
+  };
+
+  const removeImage = (idx: number) => {
+    setImages((prev) => {
+      const next = prev.filter((_, i) => i !== idx);
+      if (next.length > 0 && !next.some((i) => i.isPrimary)) {
+        next[0] = { ...next[0], isPrimary: true };
+      }
+      return next;
+    });
+  };
+
+  const handleIdentityDocUpload = async (file: File | null) => {
+    if (!file) return;
+    setUploadingIdDoc(true);
+    setError(null);
+    try {
+      const res = await playerProfileService.uploadRestrictedDoc(file, 'ACADEMY_IDENTITY_DOC');
+      setIdentityDocFileId(res.fileId);
+      setIdentityDocName(res.fileName);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to upload owner identity document.'));
+    } finally {
+      setUploadingIdDoc(false);
+    }
+  };
+
+  const addSportProgram = () => {
+    setSports((prev) => [
+      ...prev,
+      {
+        sportName: 'Cricket',
+        skillLevels: ['Beginner', 'Intermediate'],
+        ageGroups: ['U-14', 'U-19'],
+        genderBatches: ['Mixed'],
+        coachingAvailable: true,
+        trainingDays: 'Mon – Sat',
+        trainingTimings: '6:00 AM – 8:30 AM & 4:00 PM – 6:30 PM',
+        batchCapacity: 25,
+        coachCount: 2,
+        coachQualifications: '',
+      },
+    ]);
+  };
+
+  const addCoach = () => {
+    setCoaches((prev) => [
+      ...prev,
+      { name: '', sportName: '', role: 'Head Coach', experienceYears: 5, qualifications: '' },
+    ]);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+
+    if (!name.trim() || !description.trim() || !ownerManagerName.trim() || !contactMobile.trim() || !city.trim() || !stateName.trim() || !fullAddress.trim()) {
+      setError('Please complete all required academy basic, description, contact, and address fields.');
+      return;
+    }
+    if (images.length < 1 || images.length > 5) {
+      setError('Between 1 and 5 academy images are required before submission.');
+      return;
+    }
+    if (verificationMethod === 'AADHAAR' && !/^\d{12}$/.test(aadhaarNumber.replace(/[\s-]/g, ''))) {
+      setError('Please enter a valid 12-digit Aadhaar number for Owner Verification.');
+      return;
+    }
+    if (verificationMethod === 'ALTERNATIVE_GOV_ID' && (!alternativeIdType.trim() || !alternativeIdMasked.trim())) {
+      setError('Please enter alternative government ID details.');
+      return;
+    }
+    if (!identityDocFileId) {
+      setError('Please upload your Owner/Manager Identity Document.');
+      return;
+    }
+    if (!consentAccepted) {
+      setError('Please confirm the identity verification & data consent checkbox.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const primaryImg = images.find((i) => i.isPrimary) || images[0];
+      const payload = {
+        name: name.trim(),
+        description: description.trim(),
+        ownerManagerName: ownerManagerName.trim(),
+        contactMobile: contactMobile.trim(),
+        contactEmail: contactEmail.trim(),
+        city: city.trim(),
+        state: stateName.trim(),
+        country: country.trim() || 'India',
+        fullAddress: fullAddress.trim(),
+        googleMapsUrl: googleMapsUrl.trim(),
+        websiteUrl: websiteUrl.trim(),
+        socialLinks: {
+          instagram: instagram.trim(),
+          youtube: youtube.trim(),
+        },
+        establishmentYear: establishmentYear.trim() ? Number(establishmentYear) : null,
+        admissionOpen,
+        coverImageUrl: primaryImg?.url || '',
+        logoUrl: primaryImg?.url || '',
+        images,
+        sports: sports.filter((s) => s.sportName.trim()),
+        coaches: coaches.filter((c) => c.name.trim()),
+        facilities: {
+          ...facilities,
+          separateBoysGirlsHostel: facilities.hostelAvailable ? separateBoysGirls : false,
+        },
+        hostelDetails: facilities.hostelAvailable
+          ? {
+              available: true,
+              separateBoysGirls,
+              hostelFee: hostelFee ? Number(hostelFee) : null,
+              foodCharges: foodCharges ? Number(foodCharges) : null,
+              roomSharingInfo: roomSharingInfo.trim(),
+              detailsText: hostelDetailsText.trim(),
+            }
+          : { available: false },
+        feeDetails: {
+          feeDisplayMode,
+          currency: 'INR',
+          admissionFee: admissionFee ? Number(admissionFee) : null,
+          monthlyFee: monthlyFee ? Number(monthlyFee) : null,
+          quarterlyFee: quarterlyFee ? Number(quarterlyFee) : null,
+          annualFee: annualFee ? Number(annualFee) : null,
+          trialClassAvailable,
+          freeTrialAvailable,
+          scholarshipInfo: scholarshipInfo.trim(),
+          notes: feeNotes.trim(),
+        },
+        identityVerification: {
+          verificationMethod,
+          ...(verificationMethod === 'AADHAAR'
+            ? { aadhaarNumber: aadhaarNumber.replace(/[\s-]/g, '') }
+            : { alternativeIdType: alternativeIdType.trim(), alternativeIdMasked: alternativeIdMasked.trim() }),
+          identityDocFileId,
+          consentAccepted,
+        },
+      };
+
+      await academyService.createAcademy(payload);
+      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      setSuccess('Academy submitted for verification! Redirecting to My Academy dashboard...');
+      setTimeout(() => navigate('/my-academy'), 900);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to submit academy registration.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
+          Register Your Sports Academy
+        </h1>
+        <p className="text-sm text-slate-500 mt-1">
+          Submit your academy details, 1–5 verified photos, optional programs/fees, and owner ID to get listed in the public directory.
+        </p>
+      </div>
+
+      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Section 1: Basic Info */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <h2 className="font-display text-lg font-bold text-slate-900">1. Academy Basic &amp; Contact Info</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Academy Name *</label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g., Champions Elite Cricket & Kabaddi Academy"
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Owner / Manager Name *</label>
+              <input
+                type="text"
+                required
+                value={ownerManagerName}
+                onChange={(e) => setOwnerManagerName(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Contact Mobile *</label>
+              <input
+                type="tel"
+                required
+                value={contactMobile}
+                onChange={(e) => setContactMobile(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Contact Email</label>
+              <input
+                type="email"
+                value={contactEmail}
+                onChange={(e) => setContactEmail(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Establishment Year</label>
+              <input
+                type="number"
+                value={establishmentYear}
+                onChange={(e) => setEstablishmentYear(e.target.value)}
+                placeholder="e.g., 2016"
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">City *</label>
+              <input
+                type="text"
+                required
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">State *</label>
+              <input
+                type="text"
+                required
+                value={stateName}
+                onChange={(e) => setStateName(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Full Address *</label>
+              <input
+                type="text"
+                required
+                value={fullAddress}
+                onChange={(e) => setFullAddress(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Google Maps Link (Optional)</label>
+              <input
+                type="url"
+                value={googleMapsUrl}
+                onChange={(e) => setGoogleMapsUrl(e.target.value)}
+                placeholder="https://maps.google.com/..."
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Website URL (Optional)</label>
+              <input
+                type="url"
+                value={websiteUrl}
+                onChange={(e) => setWebsiteUrl(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Instagram Link (Optional)</label>
+              <input
+                type="text"
+                value={instagram}
+                onChange={(e) => setInstagram(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">YouTube Channel (Optional)</label>
+              <input
+                type="text"
+                value={youtube}
+                onChange={(e) => setYoutube(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">About Academy *</label>
+              <textarea
+                rows={3}
+                required
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Describe training philosophy, grounds, safety, and athlete support..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={admissionOpen}
+                onChange={(e) => setAdmissionOpen(e.target.checked)}
+              />
+              <span>Admissions Currently Open</span>
+            </label>
+          </div>
+        </section>
+
+        {/* Section 2: Mandatory 1-5 Academy Gallery Images */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                2. Academy Photos ({images.length}/5 Required) *
+              </h2>
+              <p className="text-xs text-slate-500">
+                Upload at least 1 and up to 5 real photos of your training ground, indoor hall, or turf.
+              </p>
+            </div>
+            {images.length < 5 && (
+              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                <ImagePlus className="w-4 h-4" />
+                <span>{uploadingImages ? 'Uploading...' : 'Upload Photos'}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  className="hidden"
+                  disabled={uploadingImages}
+                  onChange={(e) => handleGalleryUpload(e.target.files)}
+                />
+              </label>
+            )}
+          </div>
+
+          {images.length === 0 ? (
+            <div className="border border-dashed border-amber-300 bg-amber-50/60 rounded-xl p-6 text-center text-xs text-amber-900 flex flex-col items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-amber-600" />
+              <span>At least 1 academy photo is mandatory to submit registration.</span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+              {images.map((img, idx) => (
+                <div key={`${img.fileId || img.url}-${idx}`} className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-video group">
+                  <img
+                    src={resolveApiMediaUrl(img.url)}
+                    alt={`Academy upload ${idx + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 p-1.5 bg-slate-950/75 flex items-center justify-between text-[11px] text-white">
+                    <button
+                      type="button"
+                      onClick={() => setPrimaryImage(idx)}
+                      className={`inline-flex items-center gap-1 font-semibold ${
+                        img.isPrimary ? 'text-amber-300' : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Star className={`w-3 h-3 ${img.isPrimary ? 'fill-current' : ''}`} />
+                      {img.isPrimary ? 'Cover' : 'Set Cover'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeImage(idx)}
+                      aria-label="Remove image"
+                      className="text-red-300 hover:text-red-200"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Section 3: Optional Multi-Sport Programs */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                3. Sports Programs (Optional)
+              </h2>
+              <p className="text-xs text-slate-500">Add training programs, age groups, skill levels, and batch timings.</p>
+            </div>
+            <button
+              type="button"
+              onClick={addSportProgram}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" />
+              Add Sport Program
+            </button>
+          </div>
+
+          {sports.map((sp, idx) => (
+            <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800">Program #{idx + 1}</span>
+                <button
+                  type="button"
+                  onClick={() => setSports((prev) => prev.filter((_, i) => i !== idx))}
+                  className="text-xs font-semibold text-red-600"
+                >
+                  Remove
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Sport</label>
+                  <select
+                    value={sp.sportName}
+                    onChange={(e) =>
+                      setSports((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, sportName: e.target.value } : item))
+                      )
+                    }
+                    className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  >
+                    {SPORT_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                    <option value="Athletics">Athletics</option>
+                    <option value="Badminton">Badminton</option>
+                    <option value="Wrestling">Wrestling</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Age Groups (comma separated)</label>
+                  <input
+                    type="text"
+                    value={sp.ageGroups.join(', ')}
+                    onChange={(e) =>
+                      setSports((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? {
+                                ...item,
+                                ageGroups: e.target.value.split(',').map((v) => v.trim()).filter(Boolean),
+                              }
+                            : item
+                        )
+                      )
+                    }
+                    placeholder="U-14, U-16, U-19, Senior"
+                    className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Training Days &amp; Timings</label>
+                  <input
+                    type="text"
+                    value={sp.trainingTimings || ''}
+                    onChange={(e) =>
+                      setSports((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, trainingTimings: e.target.value } : item))
+                      )
+                    }
+                    className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-4 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-600">Batches:</span>
+                  {(['Boys', 'Girls', 'Mixed'] as const).map((gb) => {
+                    const checked = sp.genderBatches.includes(gb);
+                    return (
+                      <label key={gb} className="inline-flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSports((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? {
+                                      ...item,
+                                      genderBatches: checked
+                                        ? item.genderBatches.filter((x) => x !== gb)
+                                        : [...item.genderBatches, gb],
+                                    }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+                        {gb}
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-600">Levels:</span>
+                  {(['Beginner', 'Intermediate', 'Advanced'] as const).map((lv) => {
+                    const checked = sp.skillLevels.includes(lv);
+                    return (
+                      <label key={lv} className="inline-flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSports((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? {
+                                      ...item,
+                                      skillLevels: checked
+                                        ? item.skillLevels.filter((x) => x !== lv)
+                                        : [...item.skillLevels, lv],
+                                    }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+                        {lv}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ))}
+        </section>
+
+        {/* Section 4: Optional Fees */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <h2 className="font-display text-lg font-bold text-slate-900">
+            4. Fee Structure (Optional)
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: 'exact' as const, label: 'Show Exact Fees' },
+              { id: 'starting' as const, label: 'Starting From Fees' },
+              { id: 'contact' as const, label: 'Contact Academy for Fees' },
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => setFeeDisplayMode(mode.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border ${
+                  feeDisplayMode === mode.id
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          {feeDisplayMode !== 'contact' && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Admission Fee (₹)</label>
+                <input
+                  type="number"
+                  value={admissionFee}
+                  onChange={(e) => setAdmissionFee(e.target.value)}
+                  className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Monthly Fee (₹)</label>
+                <input
+                  type="number"
+                  value={monthlyFee}
+                  onChange={(e) => setMonthlyFee(e.target.value)}
+                  className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Quarterly Fee (₹)</label>
+                <input
+                  type="number"
+                  value={quarterlyFee}
+                  onChange={(e) => setQuarterlyFee(e.target.value)}
+                  className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Annual Fee (₹)</label>
+                <input
+                  type="number"
+                  value={annualFee}
+                  onChange={(e) => setAnnualFee(e.target.value)}
+                  className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-5 text-xs">
+            <label className="inline-flex items-center gap-2 font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={trialClassAvailable}
+                onChange={(e) => setTrialClassAvailable(e.target.checked)}
+              />
+              Trial Sessions Available
+            </label>
+            <label className="inline-flex items-center gap-2 font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={freeTrialAvailable}
+                onChange={(e) => setFreeTrialAvailable(e.target.checked)}
+              />
+              Free Trial Available
+            </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              value={scholarshipInfo}
+              onChange={(e) => setScholarshipInfo(e.target.value)}
+              placeholder="Scholarship / Fee concession info (optional)"
+              className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+            />
+            <input
+              type="text"
+              value={feeNotes}
+              onChange={(e) => setFeeNotes(e.target.value)}
+              placeholder="Additional fee notes (optional)"
+              className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+        </section>
+
+        {/* Section 5: Facilities & Conditional Hostel Details */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <h2 className="font-display text-lg font-bold text-slate-900">
+            5. Facilities &amp; Hostel
+          </h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+            {FACILITY_OPTIONS.map((opt) => (
+              <label
+                key={opt.key}
+                className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(facilities[opt.key])}
+                  onChange={(e) =>
+                    setFacilities((prev) => ({ ...prev, [opt.key]: e.target.checked }))
+                  }
+                />
+                <span className="font-medium text-slate-800">{opt.label}</span>
+              </label>
+            ))}
+          </div>
+
+          {facilities.hostelAvailable && (
+            <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 space-y-3">
+              <h3 className="text-sm font-bold text-sky-950">Hostel Details</h3>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-sky-950 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={separateBoysGirls}
+                  onChange={(e) => setSeparateBoysGirls(e.target.checked)}
+                />
+                Separate Boys &amp; Girls Hostel Available
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-sky-900 mb-1">Hostel Fee (₹/mo)</label>
+                  <input
+                    type="number"
+                    value={hostelFee}
+                    onChange={(e) => setHostelFee(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-sky-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-sky-900 mb-1">Food / Mess Charges (₹/mo)</label>
+                  <input
+                    type="number"
+                    value={foodCharges}
+                    onChange={(e) => setFoodCharges(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-sky-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-sky-900 mb-1">Room Sharing</label>
+                  <input
+                    type="text"
+                    value={roomSharingInfo}
+                    onChange={(e) => setRoomSharingInfo(e.target.value)}
+                    placeholder="e.g., 2 / 3 sharing"
+                    className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-sky-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <textarea
+                rows={2}
+                value={hostelDetailsText}
+                onChange={(e) => setHostelDetailsText(e.target.value)}
+                placeholder="Hostel rules, warden supervision, and meal schedule..."
+                className="w-full px-3 py-2 text-sm bg-white border border-sky-300 rounded-lg"
+              />
+            </div>
+          )}
+        </section>
+
+        {/* Section 6: Optional Coaches */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">6. Coaches (Optional)</h2>
+              <p className="text-xs text-slate-500">Highlight certified coaches and former athletes.</p>
+            </div>
+            <button
+              type="button"
+              onClick={addCoach}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" />
+              Add Coach
+            </button>
+          </div>
+
+          {coaches.map((c, idx) => (
+            <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <input
+                type="text"
+                value={c.name}
+                onChange={(e) =>
+                  setCoaches((prev) => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))
+                }
+                placeholder="Coach Name *"
+                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+              />
+              <input
+                type="text"
+                value={c.sportName || ''}
+                onChange={(e) =>
+                  setCoaches((prev) => prev.map((x, i) => (i === idx ? { ...x, sportName: e.target.value } : x)))
+                }
+                placeholder="Sport"
+                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+              />
+              <input
+                type="text"
+                value={c.qualifications || ''}
+                onChange={(e) =>
+                  setCoaches((prev) =>
+                    prev.map((x, i) => (i === idx ? { ...x, qualifications: e.target.value } : x))
+                  )
+                }
+                placeholder="NIS / BCCI / AFC License"
+                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  value={c.experienceYears ?? ''}
+                  onChange={(e) =>
+                    setCoaches((prev) =>
+                      prev.map((x, i) =>
+                        i === idx ? { ...x, experienceYears: Number(e.target.value) || 0 } : x
+                      )
+                    )
+                  }
+                  placeholder="Yrs"
+                  className="w-20 min-h-[40px] px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCoaches((prev) => prev.filter((_, i) => i !== idx))}
+                  className="text-xs font-semibold text-red-600 ml-auto"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+
+        {/* Section 7: Mandatory Owner Identity Verification */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-start gap-3">
+            <Lock className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                7. Owner / Manager Identity Verification *
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Aadhaar numbers are AES-256-GCM encrypted and strictly masked. Documents are accessible only to authorized MaidanLive verification admins.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setVerificationMethod('AADHAAR')}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold border ${
+                verificationMethod === 'AADHAAR'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200'
+              }`}
+            >
+              Aadhaar Verification
+            </button>
+            <button
+              type="button"
+              onClick={() => setVerificationMethod('ALTERNATIVE_GOV_ID')}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold border ${
+                verificationMethod === 'ALTERNATIVE_GOV_ID'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200'
+              }`}
+            >
+              Alternative Government ID
+            </button>
+          </div>
+
+          {verificationMethod === 'AADHAAR' ? (
+            <div className="max-w-sm">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">12-Digit Aadhaar Number *</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={14}
+                value={aadhaarNumber}
+                onChange={(e) => setAadhaarNumber(e.target.value)}
+                placeholder="XXXX XXXX 1234"
+                className="w-full min-h-[42px] px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                value={alternativeIdType}
+                onChange={(e) => setAlternativeIdType(e.target.value)}
+                placeholder="ID Type (Passport / PAN / Driving License)"
+                className="min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+              <input
+                type="text"
+                value={alternativeIdMasked}
+                onChange={(e) => setAlternativeIdMasked(e.target.value)}
+                placeholder="ID Reference Number"
+                className="min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+          )}
+
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs">
+              {identityDocFileId ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <span className="font-semibold text-emerald-800">Attached: {identityDocName}</span>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-4 h-4 text-slate-500" />
+                  <span className="font-semibold text-slate-700">Upload Owner Identity Document (Image or PDF) *</span>
+                </>
+              )}
+            </div>
+
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+              <Upload className="w-3.5 h-3.5" />
+              <span>{uploadingIdDoc ? 'Uploading...' : 'Upload Document'}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                className="hidden"
+                disabled={uploadingIdDoc}
+                onChange={(e) => handleIdentityDocUpload(e.target.files?.[0] || null)}
+              />
+            </label>
+          </div>
+
+          <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={(e) => setConsentAccepted(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              I confirm that I am authorized to register this sports academy and consent to encrypted identity verification by MaidanLive.
+            </span>
+          </label>
+        </section>
+
+        <div className="flex justify-end gap-3">
+          <Link
+            to="/academies"
+            className="px-5 py-2.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold"
+          >
+            Cancel
+          </Link>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="min-h-[44px] px-6 py-2.5 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold shadow-sm disabled:opacity-50"
+          >
+            {submitting ? 'Submitting Academy...' : 'Submit Academy for Verification'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

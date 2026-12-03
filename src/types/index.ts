@@ -1000,3 +1000,401 @@ export interface MatchHealthItem {
   backupScorer: { id: string; name: string } | null;
   healthGrade: 'Healthy' | 'Degraded' | 'Offline' | 'Unknown';
 }
+
+// ==================== VERIFIED PLAYER PROFILE & ID ====================
+
+export type PlayerApprovalStatus =
+  | 'PENDING_APPROVAL'
+  | 'VERIFICATION_PENDING'
+  | 'UNDER_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'ADDITIONAL_INFO_REQUIRED';
+
+export type AchievementVerificationStatus =
+  | 'PENDING'
+  | 'VERIFIED'
+  | 'REJECTED'
+  | 'ADDITIONAL_INFO_REQUIRED';
+
+export type AchievementLevel =
+  | 'National Player'
+  | 'State Player'
+  | 'District Player'
+  | 'University Level'
+  | 'School Level'
+  | 'Club Level'
+  | 'Professional'
+  | 'Other';
+
+export interface PlayerSportEntry {
+  id?: string;
+  _id?: string;
+  sportName: string;
+  playingRole?: string;
+  battingStyle?: string;
+  bowlingStyle?: string;
+  preferredFoot?: string;
+  playingPosition?: string;
+  jerseyNumber?: string;
+  experienceLevel?: string;
+  additionalDetails?: Record<string, unknown>;
+}
+
+export interface PlayerAchievementEntry {
+  id?: string;
+  _id?: string;
+  playerProfileId?: string;
+  level: AchievementLevel;
+  title: string;
+  sportName: string;
+  organizationOrTournament?: string;
+  year: number;
+  description?: string;
+  proofFileId: string;
+  proofFileName: string;
+  proofMimeType: string;
+  verificationStatus?: AchievementVerificationStatus;
+  verificationRemarks?: string;
+  verifiedByName?: string;
+  verifiedAt?: string | null;
+}
+
+export interface PlayerProfileSummary {
+  hasProfile: boolean;
+  id?: string;
+  isApproved: boolean;
+  approvalStatus: PlayerApprovalStatus | null;
+  uniquePlayerId: string | null;
+  fullName?: string;
+  profilePhotoUrl?: string;
+}
+
+export interface PlayerProfileData {
+  id: string;
+  _id?: string;
+  userId?: string;
+  uniquePlayerId?: string | null;
+  fullName: string;
+  profilePhotoUrl?: string;
+  profilePhotoFileId?: string | null;
+  dateOfBirth: string;
+  isMinor: boolean;
+  gender: 'Male' | 'Female' | 'Other' | 'Prefer not to say';
+  mobileNumber: string;
+  email: string;
+  city: string;
+  state: string;
+  country: string;
+  fullAddress?: string;
+  emergencyContact?: string;
+  minorProtection?: {
+    isMinor: boolean;
+    guardianName: string;
+    guardianMobile: string;
+    guardianRelation: string;
+    guardianConsentAccepted: boolean;
+    guardianConsentAt?: string | null;
+  };
+  identityVerification: {
+    verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID';
+    aadhaarMasked?: string;
+    alternativeIdType?: string;
+    alternativeIdMasked?: string;
+    hasIdentityDoc: boolean;
+    identityDocName?: string;
+    identityDocMimeType?: string;
+    consentAccepted: boolean;
+    consentAcceptedAt?: string | null;
+    status: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'INFO_REQUIRED';
+    retentionStatus?: 'ACTIVE' | 'DELETION_REQUESTED' | 'PURGED';
+    deletionRequestedAt?: string | null;
+    remarks?: string;
+  };
+  privacySettings: {
+    showCity: boolean;
+    showEmail: boolean;
+    showPhone: boolean;
+    showAcademyAffiliations: boolean;
+    allowPublicSearch: boolean;
+  };
+  linkedAcademyIds?: string[];
+  approvalStatus: PlayerApprovalStatus;
+  adminRemarks?: string;
+  rejectionReason?: string;
+  infoRequestReason?: string;
+  reviewedByName?: string;
+  reviewedAt?: string | null;
+  submittedAt?: string | null;
+  approvedAt?: string | null;
+  reviewHistory?: Array<{
+    action: string;
+    status: string;
+    remarks: string;
+    actorName: string;
+    createdAt: string;
+  }>;
+}
+
+export interface PublicPlayerProfileData {
+  id: string;
+  uniquePlayerId: string | null;
+  fullName: string;
+  profilePhotoUrl: string;
+  gender: string;
+  isMinor: boolean;
+  ageGroupLabel: string;
+  city: string;
+  state: string;
+  country: string;
+  email: string;
+  mobileNumber: string;
+  privacySettings: {
+    showCity: boolean;
+    showEmail: boolean;
+    showPhone: boolean;
+    showAcademyAffiliations: boolean;
+  };
+  isVerifiedPlayer: boolean;
+  approvedAt?: string | null;
+  sports: PlayerSportEntry[];
+  verifiedAchievements: Array<{
+    id: string;
+    level: AchievementLevel;
+    title: string;
+    sportName: string;
+    organizationOrTournament: string;
+    year: number;
+    description: string;
+    verificationStatus: 'VERIFIED';
+    verifiedAt?: string | null;
+  }>;
+  linkedAcademies: Array<{
+    id: string;
+    name: string;
+    city: string;
+    state: string;
+    logoUrl?: string;
+  }>;
+}
+
+// ==================== SPORTS ACADEMIES & REAL-TIME ENQUIRIES ====================
+
+export type AcademyApprovalStatus =
+  | 'PENDING_APPROVAL'
+  | 'VERIFICATION_PENDING'
+  | 'UNDER_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'ADDITIONAL_INFO_REQUIRED'
+  | 'SUSPENDED';
+
+export interface AcademyImageEntry {
+  url: string;
+  fileId?: string | null;
+  isPrimary?: boolean;
+  caption?: string;
+}
+
+export interface AcademySportProgram {
+  id?: string;
+  sportName: string;
+  category?: string;
+  skillLevels: Array<'Beginner' | 'Intermediate' | 'Advanced'>;
+  ageGroups: string[];
+  genderBatches: Array<'Boys' | 'Girls' | 'Mixed'>;
+  coachingAvailable?: boolean;
+  trainingDays?: string;
+  trainingTimings?: string;
+  batchCapacity?: number | null;
+  coachCount?: number | null;
+  coachQualifications?: string;
+}
+
+export interface AcademyCoach {
+  id?: string;
+  name: string;
+  photoUrl?: string;
+  sportName?: string;
+  role?: string;
+  experienceYears?: number | null;
+  qualifications?: string;
+  achievements?: string;
+  bio?: string;
+}
+
+export interface AcademyFacilities {
+  hostelAvailable: boolean;
+  separateBoysGirlsHostel: boolean;
+  foodAvailable: boolean;
+  transportAvailable: boolean;
+  gymFitnessArea: boolean;
+  indoorTrainingArea: boolean;
+  outdoorGround: boolean;
+  swimmingPool: boolean;
+  medicalFirstAid: boolean;
+  equipmentProvided: boolean;
+  changingRooms: boolean;
+  washrooms: boolean;
+  parkingAvailable: boolean;
+}
+
+export interface AcademyHostelDetails {
+  available: boolean;
+  separateBoysGirls: boolean;
+  hostelFee: number | null;
+  foodCharges: number | null;
+  roomSharingInfo: string;
+  detailsText: string;
+  photos?: Array<{ url: string; fileId?: string | null }>;
+}
+
+export interface AcademyFeeDetails {
+  feeDisplayMode: 'exact' | 'starting' | 'contact';
+  currency: string;
+  admissionFee: number | null;
+  monthlyFee: number | null;
+  quarterlyFee: number | null;
+  halfYearlyFee: number | null;
+  annualFee: number | null;
+  registrationFee: number | null;
+  trialClassAvailable: boolean;
+  freeTrialAvailable: boolean;
+  trialFee: number | null;
+  scholarshipInfo: string;
+  notes: string;
+}
+
+export interface AcademyData {
+  id: string;
+  _id?: string;
+  name: string;
+  logoUrl?: string;
+  coverImageUrl?: string;
+  description: string;
+  ownerManagerName: string;
+  contactMobile: string;
+  contactEmail?: string;
+  city: string;
+  state: string;
+  country: string;
+  fullAddress: string;
+  googleMapsUrl?: string;
+  websiteUrl?: string;
+  socialLinks?: {
+    instagram?: string;
+    youtube?: string;
+    facebook?: string;
+    twitter?: string;
+  };
+  establishmentYear?: number | null;
+  facilities: AcademyFacilities;
+  hostelDetails: AcademyHostelDetails;
+  feeDetails: AcademyFeeDetails;
+  images: AcademyImageEntry[];
+  admissionOpen: boolean;
+  approvalStatus: AcademyApprovalStatus;
+  hasPendingReverification?: boolean;
+  pendingUpdates?: Record<string, unknown> | null;
+  viewsCount?: number;
+  adminRemarks?: string;
+  rejectionReason?: string;
+  infoRequestReason?: string;
+  suspensionReason?: string;
+  approvedAt?: string | null;
+  submittedAt?: string | null;
+  createdAt?: string;
+  sports: AcademySportProgram[];
+  coaches: AcademyCoach[];
+  enquiryStats?: { total: number; unread: number };
+  identityVerification?: {
+    verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID';
+    aadhaarMasked?: string;
+    alternativeIdType?: string;
+    alternativeIdMasked?: string;
+    hasIdentityDoc: boolean;
+    identityDocName?: string;
+    status?: string;
+    remarks?: string;
+  };
+  reports?: Array<{
+    id: string;
+    reason: string;
+    details: string;
+    status: string;
+    createdAt: string;
+  }>;
+  reviewHistory?: Array<{
+    action: string;
+    status: string;
+    remarks: string;
+    actorName: string;
+    createdAt: string;
+  }>;
+}
+
+export interface AcademyEnquiryThread {
+  id: string;
+  academyId: string;
+  academyName: string;
+  academyOwnerUserId: string;
+  enquirerUserId: string;
+  enquirerName: string;
+  enquirerMobile: string;
+  sportInterest?: string;
+  ageGroup?: string;
+  lastMessagePreview: string;
+  lastMessageAt: string;
+  unreadForOwner: number;
+  unreadForEnquirer: number;
+  status: 'OPEN' | 'CLOSED';
+}
+
+export interface AcademyEnquiryMessage {
+  id: string;
+  threadId: string;
+  academyId: string;
+  senderUserId: string;
+  senderName: string;
+  senderRole: 'ENQUIRER' | 'ACADEMY_OWNER';
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+// ==================== CELEBRATIONS & VERIFICATION AUDIT LOGS ====================
+
+export type CelebrationEntityType = 'player' | 'team' | 'tournament' | 'academy';
+
+export interface ApprovalCelebrationData {
+  id: string;
+  userId: string;
+  entityType: CelebrationEntityType;
+  entityId: string;
+  entityName: string;
+  title: string;
+  message: string;
+  ctaLabel: string;
+  targetRoute: string;
+  status: 'pending' | 'seen';
+  approvalCycle: number;
+  approvedAt: string;
+  seenAt?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface VerificationAuditLogEntry {
+  id: string;
+  entityType: 'PLAYER_PROFILE' | 'PLAYER_ACHIEVEMENT' | 'ACADEMY' | 'RESTRICTED_DOC';
+  entityId: string;
+  action: string;
+  actorUserId: string;
+  actorName: string;
+  actorRole: string;
+  previousStatus?: string;
+  newStatus?: string;
+  remarks?: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+

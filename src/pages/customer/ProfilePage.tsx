@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { ArrowRight, LogOut, Trophy } from 'lucide-react';
+import { ArrowRight, Building2, LogOut, ShieldCheck, Trophy, UserCheck } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { playerProfileService } from '../../services/players/playerProfileService.ts';
+import { academyService } from '../../services/academies/academyService.ts';
+import type { PlayerProfileSummary } from '../../types/index.ts';
 
 export function ProfilePage() {
   const { customerUser, customerLoading, refreshCustomer, logoutCustomer } = useAuth();
@@ -15,12 +18,22 @@ export function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [playerSummary, setPlayerSummary] = useState<PlayerProfileSummary | null>(null);
+  const [academySummary, setAcademySummary] = useState<{
+    ownedCount: number;
+    unreadEnquiries: number;
+  } | null>(null);
 
   useEffect(() => {
     if (customerUser) {
       setName(customerUser.name || '');
       setPhone(customerUser.phone || '');
       setFavoriteSport(customerUser.favoriteSport || '');
+      playerProfileService.getMySummary().then(setPlayerSummary).catch(() => {});
+      academyService
+        .getMySummary()
+        .then((s) => setAcademySummary({ ownedCount: s.ownedCount, unreadEnquiries: s.unreadEnquiries }))
+        .catch(() => {});
     }
   }, [customerUser]);
 
@@ -87,11 +100,94 @@ export function ProfilePage() {
         <div className="flex items-center gap-2 shrink-0">
           <Link
             to="/tournaments?tab=my-applications"
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
           >
             <span>My Applications</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
+        </div>
+      </div>
+
+      {/* Player Registration / Verified Player ID + Academy Portal Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+              {playerSummary?.isApproved ? (
+                <ShieldCheck className="w-5 h-5" />
+              ) : (
+                <UserCheck className="w-5 h-5" />
+              )}
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900">
+                {playerSummary?.isApproved ? 'Verified Player ID Active' : 'Register as a Player'}
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {playerSummary?.isApproved && playerSummary.uniquePlayerId
+                  ? `Official ID: ${playerSummary.uniquePlayerId}`
+                  : playerSummary?.hasProfile
+                    ? `Registration status: ${playerSummary.approvalStatus?.replace(/_/g, ' ')}`
+                    : 'Get your official ML-PLY ID, verified sport profile, and shareable QR card.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {playerSummary?.isApproved && (
+              <Link
+                to="/my-player-id"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 whitespace-nowrap"
+              >
+                <span>My Player ID</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
+            <Link
+              to="/players/register"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
+            >
+              <span>{playerSummary?.hasProfile ? 'Manage Player Profile' : 'Register as a Player'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 flex items-center justify-center shrink-0">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900">Sports Academy Portal</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {(academySummary?.ownedCount || 0) > 0
+                  ? `Managing ${academySummary?.ownedCount} academy listing(s)${
+                      academySummary?.unreadEnquiries
+                        ? ` · ${academySummary.unreadEnquiries} unread enquiry`
+                        : ''
+                    }`
+                  : 'Register your sports academy in the verified directory or explore nearby coaching.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(academySummary?.ownedCount || 0) > 0 && (
+              <Link
+                to="/my-academy"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 whitespace-nowrap"
+              >
+                <span>My Academy</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
+            <Link
+              to="/academies/register"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
+            >
+              <span>Register Academy</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
       </div>
 

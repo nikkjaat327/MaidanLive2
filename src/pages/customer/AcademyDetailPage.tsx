@@ -1,0 +1,782 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import QRCode from 'qrcode';
+import {
+  ArrowLeft,
+  BedDouble,
+  Bookmark,
+  Building2,
+  Check,
+  CheckCircle2,
+  Copy,
+  Eye,
+  Flag,
+  Globe,
+  IndianRupee,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Send,
+  Share2,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+import {
+  AcademyData,
+  AcademyEnquiryMessage,
+  AcademyEnquiryThread,
+} from '../../types/index.ts';
+import { academyService } from '../../services/academies/academyService.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { useAuth } from '../../hooks/useAuth.ts';
+import { buildAcademyUrl } from '../../utils/shareUrl.ts';
+import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { Modal } from '../../components/common/Modal.tsx';
+
+export function AcademyDetailPage() {
+  const { id = '' } = useParams();
+  const { customerUser } = useAuth();
+
+  const [academy, setAcademy] = useState<AcademyData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [activeImgIdx, setActiveImgIdx] = useState(0);
+  const [bookmarked, setBookmarked] = useState(false);
+
+  // Share + QR Modal
+  const [shareOpen, setShareOpen] = useState(false);
+  const [qrUrl, setQrUrl] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  // Report Modal
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('Incorrect Contact / Fee Info');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reporting, setReporting] = useState(false);
+
+  // Real-time Enquiry Chat Drawer/Modal
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatThread, setChatThread] = useState<AcademyEnquiryThread | null>(null);
+  const [chatMessages, setChatMessages] = useState<AcademyEnquiryMessage[]>([]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [sportInterest, setSportInterest] = useState('');
+  const [ageGroup, setAgeGroup] = useState('');
+  const [messageInput, setMessageInput] = useState('');
+  const [sendingMsg, setSendingMsg] = useState(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    setLoading(true);
+    setError(null);
+    academyService
+      .getAcademyDetail(id)
+      .then((ac) => {
+        setAcademy(ac);
+        setActiveImgIdx(0);
+        if (ac.sports?.length) {
+          setSportInterest(ac.sports[0].sportName);
+        }
+      })
+      .catch((err) => setError(extractApiError(err, 'Sports academy not found.')))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  useEffect(() => {
+    if (!customerUser || !id) {
+      setBookmarked(false);
+      return;
+    }
+    academyService
+      .getMyBookmarks()
+      .then((ids) => setBookmarked(ids.includes(id)))
+      .catch(() => {});
+  }, [customerUser, id]);
+
+  useEffect(() => {
+    if (!shareOpen || !academy) return;
+    QRCode.toDataURL(buildAcademyUrl(academy.id), { width: 260, margin: 1 })
+      .then((u) => setQrUrl(u))
+      .catch(() => setQrUrl(''));
+  }, [shareOpen, academy]);
+
+  // Listen for real-time incoming enquiry messages via Socket.IO bridge
+  useEffect(() => {
+    const onIncomingEnquiry = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail as {
+        threadId?: string;
+        academyId?: string;
+        message?: AcademyEnquiryMessage;
+        thread?: AcademyEnquiryThread;
+      };
+      if (!detail || detail.academyId !== id) return;
+      if (chatThread && detail.threadId === chatThread.id && detail.message) {
+        setChatMessages((prev) =>
+          prev.some((m) => m.id === detail.message!.id) ? prev : [...prev, detail.message!]
+        );
+        if (chatOpen) {
+          academyService.markEnquiryRead(chatThread.id).catch(() => {});
+        }
+      }
+    };
+
+    window.addEventListener('maidanlive:enquiry-message', onIncomingEnquiry);
+    return () => window.removeEventListener('maidanlive:enquiry-message', onIncomingEnquiry);
+  }, [id, chatThread, chatOpen]);
+
+  useEffect(() => {
+    if (chatOpen) {
+      setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
+    }
+  }, [chatMessages, chatOpen]);
+
+  const gallery = useMemo(() => {
+    if (!academy) return [];
+    if (academy.images && academy.images.length > 0) return academy.images;
+    if (academy.coverImageUrl) return [{ url: academy.coverImageUrl, isPrimary: true }];
+    return [];
+  }, [academy]);
+
+  const openEnquiryDrawer = async () => {
+    setChatOpen(true);
+    if (!customerUser || !academy) return;
+    setChatLoading(true);
+    try {
+      const mine = await academyService.listMyEnquiries();
+      const existing = mine.sentThreads.find((t) => t.academyId === academy.id);
+      if (existing) {
+        const res = await academyService.getEnquiryMessages(existing.id);
+        setChatThread(res.thread);
+        setChatMessages(res.messages || []);
+        await academyService.markEnquiryRead(existing.id).catch(() => {});
+      }
+    } catch {
+      // ignore initial thread lookup failure
+    } finally {
+      setChatLoading(false);
+    }
+  };
+
+  const handleSendChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!academy || !messageInput.trim()) return;
+    setSendingMsg(true);
+    setError(null);
+    try {
+      if (!chatThread) {
+        const res = await academyService.startEnquiry(academy.id, {
+          message: messageInput.trim(),
+          sportInterest: sportInterest || undefined,
+          ageGroup: ageGroup || undefined,
+        });
+        setChatThread(res.thread);
+        setChatMessages([res.message]);
+      } else {
+        const res = await academyService.sendEnquiryMessage(chatThread.id, messageInput.trim());
+        setChatThread(res.thread);
+        setChatMessages((prev) =>
+          prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+        );
+      }
+      setMessageInput('');
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to send enquiry message.'));
+    } finally {
+      setSendingMsg(false);
+    }
+  };
+
+  const handleBookmark = async () => {
+    if (!customerUser || !academy) {
+      setError('Sign in to bookmark academies.');
+      return;
+    }
+    try {
+      const res = await academyService.toggleBookmark(academy.id);
+      setBookmarked(res.bookmarked);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to update bookmark.'));
+    }
+  };
+
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!academy) return;
+    setReporting(true);
+    try {
+      await academyService.reportAcademy(academy.id, reportReason, reportDetails);
+      setReportOpen(false);
+      setReportDetails('');
+      setSuccess('Thank you. Your report has been submitted to MaidanLive moderators.');
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to submit report.'));
+    } finally {
+      setReporting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+        <CardGridSkeleton count={3} />
+      </div>
+    );
+  }
+
+  if (!academy) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-4">
+        <Link to="/academies" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600">
+          <ArrowLeft className="w-4 h-4" />
+          Back to Academy Directory
+        </Link>
+        <FeedbackBanner type="error" message={error || 'Academy not found.'} />
+      </div>
+    );
+  }
+
+  const f = academy.feeDetails;
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          to="/academies"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Academies
+        </Link>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleBookmark}
+            className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg border text-xs font-semibold ${
+              bookmarked
+                ? 'bg-amber-50 border-amber-300 text-amber-800'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Bookmark className={`w-4 h-4 ${bookmarked ? 'fill-current' : ''}`} />
+            {bookmarked ? 'Saved' : 'Save'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCopied(false);
+              setShareOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold"
+          >
+            <Share2 className="w-4 h-4" />
+            Share &amp; QR
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setReportOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-600 text-xs font-semibold"
+          >
+            <Flag className="w-4 h-4" />
+            Report
+          </button>
+
+          <button
+            type="button"
+            onClick={openEnquiryDrawer}
+            className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold shadow-sm whitespace-nowrap"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>Enquire About Admission</span>
+          </button>
+        </div>
+      </div>
+
+      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+
+      {/* Hero Gallery + Key Identity */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-6">
+        <div className="space-y-3">
+          <div className="aspect-video rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
+            {gallery[activeImgIdx]?.url ? (
+              <img
+                src={resolveApiMediaUrl(gallery[activeImgIdx].url)}
+                alt={academy.name}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-white/30">
+                <Building2 className="w-16 h-16" />
+              </div>
+            )}
+          </div>
+          {gallery.length > 1 && (
+            <div className="grid grid-cols-5 gap-2">
+              {gallery.map((img, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setActiveImgIdx(i)}
+                  className={`aspect-video rounded-lg overflow-hidden border-2 transition-all ${
+                    activeImgIdx === i ? 'border-[#EA580C] scale-[1.02]' : 'border-transparent opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <img
+                    src={resolveApiMediaUrl(img.url)}
+                    alt={`${academy.name} ${i + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-bold ${
+                  academy.admissionOpen
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {academy.admissionOpen ? 'Admissions Open' : 'Admissions Closed'}
+              </span>
+              {academy.approvalStatus === 'APPROVED' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Verified Academy
+                </span>
+              )}
+              {typeof academy.viewsCount === 'number' && (
+                <span className="inline-flex items-center gap-1 text-xs text-slate-500 ml-auto tabular-nums">
+                  <Eye className="w-3.5 h-3.5" />
+                  {academy.viewsCount} views
+                </span>
+              )}
+            </div>
+
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+              {academy.name}
+            </h1>
+
+            <p className="text-sm text-slate-600 leading-relaxed">
+              {academy.description || 'Registered sports training academy on MaidanLive.'}
+            </p>
+
+            <div className="space-y-2 pt-2 text-sm text-slate-700">
+              <div className="flex items-start gap-2">
+                <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  {academy.fullAddress}, {academy.city}, {academy.state}, {academy.country}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Phone className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="font-mono tabular-nums">{academy.contactMobile}</span>
+              </div>
+              {academy.contactEmail && (
+                <div className="flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{academy.contactEmail}</span>
+                </div>
+              )}
+              {academy.websiteUrl && (
+                <div className="flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <a
+                    href={academy.websiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-emerald-700 hover:underline truncate"
+                  >
+                    {academy.websiteUrl}
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={openEnquiryDrawer}
+              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold flex items-center justify-center gap-2"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Enquire About Admission
+            </button>
+            {academy.googleMapsUrl && (
+              <a
+                href={academy.googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <MapPin className="w-4 h-4" />
+                Maps
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Programs, Fees, Hostel & Facilities Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-6">
+          {/* Sports Programs */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              Sports Programs ({academy.sports?.length || 0})
+            </h2>
+            {!academy.sports || academy.sports.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                Contact academy via Admission Enquiry for batch timings and sports offered.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {academy.sports.map((sp, i) => (
+                  <div key={i} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
+                    <h3 className="font-display font-bold text-slate-900">{sp.sportName}</h3>
+                    <div className="text-xs text-slate-600 space-y-1">
+                      {sp.skillLevels?.length > 0 && (
+                        <div>Levels: <strong>{sp.skillLevels.join(', ')}</strong></div>
+                      )}
+                      {sp.ageGroups?.length > 0 && (
+                        <div>Age Groups: <strong>{sp.ageGroups.join(', ')}</strong></div>
+                      )}
+                      {sp.genderBatches?.length > 0 && (
+                        <div>Batches: <strong>{sp.genderBatches.join(', ')}</strong></div>
+                      )}
+                      {(sp.trainingDays || sp.trainingTimings) && (
+                        <div>
+                          Schedule: {[sp.trainingDays, sp.trainingTimings].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Coaches */}
+          {academy.coaches && academy.coaches.length > 0 && (
+            <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+              <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                <Users className="w-5 h-5 text-emerald-600" />
+                Coaching Staff ({academy.coaches.length})
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {academy.coaches.map((c, idx) => (
+                  <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1">
+                    <div className="font-bold text-slate-900">{c.name}</div>
+                    <div className="text-xs font-semibold text-emerald-700">
+                      {[c.role || 'Coach', c.sportName].filter(Boolean).join(' · ')}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {c.experienceYears ? `${c.experienceYears}+ yrs exp` : ''}
+                      {c.qualifications ? ` · ${c.qualifications}` : ''}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Right Column: Fees, Facilities & Conditional Hostel */}
+        <div className="space-y-6">
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+              <IndianRupee className="w-5 h-5 text-emerald-600" />
+              Fee Structure
+            </h2>
+            {!f || f.feeDisplayMode === 'contact' ? (
+              <p className="text-sm text-slate-600">
+                Contact academy directly for detailed batch and seasonal fees.
+              </p>
+            ) : (
+              <dl className="space-y-2 text-sm">
+                {f.monthlyFee !== null && f.monthlyFee !== undefined && (
+                  <div className="flex justify-between">
+                    <dt className="text-slate-500">Monthly Fee</dt>
+                    <dd className="font-bold text-slate-900 tabular-nums">
+                      {f.feeDisplayMode === 'starting' ? 'From ' : ''}₹{f.monthlyFee.toLocaleString('en-IN')}
+                    </dd>
+                  </div>
+                )}
+                {f.quarterlyFee !== null && f.quarterlyFee !== undefined && (
+                  <div className="flex justify-between">
+                    <dt className="text-slate-500">Quarterly Fee</dt>
+                    <dd className="font-bold text-slate-900 tabular-nums">
+                      ₹{f.quarterlyFee.toLocaleString('en-IN')}
+                    </dd>
+                  </div>
+                )}
+                {f.annualFee !== null && f.annualFee !== undefined && (
+                  <div className="flex justify-between">
+                    <dt className="text-slate-500">Annual Fee</dt>
+                    <dd className="font-bold text-slate-900 tabular-nums">
+                      ₹{f.annualFee.toLocaleString('en-IN')}
+                    </dd>
+                  </div>
+                )}
+                {f.admissionFee !== null && f.admissionFee !== undefined && (
+                  <div className="flex justify-between">
+                    <dt className="text-slate-500">Admission Fee</dt>
+                    <dd className="font-bold text-slate-900 tabular-nums">
+                      ₹{f.admissionFee.toLocaleString('en-IN')}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            )}
+            {(f?.trialClassAvailable || f?.freeTrialAvailable) && (
+              <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                {f.freeTrialAvailable ? 'Free Trial Class Available' : 'Trial Sessions Available'}
+              </div>
+            )}
+            {f?.scholarshipInfo && (
+              <p className="text-xs text-slate-600">Scholarship: {f.scholarshipInfo}</p>
+            )}
+          </section>
+
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <h2 className="font-display text-lg font-bold text-slate-900">Facilities</h2>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[
+                ['outdoorGround', 'Outdoor Ground'],
+                ['indoorTrainingArea', 'Indoor Hall'],
+                ['gymFitnessArea', 'Gym & Fitness'],
+                ['swimmingPool', 'Swimming Pool'],
+                ['hostelAvailable', 'Hostel'],
+                ['foodAvailable', 'Food / Mess'],
+                ['transportAvailable', 'Transport'],
+                ['medicalFirstAid', 'Medical / First Aid'],
+                ['equipmentProvided', 'Equipment Provided'],
+                ['changingRooms', 'Changing Rooms'],
+                ['parkingAvailable', 'Parking'],
+              ]
+                .filter(([key]) => Boolean((academy.facilities as any)?.[key]))
+                .map(([, label]) => (
+                  <span
+                    key={label}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {label}
+                  </span>
+                ))}
+            </div>
+
+            {academy.facilities?.hostelAvailable && academy.hostelDetails && (
+              <div className="mt-3 bg-sky-50 border border-sky-200 rounded-xl p-3.5 space-y-1.5 text-xs text-sky-950">
+                <div className="font-bold flex items-center gap-1.5">
+                  <BedDouble className="w-4 h-4 text-sky-700" />
+                  Residential Hostel Details
+                </div>
+                {academy.hostelDetails.separateBoysGirls && (
+                  <div>Separate Boys &amp; Girls Hostel Blocks</div>
+                )}
+                {academy.hostelDetails.hostelFee !== null && academy.hostelDetails.hostelFee !== undefined && (
+                  <div>Hostel Fee: ₹{academy.hostelDetails.hostelFee.toLocaleString('en-IN')}/mo</div>
+                )}
+                {academy.hostelDetails.foodCharges !== null && academy.hostelDetails.foodCharges !== undefined && (
+                  <div>Mess Charges: ₹{academy.hostelDetails.foodCharges.toLocaleString('en-IN')}/mo</div>
+                )}
+                {academy.hostelDetails.roomSharingInfo && (
+                  <div>Rooms: {academy.hostelDetails.roomSharingInfo}</div>
+                )}
+                {academy.hostelDetails.detailsText && (
+                  <p className="text-sky-900/90 pt-1">{academy.hostelDetails.detailsText}</p>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {/* Real-Time Admission Enquiry Chat Modal */}
+      <Modal
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        title={`Enquire with ${academy.name}`}
+        subtitle="Real-time 1:1 admission chat directly with the academy owner"
+        maxWidthClass="max-w-xl"
+      >
+        {!customerUser ? (
+          <div className="text-center py-6 space-y-4">
+            <MessageCircle className="w-10 h-10 text-[#EA580C] mx-auto" />
+            <p className="text-sm text-slate-600">
+              Please sign in to start a direct live admission chat with this academy.
+            </p>
+            <Link
+              to="/login"
+              className="inline-flex px-5 py-2.5 rounded-lg bg-[#EA580C] text-white text-sm font-semibold"
+            >
+              Sign In to Message Academy
+            </Link>
+          </div>
+        ) : (
+          <div className="flex flex-col h-[60vh] max-h-[520px]">
+            {!chatThread && (
+              <div className="grid grid-cols-2 gap-2.5 pb-3 border-b border-slate-100 mb-3">
+                <input
+                  type="text"
+                  value={sportInterest}
+                  onChange={(e) => setSportInterest(e.target.value)}
+                  placeholder="Sport Interest (e.g. Cricket)"
+                  className="min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                />
+                <input
+                  type="text"
+                  value={ageGroup}
+                  onChange={(e) => setAgeGroup(e.target.value)}
+                  placeholder="Player Age / Category (e.g. U-16)"
+                  className="min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+              {chatLoading ? (
+                <div className="text-xs text-slate-500 text-center py-8">Loading enquiry conversation...</div>
+              ) : chatMessages.length === 0 ? (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-600 text-center">
+                  Ask about batch timings, hostel availability, trial dates, or fees below. Replies arrive live in real time!
+                </div>
+              ) : (
+                chatMessages.map((msg) => {
+                  const isMine = msg.senderUserId === customerUser.id;
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col max-w-[82%] ${
+                        isMine ? 'ml-auto items-end' : 'mr-auto items-start'
+                      }`}
+                    >
+                      <div
+                        className={`px-3.5 py-2.5 rounded-2xl text-sm ${
+                          isMine
+                            ? 'bg-slate-900 text-white rounded-br-xs'
+                            : 'bg-emerald-50 text-slate-900 border border-emerald-200 rounded-bl-xs'
+                        }`}
+                      >
+                        <div className="text-[10px] opacity-70 font-semibold mb-0.5">
+                          {msg.senderName} ({msg.senderRole === 'ACADEMY_OWNER' ? 'Academy' : 'You'})
+                        </div>
+                        <p className="whitespace-pre-wrap leading-relaxed">{msg.message}</p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={chatEndRef} />
+            </div>
+
+            <form onSubmit={handleSendChat} className="pt-3 mt-3 border-t border-slate-200 flex gap-2">
+              <input
+                type="text"
+                value={messageInput}
+                onChange={(e) => setMessageInput(e.target.value)}
+                placeholder="Write your admission question..."
+                className="flex-1 min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
+              />
+              <button
+                type="submit"
+                disabled={sendingMsg || !messageInput.trim()}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+                <span>Send</span>
+              </button>
+            </form>
+          </div>
+        )}
+      </Modal>
+
+      {/* Share + QR Modal */}
+      <Modal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title={`Share ${academy.name}`}
+        subtitle="Scan QR or copy direct listing URL"
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4 text-center">
+          {qrUrl && (
+            <img
+              src={qrUrl}
+              alt="Academy QR"
+              className="w-48 h-48 mx-auto rounded-xl border border-slate-200"
+            />
+          )}
+          <button
+            type="button"
+            onClick={async () => {
+              await navigator.clipboard.writeText(buildAcademyUrl(academy.id));
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            }}
+            className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold flex items-center justify-center gap-2"
+          >
+            {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+            {copied ? 'Link Copied!' : 'Copy Public Academy Link'}
+          </button>
+        </div>
+      </Modal>
+
+      {/* Report Modal */}
+      <Modal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        title="Report Academy Listing"
+        subtitle="Help keep MaidanLive directory details accurate and safe"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleReportSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Reason</label>
+            <select
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="Incorrect Contact / Fee Info">Incorrect Contact / Fee Info</option>
+              <option value="Closed / Permanently Shut Down">Closed / Permanently Shut Down</option>
+              <option value="Misleading Claims or Photos">Misleading Claims or Photos</option>
+              <option value="Safety or Policy Concern">Safety or Policy Concern</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Details</label>
+            <textarea
+              rows={3}
+              value={reportDetails}
+              onChange={(e) => setReportDetails(e.target.value)}
+              placeholder="Explain what needs review..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={reporting}
+            className="w-full min-h-[42px] rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold"
+          >
+            {reporting ? 'Submitting...' : 'Submit Report'}
+          </button>
+        </form>
+      </Modal>
+    </div>
+  );
+}

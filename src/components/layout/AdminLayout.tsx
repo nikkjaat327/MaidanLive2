@@ -9,6 +9,7 @@ import {
   BarChart3,
   Bell,
   Briefcase,
+  Building2,
   CalendarRange,
   Camera,
   ChevronDown,
@@ -16,6 +17,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   CreditCard,
+  FileCheck2,
   Flag,
   HeartPulse,
   KeyRound,
@@ -33,6 +35,7 @@ import {
   Search,
   Settings,
   Shield,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -737,11 +740,49 @@ export function AdminLayout() {
     },
     {
       id: 'rosters',
-      label: 'Teams & Players',
+      label: 'Teams, Players & Academies',
       icon: Users,
       items: [
         { id: 'teams', to: '/admin/teams', label: 'Teams Directory', icon: Users, show: !isBroadcaster },
         { id: 'players', to: '/admin/players', label: 'Players & Eligibility', icon: UserCheck, show: !isBroadcaster },
+        {
+          id: 'player_registrations',
+          to: '/admin/player-registrations',
+          label: 'Player Registrations',
+          icon: ShieldCheck,
+          matchPaths: ['/admin/player-registrations'],
+          show:
+            !isBroadcaster &&
+            (isSuperOrAdmin ||
+              isModerator ||
+              Boolean(perms?.manageTeams) ||
+              Boolean(adminUser?.granularPermissions?.includes('players:verify'))),
+        },
+        {
+          id: 'achievement_verification',
+          to: '/admin/achievement-verification',
+          label: 'Achievement Verification',
+          icon: FileCheck2,
+          show:
+            !isBroadcaster &&
+            (isSuperOrAdmin ||
+              isModerator ||
+              Boolean(perms?.manageTeams) ||
+              Boolean(adminUser?.granularPermissions?.includes('players:verify'))),
+        },
+        {
+          id: 'academies',
+          to: '/admin/academies',
+          label: 'Academy Management',
+          icon: Building2,
+          matchPaths: ['/admin/academies'],
+          show:
+            !isBroadcaster &&
+            (isSuperOrAdmin ||
+              isModerator ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:verify')) ||
+              Boolean(adminUser?.granularPermissions?.includes('academies:manage'))),
+        },
       ],
     },
     {
@@ -781,6 +822,17 @@ export function AdminLayout() {
           label: 'Audit Logs',
           icon: ClipboardList,
           show: !isBroadcaster && (isSuperOrAdmin || isModerator),
+        },
+        {
+          id: 'verification_audit_logs',
+          to: '/admin/verification-audit-logs',
+          label: 'Verification Audit Logs',
+          icon: ShieldCheck,
+          show:
+            !isBroadcaster &&
+            (isSuperOrAdmin ||
+              isModerator ||
+              Boolean(adminUser?.granularPermissions?.includes('verification_logs:view'))),
         },
         { id: 'settings', to: '/admin/settings', label: 'Security & Settings', icon: Settings, show: !isBroadcaster },
       ],

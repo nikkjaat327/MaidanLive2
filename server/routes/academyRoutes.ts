@@ -1,0 +1,1913 @@
+import { Router } from 'express';
+import type { Request, Response } from 'express';
+import mongoose from 'mongoose';
+import {
+  authenticate,
+  hasGranularPermission,
+  optionalAuthenticate,
+  requireAdminPortal,
+  type AuthenticatedRequest,
+} from '../middleware/auth.ts';
+import {
+  Academy,
+  AcademyBookmark,
+  AcademyCoach,
+  AcademyEnquiryMessage,
+  AcademyEnquiryThread,
+  AcademyReport,
+  AcademySportProgram,
+} from '../models/Academy.ts';
+import { StoredFile } from '../models/StoredFile.ts';
+import {
+  VerificationAuditLog,
+  recordVerificationAudit,
+} from '../models/VerificationAuditLog.ts';
+import {
+  createIdentityDocAccessToken,
+  validateAndEncryptAadhaar,
+  verifyIdentityDocAccessToken,
+} from '../utils/aadhaarCrypto.ts';
+import { triggerApprovalCelebration } from '../utils/celebrations.ts';
+import { notifyTournamentAdminsAndOrganizers, notifyUser } from '../utils/notifications.ts';
+import { sanitizeExternalUrl, sanitizeGoogleMapsUrl, sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
+import { emitUserEnquiryEvent } from '../socket/index.ts';
+
+const router = Router();
+
+const SENSITIVE_ACADEMY_FIELDS = new Set([
+  'name',
+  'ownerManagerName',
+  'contactMobile',
+  'fullAddress',
+  'city',
+  'state',
+  'country',
+]);
+
+async function canVerifyAcademies(user: any): Promise<boolean> {
+  if (!user) return false;
+  if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return true;
+  if (await hasGranularPermission(user, 'academies:verify')) return true;
+  if (await hasGranularPermission(user, 'academies:manage')) return true;
+  return Boolean(user.permissions?.manageTeams || user.permissions?.manageVenues);
+}
+
+async function canViewVerificationLogs(user: any): Promise<boolean> {
+  if (!user) return false;
+  if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return true;
+  if (await hasGranularPermission(user, 'verification_logs:view')) return true;
+  return await hasGranularPermission(user, 'audit_logs:view');
+}
+
+function sendStoredBinary(res: Response, file: any, download = false) {
+  const mime = file.mimeType || 'application/octet-stream';
+  const safeName = String(file.fileName || 'document').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const buf = Buffer.from(file.dataBase64 || '', 'base64');
+  res.setHeader('Content-Type', mime);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `${download ? 'attachment' : 'inline'}; filename="${safeName}"`);
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.send(buf);
+}
+
+function sanitizePublicAcademy(academy: any, sports: any[], coaches: any[]) {
+  const images = Array.isArray(academy.images) ? academy.images : [];
+  const primaryImg = images.find((i: any) => i.isPrimary)?.url || images[0]?.url || academy.coverImageUrl || '';
+  return {
+    id: academy._id.toString(),
+    name: academy.name,
+    logoUrl: academy.logoUrl || '',
+    coverImageUrl: academy.coverImageUrl || primaryImg,
+    description: academy.description,
+    ownerManagerName: academy.ownerManagerName,
+    contactMobile: academy.contactMobile,
+    contactEmail: academy.contactEmail || '',
+    city: academy.city,
+    state: academy.state,
+    country: academy.country || 'India',
+    fullAddress: academy.fullAddress,
+    googleMapsUrl: academy.googleMapsUrl || '',
+    websiteUrl: academy.websiteUrl || '',
+    socialLinks: academy.socialLinks || {},
+    establishmentYear: academy.establishmentYear || null,
+    facilities: academy.facilities || {},
+    hostelDetails: academy.facilities?.hostelAvailable || academy.hostelDetails?.available
+      ? academy.hostelDetails
+      : { available: false, separateBoysGirls: false, hostelFee: null, foodCharges: null, roomSharingInfo: '', detailsText: '', photos: [] },
+    feeDetails: academy.feeDetails || { feeDisplayMode: 'contact', currency: 'INR' },
+    images,
+    admissionOpen: academy.admissionOpen !== false,
+    approvalStatus: academy.approvalStatus,
+    viewsCount: Number(academy.viewsCount || 0),
+    approvedAt: academy.approvedAt || null,
+    createdAt: academy.createdAt,
+    sports: sports.map((s) => ({
+      id: s._id?.toString() || s.id,
+      sportName: s.sportName,
+      category: s.category || '',
+      skillLevels: s.skillLevels || [],
+      ageGroups: s.ageGroups || [],
+      genderBatches: s.genderBatches || [],
+      coachingAvailable: s.coachingAvailable !== false,
+      trainingDays: s.trainingDays || '',
+      trainingTimings: s.trainingTimings || '',
+      batchCapacity: s.batchCapacity ?? null,
+      coachCount: s.coachCount ?? null,
+      coachQualifications: s.coachQualifications || '',
+    })),
+    coaches: coaches.map((c) => ({
+      id: c._id?.toString() || c.id,
+      name: c.name,
+      photoUrl: c.photoUrl || '',
+      sportName: c.sportName || '',
+      role: c.role || 'Coach',
+      experienceYears: c.experienceYears ?? null,
+      qualifications: c.qualifications || '',
+      achievements: c.achievements || '',
+      bio: c.bio || '',
+    })),
+  };
+}
+
+function normalizeAcademyOptionalSubPayload(body: any) {
+  const rawSports = Array.isArray(body?.sports) ? body.sports : [];
+  const sports = rawSports
+    .map((s: any) => ({
+      sportName: sanitizeText(s?.sportName, 80),
+      category: sanitizeText(s?.category, 100),
+      skillLevels: Array.isArray(s?.skillLevels)
+        ? s.skillLevels.filter((lvl: string) => ['Beginner', 'Intermediate', 'Advanced'].includes(lvl))
+        : [],
+      ageGroups: Array.isArray(s?.ageGroups)
+        ? s.ageGroups.map((a: any) => sanitizeText(a, 60)).filter(Boolean)
+        : [],
+      genderBatches: Array.isArray(s?.genderBatches)
+        ? s.genderBatches.filter((g: string) => ['Boys', 'Girls', 'Mixed'].includes(g))
+        : [],
+      coachingAvailable: s?.coachingAvailable !== false,
+      trainingDays: sanitizeText(s?.trainingDays, 140),
+      trainingTimings: sanitizeText(s?.trainingTimings, 140),
+      batchCapacity: s?.batchCapacity !== undefined && s?.batchCapacity !== '' && s?.batchCapacity !== null
+        ? Math.max(0, Number(s.batchCapacity) || 0)
+        : null,
+      coachCount: s?.coachCount !== undefined && s?.coachCount !== '' && s?.coachCount !== null
+        ? Math.max(0, Number(s.coachCount) || 0)
+        : null,
+      coachQualifications: sanitizeText(s?.coachQualifications, 260),
+    }))
+    .filter((s: any) => Boolean(s.sportName));
+
+  const rawCoaches = Array.isArray(body?.coaches) ? body.coaches : [];
+  const coaches = rawCoaches
+    .map((c: any) => ({
+      name: sanitizeText(c?.name, 140),
+      photoUrl: sanitizeImageUrl(c?.photoUrl || ''),
+      sportName: sanitizeText(c?.sportName, 80),
+      role: sanitizeText(c?.role || 'Coach', 100) || 'Coach',
+      experienceYears:
+        c?.experienceYears !== undefined && c?.experienceYears !== '' && c?.experienceYears !== null
+          ? Math.max(0, Math.min(80, Number(c.experienceYears) || 0))
+          : null,
+      qualifications: sanitizeText(c?.qualifications, 260),
+      achievements: sanitizeText(c?.achievements, 400),
+      bio: sanitizeText(c?.bio, 600),
+    }))
+    .filter((c: any) => Boolean(c.name));
+
+  const facIn = body?.facilities || {};
+  const hostelAvailable = Boolean(facIn.hostelAvailable || body?.hostelDetails?.available);
+  const facilities = {
+    hostelAvailable,
+    separateBoysGirlsHostel: hostelAvailable && Boolean(facIn.separateBoysGirlsHostel),
+    foodAvailable: Boolean(facIn.foodAvailable),
+    transportAvailable: Boolean(facIn.transportAvailable),
+    gymFitnessArea: Boolean(facIn.gymFitnessArea),
+    indoorTrainingArea: Boolean(facIn.indoorTrainingArea),
+    outdoorGround: Boolean(facIn.outdoorGround),
+    swimmingPool: Boolean(facIn.swimmingPool),
+    medicalFirstAid: Boolean(facIn.medicalFirstAid),
+    equipmentProvided: Boolean(facIn.equipmentProvided),
+    changingRooms: Boolean(facIn.changingRooms),
+    washrooms: Boolean(facIn.washrooms),
+    parkingAvailable: Boolean(facIn.parkingAvailable),
+  };
+
+  const hostelIn = body?.hostelDetails || {};
+  const hostelDetails = hostelAvailable
+    ? {
+        available: true,
+        separateBoysGirls: Boolean(hostelIn.separateBoysGirls ?? facilities.separateBoysGirlsHostel),
+        hostelFee:
+          hostelIn.hostelFee !== undefined && hostelIn.hostelFee !== '' && hostelIn.hostelFee !== null
+            ? Math.max(0, Number(hostelIn.hostelFee))
+            : null,
+        foodCharges:
+          hostelIn.foodCharges !== undefined && hostelIn.foodCharges !== '' && hostelIn.foodCharges !== null
+            ? Math.max(0, Number(hostelIn.foodCharges))
+            : null,
+        roomSharingInfo: sanitizeText(hostelIn.roomSharingInfo, 240),
+        detailsText: sanitizeText(hostelIn.detailsText, 1000),
+        photos: Array.isArray(hostelIn.photos)
+          ? hostelIn.photos
+              .map((ph: any) => ({
+                url: sanitizeImageUrl(ph?.url || ''),
+                fileId:
+                  ph?.fileId && mongoose.Types.ObjectId.isValid(ph.fileId)
+                    ? new mongoose.Types.ObjectId(ph.fileId)
+                    : null,
+              }))
+              .filter((ph: any) => Boolean(ph.url))
+              .slice(0, 5)
+          : [],
+      }
+    : {
+        available: false,
+        separateBoysGirls: false,
+        hostelFee: null,
+        foodCharges: null,
+        roomSharingInfo: '',
+        detailsText: '',
+        photos: [],
+      };
+
+  const feeIn = body?.feeDetails || {};
+  const feeDisplayMode = ['exact', 'starting', 'contact'].includes(feeIn.feeDisplayMode)
+    ? feeIn.feeDisplayMode
+    : 'contact';
+  const parseOptFee = (val: any) =>
+    val !== undefined && val !== '' && val !== null && Number.isFinite(Number(val))
+      ? Math.max(0, Number(val))
+      : null;
+
+  const feeDetails = {
+    feeDisplayMode,
+    currency: sanitizeText(feeIn.currency || 'INR', 12) || 'INR',
+    admissionFee: parseOptFee(feeIn.admissionFee),
+    monthlyFee: parseOptFee(feeIn.monthlyFee),
+    quarterlyFee: parseOptFee(feeIn.quarterlyFee),
+    halfYearlyFee: parseOptFee(feeIn.halfYearlyFee),
+    annualFee: parseOptFee(feeIn.annualFee),
+    registrationFee: parseOptFee(feeIn.registrationFee),
+    trialClassAvailable: Boolean(feeIn.trialClassAvailable),
+    freeTrialAvailable: Boolean(feeIn.freeTrialAvailable),
+    trialFee: feeIn.freeTrialAvailable ? 0 : parseOptFee(feeIn.trialFee),
+    scholarshipInfo: sanitizeText(feeIn.scholarshipInfo, 400),
+    notes: sanitizeText(feeIn.notes, 500),
+  };
+
+  return { sports, coaches, facilities, hostelDetails, feeDetails };
+}
+
+function normalizeAndValidateImages(rawImages: any): { error?: string; images?: any[] } {
+  const list = Array.isArray(rawImages) ? rawImages : [];
+  const cleaned = list
+    .map((img: any, idx: number) => ({
+      url: sanitizeImageUrl(typeof img === 'string' ? img : img?.url || ''),
+      fileId:
+        img?.fileId && mongoose.Types.ObjectId.isValid(img.fileId)
+          ? new mongoose.Types.ObjectId(img.fileId)
+          : null,
+      isPrimary: Boolean(img?.isPrimary),
+      caption: sanitizeText(img?.caption, 160),
+      order: idx,
+    }))
+    .filter((i: any) => Boolean(i.url));
+
+  if (cleaned.length < 1) {
+    return { error: 'Please upload at least 1 academy gallery image (minimum 1, maximum 5).' };
+  }
+  if (cleaned.length > 5) {
+    return { error: 'Maximum 5 academy images are allowed.' };
+  }
+
+  let hasPrimary = cleaned.some((i: any) => i.isPrimary);
+  return {
+    images: cleaned.map((i: any, idx: number) => ({
+      url: i.url,
+      fileId: i.fileId,
+      isPrimary: hasPrimary ? i.isPrimary : idx === 0,
+      caption: i.caption,
+    })),
+  };
+}
+
+// ==================== OWNER / AUTHENTICATED ACADEMY ROUTES ====================
+
+router.get(
+  '/academies/me/summary',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const owned = await Academy.find({ ownerUserId: req.user!._id })
+        .select('name approvalStatus admissionOpen city state hasPendingReverification')
+        .sort({ createdAt: -1 })
+        .lean();
+
+      const threads = await AcademyEnquiryThread.find({
+        academyOwnerUserId: req.user!._id,
+      })
+        .select('unreadForOwner')
+        .lean();
+      const unreadEnquiries = threads.reduce((sum, t: any) => sum + Number(t.unreadForOwner || 0), 0);
+
+      res.json({
+        ownedCount: owned.length,
+        unreadEnquiries,
+        academies: owned.map((a: any) => ({ ...a, id: a._id.toString() })),
+      });
+    } catch (err) {
+      console.error('[AcademySummary] Error:', err);
+      res.status(500).json({ message: 'Failed to load academy summary.' });
+    }
+  }
+);
+
+router.get(
+  '/academies/me',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const owned: any[] = await Academy.find({ ownerUserId: req.user!._id })
+        .select('+identityVerification.identityDocFileId')
+        .sort({ createdAt: -1 })
+        .lean();
+
+      const academyIds = owned.map((a) => a._id);
+      const [allSports, allCoaches, threads] = await Promise.all([
+        academyIds.length ? AcademySportProgram.find({ academyId: { $in: academyIds } }).lean() : Promise.resolve([]),
+        academyIds.length ? AcademyCoach.find({ academyId: { $in: academyIds } }).lean() : Promise.resolve([]),
+        academyIds.length ? AcademyEnquiryThread.find({ academyId: { $in: academyIds } }).lean() : Promise.resolve([]),
+      ]);
+
+      const sportsMap = new Map<string, any[]>();
+      for (const s of allSports) {
+        const k = String(s.academyId);
+        const arr = sportsMap.get(k) || [];
+        arr.push({ ...s, id: s._id.toString() });
+        sportsMap.set(k, arr);
+      }
+
+      const coachesMap = new Map<string, any[]>();
+      for (const c of allCoaches) {
+        const k = String(c.academyId);
+        const arr = coachesMap.get(k) || [];
+        arr.push({ ...c, id: c._id.toString() });
+        coachesMap.set(k, arr);
+      }
+
+      const enquiryMap = new Map<string, { total: number; unread: number }>();
+      for (const t of threads) {
+        const k = String(t.academyId);
+        const prev = enquiryMap.get(k) || { total: 0, unread: 0 };
+        prev.total += 1;
+        prev.unread += Number(t.unreadForOwner || 0);
+        enquiryMap.set(k, prev);
+      }
+
+      res.json({
+        academies: owned.map((a) => ({
+          ...a,
+          id: a._id.toString(),
+          identityVerification: {
+            verificationMethod: a.identityVerification?.verificationMethod || 'AADHAAR',
+            aadhaarMasked: a.identityVerification?.aadhaarMasked || '',
+            alternativeIdType: a.identityVerification?.alternativeIdType || '',
+            alternativeIdMasked: a.identityVerification?.alternativeIdMasked || '',
+            hasIdentityDoc: Boolean(a.identityVerification?.identityDocFileId),
+            identityDocName: a.identityVerification?.identityDocName || '',
+            status: a.identityVerification?.status || 'PENDING',
+            retentionStatus: a.identityVerification?.retentionStatus || 'ACTIVE',
+          },
+          sports: sportsMap.get(a._id.toString()) || [],
+          coaches: coachesMap.get(a._id.toString()) || [],
+          enquiryStats: enquiryMap.get(a._id.toString()) || { total: 0, unread: 0 },
+        })),
+      });
+    } catch (err) {
+      console.error('[AcademiesMe] Error:', err);
+      res.status(500).json({ message: 'Failed to load your academies.' });
+    }
+  }
+);
+
+router.get(
+  '/academies/bookmarks/me',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const bookmarks = await AcademyBookmark.find({ userId: req.user!._id }).lean();
+      res.json({ academyIds: bookmarks.map((b: any) => String(b.academyId)) });
+    } catch {
+      res.status(500).json({ message: 'Failed to load bookmarks.' });
+    }
+  }
+);
+
+router.post(
+  '/academies',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const name = sanitizeText(req.body?.name, 160);
+      const description = sanitizeText(req.body?.description, 2500);
+      const ownerManagerName = sanitizeText(req.body?.ownerManagerName, 140);
+      const contactMobile = sanitizeText(req.body?.contactMobile, 24);
+      const contactEmail = sanitizeText(req.body?.contactEmail, 160).toLowerCase();
+      const city = sanitizeText(req.body?.city, 100);
+      const state = sanitizeText(req.body?.state, 100);
+      const country = sanitizeText(req.body?.country || 'India', 100) || 'India';
+      const fullAddress = sanitizeText(req.body?.fullAddress, 450);
+
+      if (
+        !name ||
+        !description ||
+        !ownerManagerName ||
+        !contactMobile ||
+        !city ||
+        !state ||
+        !country ||
+        !fullAddress
+      ) {
+        res.status(400).json({
+          message:
+            'Academy name, description, owner/manager name, contact mobile, city, state, country, and full address are required.',
+        });
+        return;
+      }
+
+      const cleanDigitsPhone = contactMobile.replace(/\D/g, '');
+      if (cleanDigitsPhone.length < 8 || cleanDigitsPhone.length > 15) {
+        res.status(400).json({ message: 'Please provide a valid contact mobile number.' });
+        return;
+      }
+
+      const imageCheck = normalizeAndValidateImages(req.body?.images);
+      if (imageCheck.error || !imageCheck.images) {
+        res.status(400).json({ message: imageCheck.error });
+        return;
+      }
+
+      // Mandatory Owner/Manager Identity Verification
+      const idIn = req.body?.identityVerification || {};
+      const verificationMethod =
+        idIn?.verificationMethod === 'ALTERNATIVE_GOV_ID' ? 'ALTERNATIVE_GOV_ID' : 'AADHAAR';
+      if (!Boolean(idIn?.consentAccepted)) {
+        res.status(400).json({
+          message: 'Explicit owner identity verification consent is required.',
+        });
+        return;
+      }
+
+      let aadhaarMasked = '';
+      let aadhaarEncrypted = '';
+      let aadhaarHash = '';
+      let alternativeIdType = '';
+      let alternativeIdMasked = '';
+
+      if (verificationMethod === 'AADHAAR') {
+        try {
+          const enc = validateAndEncryptAadhaar(String(idIn?.aadhaarNumber || ''));
+          aadhaarMasked = enc.masked;
+          aadhaarEncrypted = enc.encrypted;
+          aadhaarHash = enc.hash;
+        } catch (err: any) {
+          res.status(400).json({ message: err?.message || 'Valid 12-digit Aadhaar number required.' });
+          return;
+        }
+      } else {
+        alternativeIdType = sanitizeText(idIn?.alternativeIdType, 80);
+        alternativeIdMasked = sanitizeText(idIn?.alternativeIdMasked, 40);
+        if (!alternativeIdType || !alternativeIdMasked) {
+          res.status(400).json({
+            message: 'Alternative government ID type and masked identifier are required.',
+          });
+          return;
+        }
+      }
+
+      const idDocId = String(idIn?.identityDocFileId || '').trim();
+      if (!idDocId || !mongoose.Types.ObjectId.isValid(idDocId)) {
+        res.status(400).json({ message: 'Owner identity verification document upload is required.' });
+        return;
+      }
+      const idDoc: any = await StoredFile.findById(idDocId).lean();
+      if (!idDoc || idDoc.ownerUserId?.toString() !== req.user!._id.toString()) {
+        res.status(400).json({ message: 'Invalid identity document or permission denied.' });
+        return;
+      }
+
+      const opt = normalizeAcademyOptionalSubPayload(req.body);
+      const primaryUrl =
+        imageCheck.images.find((i: any) => i.isPrimary)?.url || imageCheck.images[0]?.url || '';
+      const estYearRaw = req.body?.establishmentYear;
+      const establishmentYear =
+        estYearRaw !== undefined && estYearRaw !== '' && estYearRaw !== null
+          ? Number(estYearRaw)
+          : null;
+
+      const created = await Academy.create({
+        ownerUserId: req.user!._id,
+        name,
+        logoUrl: sanitizeImageUrl(req.body?.logoUrl || ''),
+        coverImageUrl: sanitizeImageUrl(req.body?.coverImageUrl || '') || primaryUrl,
+        description,
+        ownerManagerName,
+        contactMobile,
+        contactEmail,
+        city,
+        state,
+        country,
+        fullAddress,
+        googleMapsUrl: sanitizeGoogleMapsUrl(req.body?.googleMapsUrl || '').url,
+        websiteUrl: sanitizeExternalUrl(req.body?.websiteUrl || '').url,
+        socialLinks: {
+          instagram: sanitizeExternalUrl(req.body?.socialLinks?.instagram || '').url,
+          youtube: sanitizeExternalUrl(req.body?.socialLinks?.youtube || '').url,
+          facebook: sanitizeExternalUrl(req.body?.socialLinks?.facebook || '').url,
+          twitter: sanitizeExternalUrl(req.body?.socialLinks?.twitter || '').url,
+        },
+        establishmentYear:
+          establishmentYear && Number.isInteger(establishmentYear) && establishmentYear >= 1850
+            ? establishmentYear
+            : null,
+        facilities: opt.facilities,
+        hostelDetails: opt.hostelDetails,
+        feeDetails: opt.feeDetails,
+        images: imageCheck.images,
+        identityVerification: {
+          verificationMethod,
+          aadhaarMasked,
+          aadhaarEncrypted,
+          aadhaarHash,
+          alternativeIdType,
+          alternativeIdMasked,
+          identityDocFileId: idDoc._id,
+          identityDocName: idDoc.fileName,
+          identityDocMimeType: idDoc.mimeType,
+          consentAccepted: true,
+          consentAcceptedAt: new Date(),
+          status: 'PENDING',
+          retentionStatus: 'ACTIVE',
+          remarks: '',
+        },
+        admissionOpen: req.body?.admissionOpen !== false,
+        approvalStatus: 'PENDING_APPROVAL',
+        approvalCycle: 0,
+        submittedAt: new Date(),
+        reviewHistory: [
+          {
+            action: 'SUBMITTED',
+            status: 'PENDING_APPROVAL',
+            remarks: 'Academy registration submitted for admin verification.',
+            actorId: req.user!._id,
+            actorName: req.user!.name,
+            createdAt: new Date(),
+          },
+        ],
+      });
+
+      const savedSports = opt.sports.length
+        ? await AcademySportProgram.insertMany(
+            opt.sports.map((s: any) => ({ ...s, academyId: created._id }))
+          )
+        : [];
+      const savedCoaches = opt.coaches.length
+        ? await AcademyCoach.insertMany(
+            opt.coaches.map((c: any) => ({ ...c, academyId: created._id }))
+          )
+        : [];
+
+      await recordVerificationAudit({
+        entityType: 'ACADEMY',
+        entityId: created._id.toString(),
+        action: 'SUBMITTED',
+        actor: req.user!,
+        previousStatus: 'NEW',
+        newStatus: 'PENDING_APPROVAL',
+        remarks: `Academy submitted (${imageCheck.images.length} images, ${opt.sports.length} sports)`,
+      });
+
+      await notifyTournamentAdminsAndOrganizers({
+        type: 'ACADEMY_SUBMITTED',
+        title: `New Academy Registration · ${name}`,
+        message: `${name} (${city}, ${state}) submitted a Sports Academy listing for review.`,
+        entityType: 'Academy',
+        entityId: created._id.toString(),
+        link: `/admin/academies/${created._id.toString()}`,
+        dedupeKeyPrefix: `academy-sub-${created._id.toString()}-${Date.now()}`,
+      });
+
+      const outObj: any = created.toObject();
+      delete outObj.identityVerification?.aadhaarEncrypted;
+      delete outObj.identityVerification?.aadhaarHash;
+      delete outObj.identityVerification?.identityDocFileId;
+
+      res.status(201).json({
+        academy: {
+          ...outObj,
+          id: created._id.toString(),
+          sports: savedSports.map((s: any) => ({ ...s.toObject(), id: s._id.toString() })),
+          coaches: savedCoaches.map((c: any) => ({ ...c.toObject(), id: c._id.toString() })),
+        },
+      });
+    } catch (err) {
+      console.error('[CreateAcademy] Error:', err);
+      res.status(500).json({ message: 'Failed to submit academy registration.' });
+    }
+  }
+);
+
+router.patch(
+  '/academies/:id',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+
+      const academy = await Academy.findById(id);
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      const isOwner = academy.ownerUserId.toString() === req.user!._id.toString();
+      const isAdmin = req.authPortal === 'admin' && (await canVerifyAcademies(req.user));
+      if (!isOwner && !isAdmin) {
+        res.status(403).json({ message: 'Forbidden: Only the academy owner or admin can edit this listing.' });
+        return;
+      }
+
+      if (req.body?.images !== undefined) {
+        const imgCheck = normalizeAndValidateImages(req.body.images);
+        if (imgCheck.error || !imgCheck.images) {
+          res.status(400).json({ message: imgCheck.error });
+          return;
+        }
+        academy.images = imgCheck.images;
+        if (!academy.coverImageUrl) {
+          academy.coverImageUrl =
+            imgCheck.images.find((i: any) => i.isPrimary)?.url || imgCheck.images[0]?.url || '';
+        }
+      }
+
+      // Extract potential updates
+      const candidateSensitive: Record<string, any> = {};
+      if (req.body?.name !== undefined) {
+        const v = sanitizeText(req.body.name, 160);
+        if (v && v !== academy.name) candidateSensitive.name = v;
+      }
+      if (req.body?.ownerManagerName !== undefined) {
+        const v = sanitizeText(req.body.ownerManagerName, 140);
+        if (v && v !== academy.ownerManagerName) candidateSensitive.ownerManagerName = v;
+      }
+      if (req.body?.contactMobile !== undefined) {
+        const v = sanitizeText(req.body.contactMobile, 24);
+        if (v && v !== academy.contactMobile) candidateSensitive.contactMobile = v;
+      }
+      if (req.body?.fullAddress !== undefined) {
+        const v = sanitizeText(req.body.fullAddress, 450);
+        if (v && v !== academy.fullAddress) candidateSensitive.fullAddress = v;
+      }
+      if (req.body?.city !== undefined) {
+        const v = sanitizeText(req.body.city, 100);
+        if (v && v !== academy.city) candidateSensitive.city = v;
+      }
+      if (req.body?.state !== undefined) {
+        const v = sanitizeText(req.body.state, 100);
+        if (v && v !== academy.state) candidateSensitive.state = v;
+      }
+      if (req.body?.country !== undefined) {
+        const v = sanitizeText(req.body.country, 100);
+        if (v && v !== academy.country) candidateSensitive.country = v;
+      }
+
+      const isAlreadyApprovedOwnerEdit =
+        academy.approvalStatus === 'APPROVED' && isOwner && !isAdmin;
+      const hasSensitiveChanges = Object.keys(candidateSensitive).length > 0;
+
+      if (isAlreadyApprovedOwnerEdit && hasSensitiveChanges) {
+        // Keep public verified listing untouched until Admin approves pending updates!
+        academy.pendingUpdates = {
+          ...(academy.pendingUpdates || {}),
+          ...candidateSensitive,
+          requestedAt: new Date().toISOString(),
+        };
+        academy.hasPendingReverification = true;
+        academy.reviewHistory.push({
+          action: 'SENSITIVE_UPDATE_QUEUED',
+          status: academy.approvalStatus,
+          remarks: `Pending verification for updated fields: ${Object.keys(candidateSensitive).join(', ')}`,
+          actorId: req.user!._id as mongoose.Types.ObjectId,
+          actorName: req.user!.name,
+          createdAt: new Date(),
+        });
+      } else {
+        for (const [k, v] of Object.entries(candidateSensitive)) {
+          if (SENSITIVE_ACADEMY_FIELDS.has(k)) {
+            (academy as any)[k] = v;
+          }
+        }
+      }
+
+      // Non-sensitive fields apply immediately
+      if (req.body?.description !== undefined) {
+        const v = sanitizeText(req.body.description, 2500);
+        if (v) academy.description = v;
+      }
+      if (req.body?.logoUrl !== undefined) academy.logoUrl = sanitizeImageUrl(req.body.logoUrl);
+      if (req.body?.coverImageUrl !== undefined) {
+        academy.coverImageUrl = sanitizeImageUrl(req.body.coverImageUrl);
+      }
+      if (req.body?.contactEmail !== undefined) {
+        academy.contactEmail = sanitizeText(req.body.contactEmail, 160).toLowerCase();
+      }
+      if (req.body?.googleMapsUrl !== undefined) {
+        academy.googleMapsUrl = sanitizeGoogleMapsUrl(req.body.googleMapsUrl).url;
+      }
+      if (req.body?.websiteUrl !== undefined) {
+        academy.websiteUrl = sanitizeExternalUrl(req.body.websiteUrl).url;
+      }
+      if (req.body?.socialLinks && typeof req.body.socialLinks === 'object') {
+        academy.socialLinks = {
+          instagram: sanitizeExternalUrl(req.body.socialLinks.instagram || '').url,
+          youtube: sanitizeExternalUrl(req.body.socialLinks.youtube || '').url,
+          facebook: sanitizeExternalUrl(req.body.socialLinks.facebook || '').url,
+          twitter: sanitizeExternalUrl(req.body.socialLinks.twitter || '').url,
+        };
+      }
+      if (req.body?.establishmentYear !== undefined) {
+        const y = Number(req.body.establishmentYear);
+        academy.establishmentYear = Number.isInteger(y) && y >= 1850 ? y : null;
+      }
+      if (req.body?.admissionOpen !== undefined) {
+        academy.admissionOpen = Boolean(req.body.admissionOpen);
+      }
+
+      const opt = normalizeAcademyOptionalSubPayload(req.body);
+      if (req.body?.facilities !== undefined || req.body?.hostelDetails !== undefined) {
+        academy.facilities = opt.facilities;
+        academy.hostelDetails = opt.hostelDetails;
+      }
+      if (req.body?.feeDetails !== undefined) {
+        academy.feeDetails = opt.feeDetails;
+      }
+
+      if (
+        (academy.approvalStatus === 'REJECTED' ||
+          academy.approvalStatus === 'ADDITIONAL_INFO_REQUIRED') &&
+        isOwner &&
+        !isAdmin
+      ) {
+        academy.approvalStatus = 'PENDING_APPROVAL';
+        academy.rejectionReason = '';
+        academy.infoRequestReason = '';
+        academy.submittedAt = new Date();
+        academy.reviewHistory.push({
+          action: 'RESUBMITTED',
+          status: 'PENDING_APPROVAL',
+          remarks: 'Academy owner updated listing and resubmitted for review.',
+          actorId: req.user!._id as mongoose.Types.ObjectId,
+          actorName: req.user!.name,
+          createdAt: new Date(),
+        });
+      }
+
+      await academy.save();
+
+      if (Array.isArray(req.body?.sports)) {
+        await AcademySportProgram.deleteMany({ academyId: academy._id });
+        if (opt.sports.length > 0) {
+          await AcademySportProgram.insertMany(
+            opt.sports.map((s: any) => ({ ...s, academyId: academy._id }))
+          );
+        }
+      }
+
+      if (Array.isArray(req.body?.coaches)) {
+        await AcademyCoach.deleteMany({ academyId: academy._id });
+        if (opt.coaches.length > 0) {
+          await AcademyCoach.insertMany(
+            opt.coaches.map((c: any) => ({ ...c, academyId: academy._id }))
+          );
+        }
+      }
+
+      res.json({
+        academy: { ...academy.toObject(), id: academy._id.toString() },
+        pendingReverificationTriggered: isAlreadyApprovedOwnerEdit && hasSensitiveChanges,
+      });
+    } catch (err) {
+      console.error('[UpdateAcademy] Error:', err);
+      res.status(500).json({ message: 'Failed to update academy listing.' });
+    }
+  }
+);
+
+router.patch(
+  '/academies/:id/admission',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+      const academy = await Academy.findById(id);
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+      if (academy.ownerUserId.toString() !== req.user!._id.toString()) {
+        res.status(403).json({ message: 'Forbidden: Only academy owner can toggle admissions.' });
+        return;
+      }
+      academy.admissionOpen =
+        req.body?.admissionOpen !== undefined
+          ? Boolean(req.body.admissionOpen)
+          : !academy.admissionOpen;
+      await academy.save();
+      res.json({ id: academy._id.toString(), admissionOpen: academy.admissionOpen });
+    } catch {
+      res.status(500).json({ message: 'Failed to update admission status.' });
+    }
+  }
+);
+
+// ==================== PUBLIC ACADEMY DIRECTORY & DETAIL ====================
+
+router.get('/academies', async (req: Request, res: Response) => {
+  try {
+    const search = String(req.query.search || '').trim().toLowerCase();
+    const sport = String(req.query.sport || '').trim().toLowerCase();
+    const city = String(req.query.city || '').trim().toLowerCase();
+    const state = String(req.query.state || '').trim().toLowerCase();
+    const hostel = String(req.query.hostel || '').toLowerCase() === 'true';
+    const admissionOpenOnly = String(req.query.admissionOpen || '').toLowerCase() === 'true';
+    const genderBatch = String(req.query.genderBatch || '').trim().toLowerCase();
+    const ageGroup = String(req.query.ageGroup || '').trim().toLowerCase();
+    const level = String(req.query.level || '').trim().toLowerCase();
+    const maxFeeRaw = req.query.maxFee ? Number(req.query.maxFee) : null;
+    const facilityKeys = String(req.query.facilities || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const sortMode = String(req.query.sort || 'recent').toLowerCase();
+    const page = Math.max(1, Number(req.query.page || 1));
+    const limit = Math.min(48, Math.max(1, Number(req.query.limit || 18)));
+
+    const approved: any[] = await Academy.find({ approvalStatus: 'APPROVED' })
+      .sort({ approvedAt: -1, createdAt: -1 })
+      .lean();
+
+    const academyIds = approved.map((a) => a._id);
+    const [allSports, allCoaches] = await Promise.all([
+      academyIds.length ? AcademySportProgram.find({ academyId: { $in: academyIds } }).lean() : Promise.resolve([]),
+      academyIds.length ? AcademyCoach.find({ academyId: { $in: academyIds } }).lean() : Promise.resolve([]),
+    ]);
+
+    const sportsByAc = new Map<string, any[]>();
+    for (const s of allSports) {
+      const k = String(s.academyId);
+      const arr = sportsByAc.get(k) || [];
+      arr.push(s);
+      sportsByAc.set(k, arr);
+    }
+
+    const coachesByAc = new Map<string, any[]>();
+    for (const c of allCoaches) {
+      const k = String(c.academyId);
+      const arr = coachesByAc.get(k) || [];
+      arr.push(c);
+      coachesByAc.set(k, arr);
+    }
+
+    let filtered = approved.filter((a) => {
+      const acSports = sportsByAc.get(String(a._id)) || [];
+      if (city && !String(a.city || '').toLowerCase().includes(city)) return false;
+      if (state && !String(a.state || '').toLowerCase().includes(state)) return false;
+      if (hostel && !a.facilities?.hostelAvailable && !a.hostelDetails?.available) return false;
+      if (admissionOpenOnly && a.admissionOpen === false) return false;
+
+      if (facilityKeys.length > 0) {
+        const fac = a.facilities || {};
+        if (!facilityKeys.every((fk) => Boolean(fac[fk]))) return false;
+      }
+
+      if (maxFeeRaw !== null && Number.isFinite(maxFeeRaw) && maxFeeRaw > 0) {
+        const feeVals = [a.feeDetails?.monthlyFee, a.feeDetails?.admissionFee].filter(
+          (v) => typeof v === 'number' && v > 0
+        );
+        if (feeVals.length > 0 && Math.min(...feeVals) > maxFeeRaw) return false;
+      }
+
+      if (sport && !acSports.some((s) => String(s.sportName || '').toLowerCase() === sport)) {
+        return false;
+      }
+      if (
+        genderBatch &&
+        !acSports.some((s) =>
+          (s.genderBatches || []).some((g: string) => g.toLowerCase() === genderBatch)
+        )
+      ) {
+        return false;
+      }
+      if (
+        ageGroup &&
+        !acSports.some((s) =>
+          (s.ageGroups || []).some((ag: string) => ag.toLowerCase().includes(ageGroup))
+        )
+      ) {
+        return false;
+      }
+      if (
+        level &&
+        !acSports.some((s) =>
+          (s.skillLevels || []).some((lv: string) => lv.toLowerCase() === level)
+        )
+      ) {
+        return false;
+      }
+
+      if (search) {
+        const hay = [
+          a.name,
+          a.city,
+          a.state,
+          a.description,
+          ...acSports.map((s) => `${s.sportName} ${s.category}`),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+
+      return true;
+    });
+
+    if (sortMode === 'alpha') {
+      filtered = [...filtered].sort((a, b) =>
+        String(a.name || '').localeCompare(String(b.name || ''))
+      );
+    } else if (sortMode === 'location') {
+      filtered = [...filtered].sort((a, b) =>
+        `${a.city || ''} ${a.state || ''}`.localeCompare(`${b.city || ''} ${b.state || ''}`)
+      );
+    } else {
+      filtered = [...filtered].sort(
+        (a, b) =>
+          new Date(b.approvedAt || b.createdAt).getTime() -
+          new Date(a.approvedAt || a.createdAt).getTime()
+      );
+    }
+
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const slice = filtered.slice((page - 1) * limit, page * limit);
+
+    res.json({
+      academies: slice.map((a) =>
+        sanitizePublicAcademy(
+          a,
+          sportsByAc.get(String(a._id)) || [],
+          coachesByAc.get(String(a._id)) || []
+        )
+      ),
+      total,
+      page,
+      totalPages,
+    });
+  } catch (err) {
+    console.error('[PublicAcademies] Error:', err);
+    res.status(500).json({ message: 'Failed to load sports academies.' });
+  }
+});
+
+router.get(
+  '/academies/:id',
+  optionalAuthenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+
+      const academy: any = await Academy.findById(id).lean();
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      const isOwner =
+        req.user && academy.ownerUserId?.toString() === req.user._id.toString();
+      const isAdmin =
+        req.user && req.authPortal === 'admin' && (await canVerifyAcademies(req.user));
+
+      if (academy.approvalStatus !== 'APPROVED' && !isOwner && !isAdmin) {
+        res.status(404).json({ message: 'Academy listing not found.' });
+        return;
+      }
+
+      if (academy.approvalStatus === 'APPROVED' && !isOwner && !isAdmin) {
+        await Academy.updateOne({ _id: academy._id }, { $inc: { viewsCount: 1 } }).catch(() => {});
+        academy.viewsCount = Number(academy.viewsCount || 0) + 1;
+      }
+
+      const [sports, coaches] = await Promise.all([
+        AcademySportProgram.find({ academyId: academy._id }).lean(),
+        AcademyCoach.find({ academyId: academy._id }).lean(),
+      ]);
+
+      res.json({
+        academy: sanitizePublicAcademy(academy, sports, coaches),
+      });
+    } catch (err) {
+      console.error('[AcademyDetail] Error:', err);
+      res.status(500).json({ message: 'Failed to load academy details.' });
+    }
+  }
+);
+
+router.post(
+  '/academies/:id/bookmark',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+      const existing = await AcademyBookmark.findOne({
+        userId: req.user!._id,
+        academyId: new mongoose.Types.ObjectId(id),
+      });
+      if (existing) {
+        await AcademyBookmark.deleteOne({ _id: existing._id });
+        res.json({ bookmarked: false });
+        return;
+      }
+      await AcademyBookmark.create({
+        userId: req.user!._id,
+        academyId: new mongoose.Types.ObjectId(id),
+      });
+      res.json({ bookmarked: true });
+    } catch {
+      res.status(500).json({ message: 'Failed to toggle academy bookmark.' });
+    }
+  }
+);
+
+router.post(
+  '/academies/:id/report',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+      const reason = sanitizeText(req.body?.reason, 160);
+      const details = sanitizeText(req.body?.details, 800);
+      if (!reason) {
+        res.status(400).json({ message: 'Please provide a reason for reporting.' });
+        return;
+      }
+      await AcademyReport.create({
+        academyId: new mongoose.Types.ObjectId(id),
+        reporterUserId: req.user!._id,
+        reason,
+        details,
+        status: 'OPEN',
+      });
+      res.status(201).json({ ok: true, message: 'Report submitted to administrators.' });
+    } catch {
+      res.status(500).json({ message: 'Failed to submit report.' });
+    }
+  }
+);
+
+// ==================== ACADEMY ADMISSION ENQUIRY REAL-TIME CHAT ====================
+
+router.post(
+  '/academies/:id/enquiries',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+      const academy: any = await Academy.findById(id).lean();
+      if (!academy || academy.approvalStatus !== 'APPROVED') {
+        res.status(404).json({ message: 'Approved academy not found.' });
+        return;
+      }
+
+      if (academy.ownerUserId.toString() === req.user!._id.toString()) {
+        res.status(400).json({ message: 'You cannot send an admission enquiry to your own academy.' });
+        return;
+      }
+
+      const initialMessage = sanitizeText(req.body?.message, 1500);
+      if (!initialMessage) {
+        res.status(400).json({ message: 'Please write an enquiry message.' });
+        return;
+      }
+
+      const sportInterest = sanitizeText(req.body?.sportInterest, 80);
+      const ageGroup = sanitizeText(req.body?.ageGroup, 60);
+      const enquirerMobile = sanitizeText(req.body?.mobile || req.user!.phone, 24);
+
+      let thread = await AcademyEnquiryThread.findOne({
+        academyId: academy._id,
+        enquirerUserId: req.user!._id,
+      });
+
+      if (!thread) {
+        thread = await AcademyEnquiryThread.create({
+          academyId: academy._id,
+          academyName: academy.name,
+          academyOwnerUserId: academy.ownerUserId,
+          enquirerUserId: req.user!._id,
+          enquirerName: req.user!.name,
+          enquirerMobile,
+          sportInterest,
+          ageGroup,
+          lastMessagePreview: initialMessage.slice(0, 200),
+          lastMessageAt: new Date(),
+          unreadForOwner: 1,
+          unreadForEnquirer: 0,
+          status: 'OPEN',
+        });
+      } else {
+        if (sportInterest) thread.sportInterest = sportInterest;
+        if (ageGroup) thread.ageGroup = ageGroup;
+        if (enquirerMobile) thread.enquirerMobile = enquirerMobile;
+        thread.lastMessagePreview = initialMessage.slice(0, 200);
+        thread.lastMessageAt = new Date();
+        thread.unreadForOwner = Number(thread.unreadForOwner || 0) + 1;
+        await thread.save();
+      }
+
+      const msg = await AcademyEnquiryMessage.create({
+        threadId: thread._id,
+        academyId: academy._id,
+        senderUserId: req.user!._id,
+        senderName: req.user!.name,
+        senderRole: 'ENQUIRER',
+        message: initialMessage,
+        isRead: false,
+      });
+
+      const msgPayload = { ...msg.toObject(), id: msg._id.toString() };
+      const ownerId = academy.ownerUserId.toString();
+
+      emitUserEnquiryEvent(ownerId, 'enquiry:message', {
+        threadId: thread._id.toString(),
+        academyId: academy._id.toString(),
+        message: msgPayload,
+      });
+
+      await notifyUser({
+        userId: ownerId,
+        type: 'ACADEMY_ENQUIRY_NEW',
+        title: `New Admission Enquiry · ${academy.name}`,
+        message: `${req.user!.name}: "${initialMessage.slice(0, 120)}"`,
+        entityType: 'AcademyEnquiryThread',
+        entityId: thread._id.toString(),
+        link: `/my-academy?tab=enquiries&thread=${thread._id.toString()}`,
+        dedupeKey: `acad-enq-${msg._id.toString()}`,
+      });
+
+      res.status(201).json({
+        thread: { ...thread.toObject(), id: thread._id.toString() },
+        message: msgPayload,
+      });
+    } catch (err) {
+      console.error('[AcademyEnquiryStart] Error:', err);
+      res.status(500).json({ message: 'Failed to send admission enquiry.' });
+    }
+  }
+);
+
+router.get(
+  '/enquiries/me',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const uid = req.user!._id;
+      const [sent, received] = await Promise.all([
+        AcademyEnquiryThread.find({ enquirerUserId: uid }).sort({ lastMessageAt: -1 }).lean(),
+        AcademyEnquiryThread.find({ academyOwnerUserId: uid }).sort({ lastMessageAt: -1 }).lean(),
+      ]);
+
+      const totalUnread =
+        sent.reduce((sum, t: any) => sum + Number(t.unreadForEnquirer || 0), 0) +
+        received.reduce((sum, t: any) => sum + Number(t.unreadForOwner || 0), 0);
+
+      res.json({
+        sentThreads: sent.map((t: any) => ({ ...t, id: t._id.toString() })),
+        receivedThreads: received.map((t: any) => ({ ...t, id: t._id.toString() })),
+        totalUnread,
+      });
+    } catch (err) {
+      console.error('[EnquiriesMe] Error:', err);
+      res.status(500).json({ message: 'Failed to load enquiries.' });
+    }
+  }
+);
+
+router.get(
+  '/enquiries/:threadId/messages',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { threadId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(threadId)) {
+        res.status(400).json({ message: 'Invalid enquiry thread ID.' });
+        return;
+      }
+      const thread: any = await AcademyEnquiryThread.findById(threadId).lean();
+      if (!thread) {
+        res.status(404).json({ message: 'Enquiry thread not found.' });
+        return;
+      }
+
+      const uid = req.user!._id.toString();
+      const isParticipant =
+        thread.enquirerUserId?.toString() === uid || thread.academyOwnerUserId?.toString() === uid;
+      if (!isParticipant) {
+        res.status(403).json({ message: 'Forbidden: Only enquiry participants can view messages.' });
+        return;
+      }
+
+      const messages = await AcademyEnquiryMessage.find({ threadId: thread._id })
+        .sort({ createdAt: 1 })
+        .lean();
+
+      res.json({
+        thread: { ...thread, id: thread._id.toString() },
+        messages: messages.map((m: any) => ({ ...m, id: m._id.toString() })),
+      });
+    } catch {
+      res.status(500).json({ message: 'Failed to load enquiry conversation.' });
+    }
+  }
+);
+
+router.post(
+  '/enquiries/:threadId/messages',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { threadId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(threadId)) {
+        res.status(400).json({ message: 'Invalid enquiry thread ID.' });
+        return;
+      }
+      const thread = await AcademyEnquiryThread.findById(threadId);
+      if (!thread) {
+        res.status(404).json({ message: 'Enquiry thread not found.' });
+        return;
+      }
+
+      const uid = req.user!._id.toString();
+      const isOwner = thread.academyOwnerUserId.toString() === uid;
+      const isEnquirer = thread.enquirerUserId.toString() === uid;
+      if (!isOwner && !isEnquirer) {
+        res.status(403).json({ message: 'Forbidden: Not a participant of this enquiry thread.' });
+        return;
+      }
+
+      const text = sanitizeText(req.body?.message, 1500);
+      if (!text) {
+        res.status(400).json({ message: 'Message cannot be empty.' });
+        return;
+      }
+
+      const senderRole = isOwner ? 'ACADEMY_OWNER' : 'ENQUIRER';
+      const msg = await AcademyEnquiryMessage.create({
+        threadId: thread._id,
+        academyId: thread.academyId,
+        senderUserId: req.user!._id,
+        senderName: req.user!.name,
+        senderRole,
+        message: text,
+        isRead: false,
+      });
+
+      thread.lastMessagePreview = text.slice(0, 200);
+      thread.lastMessageAt = new Date();
+      if (isOwner) {
+        thread.unreadForEnquirer = Number(thread.unreadForEnquirer || 0) + 1;
+      } else {
+        thread.unreadForOwner = Number(thread.unreadForOwner || 0) + 1;
+      }
+      await thread.save();
+
+      const msgPayload = { ...msg.toObject(), id: msg._id.toString() };
+      const recipientId = isOwner
+        ? thread.enquirerUserId.toString()
+        : thread.academyOwnerUserId.toString();
+
+      emitUserEnquiryEvent(recipientId, 'enquiry:message', {
+        threadId: thread._id.toString(),
+        academyId: thread.academyId.toString(),
+        message: msgPayload,
+      });
+
+      await notifyUser({
+        userId: recipientId,
+        type: 'ACADEMY_ENQUIRY_NEW',
+        title: `New Message · ${thread.academyName}`,
+        message: `${req.user!.name}: "${text.slice(0, 120)}"`,
+        entityType: 'AcademyEnquiryThread',
+        entityId: thread._id.toString(),
+        link: isOwner
+          ? `/academies/${thread.academyId.toString()}?enquiry=${thread._id.toString()}`
+          : `/my-academy?tab=enquiries&thread=${thread._id.toString()}`,
+        dedupeKey: `acad-msg-${msg._id.toString()}`,
+      });
+
+      res.status(201).json({
+        message: msgPayload,
+        thread: { ...thread.toObject(), id: thread._id.toString() },
+      });
+    } catch (err) {
+      console.error('[EnquiryMessageSend] Error:', err);
+      res.status(500).json({ message: 'Failed to send message.' });
+    }
+  }
+);
+
+router.post(
+  '/enquiries/:threadId/read',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { threadId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(threadId)) {
+        res.status(400).json({ message: 'Invalid thread ID.' });
+        return;
+      }
+      const thread = await AcademyEnquiryThread.findById(threadId);
+      if (!thread) {
+        res.status(404).json({ message: 'Enquiry thread not found.' });
+        return;
+      }
+
+      const uid = req.user!._id.toString();
+      const isOwner = thread.academyOwnerUserId.toString() === uid;
+      const isEnquirer = thread.enquirerUserId.toString() === uid;
+      if (!isOwner && !isEnquirer) {
+        res.status(403).json({ message: 'Forbidden.' });
+        return;
+      }
+
+      if (isOwner) thread.unreadForOwner = 0;
+      if (isEnquirer) thread.unreadForEnquirer = 0;
+      await thread.save();
+
+      await AcademyEnquiryMessage.updateMany(
+        {
+          threadId: thread._id,
+          senderRole: isOwner ? 'ENQUIRER' : 'ACADEMY_OWNER',
+          isRead: false,
+        },
+        { $set: { isRead: true, readAt: new Date() } }
+      );
+
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ message: 'Failed to mark enquiry as read.' });
+    }
+  }
+);
+
+// ==================== ADMIN ACADEMY MANAGEMENT & AUDIT LOGS ====================
+
+router.get(
+  '/admin/academies',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!(await canVerifyAcademies(req.user))) {
+        res.status(403).json({ message: 'Forbidden: Academy verification permission required.' });
+        return;
+      }
+
+      const statusFilter = String(req.query.status || 'ALL').toUpperCase();
+      const search = String(req.query.search || '').trim().toLowerCase();
+
+      const academies: any[] = await Academy.find({})
+        .sort({ submittedAt: -1, createdAt: -1 })
+        .lean();
+
+      const ids = academies.map((a) => a._id);
+      const sports = ids.length ? await AcademySportProgram.find({ academyId: { $in: ids } }).lean() : [];
+      const sportsMap = new Map<string, string[]>();
+      for (const s of sports) {
+        const k = String(s.academyId);
+        const arr = sportsMap.get(k) || [];
+        arr.push(s.sportName);
+        sportsMap.set(k, arr);
+      }
+
+      const counts = {
+        all: academies.length,
+        pending: 0,
+        approved: 0,
+        rejected: 0,
+        suspended: 0,
+        pendingUpdates: 0,
+      };
+      for (const a of academies) {
+        if (
+          ['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW', 'ADDITIONAL_INFO_REQUIRED'].includes(
+            a.approvalStatus
+          )
+        ) {
+          counts.pending += 1;
+        } else if (a.approvalStatus === 'APPROVED') {
+          counts.approved += 1;
+        } else if (a.approvalStatus === 'REJECTED') {
+          counts.rejected += 1;
+        } else if (a.approvalStatus === 'SUSPENDED') {
+          counts.suspended += 1;
+        }
+        if (a.hasPendingReverification) counts.pendingUpdates += 1;
+      }
+
+      const filtered = academies.filter((a) => {
+        if (
+          statusFilter === 'PENDING' &&
+          !['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW', 'ADDITIONAL_INFO_REQUIRED'].includes(
+            a.approvalStatus
+          )
+        ) {
+          return false;
+        }
+        if (statusFilter === 'APPROVED' && a.approvalStatus !== 'APPROVED') return false;
+        if (statusFilter === 'REJECTED' && a.approvalStatus !== 'REJECTED') return false;
+        if (statusFilter === 'SUSPENDED' && a.approvalStatus !== 'SUSPENDED') return false;
+        if (statusFilter === 'PENDING_UPDATES' && !a.hasPendingReverification) return false;
+        if (search) {
+          const hay = [a.name, a.ownerManagerName, a.city, a.state, a.contactMobile]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      });
+
+      res.json({
+        academies: filtered.map((a) => ({
+          id: a._id.toString(),
+          name: a.name,
+          logoUrl: a.logoUrl || '',
+          coverImageUrl: a.coverImageUrl || a.images?.[0]?.url || '',
+          ownerManagerName: a.ownerManagerName,
+          contactMobile: a.contactMobile,
+          city: a.city,
+          state: a.state,
+          country: a.country,
+          approvalStatus: a.approvalStatus,
+          admissionOpen: a.admissionOpen !== false,
+          hasPendingReverification: Boolean(a.hasPendingReverification),
+          imagesCount: Array.isArray(a.images) ? a.images.length : 0,
+          sports: sportsMap.get(a._id.toString()) || [],
+          aadhaarMasked: a.identityVerification?.aadhaarMasked || '',
+          submittedAt: a.submittedAt || a.createdAt,
+        })),
+        counts,
+      });
+    } catch (err) {
+      console.error('[AdminAcademiesList] Error:', err);
+      res.status(500).json({ message: 'Failed to load academies.' });
+    }
+  }
+);
+
+router.get(
+  '/admin/academies/:id',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!(await canVerifyAcademies(req.user))) {
+        res.status(403).json({ message: 'Forbidden: Academy verification permission required.' });
+        return;
+      }
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+      const academy: any = await Academy.findById(id)
+        .select('+identityVerification.identityDocFileId')
+        .lean();
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      const [sports, coaches, reports, auditLogs] = await Promise.all([
+        AcademySportProgram.find({ academyId: academy._id }).lean(),
+        AcademyCoach.find({ academyId: academy._id }).lean(),
+        AcademyReport.find({ academyId: academy._id }).sort({ createdAt: -1 }).lean(),
+        VerificationAuditLog.find({
+          entityId: academy._id.toString(),
+          entityType: { $in: ['ACADEMY', 'RESTRICTED_DOC'] },
+        })
+          .sort({ createdAt: -1 })
+          .limit(30)
+          .lean(),
+      ]);
+
+      res.json({
+        academy: {
+          ...academy,
+          id: academy._id.toString(),
+          identityVerification: {
+            verificationMethod: academy.identityVerification?.verificationMethod || 'AADHAAR',
+            aadhaarMasked: academy.identityVerification?.aadhaarMasked || '',
+            alternativeIdType: academy.identityVerification?.alternativeIdType || '',
+            alternativeIdMasked: academy.identityVerification?.alternativeIdMasked || '',
+            hasIdentityDoc: Boolean(academy.identityVerification?.identityDocFileId),
+            identityDocName: academy.identityVerification?.identityDocName || '',
+            identityDocMimeType: academy.identityVerification?.identityDocMimeType || '',
+            consentAccepted: Boolean(academy.identityVerification?.consentAccepted),
+            consentAcceptedAt: academy.identityVerification?.consentAcceptedAt || null,
+            status: academy.identityVerification?.status || 'PENDING',
+            remarks: academy.identityVerification?.remarks || '',
+          },
+          sports: sports.map((s: any) => ({ ...s, id: s._id.toString() })),
+          coaches: coaches.map((c: any) => ({ ...c, id: c._id.toString() })),
+          reports: reports.map((r: any) => ({ ...r, id: r._id.toString() })),
+        },
+        auditLogs: auditLogs.map((l: any) => ({ ...l, id: l._id.toString() })),
+      });
+    } catch (err) {
+      console.error('[AdminAcademyDetail] Error:', err);
+      res.status(500).json({ message: 'Failed to load academy verification details.' });
+    }
+  }
+);
+
+router.post(
+  '/admin/academies/:id/identity-doc-token',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!(await canVerifyAcademies(req.user))) {
+        res.status(403).json({ message: 'Forbidden.' });
+        return;
+      }
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+      const academy: any = await Academy.findById(id)
+        .select('+identityVerification.identityDocFileId')
+        .lean();
+      if (!academy || !academy.identityVerification?.identityDocFileId) {
+        res.status(404).json({ message: 'Identity document not available.' });
+        return;
+      }
+
+      const issued = createIdentityDocAccessToken({
+        fileId: academy.identityVerification.identityDocFileId.toString(),
+        viewerId: req.user!._id.toString(),
+        entityType: 'ACADEMY',
+        entityId: id,
+        ttlSeconds: 180,
+      });
+
+      res.json({
+        url: `/api/admin/academies/${id}/identity-doc?docToken=${encodeURIComponent(issued.token)}`,
+        expiresAt: issued.expiresAt,
+      });
+    } catch {
+      res.status(500).json({ message: 'Failed to issue identity document preview link.' });
+    }
+  }
+);
+
+router.get(
+  '/admin/academies/:id/identity-doc',
+  optionalAuthenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+      const academy: any = await Academy.findById(id)
+        .select('+identityVerification.identityDocFileId')
+        .lean();
+      if (!academy || !academy.identityVerification?.identityDocFileId) {
+        res.status(404).json({ message: 'Identity document not found.' });
+        return;
+      }
+
+      const fileId = academy.identityVerification.identityDocFileId.toString();
+      let actor: any = null;
+      const docToken = String(req.query.docToken || '').trim();
+      if (docToken) {
+        const verified = verifyIdentityDocAccessToken(docToken);
+        if (
+          verified &&
+          verified.entityType === 'ACADEMY' &&
+          verified.entityId === id &&
+          verified.fileId === fileId
+        ) {
+          actor = {
+            _id: new mongoose.Types.ObjectId(verified.viewerId),
+            name: 'Verified Admin',
+            role: 'ADMIN',
+          };
+        }
+      }
+
+      if (!actor) {
+        if (!req.user) {
+          res.status(401).json({ message: 'Authentication required.' });
+          return;
+        }
+        const isAdmin = req.authPortal === 'admin' && (await canVerifyAcademies(req.user));
+        const isOwner = academy.ownerUserId?.toString() === req.user._id.toString();
+        if (!isAdmin && !isOwner) {
+          res.status(403).json({ message: 'Forbidden: Unauthorized access to owner identity document.' });
+          return;
+        }
+        actor = req.user;
+      }
+
+      const file: any = await StoredFile.findById(fileId).select('+dataBase64').lean();
+      if (!file || !file.dataBase64) {
+        res.status(404).json({ message: 'Stored document data not found.' });
+        return;
+      }
+
+      await recordVerificationAudit({
+        entityType: 'RESTRICTED_DOC',
+        entityId: id,
+        action: 'VIEW_ACADEMY_IDENTITY_DOC',
+        actor,
+        remarks: `Restricted owner identity document viewed for academy ${academy.name}`,
+      });
+
+      sendStoredBinary(res, file, req.query.download === '1');
+    } catch {
+      res.status(500).json({ message: 'Failed to retrieve academy identity document.' });
+    }
+  }
+);
+
+router.post(
+  '/admin/academies/:id/review',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!(await canVerifyAcademies(req.user))) {
+        res.status(403).json({ message: 'Forbidden: Academy verification permission required.' });
+        return;
+      }
+
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+
+      const decision = String(req.body?.decision || '').toUpperCase();
+      if (
+        ![
+          'APPROVE',
+          'APPROVE_UPDATES',
+          'REJECT',
+          'REQUEST_INFO',
+          'SUSPEND',
+          'RESTORE',
+          'UNDER_REVIEW',
+        ].includes(decision)
+      ) {
+        res.status(400).json({ message: 'Invalid academy review decision.' });
+        return;
+      }
+
+      const remarks = sanitizeText(req.body?.remarks || req.body?.reason, 500);
+      if (['REJECT', 'REQUEST_INFO', 'SUSPEND'].includes(decision) && !remarks) {
+        res.status(400).json({ message: 'Please provide remarks explaining this decision.' });
+        return;
+      }
+
+      const academy = await Academy.findById(id);
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      const previousStatus = academy.approvalStatus;
+      let shouldCelebrate = false;
+
+      if (decision === 'APPROVE') {
+        academy.approvalStatus = 'APPROVED';
+        academy.approvedAt = academy.approvedAt || new Date();
+        academy.rejectionReason = '';
+        academy.infoRequestReason = '';
+        academy.suspensionReason = '';
+        academy.adminRemarks = remarks || academy.adminRemarks || '';
+        academy.identityVerification.status = 'VERIFIED';
+        academy.identityVerification.verifiedBy = req.user!._id as mongoose.Types.ObjectId;
+        academy.identityVerification.verifiedAt = new Date();
+        if (academy.hasPendingReverification && academy.pendingUpdates) {
+          for (const [k, v] of Object.entries(academy.pendingUpdates)) {
+            if (SENSITIVE_ACADEMY_FIELDS.has(k)) {
+              (academy as any)[k] = v;
+            }
+          }
+          academy.pendingUpdates = null;
+          academy.hasPendingReverification = false;
+        }
+        if (previousStatus !== 'APPROVED') {
+          academy.approvalCycle = Number(academy.approvalCycle || 0) + 1;
+          shouldCelebrate = true;
+        }
+      } else if (decision === 'APPROVE_UPDATES') {
+        if (academy.pendingUpdates && typeof academy.pendingUpdates === 'object') {
+          for (const [k, v] of Object.entries(academy.pendingUpdates)) {
+            if (SENSITIVE_ACADEMY_FIELDS.has(k)) {
+              (academy as any)[k] = v;
+            }
+          }
+        }
+        academy.pendingUpdates = null;
+        academy.hasPendingReverification = false;
+        if (remarks) academy.adminRemarks = remarks;
+      } else if (decision === 'REJECT') {
+        academy.approvalStatus = 'REJECTED';
+        academy.rejectionReason = remarks;
+        academy.adminRemarks = remarks;
+        academy.identityVerification.status = 'REJECTED';
+        academy.identityVerification.remarks = remarks;
+      } else if (decision === 'REQUEST_INFO') {
+        academy.approvalStatus = 'ADDITIONAL_INFO_REQUIRED';
+        academy.infoRequestReason = remarks;
+        academy.adminRemarks = remarks;
+        academy.identityVerification.status = 'INFO_REQUIRED';
+        academy.identityVerification.remarks = remarks;
+      } else if (decision === 'SUSPEND') {
+        academy.approvalStatus = 'SUSPENDED';
+        academy.suspensionReason = remarks;
+        academy.adminRemarks = remarks;
+      } else if (decision === 'RESTORE') {
+        academy.approvalStatus = 'APPROVED';
+        academy.suspensionReason = '';
+        academy.adminRemarks = remarks || 'Academy restored to directory.';
+      } else if (decision === 'UNDER_REVIEW') {
+        academy.approvalStatus = 'UNDER_REVIEW';
+        if (remarks) academy.adminRemarks = remarks;
+      }
+
+      academy.reviewedBy = req.user!._id as mongoose.Types.ObjectId;
+      academy.reviewedByName = req.user!.name;
+      academy.reviewedAt = new Date();
+      academy.reviewHistory.push({
+        action: decision,
+        status: academy.approvalStatus,
+        remarks: remarks || `${decision} by ${req.user!.name}`,
+        actorId: req.user!._id as mongoose.Types.ObjectId,
+        actorName: req.user!.name,
+        createdAt: new Date(),
+      });
+
+      await academy.save();
+
+      await recordVerificationAudit({
+        entityType: 'ACADEMY',
+        entityId: academy._id.toString(),
+        action: `ACADEMY_${decision}`,
+        actor: req.user!,
+        previousStatus,
+        newStatus: academy.approvalStatus,
+        remarks,
+      });
+
+      const ownerId = academy.ownerUserId.toString();
+      if (shouldCelebrate) {
+        await triggerApprovalCelebration({
+          userId: ownerId,
+          entityType: 'academy',
+          entityId: academy._id.toString(),
+          entityName: academy.name,
+          approvalCycle: academy.approvalCycle,
+          targetRoute: `/my-academy?academyId=${academy._id.toString()}`,
+        });
+      }
+
+      await notifyUser({
+        userId: ownerId,
+        type:
+          decision === 'APPROVE' || decision === 'APPROVE_UPDATES' || decision === 'RESTORE'
+            ? 'ACADEMY_APPROVED'
+            : decision === 'REJECT'
+              ? 'ACADEMY_REJECTED'
+              : decision === 'SUSPEND'
+                ? 'ACADEMY_SUSPENDED'
+                : 'ACADEMY_INFO_REQUIRED',
+        title:
+          decision === 'APPROVE'
+            ? `Sports Academy Approved · ${academy.name}`
+            : decision === 'APPROVE_UPDATES'
+              ? `Academy Updates Verified · ${academy.name}`
+              : decision === 'REJECT'
+                ? `Academy Listing Rejected · ${academy.name}`
+                : decision === 'SUSPEND'
+                  ? `Academy Suspended · ${academy.name}`
+                  : `Academy Review Update · ${academy.name}`,
+        message:
+          decision === 'APPROVE'
+            ? `"${academy.name}" is now verified and listed in the MaidanLive Academy Directory.`
+            : remarks || 'Your academy listing status has been updated by Admin.',
+        entityType: 'Academy',
+        entityId: academy._id.toString(),
+        link: `/my-academy?academyId=${academy._id.toString()}`,
+        dedupeKey: `academy-review-${academy._id.toString()}-${decision}-${Date.now()}`,
+      });
+
+      res.json({
+        academy: { ...academy.toObject(), id: academy._id.toString() },
+      });
+    } catch (err) {
+      console.error('[AdminAcademyReview] Error:', err);
+      res.status(500).json({ message: 'Failed to review academy listing.' });
+    }
+  }
+);
+
+router.get(
+  '/admin/verification-audit-logs',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!(await canViewVerificationLogs(req.user))) {
+        res.status(403).json({ message: 'Forbidden: Verification audit logs permission required.' });
+        return;
+      }
+
+      const entityType = String(req.query.entityType || '').trim().toUpperCase();
+      const search = String(req.query.search || '').trim().toLowerCase();
+      const limit = Math.min(200, Math.max(10, Number(req.query.limit || 100)));
+
+      const query: Record<string, any> = {};
+      if (
+        entityType &&
+        ['PLAYER_PROFILE', 'PLAYER_ACHIEVEMENT', 'ACADEMY', 'RESTRICTED_DOC'].includes(entityType)
+      ) {
+        query.entityType = entityType;
+      }
+
+      const logs: any[] = await VerificationAuditLog.find(query)
+        .sort({ createdAt: -1 })
+        .limit(limit * 2)
+        .lean();
+
+      const filtered = search
+        ? logs.filter((l) =>
+            [l.action, l.actorName, l.entityType, l.entityId, l.remarks, l.newStatus]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase()
+              .includes(search)
+          )
+        : logs;
+
+      res.json({
+        logs: filtered.slice(0, limit).map((l) => ({ ...l, id: l._id.toString() })),
+      });
+    } catch (err) {
+      console.error('[VerificationAuditLogs] Error:', err);
+      res.status(500).json({ message: 'Failed to load verification audit logs.' });
+    }
+  }
+);
+
+export default router;

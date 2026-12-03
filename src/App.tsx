@@ -19,6 +19,7 @@ import { BroadcastPreviewProvider } from "./context/BroadcastPreviewContext.tsx"
 import { PullToRefreshProvider } from "./context/PullToRefreshContext.tsx";
 
 import { RouteErrorBoundary } from "./components/common/RouteErrorBoundary.tsx";
+import { ApprovalCelebrationOverlay } from "./components/common/ApprovalCelebrationOverlay.tsx";
 import { GlobalLiveMonitor } from "./components/streaming/GlobalLiveMonitor.tsx";
 import { FloatingYouTubePreviewWindow } from "./components/streaming/FloatingYouTubePreviewWindow.tsx";
 import { FloatingScoreboardLogoPreview } from "./components/broadcast/FloatingScoreboardLogoPreview.tsx";
@@ -63,6 +64,13 @@ const TeamsPage = lazyNamed(() => import("./pages/customer/TeamsPage.tsx"), "Tea
 const TeamDetailPage = lazyNamed(() => import("./pages/customer/TeamDetailPage.tsx"), "TeamDetailPage");
 const PlayersPage = lazyNamed(() => import("./pages/customer/PlayersPage.tsx"), "PlayersPage");
 const PlayerDetailPage = lazyNamed(() => import("./pages/customer/PlayerDetailPage.tsx"), "PlayerDetailPage");
+const PlayerRegistrationPage = lazyNamed(() => import("./pages/customer/PlayerRegistrationPage.tsx"), "PlayerRegistrationPage");
+const MyPlayerIdPage = lazyNamed(() => import("./pages/customer/MyPlayerIdPage.tsx"), "MyPlayerIdPage");
+const VerifiedPlayerProfilePage = lazyNamed(() => import("./pages/customer/VerifiedPlayerProfilePage.tsx"), "VerifiedPlayerProfilePage");
+const AcademyDirectoryPage = lazyNamed(() => import("./pages/customer/AcademyDirectoryPage.tsx"), "AcademyDirectoryPage");
+const AcademyRegistrationPage = lazyNamed(() => import("./pages/customer/AcademyRegistrationPage.tsx"), "AcademyRegistrationPage");
+const AcademyDetailPage = lazyNamed(() => import("./pages/customer/AcademyDetailPage.tsx"), "AcademyDetailPage");
+const MyAcademyDashboardPage = lazyNamed(() => import("./pages/customer/MyAcademyDashboardPage.tsx"), "MyAcademyDashboardPage");
 const LeaderboardsPage = lazyNamed(() => import("./pages/customer/LeaderboardsPage.tsx"), "LeaderboardsPage");
 const FollowingPage = lazyNamed(() => import("./pages/customer/FollowingPage.tsx"), "FollowingPage");
 const NotificationsPage = lazyNamed(() => import("./pages/customer/NotificationsPage.tsx"), "NotificationsPage");
@@ -83,6 +91,12 @@ const AdminTournamentsPage = lazyNamed(() => import("./pages/admin/AdminTourname
 const AdminFixturesPage = lazyNamed(() => import("./pages/admin/AdminFixturesPage.tsx"), "AdminFixturesPage");
 const AdminTeamsPage = lazyNamed(() => import("./pages/admin/AdminTeamsPage.tsx"), "AdminTeamsPage");
 const AdminPlayersPage = lazyNamed(() => import("./pages/admin/AdminPlayersPage.tsx"), "AdminPlayersPage");
+const AdminPlayerRegistrationsPage = lazyNamed(() => import("./pages/admin/AdminPlayerRegistrationsPage.tsx"), "AdminPlayerRegistrationsPage");
+const AdminPlayerVerificationDetailPage = lazyNamed(() => import("./pages/admin/AdminPlayerVerificationDetailPage.tsx"), "AdminPlayerVerificationDetailPage");
+const AdminAchievementVerificationPage = lazyNamed(() => import("./pages/admin/AdminAchievementVerificationPage.tsx"), "AdminAchievementVerificationPage");
+const AdminAcademyManagementPage = lazyNamed(() => import("./pages/admin/AdminAcademyManagementPage.tsx"), "AdminAcademyManagementPage");
+const AdminAcademyVerificationDetailPage = lazyNamed(() => import("./pages/admin/AdminAcademyVerificationDetailPage.tsx"), "AdminAcademyVerificationDetailPage");
+const AdminVerificationAuditLogsPage = lazyNamed(() => import("./pages/admin/AdminVerificationAuditLogsPage.tsx"), "AdminVerificationAuditLogsPage");
 const AdminRegistrationsPage = lazyNamed(() => import("./pages/admin/AdminRegistrationsPage.tsx"), "AdminRegistrationsPage");
 const AdminPaymentsPage = lazyNamed(() => import("./pages/admin/AdminPaymentsPage.tsx"), "AdminPaymentsPage");
 const AdminNotificationsPage = lazyNamed(() => import("./pages/admin/AdminNotificationsPage.tsx"), "AdminNotificationsPage");
@@ -321,6 +335,30 @@ export default function App() {
                       <Route path="teams" element={<AdminTeamsPage />} />
                       <Route path="players" element={<AdminPlayersPage />} />
                       <Route
+                        path="player-registrations"
+                        element={<AdminPlayerRegistrationsPage />}
+                      />
+                      <Route
+                        path="player-registrations/:id"
+                        element={<AdminPlayerVerificationDetailPage />}
+                      />
+                      <Route
+                        path="achievement-verification"
+                        element={<AdminAchievementVerificationPage />}
+                      />
+                      <Route
+                        path="academies"
+                        element={<AdminAcademyManagementPage />}
+                      />
+                      <Route
+                        path="academies/:id"
+                        element={<AdminAcademyVerificationDetailPage />}
+                      />
+                      <Route
+                        path="verification-audit-logs"
+                        element={<AdminVerificationAuditLogsPage />}
+                      />
+                      <Route
                         path="registrations"
                         element={<AdminRegistrationsPage />}
                       />
@@ -374,7 +412,29 @@ export default function App() {
                     <Route path="/teams" element={<TeamsPage />} />
                     <Route path="/teams/:id" element={<TeamDetailPage />} />
                     <Route path="/players" element={<PlayersPage />} />
+                    <Route
+                      path="/players/register"
+                      element={<PlayerRegistrationPage />}
+                    />
+                    <Route
+                      path="/players/id/:identifier"
+                      element={<VerifiedPlayerProfilePage />}
+                    />
                     <Route path="/players/:id" element={<PlayerDetailPage />} />
+                    <Route path="/my-player-id" element={<MyPlayerIdPage />} />
+                    <Route path="/academies" element={<AcademyDirectoryPage />} />
+                    <Route
+                      path="/academies/register"
+                      element={<AcademyRegistrationPage />}
+                    />
+                    <Route
+                      path="/academies/:id"
+                      element={<AcademyDetailPage />}
+                    />
+                    <Route
+                      path="/my-academy"
+                      element={<MyAcademyDashboardPage />}
+                    />
                     <Route
                       path="/leaderboards"
                       element={<LeaderboardsPage />}
@@ -401,6 +461,7 @@ export default function App() {
                   </Suspense>
                 </RouteErrorBoundary>
 
+                  <ApprovalCelebrationOverlay />
                   <GlobalLiveMonitor />
                   <FloatingScoreboardLogoPreview />
                   <FloatingYouTubePreviewWindow />

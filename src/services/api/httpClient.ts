@@ -390,3 +390,15 @@ export function extractApiError(err: unknown, fallback = 'Something went wrong.'
   if (err instanceof Error && err.message) return err.message;
   return fallback;
 }
+
+export function resolveApiMediaUrl(pathOrUrl?: string | null): string {
+  const raw = (pathOrUrl || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:') || raw.startsWith('blob:')) {
+    return raw;
+  }
+  if (raw.startsWith('/api') && API_ORIGIN) {
+    return `${API_ORIGIN}${raw}`;
+  }
+  return raw;
+}

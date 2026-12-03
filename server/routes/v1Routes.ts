@@ -49,6 +49,9 @@ import {
   notifyTournamentAdminsAndOrganizers,
   notifyUser,
 } from '../utils/notifications.ts';
+import { ApprovalCelebrationEvent } from '../models/ApprovalCelebrationEvent.ts';
+import { triggerApprovalCelebration } from '../utils/celebrations.ts';
+import { recordVerificationAudit } from '../models/VerificationAuditLog.ts';
 import {
   resolveTournamentPaymentInput,
   sanitizeTournamentPrizes,
@@ -965,13 +968,29 @@ router.get(
       let isAuthorizedAdmin = false;
       if (['SUPER_ADMIN', 'ADMIN'].includes(req.user!.role)) {
         isAuthorizedAdmin = true;
-      } else if (req.user!.role === 'TOURNAMENT_ORGANIZER' && file.tournamentId) {
+      } else if (
+        file.isRestricted &&
+        ((await hasGranularPermission(req.user!, 'players:verify')) ||
+          (await hasGranularPermission(req.user!, 'academies:verify')))
+      ) {
+        isAuthorizedAdmin = true;
+      } else if (!file.isRestricted && req.user!.role === 'TOURNAMENT_ORGANIZER' && file.tournamentId) {
         isAuthorizedAdmin = await canManageTournament(req.user!, file.tournamentId.toString());
       }
 
       if (!isOwner && !isAuthorizedAdmin) {
         res.status(403).json({ message: 'Forbidden: You are not authorized to access this document.' });
         return;
+      }
+
+      if (file.isRestricted && isAuthorizedAdmin && !isOwner) {
+        await recordVerificationAudit({
+          entityType: 'RESTRICTED_DOC',
+          entityId: file._id.toString(),
+          action: 'VIEW_RESTRICTED_DOCUMENT',
+          actor: req.user!,
+          remarks: `Accessed restricted ${file.purpose} (${file.fileName})`,
+        });
       }
 
       await sendStoredFileResponse(res, file, req.query.download === '1');
@@ -1683,6 +1702,7 @@ router.post(
         return;
       }
 
+      const prevTournamentApprovalStatus = tournament.approvalStatus;
       tournament.reviewedBy = req.user!._id as mongoose.Types.ObjectId;
       tournament.reviewedByName = req.user!.name;
       tournament.reviewedAt = new Date();
@@ -1776,6 +1796,23 @@ router.post(
             decision,
           },
         });
+
+        if (decision === 'APPROVE' && prevTournamentApprovalStatus !== 'APPROVED') {
+          const priorCycles = await ApprovalCelebrationEvent.countDocuments({
+            userId: targetUserId,
+            entityType: 'tournament',
+            entityId: tournament._id.toString(),
+          });
+          await triggerApprovalCelebration({
+            userId: targetUserId,
+            entityType: 'tournament',
+            entityId: tournament._id.toString(),
+            entityName: tournament.name,
+            approvalCycle: priorCycles + 1,
+            targetRoute: `/tournaments/${tournament._id.toString()}`,
+            skipNotification: true,
+          });
+        }
       }
 
       if (decision === 'APPROVE') {
@@ -2992,6 +3029,7 @@ router.post(
         return;
       }
 
+      const wasAlreadyApproved = reg.status === 'APPROVED';
       const wasPendingReapproval = reg.status === 'PENDING_REAPPROVAL';
       reg.status = decision;
       reg.reviewNotes = sanitizeText(req.body.reviewNotes, 400);
@@ -3187,6 +3225,23 @@ router.post(
           tab: 'register',
         },
       });
+
+      if (decision === 'APPROVED' && !wasAlreadyApproved && reg.captainUserId && reg.teamId) {
+        const priorTeamCycles = await ApprovalCelebrationEvent.countDocuments({
+          userId: reg.captainUserId,
+          entityType: 'team',
+          entityId: reg.teamId.toString(),
+        });
+        await triggerApprovalCelebration({
+          userId: reg.captainUserId,
+          entityType: 'team',
+          entityId: reg.teamId.toString(),
+          entityName: reg.teamName,
+          approvalCycle: priorTeamCycles + 1,
+          targetRoute: `/teams/${reg.teamId.toString()}`,
+          skipNotification: true,
+        });
+      }
 
       res.json({ registration: { ...reg.toObject(), id: reg._id.toString() } });
     } catch (err) {

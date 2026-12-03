@@ -1,0 +1,616 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import express from 'express';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maidanlive-player-academy-'));
+process.env.SQLITE_DB_PATH = path.join(tmpDir, 'test.db');
+delete process.env.MONGODB_URI;
+process.env.JWT_SECRET = 'test_jwt_secret_player_academy_celebration_12345';
+
+const { connectDatabase, disconnectDatabase } = await import('../config/db.ts');
+const { initSocketServer } = await import('../../backend/realtime/socket.ts');
+const { User } = await import('../models/User.ts');
+const { signAuthToken } = await import('../middleware/auth.ts');
+const { triggerApprovalCelebration } = await import('../utils/celebrations.ts');
+const { ApprovalCelebrationEvent } = await import('../models/ApprovalCelebrationEvent.ts');
+const { VerificationAuditLog } = await import('../models/VerificationAuditLog.ts');
+
+const approvalCelebrationRoutes = (await import('../routes/approvalCelebrationRoutes.ts')).default;
+const playerDirectoryRoutes = (await import('../routes/playerDirectoryRoutes.ts')).default;
+const academyRoutes = (await import('../routes/academyRoutes.ts')).default;
+const v1Routes = (await import('../routes/v1Routes.ts')).default;
+
+let server: http.Server;
+let baseUrl = '';
+let adminToken = '';
+let playerUserToken = '';
+let playerUserId = '';
+let minorUserToken = '';
+let academyOwnerToken = '';
+let academyOwnerId = '';
+let enquirerToken = '';
+let thirdPartyToken = '';
+
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+async function apiJson(method: string, route: string, token?: string, body?: unknown) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${baseUrl}${route}`, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = { raw: text };
+  }
+  return { status: res.status, json };
+}
+
+async function uploadMedia(route: string, token: string, purpose: string, fileName = 'doc.png') {
+  const fd = new FormData();
+  fd.append('purpose', purpose);
+  fd.append('file', new Blob([TINY_PNG], { type: 'image/png' }), fileName);
+  const res = await fetch(`${baseUrl}${route}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: fd,
+  });
+  const json = await res.json();
+  return { status: res.status, json };
+}
+
+describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations', () => {
+  before(async () => {
+    await connectDatabase();
+
+    const admin = await User.create({
+      name: 'Verification Admin',
+      email: 'verify-admin@test.local',
+      passwordHash: 'not_used',
+      role: 'ADMIN',
+      isActive: true,
+    });
+    const playerUser = await User.create({
+      name: 'Rohit Sharma Test',
+      email: 'rohit@test.local',
+      passwordHash: 'not_used',
+      role: 'SPECTATOR',
+      isActive: true,
+    });
+    const minorUser = await User.create({
+      name: 'Aarav Youth',
+      email: 'aarav@test.local',
+      passwordHash: 'not_used',
+      role: 'SPECTATOR',
+      isActive: true,
+    });
+    const academyOwner = await User.create({
+      name: 'Coach Vikram',
+      email: 'coach@test.local',
+      passwordHash: 'not_used',
+      role: 'SPECTATOR',
+      isActive: true,
+    });
+    const enquirer = await User.create({
+      name: 'Parent Enquirer',
+      email: 'parent@test.local',
+      passwordHash: 'not_used',
+      role: 'SPECTATOR',
+      isActive: true,
+    });
+    const thirdParty = await User.create({
+      name: 'Third Party',
+      email: 'third@test.local',
+      passwordHash: 'not_used',
+      role: 'SPECTATOR',
+      isActive: true,
+    });
+
+    playerUserId = playerUser._id.toString();
+    academyOwnerId = academyOwner._id.toString();
+
+    adminToken = signAuthToken(admin, 'admin');
+    playerUserToken = signAuthToken(playerUser, 'customer');
+    minorUserToken = signAuthToken(minorUser, 'customer');
+    academyOwnerToken = signAuthToken(academyOwner, 'customer');
+    enquirerToken = signAuthToken(enquirer, 'customer');
+    thirdPartyToken = signAuthToken(thirdParty, 'customer');
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/v1', v1Routes);
+    app.use('/api', approvalCelebrationRoutes);
+    app.use('/api', playerDirectoryRoutes);
+    app.use('/api', academyRoutes);
+
+    server = http.createServer(app);
+    initSocketServer(server);
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address() as { port: number };
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await disconnectDatabase();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('enforces achievement proof, encrypts/masks Aadhaar, assigns ML-PLY-000001, filters unverified achievements, and protects minor privacy', async () => {
+    const idDoc = await uploadMedia('/api/media/restricted-doc', playerUserToken, 'PLAYER_IDENTITY_DOC', 'aadhaar.png');
+    assert.equal(idDoc.status, 201);
+    const achProof1 = await uploadMedia('/api/media/restricted-doc', playerUserToken, 'ACHIEVEMENT_PROOF', 'cert1.png');
+    assert.equal(achProof1.status, 201);
+    const achProof2 = await uploadMedia('/api/media/restricted-doc', playerUserToken, 'ACHIEVEMENT_PROOF', 'cert2.png');
+    assert.equal(achProof2.status, 201);
+
+    // Reject achievement without proofFileId
+    const missingProof = await apiJson('POST', '/api/player-profiles', playerUserToken, {
+      fullName: 'Rohit Verma',
+      dateOfBirth: '1999-05-12',
+      gender: 'Male',
+      mobileNumber: '9876543210',
+      city: 'Jaipur',
+      state: 'Rajasthan',
+      country: 'India',
+      sports: [{ sportName: 'Cricket', playingRole: 'Batsman', jerseyNumber: '45' }],
+      achievements: [
+        { level: 'State Player', title: 'Missing Proof Cup', sportName: 'Cricket', year: 2024 },
+      ],
+      identityVerification: {
+        verificationMethod: 'AADHAAR',
+        aadhaarNumber: '123456789012',
+        identityDocFileId: idDoc.json.fileId,
+        consentAccepted: true,
+      },
+    });
+    assert.equal(missingProof.status, 400);
+
+    // Submit valid adult registration with 2 achievements
+    const created = await apiJson('POST', '/api/player-profiles', playerUserToken, {
+      fullName: 'Rohit Verma',
+      dateOfBirth: '1999-05-12',
+      gender: 'Male',
+      mobileNumber: '9876543210',
+      email: 'rohit@test.local',
+      city: 'Jaipur',
+      state: 'Rajasthan',
+      country: 'India',
+      sports: [
+        { sportName: 'Cricket', playingRole: 'Batsman', jerseyNumber: '45' },
+        { sportName: 'Kabaddi', playingPosition: 'Raider', jerseyNumber: '7' },
+      ],
+      achievements: [
+        {
+          level: 'State Player',
+          title: 'Rajasthan T20 Gold',
+          sportName: 'Cricket',
+          year: 2024,
+          proofFileId: achProof1.json.fileId,
+          proofFileName: achProof1.json.fileName,
+          proofMimeType: achProof1.json.mimeType,
+        },
+        {
+          level: 'District Player',
+          title: 'Unverified District Trophy',
+          sportName: 'Kabaddi',
+          year: 2023,
+          proofFileId: achProof2.json.fileId,
+          proofFileName: achProof2.json.fileName,
+          proofMimeType: achProof2.json.mimeType,
+        },
+      ],
+      identityVerification: {
+        verificationMethod: 'AADHAAR',
+        aadhaarNumber: '123456789012',
+        identityDocFileId: idDoc.json.fileId,
+        consentAccepted: true,
+      },
+    });
+    assert.equal(created.status, 201);
+    const profileId = created.json.profile.id;
+    assert.equal(created.json.profile.identityVerification.aadhaarMasked, 'XXXX-XXXX-9012');
+    assert.equal(created.json.profile.uniquePlayerId, null);
+
+    // Duplicate registration blocked (409)
+    const dup = await apiJson('POST', '/api/player-profiles', playerUserToken, {
+      fullName: 'Rohit Dup',
+      dateOfBirth: '1999-05-12',
+      gender: 'Male',
+      mobileNumber: '9876543210',
+      city: 'Jaipur',
+      state: 'Rajasthan',
+      country: 'India',
+      sports: [{ sportName: 'Cricket' }],
+      achievements: [],
+      identityVerification: {
+        verificationMethod: 'AADHAAR',
+        aadhaarNumber: '123456789012',
+        identityDocFileId: idDoc.json.fileId,
+        consentAccepted: true,
+      },
+    });
+    assert.equal(dup.status, 409);
+
+    // Unapproved player hidden from public directory & direct fetch
+    const pubBefore = await apiJson('GET', '/api/player-profiles/public');
+    assert.equal(pubBefore.status, 200);
+    assert.equal(pubBefore.json.players.length, 0);
+
+    // Unauthorized access to admin profile / restricted doc denied
+    const unauthAdmin = await apiJson('GET', `/api/admin/player-profiles/${profileId}`, thirdPartyToken);
+    assert.equal(unauthAdmin.status, 403);
+    const unauthDoc = await apiJson('POST', `/api/admin/player-profiles/${profileId}/identity-doc-token`, thirdPartyToken);
+    assert.equal(unauthDoc.status, 403);
+
+    // Admin fetches token & views doc (audit logged)
+    const docTokenRes = await apiJson('POST', `/api/admin/player-profiles/${profileId}/identity-doc-token`, adminToken);
+    assert.equal(docTokenRes.status, 200);
+    assert.ok(docTokenRes.json.url.includes('docToken='));
+    const docFetch = await fetch(`${baseUrl}${docTokenRes.json.url}`);
+    assert.equal(docFetch.status, 200);
+
+    // Admin approves player -> allocates ML-PLY-000001
+    const approve1 = await apiJson('POST', `/api/admin/player-profiles/${profileId}/review`, adminToken, {
+      decision: 'APPROVE',
+      remarks: 'Identity verified',
+    });
+    assert.equal(approve1.status, 200);
+    assert.equal(approve1.json.profile.uniquePlayerId, 'ML-PLY-000001');
+
+    // Repeated approve does NOT create a new Player ID or duplicate celebration
+    const approve2 = await apiJson('POST', `/api/admin/player-profiles/${profileId}/review`, adminToken, {
+      decision: 'APPROVE',
+      remarks: 'Re-click approve',
+    });
+    assert.equal(approve2.status, 200);
+    assert.equal(approve2.json.profile.uniquePlayerId, 'ML-PLY-000001');
+
+    const celCount = await ApprovalCelebrationEvent.countDocuments({
+      userId: playerUserId,
+      entityType: 'player',
+    });
+    assert.equal(celCount, 1);
+
+    // Admin verifies first achievement and rejects second
+    const achIds = (approve1.json.achievements || created.json.achievements || []).map((a: any) => a.id);
+    const achQueue = await apiJson('GET', '/api/admin/achievements?status=PENDING', adminToken);
+    assert.equal(achQueue.status, 200);
+    const targetAchs = achQueue.json.achievements;
+    assert.ok(targetAchs.length >= 2);
+    const goldAch = targetAchs.find((a: any) => a.title === 'Rajasthan T20 Gold');
+    const rejAch = targetAchs.find((a: any) => a.title === 'Unverified District Trophy');
+    await apiJson('POST', `/api/admin/achievements/${goldAch.id}/verify`, adminToken, {
+      status: 'VERIFIED',
+      remarks: 'Certificate authentic',
+    });
+    await apiJson('POST', `/api/admin/achievements/${rejAch.id}/verify`, adminToken, {
+      status: 'REJECTED',
+      remarks: 'Stamp unclear',
+    });
+
+    // Public profile redacts Aadhaar, phone/email unless opted in, and excludes rejected achievement
+    const pubDetail = await apiJson('GET', '/api/player-profiles/public/ML-PLY-000001');
+    assert.equal(pubDetail.status, 200);
+    assert.equal(pubDetail.json.player.uniquePlayerId, 'ML-PLY-000001');
+    assert.equal(pubDetail.json.player.identityVerification, undefined);
+    assert.equal(pubDetail.json.player.verifiedAchievements.length, 1);
+    assert.equal(pubDetail.json.player.verifiedAchievements[0].title, 'Rajasthan T20 Gold');
+
+    // Minor registration (<18) requires guardian details & enforces public masking
+    const minorDoc = await uploadMedia('/api/media/restricted-doc', minorUserToken, 'PLAYER_IDENTITY_DOC', 'minor-id.png');
+    const minorNoGuardian = await apiJson('POST', '/api/player-profiles', minorUserToken, {
+      fullName: 'Aarav Minor',
+      dateOfBirth: '2013-08-10',
+      gender: 'Male',
+      mobileNumber: '9999988888',
+      email: 'aarav@test.local',
+      city: 'Pune',
+      state: 'Maharashtra',
+      country: 'India',
+      sports: [{ sportName: 'Football', playingPosition: 'Midfielder' }],
+      achievements: [],
+      identityVerification: {
+        verificationMethod: 'AADHAAR',
+        aadhaarNumber: '987654321098',
+        identityDocFileId: minorDoc.json.fileId,
+        consentAccepted: true,
+      },
+    });
+    assert.equal(minorNoGuardian.status, 400);
+
+    const minorValid = await apiJson('POST', '/api/player-profiles', minorUserToken, {
+      fullName: 'Aarav Minor',
+      dateOfBirth: '2013-08-10',
+      gender: 'Male',
+      mobileNumber: '9999988888',
+      email: 'aarav@test.local',
+      city: 'Pune',
+      state: 'Maharashtra',
+      country: 'India',
+      minorProtection: {
+        guardianName: 'Rajesh Youth',
+        guardianMobile: '9888877777',
+        guardianRelation: 'Father',
+        guardianConsentAccepted: true,
+      },
+      sports: [{ sportName: 'Football', playingPosition: 'Midfielder' }],
+      achievements: [],
+      identityVerification: {
+        verificationMethod: 'AADHAAR',
+        aadhaarNumber: '987654321098',
+        identityDocFileId: minorDoc.json.fileId,
+        consentAccepted: true,
+      },
+    });
+    assert.equal(minorValid.status, 201);
+    assert.equal(minorValid.json.profile.isMinor, true);
+
+    const minorApproved = await apiJson(
+      'POST',
+      `/api/admin/player-profiles/${minorValid.json.profile.id}/review`,
+      adminToken,
+      { decision: 'APPROVE', remarks: 'Guardian verified' }
+    );
+    assert.equal(minorApproved.status, 200);
+    assert.equal(minorApproved.json.profile.uniquePlayerId, 'ML-PLY-000002');
+
+    // Even if minor tries enabling showPhone/showEmail, public endpoint strictly masks them
+    await apiJson('PATCH', '/api/player-profiles/me/privacy', minorUserToken, {
+      showPhone: true,
+      showEmail: true,
+    });
+    const pubMinor = await apiJson('GET', '/api/player-profiles/public/ML-PLY-000002');
+    assert.equal(pubMinor.status, 200);
+    assert.equal(pubMinor.json.player.isMinor, true);
+    assert.equal(pubMinor.json.player.mobileNumber, '');
+    assert.equal(pubMinor.json.player.email, '');
+
+    const auditCount = await VerificationAuditLog.countDocuments({});
+    assert.ok(auditCount >= 4);
+  });
+
+  it('enforces academy 1-5 images, optional subfields, sensitive pendingUpdates, owner isolation & real-time enquiry chat', async () => {
+    const img1 = await uploadMedia('/api/media/public-image', academyOwnerToken, 'ACADEMY_IMAGE', 'ground1.png');
+    assert.equal(img1.status, 201);
+    const ownerDoc = await uploadMedia('/api/media/restricted-doc', academyOwnerToken, 'ACADEMY_IDENTITY_DOC', 'owner-id.png');
+    assert.equal(ownerDoc.status, 201);
+
+    // 0 images rejected
+    const zeroImgs = await apiJson('POST', '/api/academies', academyOwnerToken, {
+      name: 'Zero Photo Academy',
+      ownerManagerName: 'Coach Vikram',
+      contactMobile: '9811122233',
+      city: 'Rohtak',
+      state: 'Haryana',
+      fullAddress: 'Sector 4 Sports Complex',
+      images: [],
+      identityVerification: {
+        verificationMethod: 'AADHAAR',
+        aadhaarNumber: '111122223333',
+        identityDocFileId: ownerDoc.json.fileId,
+        consentAccepted: true,
+      },
+    });
+    assert.equal(zeroImgs.status, 400);
+
+    // 6 images rejected
+    const sixImgs = await apiJson('POST', '/api/academies', academyOwnerToken, {
+      name: 'Six Photo Academy',
+      ownerManagerName: 'Coach Vikram',
+      contactMobile: '9811122233',
+      city: 'Rohtak',
+      state: 'Haryana',
+      fullAddress: 'Sector 4 Sports Complex',
+      images: Array.from({ length: 6 }, () => ({ url: img1.json.url, fileId: img1.json.fileId })),
+      identityVerification: {
+        verificationMethod: 'AADHAAR',
+        aadhaarNumber: '111122223333',
+        identityDocFileId: ownerDoc.json.fileId,
+        consentAccepted: true,
+      },
+    });
+    assert.equal(sixImgs.status, 400);
+
+    // 1 image with optional subfields omitted -> 201
+    const createdAc = await apiJson('POST', '/api/academies', academyOwnerToken, {
+      name: 'Haryana Warriors Academy',
+      description: 'Dedicated multi-sport sports training campus in Rohtak.',
+      ownerManagerName: 'Coach Vikram',
+      contactMobile: '9811122233',
+      city: 'Rohtak',
+      state: 'Haryana',
+      country: 'India',
+      fullAddress: 'Sector 4 Sports Complex, Rohtak',
+      images: [{ url: img1.json.url, fileId: img1.json.fileId, isPrimary: true }],
+      identityVerification: {
+        verificationMethod: 'AADHAAR',
+        aadhaarNumber: '111122223333',
+        identityDocFileId: ownerDoc.json.fileId,
+        consentAccepted: true,
+      },
+    });
+    assert.equal(createdAc.status, 201);
+    const academyId = createdAc.json.academy.id;
+
+    // Pending academy hidden from public directory
+    const hiddenDetail = await apiJson('GET', `/api/academies/${academyId}`);
+    assert.equal(hiddenDetail.status, 404);
+
+    // Admin approves academy
+    const approvedAc = await apiJson('POST', `/api/admin/academies/${academyId}/review`, adminToken, {
+      decision: 'APPROVE',
+      remarks: 'Verified facility',
+    });
+    assert.equal(approvedAc.status, 200);
+    assert.equal(approvedAc.json.academy.approvalStatus, 'APPROVED');
+
+    // Public directory shows academy and strips Aadhaar
+    const pubList = await apiJson('GET', '/api/academies?city=Rohtak');
+    assert.equal(pubList.status, 200);
+    assert.equal(pubList.json.academies.length, 1);
+    assert.equal(pubList.json.academies[0].identityVerification, undefined);
+
+    // Non-owner cannot edit
+    const forbiddenEdit = await apiJson('PATCH', `/api/academies/${academyId}`, thirdPartyToken, {
+      name: 'Hijacked Academy',
+    });
+    assert.equal(forbiddenEdit.status, 403);
+
+    // Sensitive edit queues pendingUpdates while live approved name remains intact
+    const sensitiveEdit = await apiJson('PATCH', `/api/academies/${academyId}`, academyOwnerToken, {
+      name: 'Haryana Pro Warriors Academy',
+    });
+    assert.equal(sensitiveEdit.status, 200);
+    assert.equal(sensitiveEdit.json.pendingReverificationTriggered, true);
+
+    const liveWhilePending = await apiJson('GET', `/api/academies/${academyId}`);
+    assert.equal(liveWhilePending.status, 200);
+    assert.equal(liveWhilePending.json.academy.name, 'Haryana Warriors Academy');
+
+    // Admin approves pending updates -> live name updates
+    const approveUpdates = await apiJson('POST', `/api/admin/academies/${academyId}/review`, adminToken, {
+      decision: 'APPROVE_UPDATES',
+      remarks: 'Approved updated name',
+    });
+    assert.equal(approveUpdates.status, 200);
+    assert.equal(approveUpdates.json.academy.name, 'Haryana Pro Warriors Academy');
+
+    // Real-Time Admission Enquiry Chat
+    const startEnq = await apiJson('POST', `/api/academies/${academyId}/enquiries`, enquirerToken, {
+      message: 'Are morning batches open for U-16 Kabaddi?',
+      sportInterest: 'Kabaddi',
+      ageGroup: 'U-16',
+    });
+    assert.equal(startEnq.status, 201);
+    const threadId = startEnq.json.thread.id;
+    assert.equal(startEnq.json.thread.unreadForOwner, 1);
+
+    // Third party blocked from reading enquiry thread
+    const thirdRead = await apiJson('GET', `/api/enquiries/${threadId}/messages`, thirdPartyToken);
+    assert.equal(thirdRead.status, 403);
+
+    // Owner replies and unread flips to enquirer
+    const ownerReply = await apiJson('POST', `/api/enquiries/${threadId}/messages`, academyOwnerToken, {
+      message: 'Yes! Morning batch runs 6:00 AM to 8:00 AM daily.',
+    });
+    assert.equal(ownerReply.status, 201);
+    assert.equal(ownerReply.json.thread.unreadForEnquirer, 1);
+
+    // Owner admission toggle
+    const toggle = await apiJson('PATCH', `/api/academies/${academyId}/admission`, academyOwnerToken, {
+      admissionOpen: false,
+    });
+    assert.equal(toggle.status, 200);
+    assert.equal(toggle.json.admissionOpen, false);
+  });
+
+  it('delivers sequential one-time ApprovalCelebrationEvents across entities, ignores rejections, supports re-approval cycles, and blocks cross-user ack', async () => {
+    // Player already received 1 pending celebration; trigger Team & Tournament celebrations too
+    const teamCel = await triggerApprovalCelebration({
+      userId: playerUserId,
+      entityType: 'team',
+      entityId: 'team_demo_1',
+      entityName: 'Jaipur Strikers',
+      targetRoute: '/teams/team_demo_1',
+      approvalCycle: 1,
+    });
+    assert.ok(teamCel);
+
+    const tourCel = await triggerApprovalCelebration({
+      userId: playerUserId,
+      entityType: 'tournament',
+      entityId: 'tour_demo_1',
+      entityName: 'Rajasthan Premier Cup',
+      targetRoute: '/tournaments/tour_demo_1',
+      approvalCycle: 1,
+    });
+    assert.ok(tourCel);
+
+    // Duplicate team approval same cycle -> idempotently returns same event without creating a second DB row
+    const dupTeam = await triggerApprovalCelebration({
+      userId: playerUserId,
+      entityType: 'team',
+      entityId: 'team_demo_1',
+      entityName: 'Jaipur Strikers',
+      targetRoute: '/teams/team_demo_1',
+      approvalCycle: 1,
+    });
+    assert.ok(dupTeam);
+    assert.equal(dupTeam.dedupeKey, teamCel.dedupeKey);
+    const sameCycleCount = await ApprovalCelebrationEvent.countDocuments({
+      dedupeKey: teamCel.dedupeKey,
+    });
+    assert.equal(sameCycleCount, 1);
+
+    // Rejection & resubmission -> new cycle 2 creates new celebration
+    const reApprovedTeam = await triggerApprovalCelebration({
+      userId: playerUserId,
+      entityType: 'team',
+      entityId: 'team_demo_1',
+      entityName: 'Jaipur Strikers',
+      targetRoute: '/teams/team_demo_1',
+      approvalCycle: 2,
+    });
+    assert.ok(reApprovedTeam);
+
+    // Pending list returns FIFO order
+    const pendingRes = await apiJson('GET', '/api/celebrations/pending', playerUserToken);
+    assert.equal(pendingRes.status, 200);
+    assert.equal(pendingRes.json.celebrations.length, 4);
+    assert.equal(pendingRes.json.celebrations[0].entityType, 'player');
+    assert.equal(pendingRes.json.celebrations[1].entityType, 'team');
+    assert.equal(pendingRes.json.celebrations[2].entityType, 'tournament');
+
+    // Cross-user acknowledge rejected (403)
+    const crossAck = await apiJson(
+      'POST',
+      `/api/celebrations/${pendingRes.json.celebrations[0].id}/acknowledge`,
+      thirdPartyToken
+    );
+    assert.equal(crossAck.status, 403);
+
+    // Acknowledge all 4 idempotently
+    for (const ev of pendingRes.json.celebrations) {
+      const ack = await apiJson('POST', `/api/celebrations/${ev.id}/acknowledge`, playerUserToken);
+      assert.equal(ack.status, 200);
+      assert.equal(ack.json.celebration.status, 'seen');
+    }
+
+    // Re-acknowledging is idempotent and pending list is now empty
+    const ackAgain = await apiJson(
+      'POST',
+      `/api/celebrations/${pendingRes.json.celebrations[0].id}/acknowledge`,
+      playerUserToken
+    );
+    assert.equal(ackAgain.status, 200);
+
+    const afterPending = await apiJson('GET', '/api/celebrations/pending', playerUserToken);
+    assert.equal(afterPending.status, 200);
+    assert.equal(afterPending.json.celebrations.length, 0);
+
+    // Academy owner also received academy approval celebration
+    const acPending = await apiJson('GET', '/api/celebrations/pending', academyOwnerToken);
+    assert.equal(acPending.status, 200);
+    assert.equal(acPending.json.celebrations.length, 1);
+    assert.equal(acPending.json.celebrations[0].entityType, 'academy');
+    assert.equal(acPending.json.celebrations[0].ctaLabel, 'View My Academy');
+  });
+});

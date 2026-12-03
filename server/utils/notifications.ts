@@ -31,6 +31,20 @@ function preferenceKeyForType(type: NotificationType): string {
     case 'TOURNAMENT_FEE_REFUNDED':
     case 'FIXTURE_PUBLISHED':
     case 'FIXTURE_UPDATED':
+    case 'PLAYER_PROFILE_SUBMITTED':
+    case 'PLAYER_PROFILE_APPROVED':
+    case 'PLAYER_PROFILE_REJECTED':
+    case 'PLAYER_PROFILE_INFO_REQUIRED':
+    case 'PLAYER_ACHIEVEMENT_VERIFIED':
+    case 'PLAYER_ACHIEVEMENT_REJECTED':
+    case 'PLAYER_ACHIEVEMENT_INFO_REQUIRED':
+    case 'ACADEMY_SUBMITTED':
+    case 'ACADEMY_APPROVED':
+    case 'ACADEMY_REJECTED':
+    case 'ACADEMY_INFO_REQUIRED':
+    case 'ACADEMY_SUSPENDED':
+    case 'ACADEMY_ENQUIRY_NEW':
+    case 'APPROVAL_CELEBRATION':
       return 'tournamentUpdates';
     default:
       return 'matchLive';

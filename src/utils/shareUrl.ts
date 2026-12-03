@@ -25,3 +25,11 @@ export function buildTeamUrl(id: string): string {
 export function buildPlayerUrl(id: string): string {
   return buildPageUrl(`/players/${encodeURIComponent(id)}`);
 }
+
+export function buildVerifiedPlayerUrl(identifier: string): string {
+  return buildPageUrl(`/players/id/${encodeURIComponent(identifier)}`);
+}
+
+export function buildAcademyUrl(id: string): string {
+  return buildPageUrl(`/academies/${encodeURIComponent(id)}`);
+}

@@ -23,6 +23,9 @@ import platformOpsRoutes from './server/routes/platformOpsRoutes.ts';
 import v1Routes from './server/routes/v1Routes.ts';
 import obsBroadcastRoutes from './server/routes/obsBroadcastRoutes.ts';
 import broadcastGraphicsRoutes from './server/routes/broadcastGraphicsRoutes.ts';
+import approvalCelebrationRoutes from './server/routes/approvalCelebrationRoutes.ts';
+import playerDirectoryRoutes from './server/routes/playerDirectoryRoutes.ts';
+import academyRoutes from './server/routes/academyRoutes.ts';
 import { initObsControllerBridge } from './server/services/obsControllerService.ts';
 import { initAdScheduleEngine, stopAdScheduleEngine } from './server/services/broadcastAdScheduleService.ts';
 import { ALL_GRANULAR_PERMISSIONS, User } from './server/models/User.ts';
@@ -466,6 +469,9 @@ async function startServer() {
   app.use('/api', platformOpsRoutes);
   app.use('/api/obs/graphics', broadcastGraphicsRoutes);
   app.use('/api/obs', obsBroadcastRoutes);
+  app.use('/api', approvalCelebrationRoutes);
+  app.use('/api', playerDirectoryRoutes);
+  app.use('/api', academyRoutes);
 
   // API 404 handler (never return index.html for unknown /api routes)
   app.use('/api', (_req, res) => {

@@ -48,6 +48,18 @@ const KNOWN_COLLECTIONS = [
   'broadcastgraphicsassets',
   'broadcastgraphicsstates',
   'broadcastadschedules',
+  'playerprofiles',
+  'playersportprofiles',
+  'playerachievements',
+  'academies',
+  'academysportprograms',
+  'academycoaches',
+  'academyenquirythreads',
+  'academyenquirymessages',
+  'academybookmarks',
+  'academyreports',
+  'verificationauditlogs',
+  'approvalcelebrationevents',
 ];
 
 export function resolveSqliteDbPath(): string {

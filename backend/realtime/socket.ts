@@ -839,6 +839,16 @@ export function emitUserNotification(userId: string, payload: unknown): void {
   io.to(`user:${userId}`).emit('notification:new', attachMeta(payload));
 }
 
+export function emitUserCelebration(userId: string, payload: unknown): void {
+  if (!io) return;
+  io.to(`user:${userId}`).emit('celebration:new', attachMeta(payload));
+}
+
+export function emitUserEnquiryEvent(userId: string, event: string, payload: unknown): void {
+  if (!io) return;
+  io.to(`user:${userId}`).emit(event, attachMeta(payload));
+}
+
 export function getActiveRoomViewerCount(streamId: string): number {
   const fromStream = getDistinctViewerCount('stream', streamId);
   const fromMatch = getDistinctViewerCount('match', streamId);

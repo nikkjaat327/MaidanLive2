@@ -1,0 +1,228 @@
+import type {
+  AchievementVerificationStatus,
+  PlayerAchievementEntry,
+  PlayerProfileData,
+  PlayerProfileSummary,
+  PlayerSportEntry,
+  PublicPlayerProfileData,
+  VerificationAuditLogEntry,
+} from '../../types/index.ts';
+import { adminApi, customerApi, publicApi } from '../api/httpClient.ts';
+
+export interface PlayerRegistrationPayload {
+  fullName: string;
+  profilePhotoUrl?: string;
+  profilePhotoFileId?: string | null;
+  dateOfBirth: string;
+  gender: 'Male' | 'Female' | 'Other' | 'Prefer not to say';
+  mobileNumber: string;
+  email?: string;
+  city: string;
+  state: string;
+  country: string;
+  fullAddress?: string;
+  emergencyContact?: string;
+  minorProtection?: {
+    guardianName: string;
+    guardianMobile: string;
+    guardianRelation: string;
+    guardianConsentAccepted: boolean;
+  };
+  sports: PlayerSportEntry[];
+  achievements: PlayerAchievementEntry[];
+  linkedAcademyIds?: string[];
+  identityVerification: {
+    verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID';
+    aadhaarNumber?: string;
+    alternativeIdType?: string;
+    alternativeIdMasked?: string;
+    identityDocFileId: string;
+    consentAccepted: boolean;
+  };
+}
+
+export const playerProfileService = {
+  async uploadPublicImage(file: File, purpose: 'PLAYER_AVATAR' | 'ACADEMY_IMAGE' = 'PLAYER_AVATAR') {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('purpose', purpose);
+    const { data } = await customerApi.post<{
+      fileId: string;
+      url: string;
+      fileName: string;
+      mimeType: string;
+      sizeBytes: number;
+    }>('/media/public-image', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+
+  async uploadRestrictedDoc(
+    file: File,
+    purpose: 'PLAYER_IDENTITY_DOC' | 'ACHIEVEMENT_PROOF' | 'ACADEMY_IDENTITY_DOC'
+  ) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('purpose', purpose);
+    const { data } = await customerApi.post<{
+      fileId: string;
+      fileName: string;
+      mimeType: string;
+      sizeBytes: number;
+      purpose: string;
+    }>('/media/restricted-doc', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+
+  async getMySummary(): Promise<PlayerProfileSummary> {
+    const { data } = await customerApi.get<PlayerProfileSummary>('/player-profiles/me/summary');
+    return data;
+  },
+
+  async getMyProfile(): Promise<{
+    profile: PlayerProfileData | null;
+    sports: PlayerSportEntry[];
+    achievements: PlayerAchievementEntry[];
+    linkedAcademies: Array<{ id: string; name: string; city: string; state: string; logoUrl?: string }>;
+  }> {
+    const { data } = await customerApi.get('/player-profiles/me');
+    return data;
+  },
+
+  async submitRegistration(payload: PlayerRegistrationPayload) {
+    const { data } = await customerApi.post('/player-profiles', payload);
+    return data;
+  },
+
+  async updateMyProfile(payload: Partial<PlayerRegistrationPayload>) {
+    const { data } = await customerApi.put('/player-profiles/me', payload);
+    return data;
+  },
+
+  async updatePrivacy(privacy: Partial<PlayerProfileData['privacySettings']>) {
+    const { data } = await customerApi.patch('/player-profiles/me/privacy', privacy);
+    return data;
+  },
+
+  async requestIdentityDeletion() {
+    const { data } = await customerApi.post('/player-profiles/me/identity-retention');
+    return data;
+  },
+
+  async listPublicVerifiedPlayers(params?: {
+    search?: string;
+    sport?: string;
+    city?: string;
+    state?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    players: PublicPlayerProfileData[];
+    total: number;
+    page: number;
+    totalPages: number;
+  }> {
+    const { data } = await publicApi.get('/player-profiles/public', { params });
+    return data;
+  },
+
+  async getPublicVerifiedPlayer(identifier: string): Promise<PublicPlayerProfileData> {
+    const { data } = await publicApi.get<{ player: PublicPlayerProfileData }>(
+      `/player-profiles/public/${encodeURIComponent(identifier)}`
+    );
+    return data.player;
+  },
+
+  // Admin Verification Endpoints
+  async adminListPlayerProfiles(params?: { status?: string; search?: string }) {
+    const { data } = await adminApi.get('/admin/player-profiles', { params });
+    return data as {
+      profiles: Array<{
+        id: string;
+        userId: string;
+        uniquePlayerId: string | null;
+        fullName: string;
+        profilePhotoUrl: string;
+        gender: string;
+        isMinor: boolean;
+        mobileNumber: string;
+        email: string;
+        city: string;
+        state: string;
+        country: string;
+        approvalStatus: string;
+        submittedAt: string;
+        approvedAt: string | null;
+        aadhaarMasked: string;
+        verificationMethod: string;
+        sports: string[];
+        achievementsSummary: { total: number; pending: number; verified: number };
+      }>;
+      counts: { all: number; pending: number; approved: number; rejected: number; infoRequired: number };
+    };
+  },
+
+  async adminGetPlayerProfileDetail(id: string) {
+    const { data } = await adminApi.get<{
+      profile: PlayerProfileData;
+      sports: PlayerSportEntry[];
+      achievements: PlayerAchievementEntry[];
+      auditLogs: VerificationAuditLogEntry[];
+    }>(`/admin/player-profiles/${encodeURIComponent(id)}`);
+    return data;
+  },
+
+  async adminGetIdentityDocPreviewUrl(id: string): Promise<string> {
+    const { data } = await adminApi.post<{ url: string }>(
+      `/admin/player-profiles/${encodeURIComponent(id)}/identity-doc-token`
+    );
+    return data.url;
+  },
+
+  async adminGetAchievementProofPreviewUrl(achievementId: string): Promise<string> {
+    const { data } = await adminApi.post<{ url: string }>(
+      `/admin/achievements/${encodeURIComponent(achievementId)}/proof-token`
+    );
+    return data.url;
+  },
+
+  async adminReviewPlayerProfile(
+    id: string,
+    decision: 'APPROVE' | 'REJECT' | 'REQUEST_INFO' | 'UNDER_REVIEW',
+    remarks?: string
+  ) {
+    const { data } = await adminApi.post(`/admin/player-profiles/${encodeURIComponent(id)}/review`, {
+      decision,
+      remarks,
+    });
+    return data;
+  },
+
+  async adminListAchievements(status = 'PENDING') {
+    const { data } = await adminApi.get('/admin/achievements', { params: { status } });
+    return data.achievements as Array<
+      PlayerAchievementEntry & {
+        id: string;
+        playerName: string;
+        uniquePlayerId: string | null;
+        playerCity: string;
+        playerApprovalStatus: string;
+      }
+    >;
+  },
+
+  async adminVerifyAchievement(
+    achievementId: string,
+    status: AchievementVerificationStatus,
+    remarks?: string
+  ) {
+    const { data } = await adminApi.post(
+      `/admin/achievements/${encodeURIComponent(achievementId)}/verify`,
+      { status, remarks }
+    );
+    return data.achievement;
+  },
+};

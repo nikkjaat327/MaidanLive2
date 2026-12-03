@@ -312,11 +312,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const onCelebrationNew = (payload: any) => {
+      if (typeof window !== 'undefined' && payload) {
+        window.dispatchEvent(
+          new CustomEvent('maidanlive:celebration', {
+            detail: { portal: 'customer', celebration: payload },
+          })
+        );
+        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      }
+    };
+
+    const onEnquiryMessage = (payload: any) => {
+      if (typeof window !== 'undefined' && payload) {
+        window.dispatchEvent(
+          new CustomEvent('maidanlive:enquiry-message', { detail: payload })
+        );
+      }
+    };
+
     socket.on('connect', joinCustomerRoom);
     socket.on('notification:new', onNewNotification);
+    socket.on('celebration:new', onCelebrationNew);
+    socket.on('enquiry:message', onEnquiryMessage);
     return () => {
       socket.off('connect', joinCustomerRoom);
       socket.off('notification:new', onNewNotification);
+      socket.off('celebration:new', onCelebrationNew);
+      socket.off('enquiry:message', onEnquiryMessage);
     };
   }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled, refreshNotifications]);
 

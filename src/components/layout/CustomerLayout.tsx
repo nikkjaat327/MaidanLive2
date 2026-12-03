@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Award,
   Bell,
+  Building2,
   Calendar,
   Heart,
   Home,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  ShieldCheck,
   Sun,
   Trophy,
   User,
@@ -27,6 +29,9 @@ import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx';
 import { retainFeedRoom } from '../../services/socket/socketClient.ts';
+import { playerProfileService } from '../../services/players/playerProfileService.ts';
+import { academyService } from '../../services/academies/academyService.ts';
+import type { PlayerProfileSummary } from '../../types/index.ts';
 import { PWAInstallButton } from '../common/PWAInstallButton.tsx';
 import { OfflineIndicator } from '../common/OfflineIndicator.tsx';
 import { ServerWakeupBanner } from '../common/ServerWakeupBanner.tsx';
@@ -44,6 +49,11 @@ export function CustomerLayout() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
+  const [playerSummary, setPlayerSummary] = useState<PlayerProfileSummary | null>(null);
+  const [academySummary, setAcademySummary] = useState<{
+    ownedCount: number;
+    unreadEnquiries: number;
+  } | null>(null);
   const headerInnerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const requiredWidthRef = useRef<number>(0);
@@ -52,6 +62,34 @@ export function CustomerLayout() {
   useEffect(() => {
     return retainFeedRoom();
   }, []);
+
+  useEffect(() => {
+    if (!customerUser) {
+      setPlayerSummary(null);
+      setAcademySummary(null);
+      return;
+    }
+    let cancelled = false;
+    const loadSummaries = async () => {
+      const [pSum, aSum] = await Promise.all([
+        playerProfileService.getMySummary().catch(() => null),
+        academyService.getMySummary().catch(() => null),
+      ]);
+      if (!cancelled) {
+        if (pSum) setPlayerSummary(pSum);
+        if (aSum) setAcademySummary({ ownedCount: aSum.ownedCount, unreadEnquiries: aSum.unreadEnquiries });
+      }
+    };
+    loadSummaries();
+    const onChanged = () => {
+      loadSummaries();
+    };
+    window.addEventListener('maidanlive:profile-summary-changed', onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('maidanlive:profile-summary-changed', onChanged);
+    };
+  }, [customerUser?.id]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -126,6 +164,7 @@ export function CustomerLayout() {
     { to: '/tournaments', label: t('nav.tournaments'), icon: Trophy },
     { to: '/teams', label: t('nav.teams'), icon: Users },
     { to: '/players', label: t('nav.players'), icon: UserCheck },
+    { to: '/academies', label: 'Academy', icon: Building2 },
     { to: '/leaderboards', label: t('nav.leaderboards'), icon: Award },
     { to: '/replays', label: t('nav.replays'), icon: PlaySquare },
     ...(customerUser ? [{ to: '/following', label: t('nav.following'), icon: Heart }] : []),
@@ -414,25 +453,87 @@ export function CustomerLayout() {
                 </NavLink>
 
                 {customerUser && (
-                  <NavLink
-                    to="/notifications"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={({ isActive }) =>
-                      `min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                        isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-slate-700 hover:bg-slate-100'
-                      }`
-                    }
-                  >
-                    <span className="flex items-center gap-3">
-                      <Bell className="w-4 h-4 shrink-0" />
-                      <span>{t('nav.notifications')}</span>
-                    </span>
-                    {unreadNotifications > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-red-600 text-white font-mono text-[11px] font-bold">
-                        {unreadNotifications}
-                      </span>
+                  <div className="pt-2 mt-2 border-t border-slate-200 space-y-1">
+                    <p className="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Athlete &amp; Academy Portal
+                    </p>
+                    <NavLink
+                      to="/players/register"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={({ isActive }) =>
+                        `min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                          isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-slate-700 hover:bg-slate-100'
+                        }`
+                      }
+                    >
+                      <UserCheck className="w-4 h-4 shrink-0" />
+                      <span>Register as a Player</span>
+                    </NavLink>
+
+                    {playerSummary?.isApproved && (
+                      <NavLink
+                        to="/my-player-id"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={({ isActive }) =>
+                          `min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                            isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100/70'
+                          }`
+                        }
+                      >
+                        <span className="flex items-center gap-3">
+                          <ShieldCheck className="w-4 h-4 shrink-0" />
+                          <span>My Player ID</span>
+                        </span>
+                        {playerSummary.uniquePlayerId && (
+                          <span className="font-mono text-[10px] font-bold text-emerald-800">
+                            {playerSummary.uniquePlayerId}
+                          </span>
+                        )}
+                      </NavLink>
                     )}
-                  </NavLink>
+
+                    {(academySummary?.ownedCount || 0) > 0 && (
+                      <NavLink
+                        to="/my-academy"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={({ isActive }) =>
+                          `min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                            isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-slate-700 hover:bg-slate-100'
+                          }`
+                        }
+                      >
+                        <span className="flex items-center gap-3">
+                          <Building2 className="w-4 h-4 shrink-0 text-[#EA580C]" />
+                          <span>My Academy</span>
+                        </span>
+                        {(academySummary?.unreadEnquiries || 0) > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#EA580C] text-white font-mono text-[11px] font-bold">
+                            {academySummary?.unreadEnquiries}
+                          </span>
+                        )}
+                      </NavLink>
+                    )}
+
+                    <NavLink
+                      to="/notifications"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={({ isActive }) =>
+                        `min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                          isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-slate-700 hover:bg-slate-100'
+                        }`
+                      }
+                    >
+                      <span className="flex items-center gap-3">
+                        <Bell className="w-4 h-4 shrink-0" />
+                        <span>{t('nav.notifications')}</span>
+                      </span>
+                      {unreadNotifications > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-red-600 text-white font-mono text-[11px] font-bold">
+                          {unreadNotifications}
+                        </span>
+                      )}
+                    </NavLink>
+                  </div>
                 )}
 
                 <div className="pt-3 mt-3 border-t border-slate-200 space-y-1">

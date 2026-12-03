@@ -10,7 +10,12 @@ export function sanitizeImageUrl(value: unknown): string {
   if (typeof value !== 'string') return '';
   const trimmed = value.trim();
   if (!trimmed) return '';
-  if (trimmed.startsWith('/src/assets/')) return trimmed;
+  if (
+    trimmed.startsWith('/src/assets/') ||
+    /^\/api\/media\/public\/[a-zA-Z0-9_-]+$/.test(trimmed)
+  ) {
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {

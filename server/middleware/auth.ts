@@ -197,6 +197,11 @@ export function getEffectiveGranularPermissions(user: IUser): Set<string> {
     set.add('analytics:view');
     set.add('tournaments:approve');
     set.add('registrations:review');
+    set.add('players:manage');
+    set.add('players:verify');
+    set.add('academies:manage');
+    set.add('academies:verify');
+    set.add('verification_logs:view');
     set.add('users:view');
     set.add('audit_logs:view');
     set.add('broadcast:override');
