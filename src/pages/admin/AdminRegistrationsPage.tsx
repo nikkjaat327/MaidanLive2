@@ -20,6 +20,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
 
 export function AdminRegistrationsPage() {
   const [searchParams] = useSearchParams();
@@ -193,6 +194,11 @@ export function AdminRegistrationsPage() {
                         </span>
                       </>
                     )}
+                    {(reg.lastUpdatedFields?.length || 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-bold">
+                        Updated ({reg.lastUpdatedFields!.length} {reg.lastUpdatedFields!.length === 1 ? 'field' : 'fields'})
+                      </span>
+                    )}
                     {(reg.editCount || 0) > 0 && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
                         <History className="w-3 h-3" />
@@ -279,11 +285,11 @@ export function AdminRegistrationsPage() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
                   {requiresPayment && !paymentApproved && (
                     <Link
                       to={`/admin/payments?registrationId=${reg.id}`}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl hover:bg-amber-100"
                     >
                       <CreditCard className="w-3.5 h-3.5" />
                       <span>Verify Payment First</span>
@@ -292,7 +298,7 @@ export function AdminRegistrationsPage() {
                   <button
                     type="button"
                     onClick={() => openReview(reg, 'APPROVED')}
-                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>
@@ -307,7 +313,7 @@ export function AdminRegistrationsPage() {
                     <button
                       type="button"
                       onClick={() => openReview(reg, 'REJECTED')}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       <span>Reject</span>
@@ -393,21 +399,40 @@ export function AdminRegistrationsPage() {
                 )}
               </div>
 
+              {selected.lastUpdatedFields && selected.lastUpdatedFields.length > 0 && (
+                <UpdatedFieldsDiffPanel
+                  diffs={selected.lastUpdatedFields}
+                  title="Updated Team & Roster Fields to Verify"
+                  subtitle="Exact changes submitted by the captain since previous review."
+                  updatedAt={selected.lastUpdatedAt}
+                  accent="orange"
+                  maxVisibleDefault={6}
+                />
+              )}
+
               {(selected.editHistory || []).length > 0 && (
                 <div>
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
                     Post-Approval Edit History ({selected.editCount || 0}/{selected.maxEditsAfterApproval || 2})
                   </h4>
-                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                     {(selected.editHistory || []).map((ed, i) => (
-                      <div key={i} className="p-2.5 rounded-lg bg-orange-50/70 border border-orange-200 text-xs">
+                      <div key={i} className="p-2.5 rounded-xl bg-orange-50/70 border border-orange-200 text-xs space-y-2">
                         <div className="flex items-center justify-between gap-2 font-semibold text-slate-900">
                           <span>Edit #{ed.editNumber} by {ed.editedByName}</span>
                           <span className="text-[11px] text-slate-500">
                             {new Date(ed.editedAt).toLocaleString()}
                           </span>
                         </div>
-                        <p className="text-slate-700 mt-0.5">{ed.changesSummary}</p>
+                        <p className="text-slate-700">{ed.changesSummary}</p>
+                        {Array.isArray(ed.changedFields) && ed.changedFields.length > 0 && (
+                          <UpdatedFieldsDiffPanel
+                            diffs={ed.changedFields}
+                            title={`Edit #${ed.editNumber} Detailed Diffs`}
+                            accent="amber"
+                            maxVisibleDefault={4}
+                          />
+                        )}
                       </div>
                     ))}
                   </div>

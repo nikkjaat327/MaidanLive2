@@ -34,6 +34,8 @@ export function AdminPlayerRegistrationsPage() {
       verificationMethod: string;
       sports: string[];
       achievementsSummary: { total: number; pending: number; verified: number };
+      hasUnverifiedUpdates?: boolean;
+      lastUpdatedFieldsCount?: number;
     }>
   >([]);
   const [counts, setCounts] = useState({ all: 0, pending: 0, approved: 0, rejected: 0, infoRequired: 0 });
@@ -129,7 +131,60 @@ export function AdminPlayerRegistrationsPage() {
           description="Switch status filter or wait for new athlete submissions."
         />
       ) : (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="space-y-4">
+          {/* Mobile-First Cards (< md) */}
+          <div className="space-y-3 md:hidden">
+            {profiles.map((p) => (
+              <div key={`m-${p.id}`} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <TeamAvatar
+                      name={p.fullName}
+                      logoUrl={resolveApiMediaUrl(p.profilePhotoUrl)}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">{p.fullName}</div>
+                      <div className="text-xs text-slate-500">
+                        {p.uniquePlayerId || p.mobileNumber} · {p.city}, {p.state}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      p.approvalStatus === 'APPROVED'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : p.approvalStatus === 'REJECTED'
+                        ? 'bg-red-100 text-red-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {p.approvalStatus.replace(/_/g, ' ')}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {(p.lastUpdatedFieldsCount || 0) > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold">
+                      Updated ({p.lastUpdatedFieldsCount} fields)
+                    </span>
+                  )}
+                  <span className="text-slate-600">{p.sports.join(', ') || 'No sports'}</span>
+                </div>
+
+                <Link
+                  to={`/admin/player-registrations/${p.id}`}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                >
+                  <Eye className="w-4 h-4" />
+                  Inspect &amp; Verify
+                </Link>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table (>= md) */}
+          <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs uppercase text-slate-500">
@@ -154,8 +209,13 @@ export function AdminPlayerRegistrationsPage() {
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                          <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
                             <span className="truncate">{p.fullName}</span>
+                            {(p.lastUpdatedFieldsCount || 0) > 0 && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                Updated ({p.lastUpdatedFieldsCount})
+                              </span>
+                            )}
                             {p.isMinor && (
                               <span
                                 title="Minor athlete"
@@ -215,6 +275,7 @@ export function AdminPlayerRegistrationsPage() {
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}

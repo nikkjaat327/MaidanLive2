@@ -26,6 +26,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
 
 export function AdminPlayerVerificationDetailPage() {
   const { id = '' } = useParams();
@@ -186,6 +187,16 @@ export function AdminPlayerVerificationDetailPage() {
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
+      {profile.lastUpdatedFields && profile.lastUpdatedFields.length > 0 && (
+        <UpdatedFieldsDiffPanel
+          diffs={profile.lastUpdatedFields}
+          title="Updated Player Profile Fields to Verify"
+          subtitle="These fields were modified by the player and need admin verification."
+          updatedAt={profile.lastUpdatedAt}
+          accent="amber"
+        />
+      )}
+
       {/* Top Profile & Review Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
@@ -318,7 +329,7 @@ export function AdminPlayerVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleProfileDecision('APPROVE')}
-              className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <CheckCircle2 className="w-4 h-4" />
               Approve &amp; Issue Player ID
@@ -327,7 +338,7 @@ export function AdminPlayerVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleProfileDecision('UNDER_REVIEW')}
-              className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
             >
               Mark Under Review
             </button>
@@ -335,7 +346,7 @@ export function AdminPlayerVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleProfileDecision('REQUEST_INFO')}
-              className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               <AlertCircle className="w-3.5 h-3.5" />
               Request Additional Info
@@ -344,7 +355,7 @@ export function AdminPlayerVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleProfileDecision('REJECT')}
-              className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               <XCircle className="w-3.5 h-3.5" />
               Reject Registration

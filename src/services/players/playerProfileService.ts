@@ -160,6 +160,8 @@ export const playerProfileService = {
         verificationMethod: string;
         sports: string[];
         achievementsSummary: { total: number; pending: number; verified: number };
+        hasUnverifiedUpdates?: boolean;
+        lastUpdatedFieldsCount?: number;
       }>;
       counts: { all: number; pending: number; approved: number; rejected: number; infoRequired: number };
     };

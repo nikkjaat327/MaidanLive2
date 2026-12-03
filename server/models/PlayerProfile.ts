@@ -97,6 +97,9 @@ export interface IPlayerProfile extends Document {
   reviewedAt?: Date | null;
   submittedAt?: Date | null;
   approvedAt?: Date | null;
+  hasUnverifiedUpdates?: boolean;
+  lastUpdatedFields?: Array<Record<string, unknown>>;
+  lastUpdatedAt?: Date | null;
   reviewHistory: IPlayerReviewHistoryEntry[];
   createdAt: Date;
   updatedAt: Date;
@@ -209,6 +212,9 @@ const playerProfileSchema = new Schema<IPlayerProfile>(
     reviewedAt: { type: Date, default: null },
     submittedAt: { type: Date, default: Date.now },
     approvedAt: { type: Date, default: null },
+    hasUnverifiedUpdates: { type: Boolean, default: false, index: true },
+    lastUpdatedFields: { type: [Schema.Types.Mixed], default: [] },
+    lastUpdatedAt: { type: Date, default: null },
     reviewHistory: [
       {
         action: { type: String, trim: true, required: true },

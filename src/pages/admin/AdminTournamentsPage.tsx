@@ -45,6 +45,7 @@ import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
+import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
 import {
   TournamentSetupWizardModal,
   type TournamentWizardFormState,
@@ -827,6 +828,11 @@ export function AdminTournamentsPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {(app.lastUpdatedFields?.length || 0) > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-100 border border-orange-200 text-orange-950 text-xs font-bold">
+                            Updated ({app.lastUpdatedFields!.length})
+                          </span>
+                        )}
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
                           {app.status} · {app.statusOverrideMode === 'MANUAL' ? 'Manual' : 'Auto'}
                         </span>
@@ -984,6 +990,17 @@ export function AdminTournamentsPage() {
                       </div>
                     </div>
 
+                    {app.lastUpdatedFields && app.lastUpdatedFields.length > 0 && (
+                      <UpdatedFieldsDiffPanel
+                        diffs={app.lastUpdatedFields}
+                        title="Updated Tournament Organiser Details to Verify"
+                        subtitle="Exact fields changed by the organiser since previous submission."
+                        updatedAt={app.lastUpdatedAt}
+                        accent="orange"
+                        maxVisibleDefault={6}
+                      />
+                    )}
+
                     {app.reviewNotes && status !== 'REJECTED' && (
                       <div className="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
                         <span className="font-bold">Review Notes:</span> {app.reviewNotes}
@@ -996,11 +1013,11 @@ export function AdminTournamentsPage() {
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-end gap-2">
+                    <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => openEdit(app)}
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>Edit All Details (4 Steps)</span>
@@ -1009,7 +1026,7 @@ export function AdminTournamentsPage() {
                       <button
                         type="button"
                         onClick={() => openStatusOverrideModal(app)}
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
                       >
                         <SlidersHorizontal className="w-3.5 h-3.5" />
                         <span>Status</span>
@@ -1018,7 +1035,7 @@ export function AdminTournamentsPage() {
                       {status === 'APPROVED' && (
                         <Link
                           to={`/admin/tournaments/${app.id}/fixtures`}
-                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg"
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-xl"
                         >
                           <GitBranch className="w-3.5 h-3.5" />
                           <span>Fixtures</span>
@@ -1033,7 +1050,7 @@ export function AdminTournamentsPage() {
                             setUnderReviewModalApp(app);
                             setUnderReviewNotes(app.reviewNotes || '');
                           }}
-                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>Mark Under Review</span>
@@ -1045,7 +1062,7 @@ export function AdminTournamentsPage() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleApproveApplication(app)}
-                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>{isBusy ? 'Processing...' : 'Approve & Publish'}</span>
@@ -1060,7 +1077,7 @@ export function AdminTournamentsPage() {
                             setRejectModalApp(app);
                             setRejectReason(app.rejectionReason || '');
                           }}
-                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
                         >
                           <XCircle className="w-3.5 h-3.5" />
                           <span>{status === 'APPROVED' ? 'Revoke & Reject' : 'Reject'}</span>

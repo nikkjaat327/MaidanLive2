@@ -41,13 +41,36 @@ const FACILITY_FILTERS = [
 ];
 
 function formatAcademyFeeSummary(ac: AcademyData): string {
+  const customSports = (ac.sports || []).filter(
+    (sp) =>
+      sp &&
+      (sp.feeMode === 'exact' || sp.feeMode === 'starting') &&
+      (sp.monthlyFee !== null && sp.monthlyFee !== undefined
+        ? true
+        : sp.annualFee !== null && sp.annualFee !== undefined)
+  );
   const f = ac.feeDetails;
+  if ((!f || f.feeDisplayMode === 'contact') && customSports.length > 0) {
+    const minMonthly = customSports
+      .map((s) => s.monthlyFee)
+      .filter((v): v is number => typeof v === 'number' && v >= 0);
+    if (minMonthly.length > 0) {
+      return `From ₹${Math.min(...minMonthly).toLocaleString('en-IN')}/mo`;
+    }
+    const minAnnual = customSports
+      .map((s) => s.annualFee)
+      .filter((v): v is number => typeof v === 'number' && v >= 0);
+    if (minAnnual.length > 0) {
+      return `From ₹${Math.min(...minAnnual).toLocaleString('en-IN')}/yr`;
+    }
+  }
   if (!f || f.feeDisplayMode === 'contact') return 'Contact for Fees';
+  const suffix = customSports.length > 0 ? ' (Game-wise)' : '';
   if (f.monthlyFee !== null && f.monthlyFee !== undefined) {
-    return `${f.feeDisplayMode === 'starting' ? 'From ' : ''}₹${f.monthlyFee.toLocaleString('en-IN')}/mo`;
+    return `${f.feeDisplayMode === 'starting' ? 'From ' : ''}₹${f.monthlyFee.toLocaleString('en-IN')}/mo${suffix}`;
   }
   if (f.annualFee !== null && f.annualFee !== undefined) {
-    return `${f.feeDisplayMode === 'starting' ? 'From ' : ''}₹${f.annualFee.toLocaleString('en-IN')}/yr`;
+    return `${f.feeDisplayMode === 'starting' ? 'From ' : ''}₹${f.annualFee.toLocaleString('en-IN')}/yr${suffix}`;
   }
   return 'Contact for Fees';
 }
@@ -353,12 +376,12 @@ export function AcademyDirectoryPage() {
               <select
                 value={genderBatch}
                 onChange={(e) => setGenderBatch(e.target.value)}
-                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                className="min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
               >
                 <option value="">All Gender Batches</option>
                 <option value="Boys">Boys</option>
                 <option value="Girls">Girls</option>
-                <option value="Mixed">Mixed</option>
+                <option value="All">All</option>
               </select>
               <select
                 value={level}

@@ -13,6 +13,8 @@ export interface ITeam extends Document {
   bio: string;
   followersCount: number;
   tournamentId?: mongoose.Types.ObjectId | null;
+  lastUpdatedFields?: Array<Record<string, unknown>>;
+  lastUpdatedAt?: Date | null;
   createdBy: mongoose.Types.ObjectId;
   updatedBy?: mongoose.Types.ObjectId | null;
   createdAt: Date;
@@ -35,6 +37,8 @@ const teamSchema = new Schema<ITeam>(
     bio: { type: String, trim: true, default: '', maxlength: 600 },
     followersCount: { type: Number, default: 0, min: 0 },
     tournamentId: { type: Schema.Types.ObjectId, ref: 'Tournament', default: null },
+    lastUpdatedFields: { type: [Schema.Types.Mixed], default: [] },
+    lastUpdatedAt: { type: Date, default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },

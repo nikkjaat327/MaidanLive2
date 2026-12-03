@@ -34,6 +34,7 @@ import { notifyTournamentAdminsAndOrganizers, notifyUser } from '../utils/notifi
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { isCloudinaryConfigured, uploadBufferToCloudinary } from '../services/cloudinaryService.ts';
 import { buildIdMatchFilter } from '../utils/mongoNormalize.ts';
+import { computePlayerUpdateDiffs } from '../utils/verificationDiff.ts';
 
 const router = Router();
 
@@ -874,6 +875,12 @@ router.put(
       const d = parsed.data!;
       const idVer = d.identityVerificationUpdate;
 
+      const beforeProfileSnapshot = existing.toObject ? existing.toObject() : { ...existing };
+      const [beforeSports, beforeAchievements] = await Promise.all([
+        PlayerSportProfile.find({ playerProfileId: existing._id }).lean(),
+        PlayerAchievement.find({ playerProfileId: existing._id }).lean(),
+      ]);
+
       const wasRejectedOrNeedsInfo =
         existing.approvalStatus === 'REJECTED' ||
         existing.approvalStatus === 'ADDITIONAL_INFO_REQUIRED';
@@ -920,17 +927,7 @@ router.put(
         existing.rejectionReason = '';
         existing.infoRequestReason = '';
         existing.submittedAt = new Date();
-        existing.reviewHistory.push({
-          action: 'RESUBMITTED',
-          status: 'PENDING_APPROVAL',
-          remarks: 'Player updated details and resubmitted for verification.',
-          actorId: req.user!._id,
-          actorName: req.user!.name,
-          createdAt: new Date(),
-        });
       }
-
-      await existing.save();
 
       // Sync sport profiles
       await PlayerSportProfile.deleteMany({ playerProfileId: existing._id });
@@ -943,9 +940,8 @@ router.put(
       );
 
       // Sync achievements safely: preserve VERIFIED status ONLY if title/level/sport/year/proof are unchanged!
-      const existingAchs = await PlayerAchievement.find({ playerProfileId: existing._id }).lean();
       const existingAchMap = new Map<string, any>();
-      for (const ea of existingAchs) existingAchMap.set(ea._id.toString(), ea);
+      for (const ea of beforeAchievements) existingAchMap.set(ea._id.toString(), ea);
 
       const keepIds = new Set<string>();
       const savedAchievements: any[] = [];
@@ -1004,21 +1000,70 @@ router.put(
         }
       }
 
-      for (const ea of existingAchs) {
+      for (const ea of beforeAchievements) {
         if (!keepIds.has(ea._id.toString())) {
           await PlayerAchievement.deleteOne({ _id: ea._id });
         }
       }
 
+      const changedFields = computePlayerUpdateDiffs({
+        beforeProfile: beforeProfileSnapshot,
+        afterProfile: existing.toObject ? existing.toObject() : { ...existing },
+        beforeSports,
+        afterSports: savedSports.map((s: any) => (s.toObject ? s.toObject() : s)),
+        beforeAchievements,
+        afterAchievements: savedAchievements,
+      });
+
+      if (changedFields.length > 0) {
+        existing.lastUpdatedFields = changedFields;
+        existing.lastUpdatedAt = new Date();
+        existing.hasUnverifiedUpdates = true;
+      }
+
       if (wasRejectedOrNeedsInfo) {
+        existing.reviewHistory.push({
+          action: 'RESUBMITTED',
+          status: 'PENDING_APPROVAL',
+          remarks:
+            changedFields.length > 0
+              ? `Player updated ${changedFields.length} field(s): ${changedFields.map((f) => f.label).join(', ')}`.slice(0, 480)
+              : 'Player updated details and resubmitted for verification.',
+          actorId: req.user!._id,
+          actorName: req.user!.name,
+          createdAt: new Date(),
+        });
+      }
+
+      await existing.save();
+
+      if (changedFields.length > 0) {
+        const labelSummary = changedFields.map((f) => f.label).join(', ');
+        await recordVerificationAudit({
+          entityType: 'PLAYER_PROFILE',
+          entityId: existing._id.toString(),
+          action: wasRejectedOrNeedsInfo ? 'PLAYER_RESUBMITTED_WITH_UPDATES' : 'PLAYER_PROFILE_UPDATED',
+          actor: req.user!,
+          previousStatus: beforeProfileSnapshot.approvalStatus,
+          newStatus: existing.approvalStatus,
+          remarks: `Updated ${changedFields.length} field(s): ${labelSummary}`.slice(0, 480),
+          metadata: { changedFields },
+        });
+      }
+
+      if (wasRejectedOrNeedsInfo || changedFields.length > 0) {
         await notifyTournamentAdminsAndOrganizers({
           type: 'PLAYER_PROFILE_SUBMITTED',
-          title: `Player Registration Resubmitted · ${existing.fullName}`,
-          message: `${existing.fullName} updated their details and resubmitted for verification.`,
+          title: wasRejectedOrNeedsInfo
+            ? `Player Registration Resubmitted · ${existing.fullName}`
+            : `Player Profile Updated · ${existing.fullName}`,
+          message: wasRejectedOrNeedsInfo
+            ? `${existing.fullName} updated their details and resubmitted for verification.`
+            : `${existing.fullName} updated ${changedFields.length} detail(s): ${changedFields.map((f) => f.label).slice(0, 4).join(', ')}.`,
           entityType: 'PlayerProfile',
           entityId: existing._id.toString(),
           link: `/admin/player-registrations/${existing._id.toString()}`,
-          dedupeKeyPrefix: `player-reg-resub-${existing._id.toString()}-${Date.now()}`,
+          dedupeKeyPrefix: `player-reg-upd-${existing._id.toString()}-${Date.now()}`,
         });
       }
 
@@ -1453,6 +1498,9 @@ router.get(
           state: p.state,
           country: p.country,
           approvalStatus: p.approvalStatus,
+          hasUnverifiedUpdates: Boolean(p.hasUnverifiedUpdates),
+          lastUpdatedFieldsCount: Array.isArray(p.lastUpdatedFields) ? p.lastUpdatedFields.length : 0,
+          lastUpdatedAt: p.lastUpdatedAt || null,
           submittedAt: p.submittedAt || p.createdAt,
           approvedAt: p.approvedAt || null,
           aadhaarMasked: p.identityVerification?.aadhaarMasked || '',
@@ -1692,6 +1740,9 @@ router.post(
       }
 
       const previousStatus = profile.approvalStatus;
+      const verifiedDiffs = Array.isArray(profile.lastUpdatedFields)
+        ? profile.lastUpdatedFields
+        : [];
 
       if (decision === 'APPROVE') {
         if (!profile.uniquePlayerId) {
@@ -1707,6 +1758,9 @@ router.post(
         profile.identityVerification.status = 'VERIFIED';
         profile.identityVerification.verifiedBy = req.user!._id as mongoose.Types.ObjectId;
         profile.identityVerification.verifiedAt = new Date();
+        profile.hasUnverifiedUpdates = false;
+        profile.lastUpdatedFields = [];
+        profile.lastUpdatedAt = null;
         if (previousStatus !== 'APPROVED') {
           profile.approvalCycle = Number(profile.approvalCycle || 0) + 1;
         }
@@ -1749,7 +1803,10 @@ router.post(
         previousStatus,
         newStatus: profile.approvalStatus,
         remarks,
-        metadata: { uniquePlayerId: profile.uniquePlayerId || '' },
+        metadata: {
+          uniquePlayerId: profile.uniquePlayerId || '',
+          ...(verifiedDiffs.length > 0 ? { changedFields: verifiedDiffs } : {}),
+        },
       });
 
       const uid = profile.userId.toString();

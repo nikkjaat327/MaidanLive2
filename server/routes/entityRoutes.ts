@@ -39,6 +39,11 @@ import {
 import { isStreamVisibleToPublic } from '../utils/streamVisibility.ts';
 import { emitStreamEvent, emitTournamentEvent } from '../socket/index.ts';
 import { runBackgroundTask } from '../utils/scoreHotPath.ts';
+import { recordVerificationAudit } from '../models/VerificationAuditLog.ts';
+import {
+  computeTeamEntityDiffs,
+  computeTournamentOrganiserDiffs,
+} from '../utils/verificationDiff.ts';
 import {
   isTournamentPubliclyVisible,
   NON_PUBLIC_APPROVAL_STATUSES,
@@ -753,6 +758,7 @@ router.patch(
         tournament.paymentInstructions = payCfg.paymentInstructions;
       }
 
+      const beforeTournamentSnapshot = tournament.toObject ? tournament.toObject() : { ...tournament };
       const previousValue = {
         name: tournament.name,
         format: tournament.format,
@@ -932,8 +938,30 @@ router.patch(
         }
       }
 
+      const tournamentDiffs = computeTournamentOrganiserDiffs(
+        beforeTournamentSnapshot,
+        tournament.toObject ? tournament.toObject() : { ...tournament }
+      );
+      if (tournamentDiffs.length > 0) {
+        tournament.lastUpdatedFields = tournamentDiffs;
+        tournament.lastUpdatedAt = new Date();
+      }
+
       tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       await tournament.save();
+
+      if (tournamentDiffs.length > 0) {
+        await recordVerificationAudit({
+          entityType: 'TOURNAMENT_ORGANISER',
+          entityId: tournament._id.toString(),
+          action: 'TOURNAMENT_UPDATED',
+          actor: req.user!,
+          previousStatus: beforeTournamentSnapshot.approvalStatus || '',
+          newStatus: tournament.approvalStatus || '',
+          remarks: `Updated ${tournamentDiffs.length} field(s): ${tournamentDiffs.map((d) => d.label).join(', ')}`.slice(0, 480),
+          metadata: { changedFields: tournamentDiffs, tournamentName: tournament.name },
+        });
+      }
 
       await recordActivity(
         req.user!,
@@ -1417,6 +1445,7 @@ router.patch(
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
+      const beforeTeamSnapshot = team.toObject ? team.toObject() : { ...team };
 
       if (req.body.name !== undefined) {
         const cleanName = sanitizeText(req.body.name, 120);
@@ -1446,8 +1475,29 @@ router.patch(
             ? req.body.tournamentId
             : null;
       }
+
+      const teamDiffs = computeTeamEntityDiffs(
+        beforeTeamSnapshot,
+        team.toObject ? team.toObject() : { ...team }
+      );
+      if (teamDiffs.length > 0) {
+        team.lastUpdatedFields = teamDiffs;
+        team.lastUpdatedAt = new Date();
+      }
+
       team.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       await team.save();
+
+      if (teamDiffs.length > 0) {
+        await recordVerificationAudit({
+          entityType: 'TEAM',
+          entityId: team._id.toString(),
+          action: 'TEAM_UPDATED',
+          actor: req.user!,
+          remarks: `Updated ${teamDiffs.length} field(s): ${teamDiffs.map((d) => d.label).join(', ')}`.slice(0, 480),
+          metadata: { teamName: team.name, changedFields: teamDiffs },
+        });
+      }
 
       if (req.body.name !== undefined || req.body.logoUrl !== undefined) {
         const teamIdMatch = buildIdMatchFilter(id);

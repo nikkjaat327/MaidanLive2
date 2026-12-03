@@ -692,27 +692,57 @@ export function AcademyDetailPage() {
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {academy.sports.map((sp, i) => (
-                  <div key={i} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                    <h3 className="font-display font-bold text-slate-900">{sp.sportName}</h3>
-                    <div className="text-xs text-slate-600 space-y-1">
-                      {sp.skillLevels?.length > 0 && (
-                        <div>Levels: <strong>{sp.skillLevels.join(', ')}</strong></div>
-                      )}
-                      {sp.ageGroups?.length > 0 && (
-                        <div>Age Groups: <strong>{sp.ageGroups.join(', ')}</strong></div>
-                      )}
-                      {sp.genderBatches?.length > 0 && (
-                        <div>Batches: <strong>{sp.genderBatches.join(', ')}</strong></div>
-                      )}
-                      {(sp.trainingDays || sp.trainingTimings) && (
-                        <div>
-                          Schedule: {[sp.trainingDays, sp.trainingTimings].filter(Boolean).join(' · ')}
-                        </div>
-                      )}
+                {academy.sports.map((sp, i) => {
+                  const cleanBatches = Array.from(
+                    new Set(
+                      (sp.genderBatches || []).map((gb) => ((gb as string) === 'Mixed' ? 'All' : gb))
+                    )
+                  );
+                  const hasCustomSportFee = sp.feeMode && sp.feeMode !== 'inherit';
+                  return (
+                    <div key={i} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-display font-bold text-slate-900">{sp.sportName}</h3>
+                        {hasCustomSportFee && sp.feeMode !== 'contact' && sp.monthlyFee != null && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold tabular-nums">
+                            {sp.feeMode === 'starting' ? 'From ' : ''}₹{sp.monthlyFee.toLocaleString('en-IN')}/mo
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-600 space-y-1">
+                        {sp.skillLevels?.length > 0 && (
+                          <div>Levels: <strong>{sp.skillLevels.join(', ')}</strong></div>
+                        )}
+                        {sp.ageGroups?.length > 0 && (
+                          <div>Age Groups: <strong>{sp.ageGroups.join(', ')}</strong></div>
+                        )}
+                        {cleanBatches.length > 0 && (
+                          <div>Batches: <strong>{cleanBatches.join(', ')}</strong></div>
+                        )}
+                        {(sp.trainingDays || sp.trainingTimings) && (
+                          <div>
+                            Schedule: {[sp.trainingDays, sp.trainingTimings].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                        {hasCustomSportFee && (
+                          <div className="pt-1.5 mt-1.5 border-t border-slate-200/80 text-[11px] text-slate-700 space-y-0.5">
+                            {sp.feeMode === 'contact' ? (
+                              <div className="font-semibold text-amber-800">Fee: Contact academy for {sp.sportName} batch fees</div>
+                            ) : (
+                              <div className="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                                {sp.admissionFee != null && <span>Admission: <strong>₹{sp.admissionFee.toLocaleString('en-IN')}</strong></span>}
+                                {sp.monthlyFee != null && <span>Monthly: <strong>₹{sp.monthlyFee.toLocaleString('en-IN')}</strong></span>}
+                                {sp.quarterlyFee != null && <span>Quarterly: <strong>₹{sp.quarterlyFee.toLocaleString('en-IN')}</strong></span>}
+                                {sp.annualFee != null && <span>Annual: <strong>₹{sp.annualFee.toLocaleString('en-IN')}</strong></span>}
+                              </div>
+                            )}
+                            {sp.feeNotes && <div className="text-slate-500">{sp.feeNotes}</div>}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -788,6 +818,35 @@ export function AcademyDetailPage() {
                   </div>
                 )}
               </dl>
+            )}
+            {(academy.sports || []).some((sp) => sp.feeMode && sp.feeMode !== 'inherit') && (
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <div className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                  Game-Wise Fees
+                </div>
+                {(academy.sports || [])
+                  .filter((sp) => sp.feeMode && sp.feeMode !== 'inherit')
+                  .map((sp, idx) => (
+                    <div key={`fee-${idx}`} className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs space-y-1">
+                      <div className="font-bold text-slate-900">{sp.sportName}</div>
+                      {sp.feeMode === 'contact' ? (
+                        <div className="text-slate-600">Contact academy for {sp.sportName} fee</div>
+                      ) : (
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-slate-700 tabular-nums">
+                          {sp.admissionFee != null && <span>Adm: ₹{sp.admissionFee.toLocaleString('en-IN')}</span>}
+                          {sp.monthlyFee != null && (
+                            <span className="font-semibold text-emerald-800">
+                              {sp.feeMode === 'starting' ? 'From ' : ''}₹{sp.monthlyFee.toLocaleString('en-IN')}/mo
+                            </span>
+                          )}
+                          {sp.quarterlyFee != null && <span>₹{sp.quarterlyFee.toLocaleString('en-IN')}/qtr</span>}
+                          {sp.annualFee != null && <span>₹{sp.annualFee.toLocaleString('en-IN')}/yr</span>}
+                        </div>
+                      )}
+                      {sp.feeNotes && <div className="text-[11px] text-slate-500">{sp.feeNotes}</div>}
+                    </div>
+                  ))}
+              </div>
             )}
             {(f?.trialClassAvailable || f?.freeTrialAvailable) && (
               <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">

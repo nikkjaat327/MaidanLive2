@@ -56,6 +56,7 @@ export interface ITeamEditHistoryItem {
   editedAt: Date;
   previousStatus: RegistrationStatus;
   changesSummary: string;
+  changedFields?: Array<Record<string, unknown>>;
   previousData: Record<string, any>;
   reviewStatus?: 'PENDING_REAPPROVAL' | 'APPROVED' | 'REJECTED';
   reviewedByName?: string;
@@ -109,6 +110,9 @@ export interface ITournamentRegistration extends Document {
   maxEditsAfterApproval: number;
   previousApprovalSnapshot?: Record<string, any> | null;
   editHistory: ITeamEditHistoryItem[];
+  hasUnverifiedUpdates?: boolean;
+  lastUpdatedFields?: Array<Record<string, unknown>>;
+  lastUpdatedAt?: Date | null;
   status: RegistrationStatus;
   reviewNotes: string;
   reviewedBy?: mongoose.Types.ObjectId | null;
@@ -238,6 +242,7 @@ const tournamentRegistrationSchema = new Schema<ITournamentRegistration>(
         editedAt: { type: Date, default: Date.now },
         previousStatus: { type: String, trim: true, default: 'APPROVED' },
         changesSummary: { type: String, trim: true, default: '' },
+        changedFields: { type: [Schema.Types.Mixed], default: [] },
         previousData: { type: Schema.Types.Mixed, default: {} },
         reviewStatus: {
           type: String,
@@ -249,6 +254,9 @@ const tournamentRegistrationSchema = new Schema<ITournamentRegistration>(
         reviewNotes: { type: String, trim: true, default: '' },
       },
     ],
+    hasUnverifiedUpdates: { type: Boolean, default: false },
+    lastUpdatedFields: { type: [Schema.Types.Mixed], default: [] },
+    lastUpdatedAt: { type: Date, default: null },
     status: {
       type: String,
       enum: ['PENDING', 'PENDING_REAPPROVAL', 'APPROVED', 'REJECTED', 'WITHDRAWN'],

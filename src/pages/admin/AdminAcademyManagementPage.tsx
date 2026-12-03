@@ -111,6 +111,8 @@ export function AdminAcademyManagementPage() {
       reviewedByName?: string;
       reviewedAt?: string | null;
       viewsCount?: number;
+      lastUpdatedFieldsCount?: number;
+      lastUpdatedAt?: string | null;
       submittedAt: string;
     }>
   >([]);
@@ -322,7 +324,83 @@ export function AdminAcademyManagementPage() {
           description="Switch to All Academies or another status tab to view submitted or approved academies."
         />
       ) : (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="space-y-4">
+          {/* Mobile-First Cards (< md) */}
+          <div className="space-y-3 md:hidden">
+            {academies.map((ac) => {
+              const status = ac.approvalStatus || 'PENDING_APPROVAL';
+              const isBusy = actingId === ac.id;
+              return (
+                <div key={`m-${ac.id}`} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 text-base">{ac.name}</div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        {ac.ownerManagerName || 'Owner'} · {[ac.city, ac.state].filter(Boolean).join(', ')}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${getStatusBadgeClass(
+                        status
+                      )}`}
+                    >
+                      {status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {(ac.lastUpdatedFieldsCount || 0) > 0 && (
+                      <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 font-bold">
+                        Updated ({ac.lastUpdatedFieldsCount})
+                      </span>
+                    )}
+                    {ac.hasPendingReverification && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold">
+                        <Clock className="w-3 h-3" />
+                        Pending Reapproval
+                      </span>
+                    )}
+                    <span className="text-slate-600 font-medium">
+                      {ac.imagesCount ?? 0} photos · {(ac.sports || []).join(', ') || 'General'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {ac.hasPendingReverification && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleQuickDecision(ac.id, ac.name, 'APPROVE_UPDATES')}
+                        className="min-h-[44px] px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold"
+                      >
+                        Approve Edits
+                      </button>
+                    )}
+                    {status !== 'APPROVED' && status !== 'SUSPENDED' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleQuickDecision(ac.id, ac.name, 'APPROVE')}
+                        className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                      >
+                        Approve
+                      </button>
+                    )}
+                    <Link
+                      to={`/admin/academies/${ac.id}`}
+                      className="col-span-2 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                    >
+                      <Eye className="w-4 h-4" />
+                      Inspect Details &amp; Changes
+                    </Link>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table (>= md) */}
+          <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs uppercase text-slate-500">
@@ -357,12 +435,19 @@ export function AdminAcademyManagementPage() {
                           </div>
                           <div className="min-w-0">
                             <div className="font-bold text-slate-900 truncate max-w-[220px]">{ac.name}</div>
-                            {ac.hasPendingReverification && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-700">
-                                <Clock className="w-3 h-3" />
-                                Pending Sensitive Edits
-                              </span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              {(ac.lastUpdatedFieldsCount || 0) > 0 && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold">
+                                  Updated ({ac.lastUpdatedFieldsCount})
+                                </span>
+                              )}
+                              {ac.hasPendingReverification && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-700">
+                                  <Clock className="w-3 h-3" />
+                                  Pending Sensitive Edits
+                                </span>
+                              )}
+                            </div>
                             {ac.submittedAt && (
                               <div className="text-[11px] text-slate-400">
                                 Submitted {new Date(ac.submittedAt).toLocaleDateString()}
@@ -506,6 +591,7 @@ export function AdminAcademyManagementPage() {
                 })}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}

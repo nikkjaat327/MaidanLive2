@@ -125,6 +125,9 @@ export interface ITournament extends Document {
   reviewedAt?: Date | null;
   rejectionReason: string;
   reviewNotes?: string;
+  hasUnverifiedUpdates?: boolean;
+  lastUpdatedFields?: Array<Record<string, unknown>>;
+  lastUpdatedAt?: Date | null;
   followersCount?: number;
   teamIds: mongoose.Types.ObjectId[];
   positions: ITournamentPosition[];
@@ -257,6 +260,9 @@ const tournamentSchema = new Schema<ITournament>(
     reviewedAt: { type: Date, default: null },
     rejectionReason: { type: String, trim: true, default: '', maxlength: 500 },
     reviewNotes: { type: String, trim: true, default: '', maxlength: 500 },
+    hasUnverifiedUpdates: { type: Boolean, default: false },
+    lastUpdatedFields: { type: [Schema.Types.Mixed], default: [] },
+    lastUpdatedAt: { type: Date, default: null },
     followersCount: { type: Number, default: 0, min: 0 },
     teamIds: [{ type: Schema.Types.ObjectId, ref: 'Team' }],
     positions: [

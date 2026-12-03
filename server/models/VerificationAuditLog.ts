@@ -6,6 +6,8 @@ export type VerificationAuditEntityType =
   | 'PLAYER_PROFILE'
   | 'PLAYER_ACHIEVEMENT'
   | 'ACADEMY'
+  | 'TOURNAMENT_ORGANISER'
+  | 'TEAM'
   | 'RESTRICTED_DOC';
 
 export interface IVerificationAuditLog extends Document {
@@ -27,7 +29,14 @@ const verificationAuditLogSchema = new Schema<IVerificationAuditLog>(
   {
     entityType: {
       type: String,
-      enum: ['PLAYER_PROFILE', 'PLAYER_ACHIEVEMENT', 'ACADEMY', 'RESTRICTED_DOC'],
+      enum: [
+        'PLAYER_PROFILE',
+        'PLAYER_ACHIEVEMENT',
+        'ACADEMY',
+        'TOURNAMENT_ORGANISER',
+        'TEAM',
+        'RESTRICTED_DOC',
+      ],
       required: true,
       index: true,
     },

@@ -31,6 +31,15 @@ import { triggerApprovalCelebration } from '../utils/celebrations.ts';
 import { notifyTournamentAdminsAndOrganizers, notifyUser } from '../utils/notifications.ts';
 import { sanitizeExternalUrl, sanitizeGoogleMapsUrl, sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { emitEnquiryRealtimeEvent } from '../socket/index.ts';
+import { computeAcademyUpdateDiffs } from '../utils/verificationDiff.ts';
+
+function normalizeGenderBatches(raw: unknown): Array<'Boys' | 'Girls' | 'All'> {
+  if (!Array.isArray(raw)) return [];
+  const mapped = raw
+    .map((g) => (g === 'Mixed' ? 'All' : String(g || '').trim()))
+    .filter((g): g is 'Boys' | 'Girls' | 'All' => ['Boys', 'Girls', 'All'].includes(g));
+  return Array.from(new Set(mapped));
+}
 
 const router = Router();
 
@@ -97,13 +106,19 @@ function sanitizePublicAcademy(academy: any, sports: any[], coaches: any[]) {
       category: s.category || '',
       skillLevels: s.skillLevels || [],
       ageGroups: s.ageGroups || [],
-      genderBatches: s.genderBatches || [],
+      genderBatches: normalizeGenderBatches(s.genderBatches),
       coachingAvailable: s.coachingAvailable !== false,
       trainingDays: s.trainingDays || '',
       trainingTimings: s.trainingTimings || '',
       batchCapacity: s.batchCapacity ?? null,
       coachCount: s.coachCount ?? null,
       coachQualifications: s.coachQualifications || '',
+      feeMode: ['inherit', 'exact', 'starting', 'contact'].includes(s.feeMode) ? s.feeMode : 'inherit',
+      admissionFee: s.admissionFee ?? null,
+      monthlyFee: s.monthlyFee ?? null,
+      quarterlyFee: s.quarterlyFee ?? null,
+      annualFee: s.annualFee ?? null,
+      feeNotes: s.feeNotes || '',
     })),
     coaches: coaches.map((c) => ({
       id: c._id?.toString() || c.id,
@@ -120,31 +135,46 @@ function sanitizePublicAcademy(academy: any, sports: any[], coaches: any[]) {
 }
 
 function normalizeAcademyOptionalSubPayload(body: any) {
+  const parseOptSubFee = (val: any) =>
+    val !== undefined && val !== '' && val !== null && Number.isFinite(Number(val))
+      ? Math.max(0, Number(val))
+      : null;
+
   const rawSports = Array.isArray(body?.sports) ? body.sports : [];
   const sports = rawSports
-    .map((s: any) => ({
-      sportName: sanitizeText(s?.sportName, 80),
-      category: sanitizeText(s?.category, 100),
-      skillLevels: Array.isArray(s?.skillLevels)
-        ? s.skillLevels.filter((lvl: string) => ['Beginner', 'Intermediate', 'Advanced'].includes(lvl))
-        : [],
-      ageGroups: Array.isArray(s?.ageGroups)
-        ? s.ageGroups.map((a: any) => sanitizeText(a, 60)).filter(Boolean)
-        : [],
-      genderBatches: Array.isArray(s?.genderBatches)
-        ? s.genderBatches.filter((g: string) => ['Boys', 'Girls', 'Mixed'].includes(g))
-        : [],
-      coachingAvailable: s?.coachingAvailable !== false,
-      trainingDays: sanitizeText(s?.trainingDays, 140),
-      trainingTimings: sanitizeText(s?.trainingTimings, 140),
-      batchCapacity: s?.batchCapacity !== undefined && s?.batchCapacity !== '' && s?.batchCapacity !== null
-        ? Math.max(0, Number(s.batchCapacity) || 0)
-        : null,
-      coachCount: s?.coachCount !== undefined && s?.coachCount !== '' && s?.coachCount !== null
-        ? Math.max(0, Number(s.coachCount) || 0)
-        : null,
-      coachQualifications: sanitizeText(s?.coachQualifications, 260),
-    }))
+    .map((s: any) => {
+      const rawFeeMode = String(s?.feeMode || 'inherit').trim();
+      const feeMode = ['inherit', 'exact', 'starting', 'contact'].includes(rawFeeMode)
+        ? rawFeeMode
+        : 'inherit';
+      return {
+        sportName: sanitizeText(s?.sportName, 80),
+        category: sanitizeText(s?.category, 100),
+        skillLevels: Array.isArray(s?.skillLevels)
+          ? s.skillLevels.filter((lvl: string) => ['Beginner', 'Intermediate', 'Advanced'].includes(lvl))
+          : [],
+        ageGroups: Array.isArray(s?.ageGroups)
+          ? s.ageGroups.map((a: any) => sanitizeText(a, 60)).filter(Boolean)
+          : [],
+        genderBatches: normalizeGenderBatches(s?.genderBatches),
+        coachingAvailable: s?.coachingAvailable !== false,
+        trainingDays: sanitizeText(s?.trainingDays, 140),
+        trainingTimings: sanitizeText(s?.trainingTimings, 220),
+        batchCapacity: s?.batchCapacity !== undefined && s?.batchCapacity !== '' && s?.batchCapacity !== null
+          ? Math.max(0, Number(s.batchCapacity) || 0)
+          : null,
+        coachCount: s?.coachCount !== undefined && s?.coachCount !== '' && s?.coachCount !== null
+          ? Math.max(0, Number(s.coachCount) || 0)
+          : null,
+        coachQualifications: sanitizeText(s?.coachQualifications, 260),
+        feeMode,
+        admissionFee: feeMode === 'inherit' || feeMode === 'contact' ? null : parseOptSubFee(s?.admissionFee),
+        monthlyFee: feeMode === 'inherit' || feeMode === 'contact' ? null : parseOptSubFee(s?.monthlyFee),
+        quarterlyFee: feeMode === 'inherit' || feeMode === 'contact' ? null : parseOptSubFee(s?.quarterlyFee),
+        annualFee: feeMode === 'inherit' || feeMode === 'contact' ? null : parseOptSubFee(s?.annualFee),
+        feeNotes: feeMode === 'inherit' ? '' : sanitizeText(s?.feeNotes, 300),
+      };
+    })
     .filter((s: any) => Boolean(s.sportName));
 
   const rawCoaches = Array.isArray(body?.coaches) ? body.coaches : [];
@@ -369,7 +399,10 @@ router.get(
             status: a.identityVerification?.status || 'PENDING',
             retentionStatus: a.identityVerification?.retentionStatus || 'ACTIVE',
           },
-          sports: sportsMap.get(a._id.toString()) || [],
+          sports: (sportsMap.get(a._id.toString()) || []).map((s: any) => ({
+            ...s,
+            genderBatches: normalizeGenderBatches(s.genderBatches),
+          })),
           coaches: coachesMap.get(a._id.toString()) || [],
           enquiryStats: enquiryMap.get(a._id.toString()) || { total: 0, unread: 0 },
         })),
@@ -426,7 +459,11 @@ router.get(
         status: academy.identityVerification?.status || 'PENDING',
         retentionStatus: academy.identityVerification?.retentionStatus || 'ACTIVE',
       };
-      outObj.sports = sports.map((s: any) => ({ ...s, id: s._id.toString() }));
+      outObj.sports = sports.map((s: any) => ({
+        ...s,
+        id: s._id.toString(),
+        genderBatches: normalizeGenderBatches(s.genderBatches),
+      }));
       outObj.coaches = coaches.map((c: any) => ({ ...c, id: c._id.toString() }));
 
       res.json({ academy: outObj });
@@ -773,9 +810,14 @@ router.patch(
       }
 
       const opt = normalizeAcademyOptionalSubPayload(req.body);
+      const [existingSports, existingCoaches] = await Promise.all([
+        AcademySportProgram.find({ academyId: academy._id }).lean(),
+        AcademyCoach.find({ academyId: academy._id }).lean(),
+      ]);
+      const beforeAcademySnapshot = academy.toObject ? academy.toObject() : { ...academy };
+      const updateTimestamp = new Date().toISOString();
 
       if (isAlreadyApprovedOwnerEdit) {
-        // Build complete pendingUpdates payload so ALL details edited after approval require Admin approval to publish
         const queuedUpdates: Record<string, any> = {};
 
         if (req.body?.name !== undefined) {
@@ -823,12 +865,15 @@ router.patch(
           if (v !== (academy.websiteUrl || '')) queuedUpdates.websiteUrl = v;
         }
         if (req.body?.socialLinks && typeof req.body.socialLinks === 'object') {
-          queuedUpdates.socialLinks = {
+          const nextSoc = {
             instagram: sanitizeExternalUrl(req.body.socialLinks.instagram || '').url,
             youtube: sanitizeExternalUrl(req.body.socialLinks.youtube || '').url,
             facebook: sanitizeExternalUrl(req.body.socialLinks.facebook || '').url,
             twitter: sanitizeExternalUrl(req.body.socialLinks.twitter || '').url,
           };
+          if (JSON.stringify(nextSoc) !== JSON.stringify(academy.socialLinks || {})) {
+            queuedUpdates.socialLinks = nextSoc;
+          }
         }
         if (req.body?.establishmentYear !== undefined) {
           const y = Number(req.body.establishmentYear);
@@ -836,16 +881,28 @@ router.patch(
           if (nextY !== (academy.establishmentYear ?? null)) queuedUpdates.establishmentYear = nextY;
         }
         if (req.body?.logoUrl !== undefined) {
-          queuedUpdates.logoUrl = sanitizeImageUrl(req.body.logoUrl);
+          const nextLogo = sanitizeImageUrl(req.body.logoUrl);
+          if (nextLogo !== (academy.logoUrl || '')) queuedUpdates.logoUrl = nextLogo;
         }
         if (req.body?.coverImageUrl !== undefined) {
-          queuedUpdates.coverImageUrl = sanitizeImageUrl(req.body.coverImageUrl);
+          const nextCover = sanitizeImageUrl(req.body.coverImageUrl);
+          if (nextCover !== (academy.coverImageUrl || '')) queuedUpdates.coverImageUrl = nextCover;
         }
         if (validatedImages) {
-          queuedUpdates.images = validatedImages;
-          if (!req.body?.coverImageUrl) {
-            queuedUpdates.coverImageUrl =
-              validatedImages.find((i: any) => i.isPrimary)?.url || validatedImages[0]?.url || '';
+          const prevImgs = (academy.images || []).map((i: any) => ({
+            url: i.url,
+            isPrimary: Boolean(i.isPrimary),
+          }));
+          const nextImgs = validatedImages.map((i: any) => ({
+            url: i.url,
+            isPrimary: Boolean(i.isPrimary),
+          }));
+          if (JSON.stringify(prevImgs) !== JSON.stringify(nextImgs)) {
+            queuedUpdates.images = validatedImages;
+            if (!req.body?.coverImageUrl) {
+              queuedUpdates.coverImageUrl =
+                validatedImages.find((i: any) => i.isPrimary)?.url || validatedImages[0]?.url || '';
+            }
           }
         }
         if (req.body?.facilities !== undefined || req.body?.hostelDetails !== undefined) {
@@ -862,24 +919,61 @@ router.patch(
           queuedUpdates.coaches = opt.coaches;
         }
         if (req.body?.admissionOpen !== undefined) {
-          queuedUpdates.admissionOpen = Boolean(req.body.admissionOpen);
+          const nextAdm = Boolean(req.body.admissionOpen);
+          if (nextAdm !== Boolean(academy.admissionOpen)) queuedUpdates.admissionOpen = nextAdm;
         }
         if (nextIdentityUpdate) {
           queuedUpdates.identityVerificationUpdate = nextIdentityUpdate;
         }
 
+        const candidateAfterAcademy = { ...beforeAcademySnapshot, ...queuedUpdates };
+        const changedFields = computeAcademyUpdateDiffs({
+          beforeAcademy: beforeAcademySnapshot,
+          afterAcademy: candidateAfterAcademy,
+          beforeSports: existingSports,
+          afterSports: Array.isArray(queuedUpdates.sports) ? queuedUpdates.sports : existingSports,
+          beforeCoaches: existingCoaches,
+          afterCoaches: Array.isArray(queuedUpdates.coaches) ? queuedUpdates.coaches : existingCoaches,
+          beforeIdentity: beforeAcademySnapshot.identityVerification || {},
+          afterIdentity: nextIdentityUpdate || undefined,
+          updatedAt: updateTimestamp,
+        });
+
+        // Prune queued sub-objects if no actual diffs were found in them
+        const changedFieldNames = new Set(changedFields.map((d) => d.field));
+        if (queuedUpdates.facilities && !changedFields.some((d) => d.field.startsWith('facilities.'))) {
+          delete queuedUpdates.facilities;
+        }
+        if (queuedUpdates.hostelDetails && !changedFields.some((d) => d.field.startsWith('hostelDetails.'))) {
+          delete queuedUpdates.hostelDetails;
+        }
+        if (queuedUpdates.feeDetails && !changedFields.some((d) => d.field.startsWith('feeDetails.'))) {
+          delete queuedUpdates.feeDetails;
+        }
+        if (queuedUpdates.sports && !changedFields.some((d) => d.field.startsWith('sports.'))) {
+          delete queuedUpdates.sports;
+        }
+        if (queuedUpdates.coaches && !changedFields.some((d) => d.field.startsWith('coaches.'))) {
+          delete queuedUpdates.coaches;
+        }
+
         const changedKeys = Object.keys(queuedUpdates);
-        if (changedKeys.length > 0) {
-          academy.pendingUpdates = {
+        if (changedKeys.length > 0 || changedFieldNames.size > 0) {
+          const mergedPending = {
             ...(academy.pendingUpdates || {}),
             ...queuedUpdates,
-            requestedAt: new Date().toISOString(),
+            changedFields,
+            requestedAt: updateTimestamp,
           };
+          academy.pendingUpdates = mergedPending;
           academy.hasPendingReverification = true;
+          academy.lastUpdatedFields = changedFields;
+          academy.lastUpdatedAt = new Date();
+          const summaryLabels = changedFields.map((d) => d.label).join(', ');
           academy.reviewHistory.push({
             action: 'UPDATES_QUEUED',
             status: academy.approvalStatus,
-            remarks: `Owner submitted updated details for Admin approval: ${changedKeys.join(', ')}`,
+            remarks: `Owner submitted updated details (${changedFields.length} change(s)): ${summaryLabels || changedKeys.join(', ')}`.slice(0, 480),
             actorId: req.user!._id as mongoose.Types.ObjectId,
             actorName: req.user!.name,
             createdAt: new Date(),
@@ -893,13 +987,14 @@ router.patch(
             actor: req.user!,
             previousStatus: academy.approvalStatus,
             newStatus: academy.approvalStatus,
-            remarks: `Queued fields for admin approval: ${changedKeys.join(', ')}`,
+            remarks: `Queued ${changedFields.length} updated field(s): ${summaryLabels || changedKeys.join(', ')}`.slice(0, 480),
+            metadata: { changedFields, changedKeys },
           });
 
           await notifyTournamentAdminsAndOrganizers({
             type: 'ACADEMY_SUBMITTED',
             title: `Academy Update Approval Needed · ${academy.name}`,
-            message: `${academy.name} submitted edited details awaiting Admin approval to publish.`,
+            message: `${academy.name} updated ${changedFields.length || changedKeys.length} field(s) awaiting Admin approval to publish.`,
             entityType: 'Academy',
             entityId: academy._id.toString(),
             link: `/admin/academies/${academy._id.toString()}`,
@@ -909,7 +1004,8 @@ router.patch(
 
         res.json({
           academy: { ...academy.toObject(), id: academy._id.toString() },
-          pendingReverificationTriggered: changedKeys.length > 0 || Boolean(academy.hasPendingReverification),
+          pendingReverificationTriggered:
+            changedKeys.length > 0 || changedFieldNames.size > 0 || Boolean(academy.hasPendingReverification),
         });
         return;
       }
@@ -1010,6 +1106,24 @@ router.patch(
         academy.identityVerification.status = 'PENDING';
       }
 
+      const directChangedFields = computeAcademyUpdateDiffs({
+        beforeAcademy: beforeAcademySnapshot,
+        afterAcademy: academy.toObject ? academy.toObject() : { ...academy },
+        beforeSports: existingSports,
+        afterSports: Array.isArray(req.body?.sports) ? opt.sports : existingSports,
+        beforeCoaches: existingCoaches,
+        afterCoaches: Array.isArray(req.body?.coaches) ? opt.coaches : existingCoaches,
+        beforeIdentity: beforeAcademySnapshot.identityVerification || {},
+        afterIdentity: nextIdentityUpdate || undefined,
+        updatedAt: updateTimestamp,
+      });
+
+      if (directChangedFields.length > 0) {
+        academy.lastUpdatedFields = directChangedFields;
+        academy.lastUpdatedAt = new Date();
+      }
+
+      const prevDirectStatus = academy.approvalStatus;
       if (
         (academy.approvalStatus === 'REJECTED' ||
           academy.approvalStatus === 'ADDITIONAL_INFO_REQUIRED') &&
@@ -1023,7 +1137,10 @@ router.patch(
         academy.reviewHistory.push({
           action: 'RESUBMITTED',
           status: 'PENDING_APPROVAL',
-          remarks: 'Academy owner updated listing and resubmitted for review.',
+          remarks:
+            directChangedFields.length > 0
+              ? `Owner updated ${directChangedFields.length} field(s): ${directChangedFields.map((d) => d.label).join(', ')}`.slice(0, 480)
+              : 'Academy owner updated listing and resubmitted for review.',
           actorId: req.user!._id as mongoose.Types.ObjectId,
           actorName: req.user!.name,
           createdAt: new Date(),
@@ -1058,6 +1175,19 @@ router.patch(
             opt.coaches.map((c: any) => ({ ...c, academyId: academy._id }))
           );
         }
+      }
+
+      if (directChangedFields.length > 0) {
+        await recordVerificationAudit({
+          entityType: 'ACADEMY',
+          entityId: academy._id.toString(),
+          action: isOwner && !isAdmin ? 'ACADEMY_DETAILS_UPDATED' : 'ADMIN_ACADEMY_UPDATED',
+          actor: req.user!,
+          previousStatus: prevDirectStatus,
+          newStatus: academy.approvalStatus,
+          remarks: `Updated ${directChangedFields.length} field(s): ${directChangedFields.map((d) => d.label).join(', ')}`.slice(0, 480),
+          metadata: { changedFields: directChangedFields },
+        });
       }
 
       res.json({
@@ -1163,9 +1293,11 @@ router.get('/academies', async (req: Request, res: Response) => {
       }
 
       if (maxFeeRaw !== null && Number.isFinite(maxFeeRaw) && maxFeeRaw > 0) {
-        const feeVals = [a.feeDetails?.monthlyFee, a.feeDetails?.admissionFee].filter(
-          (v) => typeof v === 'number' && v > 0
-        );
+        const feeVals = [
+          a.feeDetails?.monthlyFee,
+          a.feeDetails?.admissionFee,
+          ...acSports.flatMap((s: any) => [s.monthlyFee, s.admissionFee]),
+        ].filter((v) => typeof v === 'number' && v > 0);
         if (feeVals.length > 0 && Math.min(...feeVals) > maxFeeRaw) return false;
       }
 
@@ -1175,7 +1307,10 @@ router.get('/academies', async (req: Request, res: Response) => {
       if (
         genderBatch &&
         !acSports.some((s) =>
-          (s.genderBatches || []).some((g: string) => g.toLowerCase() === genderBatch)
+          (s.genderBatches || []).some((g: string) => {
+            const norm = g.toLowerCase() === 'mixed' ? 'all' : g.toLowerCase();
+            return norm === genderBatch || (genderBatch === 'all' && norm === 'all');
+          })
         )
       ) {
         return false;
@@ -1833,6 +1968,8 @@ router.get(
           approvalStatus: a.approvalStatus,
           admissionOpen: a.admissionOpen !== false,
           hasPendingReverification: Boolean(a.hasPendingReverification),
+          lastUpdatedFieldsCount: Array.isArray(a.lastUpdatedFields) ? a.lastUpdatedFields.length : 0,
+          lastUpdatedAt: a.lastUpdatedAt || null,
           imagesCount: Array.isArray(a.images) ? a.images.length : 0,
           sports: sportsMap.get(a._id.toString()) || [],
           aadhaarMasked: a.identityVerification?.aadhaarMasked || '',
@@ -1909,7 +2046,11 @@ router.get(
             status: academy.identityVerification?.status || 'PENDING',
             remarks: academy.identityVerification?.remarks || '',
           },
-          sports: sports.map((s: any) => ({ ...s, id: s._id.toString() })),
+          sports: sports.map((s: any) => ({
+            ...s,
+            id: s._id.toString(),
+            genderBatches: normalizeGenderBatches(s.genderBatches),
+          })),
           coaches: coaches.map((c: any) => ({ ...c, id: c._id.toString() })),
           reports: reports.map((r: any) => ({ ...r, id: r._id.toString() })),
         },
@@ -2155,6 +2296,12 @@ router.post(
       const previousStatus = academy.approvalStatus;
       let shouldCelebrate = false;
 
+      const verifiedDiffs = Array.isArray(academy.pendingUpdates?.changedFields)
+        ? academy.pendingUpdates.changedFields
+        : Array.isArray(academy.lastUpdatedFields)
+          ? academy.lastUpdatedFields
+          : [];
+
       if (decision === 'APPROVE') {
         academy.approvalStatus = 'APPROVED';
         academy.approvedAt = academy.approvedAt || new Date();
@@ -2170,6 +2317,8 @@ router.post(
           academy.pendingUpdates = null;
           academy.hasPendingReverification = false;
         }
+        academy.lastUpdatedFields = [];
+        academy.lastUpdatedAt = null;
         if (previousStatus !== 'APPROVED') {
           academy.approvalCycle = Number(academy.approvalCycle || 0) + 1;
           shouldCelebrate = true;
@@ -2178,10 +2327,14 @@ router.post(
         await applyPendingUpdatesToAcademy(academy, academy.pendingUpdates);
         academy.pendingUpdates = null;
         academy.hasPendingReverification = false;
+        academy.lastUpdatedFields = [];
+        academy.lastUpdatedAt = null;
         if (remarks) academy.adminRemarks = remarks;
       } else if (decision === 'REJECT_UPDATES') {
         academy.pendingUpdates = null;
         academy.hasPendingReverification = false;
+        academy.lastUpdatedFields = [];
+        academy.lastUpdatedAt = null;
         academy.adminRemarks = remarks;
       } else if (decision === 'REJECT') {
         academy.approvalStatus = 'REJECTED';
@@ -2239,6 +2392,7 @@ router.post(
         previousStatus,
         newStatus: academy.approvalStatus,
         remarks,
+        ...(verifiedDiffs.length > 0 ? { metadata: { changedFields: verifiedDiffs } } : {}),
       });
 
       const ownerId = academy.ownerUserId.toString();
@@ -2320,7 +2474,14 @@ router.get(
       const query: Record<string, any> = {};
       if (
         entityType &&
-        ['PLAYER_PROFILE', 'PLAYER_ACHIEVEMENT', 'ACADEMY', 'RESTRICTED_DOC'].includes(entityType)
+        [
+          'PLAYER_PROFILE',
+          'PLAYER_ACHIEVEMENT',
+          'ACADEMY',
+          'TOURNAMENT_ORGANISER',
+          'TEAM',
+          'RESTRICTED_DOC',
+        ].includes(entityType)
       ) {
         query.entityType = entityType;
       }

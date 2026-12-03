@@ -180,6 +180,8 @@ export const academyService = {
         reviewedByName?: string;
         reviewedAt?: string | null;
         viewsCount?: number;
+        lastUpdatedFieldsCount?: number;
+        lastUpdatedAt?: string | null;
         submittedAt: string;
       }>;
       counts: {

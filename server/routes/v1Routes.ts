@@ -53,6 +53,10 @@ import { ApprovalCelebrationEvent } from '../models/ApprovalCelebrationEvent.ts'
 import { triggerApprovalCelebration } from '../utils/celebrations.ts';
 import { recordVerificationAudit } from '../models/VerificationAuditLog.ts';
 import {
+  computeTeamRegistrationDiffs,
+  computeTournamentOrganiserDiffs,
+} from '../utils/verificationDiff.ts';
+import {
   resolveTournamentPaymentInput,
   sanitizeTournamentPrizes,
   stripPrivateTournamentFields,
@@ -1382,6 +1386,8 @@ router.patch(
         return;
       }
 
+      const beforeTournamentSnapshot = tournament.toObject ? tournament.toObject() : { ...tournament };
+
       if (req.body.name !== undefined) {
         const cleanName = sanitizeText(req.body.name, 160);
         if (cleanName.length < 3) {
@@ -1582,18 +1588,46 @@ router.patch(
         tournament.approvalStatus = 'PENDING_VERIFICATION';
         tournament.rejectionReason = '';
       }
+
+      const organiserDiffs = computeTournamentOrganiserDiffs(
+        beforeTournamentSnapshot,
+        tournament.toObject ? tournament.toObject() : { ...tournament }
+      );
+      if (organiserDiffs.length > 0) {
+        tournament.hasUnverifiedUpdates = true;
+        tournament.lastUpdatedFields = organiserDiffs;
+        tournament.lastUpdatedAt = new Date();
+      }
+
       tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       await tournament.save();
 
-      if (wasRejected) {
+      if (organiserDiffs.length > 0) {
+        await recordVerificationAudit({
+          entityType: 'TOURNAMENT_ORGANISER',
+          entityId: tournament._id.toString(),
+          action: wasRejected ? 'ORGANISER_APPLICATION_RESUBMITTED' : 'ORGANISER_APPLICATION_UPDATED',
+          actor: req.user!,
+          previousStatus: beforeTournamentSnapshot.approvalStatus,
+          newStatus: tournament.approvalStatus,
+          remarks: `Updated ${organiserDiffs.length} field(s): ${organiserDiffs.map((d) => d.label).join(', ')}`.slice(0, 480),
+          metadata: { changedFields: organiserDiffs, tournamentName: tournament.name },
+        });
+      }
+
+      if (wasRejected || organiserDiffs.length > 0) {
         await notifyTournamentAdminsAndOrganizers({
           type: 'TOURNAMENT_APPLICATION_SUBMITTED',
-          title: `Tournament Application Resubmitted · ${tournament.name}`,
-          message: `${req.user!.name} updated & resubmitted "${tournament.name}" for verification.`,
+          title: wasRejected
+            ? `Tournament Application Resubmitted · ${tournament.name}`
+            : `Tournament Application Updated · ${tournament.name}`,
+          message: wasRejected
+            ? `${req.user!.name} updated & resubmitted "${tournament.name}" for verification.`
+            : `${req.user!.name} updated ${organiserDiffs.length} detail(s) on "${tournament.name}": ${organiserDiffs.map((d) => d.label).slice(0, 4).join(', ')}.`,
           entityType: 'Tournament',
           entityId: tournament._id.toString(),
           link: `/admin/tournaments?tab=applications&highlight=${tournament._id.toString()}`,
-          dedupeKeyPrefix: `tour-resub-${tournament._id.toString()}-${Date.now()}`,
+          dedupeKeyPrefix: `tour-upd-${tournament._id.toString()}-${Date.now()}`,
           metadata: {
             tournamentId: tournament._id.toString(),
             view: 'applications',
@@ -1703,6 +1737,9 @@ router.post(
       }
 
       const prevTournamentApprovalStatus = tournament.approvalStatus;
+      const verifiedOrganiserDiffs = Array.isArray(tournament.lastUpdatedFields)
+        ? tournament.lastUpdatedFields
+        : [];
       tournament.reviewedBy = req.user!._id as mongoose.Types.ObjectId;
       tournament.reviewedByName = req.user!.name;
       tournament.reviewedAt = new Date();
@@ -1712,6 +1749,9 @@ router.post(
         tournament.approvalStatus = 'APPROVED';
         tournament.isPublished = true;
         tournament.rejectionReason = '';
+        tournament.hasUnverifiedUpdates = false;
+        tournament.lastUpdatedFields = [];
+        tournament.lastUpdatedAt = null;
         if (reason) tournament.reviewNotes = reason;
         if ((tournament.creationFeeAmount || 0) > 0) {
           tournament.creationFeePaymentStatus = 'VERIFIED';
@@ -1743,6 +1783,20 @@ router.post(
       }
 
       await tournament.save();
+
+      await recordVerificationAudit({
+        entityType: 'TOURNAMENT_ORGANISER',
+        entityId: tournament._id.toString(),
+        action: `ORGANISER_APPLICATION_${decision}`,
+        actor: req.user!,
+        previousStatus: prevTournamentApprovalStatus,
+        newStatus: tournament.approvalStatus,
+        remarks: reason || `${tournament.name} -> ${tournament.approvalStatus}`,
+        metadata: {
+          tournamentName: tournament.name,
+          ...(verifiedOrganiserDiffs.length > 0 ? { changedFields: verifiedOrganiserDiffs } : {}),
+        },
+      });
 
       await recordActivity(
         req.user!,
@@ -2188,7 +2242,12 @@ router.patch(
         city: reg.city,
         captainName: reg.captainName,
         captainPhone: reg.captainPhone,
-        roster: Array.isArray(reg.roster) ? reg.roster.map((p: any) => ({ ...p })) : [],
+        verificationDocId: reg.verificationDocId ? String(reg.verificationDocId) : '',
+        verificationDocUrl: reg.verificationDocUrl || '',
+        verificationDocMeta: reg.verificationDocMeta ? { ...reg.verificationDocMeta } : null,
+        roster: Array.isArray(reg.roster)
+          ? reg.roster.map((p: any) => (p.toObject ? p.toObject() : { ...p }))
+          : [],
         verificationNotes: reg.verificationNotes || '',
       };
 
@@ -2282,6 +2341,28 @@ router.patch(
         reg.roster = parsedRoster;
       }
 
+      const structuredTeamDiffs = computeTeamRegistrationDiffs(previousSnapshot, {
+        teamName: reg.teamName,
+        teamShortName: reg.teamShortName,
+        teamLogoUrl: reg.teamLogoUrl,
+        city: reg.city,
+        captainName: reg.captainName,
+        captainPhone: reg.captainPhone,
+        verificationDocId: reg.verificationDocId ? String(reg.verificationDocId) : '',
+        verificationDocUrl: reg.verificationDocUrl || '',
+        verificationDocMeta: reg.verificationDocMeta,
+        verificationNotes: reg.verificationNotes || '',
+        roster: Array.isArray(reg.roster)
+          ? reg.roster.map((p: any) => (p.toObject ? p.toObject() : { ...p }))
+          : [],
+      });
+
+      if (structuredTeamDiffs.length > 0) {
+        reg.lastUpdatedFields = structuredTeamDiffs;
+        reg.lastUpdatedAt = new Date();
+        reg.hasUnverifiedUpdates = true;
+      }
+
       const cleanupRemovedRosterPhotos = () => {
         if (!parsedRoster || previousPublicIds.length === 0) return;
         const nextSet = new Set(
@@ -2304,9 +2385,11 @@ router.patch(
         reg.status = 'PENDING_REAPPROVAL';
 
         const summary =
-          changedFields.length > 0
-            ? `Updated: ${Array.from(new Set(changedFields)).join(', ')}`
-            : 'Updated team registration details';
+          structuredTeamDiffs.length > 0
+            ? `Updated (${structuredTeamDiffs.length}): ${structuredTeamDiffs.map((d) => d.label).join(', ')}`
+            : changedFields.length > 0
+              ? `Updated: ${Array.from(new Set(changedFields)).join(', ')}`
+              : 'Updated team registration details';
 
         const historyList = Array.isArray(reg.editHistory) ? reg.editHistory : [];
         historyList.push({
@@ -2316,6 +2399,7 @@ router.patch(
           editedAt: new Date(),
           previousStatus: prevStatus,
           changesSummary: summary,
+          changedFields: structuredTeamDiffs,
           previousData: previousSnapshot,
           reviewStatus: 'PENDING_REAPPROVAL',
         });
@@ -2337,6 +2421,21 @@ router.patch(
         await reg.save();
         cleanupRemovedRosterPhotos();
 
+        await recordVerificationAudit({
+          entityType: 'TEAM',
+          entityId: reg._id.toString(),
+          action: 'TEAM_REGISTRATION_POST_APPROVAL_UPDATED',
+          actor: req.user!,
+          previousStatus: prevStatus,
+          newStatus: reg.status,
+          remarks: summary.slice(0, 480),
+          metadata: {
+            teamName: reg.teamName,
+            tournamentId: reg.tournamentId.toString(),
+            changedFields: structuredTeamDiffs,
+          },
+        });
+
         await recordActivity(
           req.user!,
           'EDIT_APPROVED_TEAM_REGISTRATION',
@@ -2349,7 +2448,7 @@ router.patch(
           tournamentId: reg.tournamentId,
           type: 'TEAM_EDITED',
           title: `Approved Team Edited · ${reg.teamName}`,
-          message: `Captain ${reg.captainName} updated "${reg.teamName}" (Edit ${nextEditNumber}/${maxEdits}). Status is now Pending Reapproval.`,
+          message: `Captain ${reg.captainName} updated "${reg.teamName}" (${structuredTeamDiffs.length || changedFields.length} change(s)). Status is now Pending Reapproval.`,
           entityType: 'TournamentRegistration',
           entityId: reg._id.toString(),
           link: `/admin/registrations?status=PENDING_REAPPROVAL&highlight=${reg._id.toString()}`,
@@ -2368,9 +2467,27 @@ router.patch(
         return;
       }
 
+      const prevDirectStatus = reg.status;
       if (reg.status === 'REJECTED') reg.status = 'PENDING';
       await reg.save();
       cleanupRemovedRosterPhotos();
+
+      if (structuredTeamDiffs.length > 0) {
+        await recordVerificationAudit({
+          entityType: 'TEAM',
+          entityId: reg._id.toString(),
+          action: 'TEAM_REGISTRATION_UPDATED',
+          actor: req.user!,
+          previousStatus: prevDirectStatus,
+          newStatus: reg.status,
+          remarks: `Updated ${structuredTeamDiffs.length} field(s): ${structuredTeamDiffs.map((d) => d.label).join(', ')}`.slice(0, 480),
+          metadata: {
+            teamName: reg.teamName,
+            tournamentId: reg.tournamentId.toString(),
+            changedFields: structuredTeamDiffs,
+          },
+        });
+      }
 
       await recordActivity(
         req.user!,
@@ -3182,11 +3299,38 @@ router.post(
         }
       }
 
+      const prevRegStatusForAudit = reg.status;
+      const verifiedTeamDiffs = Array.isArray(reg.lastUpdatedFields) ? reg.lastUpdatedFields : [];
+      if (decision === 'APPROVED') {
+        reg.hasUnverifiedUpdates = false;
+        reg.lastUpdatedFields = [];
+        reg.lastUpdatedAt = null;
+      }
       await reg.save();
 
       for (const oldPid of staleCloudinaryPublicIds) {
         void deleteFromCloudinary(oldPid);
       }
+
+      await recordVerificationAudit({
+        entityType: 'TEAM',
+        entityId: reg._id.toString(),
+        action:
+          decision === 'APPROVED'
+            ? wasPendingReapproval
+              ? 'TEAM_REGISTRATION_REAPPROVED'
+              : 'TEAM_REGISTRATION_APPROVED'
+            : 'TEAM_REGISTRATION_REJECTED',
+        actor: req.user!,
+        previousStatus: prevRegStatusForAudit,
+        newStatus: decision,
+        remarks: reg.reviewNotes || `${reg.teamName} -> ${decision}`,
+        metadata: {
+          teamName: reg.teamName,
+          tournamentId: reg.tournamentId.toString(),
+          ...(verifiedTeamDiffs.length > 0 ? { changedFields: verifiedTeamDiffs } : {}),
+        },
+      });
 
       await recordActivity(
         req.user!,

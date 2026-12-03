@@ -10,19 +10,21 @@ import {
   Eye,
   Flag,
   History,
+  IndianRupee,
   Lock,
   MapPin,
   RotateCcw,
   X,
   XCircle,
 } from 'lucide-react';
-import { AcademyData, VerificationAuditLogEntry } from '../../types/index.ts';
+import { AcademyData, FieldChangeDiff, VerificationAuditLogEntry } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
+import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
 
 export function AdminAcademyVerificationDetailPage() {
   const { id = '' } = useParams();
@@ -129,50 +131,91 @@ export function AdminAcademyVerificationDetailPage() {
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      {academy.hasPendingReverification && academy.pendingUpdates && (
-        <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-bold text-sky-950">
-              <Clock className="w-4 h-4 text-sky-700" />
-              Pending Owner Updates Awaiting Admin Approval
-            </div>
-            {(academy.pendingUpdates as any).requestedAt && (
-              <span className="text-[11px] text-sky-700 tabular-nums">
-                Submitted {new Date((academy.pendingUpdates as any).requestedAt).toLocaleString()}
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-            {Object.entries(academy.pendingUpdates)
-              .filter(([k]) => !['requestedAt', 'identityVerificationUpdate'].includes(k))
-              .map(([key, val]) => (
-                <div key={key} className="bg-white border border-sky-200 rounded-lg p-2.5 space-y-1">
-                  <div className="font-bold text-sky-900 uppercase tracking-wide text-[10px]">{key}</div>
-                  {key === 'images' && Array.isArray(val) ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {val.map((img: any, idx: number) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setLightboxImgUrl(resolveApiMediaUrl(img.url))}
-                          className="w-14 h-10 rounded overflow-hidden border border-slate-200"
-                        >
-                          <img src={resolveApiMediaUrl(img.url)} alt="" className="w-full h-full object-cover" />
-                        </button>
-                      ))}
+      {(() => {
+        const pendingObj = (academy.pendingUpdates || {}) as Record<string, any>;
+        const pendingDiffs: FieldChangeDiff[] = Array.isArray(pendingObj.changedFields)
+          ? pendingObj.changedFields
+          : [];
+        const fallbackDiffs: FieldChangeDiff[] = Array.isArray(academy.lastUpdatedFields)
+          ? academy.lastUpdatedFields
+          : [];
+        const activeDiffs = pendingDiffs.length > 0 ? pendingDiffs : fallbackDiffs;
+
+        if (academy.hasPendingReverification && academy.pendingUpdates) {
+          return (
+            <div className="space-y-3">
+              {activeDiffs.length > 0 ? (
+                <UpdatedFieldsDiffPanel
+                  diffs={activeDiffs}
+                  title="Pending Owner Updates Awaiting Admin Approval"
+                  subtitle="Compare previous live values with newly submitted edits before publishing."
+                  updatedAt={pendingObj.requestedAt || academy.lastUpdatedAt}
+                  accent="sky"
+                />
+              ) : (
+                <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-bold text-sky-950">
+                      <Clock className="w-4 h-4 text-sky-700" />
+                      Pending Owner Updates Awaiting Admin Approval
                     </div>
-                  ) : typeof val === 'object' && val !== null ? (
-                    <pre className="text-[11px] text-slate-700 overflow-x-auto whitespace-pre-wrap">
-                      {JSON.stringify(val, null, 2)}
-                    </pre>
-                  ) : (
-                    <div className="text-slate-800 break-words">{String(val)}</div>
-                  )}
+                    {pendingObj.requestedAt && (
+                      <span className="text-[11px] text-sky-700 tabular-nums">
+                        Submitted {new Date(pendingObj.requestedAt).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    {Object.entries(pendingObj)
+                      .filter(([k]) => !['requestedAt', 'identityVerificationUpdate', 'changedFields'].includes(k))
+                      .map(([key, val]) => (
+                        <div key={key} className="bg-white border border-sky-200 rounded-lg p-2.5 space-y-1">
+                          <div className="font-bold text-sky-900 uppercase tracking-wide text-[10px]">{key}</div>
+                          <div className="text-slate-800 break-words">
+                            {typeof val === 'object' && val !== null ? JSON.stringify(val) : String(val)}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
                 </div>
-              ))}
-          </div>
-        </div>
-      )}
+              )}
+
+              {Array.isArray(pendingObj.images) && pendingObj.images.length > 0 && (
+                <div className="bg-sky-50/70 border border-sky-200 rounded-xl p-3.5 space-y-2">
+                  <div className="text-xs font-bold text-sky-950">
+                    Updated Gallery Preview ({pendingObj.images.length} photos)
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {pendingObj.images.map((img: any, idx: number) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setLightboxImgUrl(resolveApiMediaUrl(img.url))}
+                        className="w-20 h-14 rounded-lg overflow-hidden border border-sky-300 bg-white"
+                      >
+                        <img src={resolveApiMediaUrl(img.url)} alt="" className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        if (fallbackDiffs.length > 0) {
+          return (
+            <UpdatedFieldsDiffPanel
+              diffs={fallbackDiffs}
+              title="Recently Updated Fields by Academy Owner"
+              subtitle="Exact changes submitted since previous review."
+              updatedAt={academy.lastUpdatedAt}
+              accent="amber"
+            />
+          );
+        }
+        return null;
+      })()}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
@@ -233,6 +276,73 @@ export function AdminAcademyVerificationDetailPage() {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Sports Programs, Timings & Per-Game Fees */}
+          <div className="space-y-3">
+            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+              <IndianRupee className="w-4 h-4 text-emerald-600" />
+              Sports Programs &amp; Game-Wise Fees ({academy.sports?.length || 0})
+            </h2>
+            {academy.feeDetails && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs flex flex-wrap gap-x-4 gap-y-1">
+                <span className="font-bold text-slate-800">
+                  General Fee ({academy.feeDetails.feeDisplayMode}):
+                </span>
+                {academy.feeDetails.feeDisplayMode === 'contact' ? (
+                  <span className="text-slate-600">Contact Academy</span>
+                ) : (
+                  <>
+                    {academy.feeDetails.admissionFee != null && <span>Admission: ₹{academy.feeDetails.admissionFee}</span>}
+                    {academy.feeDetails.monthlyFee != null && <span>Monthly: ₹{academy.feeDetails.monthlyFee}</span>}
+                    {academy.feeDetails.quarterlyFee != null && <span>Quarterly: ₹{academy.feeDetails.quarterlyFee}</span>}
+                    {academy.feeDetails.annualFee != null && <span>Annual: ₹{academy.feeDetails.annualFee}</span>}
+                  </>
+                )}
+              </div>
+            )}
+            {(academy.sports || []).length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(academy.sports || []).map((sp, i) => {
+                  const cleanBatches = Array.from(
+                    new Set((sp.genderBatches || []).map((b) => ((b as string) === 'Mixed' ? 'All' : b)))
+                  );
+                  return (
+                    <div key={i} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
+                      <div className="font-bold text-slate-900">{sp.sportName}</div>
+                      {sp.ageGroups?.length > 0 && (
+                        <div className="text-slate-600">Ages: {sp.ageGroups.join(', ')}</div>
+                      )}
+                      {cleanBatches.length > 0 && (
+                        <div className="text-slate-600">Batches: {cleanBatches.join(', ')}</div>
+                      )}
+                      {sp.skillLevels?.length > 0 && (
+                        <div className="text-slate-600">Levels: {sp.skillLevels.join(', ')}</div>
+                      )}
+                      {(sp.trainingDays || sp.trainingTimings) && (
+                        <div className="text-slate-600">
+                          Schedule: {[sp.trainingDays, sp.trainingTimings].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                      {sp.feeMode && sp.feeMode !== 'inherit' && (
+                        <div className="pt-1 border-t border-slate-200 font-semibold text-emerald-800">
+                          {sp.feeMode === 'contact'
+                            ? 'Game Fee: Contact Academy'
+                            : [
+                                sp.admissionFee != null ? `Adm ₹${sp.admissionFee}` : '',
+                                sp.monthlyFee != null ? `₹${sp.monthlyFee}/mo` : '',
+                                sp.quarterlyFee != null ? `₹${sp.quarterlyFee}/qtr` : '',
+                                sp.annualFee != null ? `₹${sp.annualFee}/yr` : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ') || 'Custom fee'}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Owner Identity Verification */}
@@ -300,7 +410,7 @@ export function AdminAcademyVerificationDetailPage() {
                   type="button"
                   disabled={submitting}
                   onClick={() => handleDecision('APPROVE_UPDATES')}
-                  className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   Approve &amp; Publish Updates
@@ -309,7 +419,7 @@ export function AdminAcademyVerificationDetailPage() {
                   type="button"
                   disabled={submitting}
                   onClick={() => handleDecision('REJECT_UPDATES')}
-                  className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                  className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
                 >
                   <XCircle className="w-3.5 h-3.5" />
                   Reject Pending Updates
@@ -320,7 +430,7 @@ export function AdminAcademyVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleDecision('APPROVE')}
-              className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4" />
               Approve Academy
@@ -329,7 +439,7 @@ export function AdminAcademyVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleDecision('UNDER_REVIEW')}
-              className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               <Clock className="w-3.5 h-3.5" />
               Mark Under Review
@@ -338,7 +448,7 @@ export function AdminAcademyVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleDecision('REQUEST_INFO')}
-              className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               <AlertCircle className="w-3.5 h-3.5" />
               Request Info
@@ -347,7 +457,7 @@ export function AdminAcademyVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleDecision('REJECT')}
-              className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               <XCircle className="w-3.5 h-3.5" />
               Reject Academy
@@ -357,7 +467,7 @@ export function AdminAcademyVerificationDetailPage() {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleDecision('RESTORE')}
-                className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Restore Suspended Academy
@@ -367,7 +477,7 @@ export function AdminAcademyVerificationDetailPage() {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleDecision('SUSPEND')}
-                className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 text-xs font-semibold flex items-center justify-center gap-1.5"
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 text-xs font-semibold flex items-center justify-center gap-1.5"
               >
                 <Ban className="w-3.5 h-3.5" />
                 Suspend Listing

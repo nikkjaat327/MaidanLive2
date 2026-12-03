@@ -359,6 +359,15 @@ export interface TournamentCreationConfig {
   refundableOnVerification: boolean;
 }
 
+export interface FieldChangeDiff {
+  field: string;
+  label: string;
+  category?: string;
+  before: string;
+  after: string;
+  updatedAt?: string;
+}
+
 export interface TournamentData {
   id: string;
   _id?: string;
@@ -419,6 +428,9 @@ export interface TournamentData {
   reviewedAt?: string | null;
   rejectionReason?: string;
   reviewNotes?: string;
+  hasUnverifiedUpdates?: boolean;
+  lastUpdatedFields?: FieldChangeDiff[];
+  lastUpdatedAt?: string | null;
   followersCount?: number;
   teamIds?: string[];
   createdBy?: string;
@@ -457,6 +469,7 @@ export interface TeamEditHistoryItem {
   editedAt: string;
   previousStatus: string;
   changesSummary: string;
+  changedFields?: FieldChangeDiff[];
   previousData?: Record<string, any>;
   reviewStatus?: 'PENDING_REAPPROVAL' | 'APPROVED' | 'REJECTED';
   reviewedByName?: string;
@@ -526,6 +539,9 @@ export interface TournamentRegistrationData {
   editCount?: number;
   maxEditsAfterApproval?: number;
   editHistory?: TeamEditHistoryItem[];
+  hasUnverifiedUpdates?: boolean;
+  lastUpdatedFields?: FieldChangeDiff[];
+  lastUpdatedAt?: string | null;
   status: 'PENDING' | 'PENDING_REAPPROVAL' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
   reviewNotes?: string;
   reviewedAt?: string | null;
@@ -543,6 +559,8 @@ export interface TeamData {
   city: string;
   captainName: string;
   bio?: string;
+  lastUpdatedFields?: FieldChangeDiff[];
+  lastUpdatedAt?: string | null;
   followersCount?: number;
   playerCount?: number;
   tournamentId?: { _id: string; name: string } | string | null;
@@ -1127,6 +1145,9 @@ export interface PlayerProfileData {
   reviewedAt?: string | null;
   submittedAt?: string | null;
   approvedAt?: string | null;
+  hasUnverifiedUpdates?: boolean;
+  lastUpdatedFields?: FieldChangeDiff[];
+  lastUpdatedAt?: string | null;
   reviewHistory?: Array<{
     action: string;
     status: string;
@@ -1202,13 +1223,19 @@ export interface AcademySportProgram {
   category?: string;
   skillLevels: Array<'Beginner' | 'Intermediate' | 'Advanced'>;
   ageGroups: string[];
-  genderBatches: Array<'Boys' | 'Girls' | 'Mixed'>;
+  genderBatches: Array<'Boys' | 'Girls' | 'All'>;
   coachingAvailable?: boolean;
   trainingDays?: string;
   trainingTimings?: string;
   batchCapacity?: number | null;
   coachCount?: number | null;
   coachQualifications?: string;
+  feeMode?: 'inherit' | 'exact' | 'starting' | 'contact';
+  admissionFee?: number | null;
+  monthlyFee?: number | null;
+  quarterlyFee?: number | null;
+  annualFee?: number | null;
+  feeNotes?: string;
 }
 
 export interface AcademyCoach {
@@ -1296,6 +1323,8 @@ export interface AcademyData {
   approvalStatus: AcademyApprovalStatus;
   hasPendingReverification?: boolean;
   pendingUpdates?: Record<string, unknown> | null;
+  lastUpdatedFields?: FieldChangeDiff[];
+  lastUpdatedAt?: string | null;
   viewsCount?: number;
   adminRemarks?: string;
   rejectionReason?: string;
@@ -1386,7 +1415,13 @@ export interface ApprovalCelebrationData {
 
 export interface VerificationAuditLogEntry {
   id: string;
-  entityType: 'PLAYER_PROFILE' | 'PLAYER_ACHIEVEMENT' | 'ACADEMY' | 'RESTRICTED_DOC';
+  entityType:
+    | 'PLAYER_PROFILE'
+    | 'PLAYER_ACHIEVEMENT'
+    | 'ACADEMY'
+    | 'TOURNAMENT_ORGANISER'
+    | 'TEAM'
+    | 'RESTRICTED_DOC';
   entityId: string;
   action: string;
   actorUserId: string;

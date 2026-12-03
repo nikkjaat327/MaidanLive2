@@ -115,6 +115,8 @@ export interface IAcademy extends Document {
   approvalCycle: number;
   hasPendingReverification: boolean;
   pendingUpdates?: Record<string, any> | null;
+  lastUpdatedFields?: Array<Record<string, unknown>>;
+  lastUpdatedAt?: Date | null;
   viewsCount: number;
   adminRemarks: string;
   rejectionReason: string;
@@ -268,6 +270,8 @@ const academySchema = new Schema<IAcademy>(
     approvalCycle: { type: Number, default: 0, min: 0 },
     hasPendingReverification: { type: Boolean, default: false, index: true },
     pendingUpdates: { type: Schema.Types.Mixed, default: null },
+    lastUpdatedFields: { type: [Schema.Types.Mixed], default: [] },
+    lastUpdatedAt: { type: Date, default: null },
     viewsCount: { type: Number, default: 0, min: 0 },
     adminRemarks: { type: String, trim: true, default: '', maxlength: 500 },
     rejectionReason: { type: String, trim: true, default: '', maxlength: 500 },
@@ -304,13 +308,19 @@ export interface IAcademySportProgram extends Document {
   category: string;
   skillLevels: Array<'Beginner' | 'Intermediate' | 'Advanced'>;
   ageGroups: string[];
-  genderBatches: Array<'Boys' | 'Girls' | 'Mixed'>;
+  genderBatches: Array<'Boys' | 'Girls' | 'All'>;
   coachingAvailable: boolean;
   trainingDays: string;
   trainingTimings: string;
   batchCapacity?: number | null;
   coachCount?: number | null;
   coachQualifications: string;
+  feeMode?: 'inherit' | 'exact' | 'starting' | 'contact';
+  admissionFee?: number | null;
+  monthlyFee?: number | null;
+  quarterlyFee?: number | null;
+  annualFee?: number | null;
+  feeNotes?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -322,16 +332,36 @@ const academySportProgramSchema = new Schema<IAcademySportProgram>(
     category: { type: String, trim: true, default: '', maxlength: 100 },
     skillLevels: [{ type: String, enum: ['Beginner', 'Intermediate', 'Advanced'] }],
     ageGroups: [{ type: String, trim: true, maxlength: 60 }],
-    genderBatches: [{ type: String, enum: ['Boys', 'Girls', 'Mixed'] }],
+    genderBatches: [{ type: String, enum: ['Boys', 'Girls', 'All', 'Mixed'] }],
     coachingAvailable: { type: Boolean, default: true },
     trainingDays: { type: String, trim: true, default: '', maxlength: 140 },
-    trainingTimings: { type: String, trim: true, default: '', maxlength: 140 },
+    trainingTimings: { type: String, trim: true, default: '', maxlength: 220 },
     batchCapacity: { type: Number, default: null, min: 0 },
     coachCount: { type: Number, default: null, min: 0 },
     coachQualifications: { type: String, trim: true, default: '', maxlength: 260 },
+    feeMode: {
+      type: String,
+      enum: ['inherit', 'exact', 'starting', 'contact'],
+      default: 'inherit',
+    },
+    admissionFee: { type: Number, default: null, min: 0 },
+    monthlyFee: { type: Number, default: null, min: 0 },
+    quarterlyFee: { type: Number, default: null, min: 0 },
+    annualFee: { type: Number, default: null, min: 0 },
+    feeNotes: { type: String, trim: true, default: '', maxlength: 300 },
   },
   { timestamps: true }
 );
+
+academySportProgramSchema.pre('validate', function () {
+  if (Array.isArray(this.genderBatches)) {
+    this.genderBatches = Array.from(
+      new Set(
+        this.genderBatches.map((g: any) => (g === 'Mixed' ? 'All' : g))
+      )
+    ) as Array<'Boys' | 'Girls' | 'All'>;
+  }
+});
 
 const MongooseAcademySportProgram = mongoose.model<IAcademySportProgram>(
   'AcademySportProgram',

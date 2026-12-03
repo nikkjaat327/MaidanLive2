@@ -24,6 +24,7 @@ import { authService } from '../../services/auth/authService.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
 
 function sortThreadsByLatest(list: AcademyEnquiryThread[]): AcademyEnquiryThread[] {
   return [...list].sort(
@@ -426,86 +427,104 @@ export function MyAcademyDashboardPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            {academies.map((ac) => (
-              <div
-                key={ac.id}
-                className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                        ac.approvalStatus === 'APPROVED'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : ac.approvalStatus === 'REJECTED' || ac.approvalStatus === 'SUSPENDED'
-                          ? 'bg-red-100 text-red-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {ac.approvalStatus.replace(/_/g, ' ')}
-                    </span>
-                    {ac.hasPendingReverification && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-xs font-semibold">
-                        <Clock className="w-3 h-3" />
-                        Updates Pending Admin Approval (Live Listing Intact)
-                      </span>
-                    )}
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-500 tabular-nums">
-                      <Eye className="w-3.5 h-3.5" />
-                      {ac.viewsCount || 0} views
-                    </span>
+            {academies.map((ac) => {
+              const pendingDiffs =
+                Array.isArray((ac.pendingUpdates as any)?.changedFields) &&
+                (ac.pendingUpdates as any).changedFields.length > 0
+                  ? (ac.pendingUpdates as any).changedFields
+                  : ac.lastUpdatedFields;
+              return (
+                <div
+                  key={ac.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4"
+                >
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                            ac.approvalStatus === 'APPROVED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : ac.approvalStatus === 'REJECTED' || ac.approvalStatus === 'SUSPENDED'
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {ac.approvalStatus.replace(/_/g, ' ')}
+                        </span>
+                        {ac.hasPendingReverification && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-xs font-semibold">
+                            <Clock className="w-3 h-3" />
+                            Updates Pending Admin Approval (Live Listing Intact)
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1 text-xs text-slate-500 tabular-nums">
+                          <Eye className="w-3.5 h-3.5" />
+                          {ac.viewsCount || 0} views
+                        </span>
+                      </div>
+
+                      <h2 className="font-display text-xl font-bold text-slate-900">{ac.name}</h2>
+                      <p className="text-xs text-slate-500">
+                        {ac.city}, {ac.state} · {ac.images?.length || 0} photos ·{' '}
+                        {ac.enquiryStats?.total || 0} enquiries
+                      </p>
+                      {(ac.rejectionReason || ac.infoRequestReason || ac.suspensionReason) && (
+                        <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-1.5">
+                          Reviewer Note: {ac.suspensionReason || ac.rejectionReason || ac.infoRequestReason}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAdmission(ac)}
+                        className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border ${
+                          ac.admissionOpen
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                            : 'bg-slate-100 border-slate-300 text-slate-700'
+                        }`}
+                      >
+                        {ac.admissionOpen ? (
+                          <ToggleRight className="w-4 h-4 text-emerald-600" />
+                        ) : (
+                          <ToggleLeft className="w-4 h-4 text-slate-500" />
+                        )}
+                        {ac.admissionOpen ? 'Admission Open' : 'Admission Closed'}
+                      </button>
+
+                      <Link
+                        to={`/academies/${ac.id}/edit`}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                        Edit All Details
+                      </Link>
+
+                      {ac.approvalStatus === 'APPROVED' && (
+                        <Link
+                          to={`/academies/${ac.id}`}
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                          Public Page
+                        </Link>
+                      )}
+                    </div>
                   </div>
 
-                  <h2 className="font-display text-xl font-bold text-slate-900">{ac.name}</h2>
-                  <p className="text-xs text-slate-500">
-                    {ac.city}, {ac.state} · {ac.images?.length || 0} photos ·{' '}
-                    {ac.enquiryStats?.total || 0} enquiries
-                  </p>
-                  {(ac.rejectionReason || ac.infoRequestReason || ac.suspensionReason) && (
-                    <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-1.5">
-                      Reviewer Note: {ac.suspensionReason || ac.rejectionReason || ac.infoRequestReason}
-                    </p>
+                  {ac.hasPendingReverification && pendingDiffs && pendingDiffs.length > 0 && (
+                    <UpdatedFieldsDiffPanel
+                      diffs={pendingDiffs}
+                      title="Your Submitted Changes Awaiting Admin Verification"
+                      updatedAt={ac.lastUpdatedAt}
+                      maxVisibleDefault={4}
+                    />
                   )}
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleAdmission(ac)}
-                    className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-bold border ${
-                      ac.admissionOpen
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                        : 'bg-slate-100 border-slate-300 text-slate-700'
-                    }`}
-                  >
-                    {ac.admissionOpen ? (
-                      <ToggleRight className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <ToggleLeft className="w-4 h-4 text-slate-500" />
-                    )}
-                    {ac.admissionOpen ? 'Admission Open' : 'Admission Closed'}
-                  </button>
-
-                  <Link
-                    to={`/academies/${ac.id}/edit`}
-                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                    Edit All Details
-                  </Link>
-
-                  {ac.approvalStatus === 'APPROVED' && (
-                    <Link
-                      to={`/academies/${ac.id}`}
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                      Public Page
-                    </Link>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )
       ) : (

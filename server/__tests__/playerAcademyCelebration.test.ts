@@ -19,6 +19,12 @@ const { signAuthToken } = await import('../middleware/auth.ts');
 const { triggerApprovalCelebration } = await import('../utils/celebrations.ts');
 const { ApprovalCelebrationEvent } = await import('../models/ApprovalCelebrationEvent.ts');
 const { VerificationAuditLog } = await import('../models/VerificationAuditLog.ts');
+const {
+  computeAcademyUpdateDiffs,
+  computePlayerUpdateDiffs,
+  computeTournamentOrganiserDiffs,
+  computeTeamRegistrationDiffs,
+} = await import('../utils/verificationDiff.ts');
 
 const approvalCelebrationRoutes = (await import('../routes/approvalCelebrationRoutes.ts')).default;
 const playerDirectoryRoutes = (await import('../routes/playerDirectoryRoutes.ts')).default;
@@ -88,6 +94,12 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
       email: 'verify-admin@test.local',
       passwordHash: 'not_used',
       role: 'ADMIN',
+      permissions: {
+        manageTournaments: true,
+        manageTeams: true,
+        managePlayers: true,
+        viewAnalytics: true,
+      },
       isActive: true,
     });
     const playerUser = await User.create({
@@ -826,5 +838,249 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     assert.equal(acPending.json.celebrations.length, 1);
     assert.equal(acPending.json.celebrations[0].entityType, 'academy');
     assert.equal(acPending.json.celebrations[0].ctaLabel, 'View My Academy');
+  });
+
+  it('tracks structured field diffs across Player, Tournament Organiser, Academy, and Team, normalizes Mixed->All, and supports per-game fees', async () => {
+    // 1. Unit checks on diff utilities (without leaking raw Aadhaar strings)
+    const acDiffs = computeAcademyUpdateDiffs({
+      beforeAcademy: { name: 'Alpha Sports', city: 'Jaipur' },
+      afterAcademy: { name: 'Alpha Pro Sports', city: 'Udaipur' },
+      beforeSports: [
+        {
+          sportName: 'Cricket',
+          genderBatches: ['Mixed'],
+          feeMode: 'exact',
+          monthlyFee: 2000,
+        },
+      ],
+      afterSports: [
+        {
+          sportName: 'Cricket',
+          genderBatches: ['All'],
+          feeMode: 'exact',
+          monthlyFee: 2800,
+          trainingDays: 'Mon – Sat',
+          trainingTimings: '6:00 AM – 8:30 AM',
+        },
+      ],
+    });
+    assert.ok(acDiffs.some((d) => d.field === 'name' && d.before === 'Alpha Sports' && d.after === 'Alpha Pro Sports'));
+    assert.ok(acDiffs.some((d) => d.field === 'city' && d.before === 'Jaipur' && d.after === 'Udaipur'));
+    assert.ok(acDiffs.some((d) => d.field === 'sports.Cricket.monthlyFee' && d.after.includes('₹2800')));
+    assert.ok(!acDiffs.some((d) => d.field === 'sports.Cricket.genderBatches'));
+
+    const plDiffs = computePlayerUpdateDiffs({
+      beforeProfile: { fullName: 'Rohit Verma', city: 'Jaipur', state: 'Rajasthan' },
+      afterProfile: { fullName: 'Rohit Verma', city: 'Ajmer', state: 'Rajasthan' },
+      beforeSports: [{ sportName: 'Cricket', playingRole: 'Batsman' }],
+      afterSports: [{ sportName: 'Cricket', playingRole: 'All-Rounder' }],
+    });
+    assert.ok(plDiffs.some((d) => d.field === 'city' && d.before === 'Jaipur' && d.after === 'Ajmer'));
+    assert.ok(plDiffs.some((d) => d.field === 'sports.cricket' && d.after.includes('All-Rounder')));
+
+    const orgDiffs = computeTournamentOrganiserDiffs(
+      { name: 'Summer Cup', location: 'Jaipur', registrationFee: 500 },
+      { name: 'Summer Elite Cup', location: 'Jaipur', registrationFee: 750 }
+    );
+    assert.equal(orgDiffs.length, 2);
+
+    const teamDiffs = computeTeamRegistrationDiffs(
+      {
+        teamName: 'Warriors',
+        captainName: 'Ravi',
+        roster: [{ name: 'Amit', role: 'Batsman', jerseyNumber: 7 }],
+      },
+      {
+        teamName: 'Warriors XI',
+        captainName: 'Ravi',
+        roster: [
+          { name: 'Amit', role: 'All-Rounder', jerseyNumber: 7 },
+          { name: 'Suresh', role: 'Bowler', jerseyNumber: 11 },
+        ],
+      }
+    );
+    assert.ok(teamDiffs.some((d) => d.field === 'teamName' && d.after === 'Warriors XI'));
+    assert.ok(teamDiffs.some((d) => d.label.includes('Player Added · Suresh')));
+
+    // 2. Player Profile update persists lastUpdatedFields & logs PLAYER_PROFILE audit diff
+    const myPlayerRes = await apiJson('GET', '/api/player-profiles/me', playerUserToken);
+    assert.equal(myPlayerRes.status, 200);
+    const existingPl = myPlayerRes.json.profile;
+    const playerUpdateRes = await apiJson('PUT', '/api/player-profiles/me', playerUserToken, {
+      fullName: existingPl.fullName,
+      dateOfBirth: existingPl.dateOfBirth,
+      gender: existingPl.gender,
+      mobileNumber: existingPl.mobileNumber,
+      email: existingPl.email,
+      city: 'Kota',
+      state: existingPl.state,
+      country: existingPl.country,
+      emergencyContact: '9876500000',
+      sports: myPlayerRes.json.sports,
+      achievements: myPlayerRes.json.achievements,
+      identityVerification: {
+        verificationMethod: existingPl.identityVerification?.verificationMethod || 'AADHAAR',
+        consentAccepted: true,
+      },
+    });
+    assert.equal(playerUpdateRes.status, 200);
+    assert.equal(playerUpdateRes.json.profile.hasUnverifiedUpdates, true);
+    assert.ok(
+      playerUpdateRes.json.profile.lastUpdatedFields.some(
+        (d: any) => d.field === 'city' && d.before === 'Jaipur' && d.after === 'Kota'
+      )
+    );
+    const playerAudit = await apiJson(
+      'GET',
+      '/api/admin/verification-audit-logs?entityType=PLAYER_PROFILE',
+      adminToken
+    );
+    assert.equal(playerAudit.status, 200);
+    assert.ok(
+      playerAudit.json.logs.some(
+        (l: any) => l.action === 'PLAYER_PROFILE_UPDATED' && Array.isArray(l.metadata?.changedFields)
+      )
+    );
+
+    // 3. Academy multi-sport per-game fees + legacy 'Mixed' normalization to 'All'
+    const myAcRes = await apiJson('GET', '/api/academies/me', academyOwnerToken);
+    assert.equal(myAcRes.status, 200);
+    const acId = myAcRes.json.academies[0].id;
+
+    const multiGamePatch = await apiJson('PATCH', `/api/academies/${acId}`, academyOwnerToken, {
+      sports: [
+        {
+          sportName: 'Cricket',
+          skillLevels: ['Beginner', 'Intermediate'],
+          ageGroups: ['U-14', 'U-19'],
+          genderBatches: ['Mixed'], // legacy value normalized to 'All'
+          trainingDays: 'Mon – Sat',
+          trainingTimings: '6:00 AM – 8:30 AM',
+          feeMode: 'exact',
+          admissionFee: 1000,
+          monthlyFee: 2400,
+          feeNotes: 'Turf practice included',
+        },
+        {
+          sportName: 'Football',
+          skillLevels: ['Beginner', 'Advanced'],
+          ageGroups: ['U-16', 'Open'],
+          genderBatches: ['All'],
+          trainingDays: 'All Days',
+          trainingTimings: '4:00 PM – 6:30 PM',
+          feeMode: 'starting',
+          monthlyFee: 3200,
+        },
+      ],
+    });
+    assert.equal(multiGamePatch.status, 200);
+    assert.equal(multiGamePatch.json.pendingReverificationTriggered, true);
+    assert.ok(
+      multiGamePatch.json.academy.pendingUpdates.changedFields.some((d: any) =>
+        String(d.field).startsWith('sports.')
+      )
+    );
+
+    const approveGameUpdates = await apiJson('POST', `/api/admin/academies/${acId}/review`, adminToken, {
+      decision: 'APPROVE_UPDATES',
+      remarks: 'Verified game-wise fees & schedules',
+    });
+    assert.equal(approveGameUpdates.status, 200);
+    const publishedSports = approveGameUpdates.json.academy.sports;
+    assert.equal(publishedSports.length, 2);
+    assert.deepEqual(publishedSports[0].genderBatches, ['All']);
+    assert.equal(publishedSports[0].feeMode, 'exact');
+    assert.equal(publishedSports[0].monthlyFee, 2400);
+    assert.equal(publishedSports[1].feeMode, 'starting');
+    assert.equal(publishedSports[1].monthlyFee, 3200);
+
+    // Public directory filters properly for All gender batch & per-sport fee
+    const filterAll = await apiJson('GET', '/api/academies?genderBatch=All&maxFee=2500');
+    assert.equal(filterAll.status, 200);
+    assert.ok(filterAll.json.academies.some((a: any) => a.id === acId));
+
+    // 4. Tournament Organiser update & Team Registration update diffs + Audit Log filters
+    const tourAppIdDoc = await uploadMedia(
+      '/api/media/restricted-doc',
+      playerUserToken,
+      'PLAYER_IDENTITY_DOC',
+      'org-aadhaar.png'
+    );
+    assert.equal(tourAppIdDoc.status, 201);
+    const orgApp = await apiJson('POST', '/api/v1/tournaments/apply', playerUserToken, {
+      name: 'Jaipur Monsoon League',
+      sportType: 'Cricket',
+      location: 'Jaipur',
+      organizerName: 'Rohit Organiser',
+      applicantPhone: '9876543210',
+      aadhaarDocFileId: tourAppIdDoc.json.fileId,
+    });
+    assert.equal(orgApp.status, 201);
+    const tourId = orgApp.json.tournament.id;
+
+    const orgUpdate = await apiJson('PATCH', `/api/v1/tournaments/my-applications/${tourId}`, playerUserToken, {
+      location: 'Jodhpur',
+      prizeMoney: '₹50,000',
+    });
+    assert.equal(orgUpdate.status, 200);
+    assert.ok(
+      orgUpdate.json.tournament.lastUpdatedFields.some(
+        (d: any) => d.field === 'location' && d.before === 'Jaipur' && d.after === 'Jodhpur'
+      )
+    );
+
+    const orgLogs = await apiJson(
+      'GET',
+      '/api/admin/verification-audit-logs?entityType=TOURNAMENT_ORGANISER',
+      adminToken
+    );
+    assert.equal(orgLogs.status, 200);
+    assert.ok(orgLogs.json.logs.some((l: any) => l.entityId === tourId));
+
+    // Approve tournament so captain can register and edit a team
+    const approveTour = await apiJson(
+      'POST',
+      `/api/v1/admin/tournament-applications/${tourId}/review`,
+      adminToken,
+      { decision: 'APPROVE' }
+    );
+    assert.equal(approveTour.status, 200);
+
+    const regTeam = await apiJson('POST', `/api/v1/tournaments/${tourId}/register`, enquirerToken, {
+      teamName: 'Pink City Strikers',
+      teamShortName: 'PCS',
+      captainName: 'Parent Enquirer',
+      captainPhone: '9876543211',
+      roster: [{ name: 'Player One', role: 'Batsman', jerseyNumber: 10, dateOfBirth: '1998-01-10' }],
+    });
+    assert.equal(regTeam.status, 201);
+    const regId = regTeam.json.registration.id;
+
+    const approveTeam = await apiJson('POST', `/api/v1/admin/registrations/${regId}/review`, adminToken, {
+      decision: 'APPROVED',
+    });
+    assert.equal(approveTeam.status, 200);
+
+    const editTeam = await apiJson('PATCH', `/api/v1/registrations/${regId}`, enquirerToken, {
+      teamName: 'Pink City Royals',
+      roster: [
+        { name: 'Player One', role: 'Captain', jerseyNumber: 10, dateOfBirth: '1998-01-10' },
+        { name: 'Player Two', role: 'Bowler', jerseyNumber: 18, dateOfBirth: '1999-03-15' },
+      ],
+    });
+    assert.equal(editTeam.status, 200);
+    assert.equal(editTeam.json.registration.status, 'PENDING_REAPPROVAL');
+    assert.ok(editTeam.json.registration.lastUpdatedFields.length >= 2);
+    assert.ok(
+      editTeam.json.registration.editHistory[0].changedFields.some((d: any) => d.field === 'teamName')
+    );
+
+    const teamLogs = await apiJson(
+      'GET',
+      '/api/admin/verification-audit-logs?entityType=TEAM',
+      adminToken
+    );
+    assert.equal(teamLogs.status, 200);
+    assert.ok(teamLogs.json.logs.some((l: any) => l.entityId === regId));
   });
 });
