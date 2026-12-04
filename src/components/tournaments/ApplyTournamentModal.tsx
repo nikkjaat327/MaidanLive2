@@ -9,13 +9,16 @@ import {
   Link as LinkIcon,
   Loader2,
   Phone,
+  Plus,
   ShieldCheck,
+  Trash2,
   Trophy,
   Upload,
 } from 'lucide-react';
 import type {
   StoredDocMeta,
   TournamentCreationConfig,
+  TournamentCustomAwardField,
   TournamentData,
   TournamentFormat,
   TournamentPaymentMode,
@@ -95,6 +98,7 @@ export function ApplyTournamentModal({
   const [secondPrizeLabel, setSecondPrizeLabel] = useState('');
   const [thirdPrizeAmount, setThirdPrizeAmount] = useState('');
   const [thirdPrizeLabel, setThirdPrizeLabel] = useState('');
+  const [customAwardFields, setCustomAwardFields] = useState<TournamentCustomAwardField[]>([]);
   const [rules, setRules] = useState('');
   const [qualificationRules, setQualificationRules] = useState('');
 
@@ -169,6 +173,11 @@ export function ApplyTournamentModal({
       setSecondPrizeLabel(initialApplication.prizes?.second?.label || '');
       setThirdPrizeAmount(initialApplication.prizes?.third?.amount || '');
       setThirdPrizeLabel(initialApplication.prizes?.third?.label || '');
+      setCustomAwardFields(
+        Array.isArray(initialApplication.customAwardFields)
+          ? initialApplication.customAwardFields.map((f) => ({ ...f }))
+          : []
+      );
       setRules(initialApplication.rules || '');
       setQualificationRules(initialApplication.qualificationRules || '');
 
@@ -222,6 +231,7 @@ export function ApplyTournamentModal({
       setSecondPrizeLabel('');
       setThirdPrizeAmount('');
       setThirdPrizeLabel('');
+      setCustomAwardFields([]);
       setRules('');
       setQualificationRules('');
 
@@ -385,6 +395,13 @@ export function ApplyTournamentModal({
 
       prizeMoney: prizeMoney.trim(),
       prizes: buildPrizesPayload(),
+      customAwardFields: customAwardFields
+        .filter((f) => f.label.trim())
+        .map((f, idx) => ({
+          id: f.id || `custom-${Date.now()}-${idx}`,
+          label: f.label.trim(),
+          value: f.value.trim(),
+        })),
       rules: rules.trim(),
       qualificationRules: qualificationRules.trim(),
 
@@ -904,6 +921,108 @@ export function ApplyTournamentModal({
                   />
                 </div>
               </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-bold text-slate-800">
+                    Special Awards &amp; Custom Labels (Optional)
+                  </span>
+                  <p className="text-[11px] text-slate-500">
+                    Add awards like Best Player, Best Raider, Best Batsman, Best Bowler, etc.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCustomAwardFields((prev) => [
+                      ...prev,
+                      {
+                        id: `award-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        label: '',
+                        value: '',
+                      },
+                    ])
+                  }
+                  className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Label &amp; Input</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {['Best Player', 'Best Raider', 'Best Batsman', 'Best Bowler', 'Best Defender'].map(
+                  (preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() =>
+                        setCustomAwardFields((prev) => {
+                          if (prev.some((x) => x.label.trim().toLowerCase() === preset.toLowerCase())) {
+                            return prev;
+                          }
+                          return [
+                            ...prev,
+                            {
+                              id: `award-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                              label: preset,
+                              value: '',
+                            },
+                          ];
+                        })
+                      }
+                      className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-orange-50 hover:border-orange-300 hover:text-orange-800 transition-colors"
+                    >
+                      + {preset}
+                    </button>
+                  )
+                )}
+              </div>
+
+              {customAwardFields.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  {customAwardFields.map((field, idx) => (
+                    <div key={field.id || idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <input
+                        type="text"
+                        value={field.label}
+                        onChange={(e) =>
+                          setCustomAwardFields((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item))
+                          )
+                        }
+                        placeholder="Label (e.g. Best Raider)"
+                        className="sm:col-span-5 min-h-[36px] px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={field.value}
+                        onChange={(e) =>
+                          setCustomAwardFields((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
+                          )
+                        }
+                        placeholder="Prize / Reward / Note (e.g. ₹5,000 + Trophy)"
+                        className="sm:col-span-6 min-h-[36px] px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
+                      />
+                      <div className="sm:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCustomAwardFields((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label="Remove custom award"
+                          className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-md text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

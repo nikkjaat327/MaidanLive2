@@ -2,7 +2,7 @@ import mongoose, { Schema } from 'mongoose';
 import type { Document } from 'mongoose';
 import { createDualModel } from '../db/dualModel.ts';
 
-export type TeamRoleInTeam = 'CAPTAIN' | 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER';
+export type TeamRoleInTeam = 'CAPTAIN' | 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER' | 'COACH';
 export type TeamMembershipStatus =
   | 'APPROVED'
   | 'INVITED'
@@ -15,6 +15,7 @@ export type TeamJoinedVia =
   | 'USER_INVITE'
   | 'LINK_INVITE'
   | 'QR_INVITE'
+  | 'DIRECT_REQUEST'
   | 'ROSTER_SYNC';
 
 export interface ITeamMembership extends Document {
@@ -25,6 +26,7 @@ export interface ITeamMembership extends Document {
   roleInTeam: TeamRoleInTeam;
   status: TeamMembershipStatus;
   joinedVia: TeamJoinedVia;
+  requestMessage?: string;
   invitedByUserId?: mongoose.Types.ObjectId | null;
   joinedAt?: Date | null;
   removedAt?: Date | null;
@@ -40,7 +42,7 @@ const teamMembershipSchema = new Schema<ITeamMembership>(
     playerProfileId: { type: Schema.Types.ObjectId, ref: 'PlayerProfile', default: null },
     roleInTeam: {
       type: String,
-      enum: ['CAPTAIN', 'VICE_CAPTAIN', 'PLAYER', 'MANAGER'],
+      enum: ['CAPTAIN', 'VICE_CAPTAIN', 'PLAYER', 'MANAGER', 'COACH'],
       default: 'PLAYER',
     },
     status: {
@@ -51,9 +53,10 @@ const teamMembershipSchema = new Schema<ITeamMembership>(
     },
     joinedVia: {
       type: String,
-      enum: ['CREATOR', 'USER_INVITE', 'LINK_INVITE', 'QR_INVITE', 'ROSTER_SYNC'],
+      enum: ['CREATOR', 'USER_INVITE', 'LINK_INVITE', 'QR_INVITE', 'DIRECT_REQUEST', 'ROSTER_SYNC'],
       default: 'CREATOR',
     },
+    requestMessage: { type: String, trim: true, maxlength: 300, default: '' },
     invitedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     joinedAt: { type: Date, default: null },
     removedAt: { type: Date, default: null },

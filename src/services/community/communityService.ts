@@ -1,5 +1,8 @@
 import { adminApi, customerApi, publicApi } from '../api/httpClient.ts';
 import type { SportOption } from '../../constants/sports.ts';
+import type { TeamSquadLimits } from '../../types/index.ts';
+
+export type TeamRoleInTeam = 'CAPTAIN' | 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER' | 'COACH';
 
 export type SocialPostCategory =
   | 'SPORTS_POST'
@@ -594,7 +597,7 @@ export const communityService = {
       targetUserId?: string;
       username?: string;
       uniquePlayerId?: string;
-      roleInTeam?: 'CAPTAIN' | 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER';
+      roleInTeam?: TeamRoleInTeam;
     }
   ): Promise<{ invite: TeamActiveInviteItem }> {
     const { data } = await customerApi.post<{ invite: TeamActiveInviteItem }>(
@@ -651,13 +654,32 @@ export const communityService = {
     membershipId: string,
     payload: {
       action: 'APPROVE' | 'REJECT' | 'REMOVE' | 'SET_ROLE';
-      roleInTeam?: 'CAPTAIN' | 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER';
+      roleInTeam?: TeamRoleInTeam;
     }
   ): Promise<void> {
     await customerApi.patch(
       `/teams/${encodeURIComponent(teamId)}/memberships/${encodeURIComponent(membershipId)}`,
       payload
     );
+  },
+
+  async requestToJoinTeam(
+    teamId: string,
+    message?: string
+  ): Promise<{ ok: boolean; status: string; membershipId: string; message: string }> {
+    const { data } = await customerApi.post<{
+      ok: boolean;
+      status: string;
+      membershipId: string;
+      message: string;
+    }>(`/teams/${encodeURIComponent(teamId)}/join-request`, {
+      ...(message?.trim() ? { message: message.trim() } : {}),
+    });
+    return data;
+  },
+
+  async cancelTeamJoinRequest(teamId: string): Promise<void> {
+    await customerApi.delete(`/teams/${encodeURIComponent(teamId)}/join-request`);
   },
 
   async leaveTeam(teamId: string): Promise<void> {
@@ -970,11 +992,15 @@ export interface MyTeamItem {
   city: string;
   captainName: string;
   tournamentName: string;
-  myRoleInTeam: 'CAPTAIN' | 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER';
+  myRoleInTeam: TeamRoleInTeam;
   joinedVia: string;
   joinedAt: string;
   memberCount: number;
   playerCount: number;
+  maxSquadSize?: number;
+  slotsAvailable?: number;
+  isFull?: boolean;
+  squadLimits?: TeamSquadLimits;
   membersPreview: Array<{
     userId: string;
     name: string;
@@ -1019,9 +1045,10 @@ export interface TeamMembershipRow {
   favoriteSport: string;
   uniquePlayerId: string | null;
   isVerifiedPlayer: boolean;
-  roleInTeam: 'CAPTAIN' | 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER';
+  roleInTeam: TeamRoleInTeam;
   status: string;
   joinedVia: string;
+  requestMessage?: string;
   playerId: string | null;
   joinedAt: string;
   isCreator: boolean;
@@ -1049,6 +1076,7 @@ export interface TeamActiveInviteItem {
 
 export interface TeamRosterManagementPayload {
   isCaptainOrManager: boolean;
+  squadLimits?: TeamSquadLimits;
   myMembership: {
     id: string;
     status: string;

@@ -59,11 +59,14 @@ import {
 } from '../utils/verificationDiff.ts';
 import {
   resolveTournamentPaymentInput,
+  sanitizeCustomAwardFields,
   sanitizeTournamentPrizes,
   stripPrivateTournamentFields,
+  syncSingleTournamentStatus,
   syncTournamentStatuses,
 } from '../utils/tournamentHelpers.ts';
 import { computeDateDrivenTournamentStatus } from '../../src/utils/tournamentStatus.ts';
+import { getSportSquadLimits } from '../../src/utils/sportPositions.ts';
 
 function dedupeRosterEntries(entries: IRosterPlayerEntry[] = []): IRosterPlayerEntry[] {
   const seen = new Set<string>();
@@ -380,9 +383,11 @@ function computeIsMinorFromDob(dob: string): boolean {
 }
 
 function normalizeAndValidateRoster(
-  rawRoster: unknown
+  rawRoster: unknown,
+  sportType?: string | null
 ): { roster: IRosterPlayerEntry[] } | { error: string } {
   const list = Array.isArray(rawRoster) ? rawRoster : [];
+  const limits = getSportSquadLimits(sportType || 'Cricket');
   const roster: IRosterPlayerEntry[] = [];
   const seenNames = new Set<string>();
   const seenJerseys = new Set<number>();
@@ -438,6 +443,12 @@ function normalizeAndValidateRoster(
       guardianPhone,
       guardianConsent,
     });
+  }
+
+  if (roster.length > limits.maxSquadSize) {
+    return {
+      error: `Maximum squad size for ${sportType || 'this sport'} is ${limits.maxSquadSize} players (${limits.playingOnField} ${limits.unitLabel}).`,
+    };
   }
 
   return { roster };
@@ -1039,6 +1050,7 @@ function serializeTournamentApplication(
     approvalStatus: t.approvalStatus || 'APPROVED',
     isSubmittedByUser: Boolean(t.isSubmittedByUser),
     applicantUserId: t.applicantUserId ? String(t.applicantUserId) : null,
+    publisherUserId: (t.applicantUserId ? String(t.applicantUserId) : '') || (t.createdBy ? String(t.createdBy) : '') || null,
     applicantName: t.applicantName || t.organizerName || '',
     applicantEmail: t.applicantEmail || '',
     applicantPhone: t.applicantPhone || '',
@@ -1064,6 +1076,7 @@ function serializeTournamentApplication(
     statusChangedByName: t.statusChangedByName || '',
     statusChangedAt: t.statusChangedAt || null,
     statusHistory: Array.isArray(t.statusHistory) ? t.statusHistory : [],
+    customAwardFields: Array.isArray(t.customAwardFields) ? t.customAwardFields : [],
   };
   if (!includeAdminDiffs) {
     delete out.lastUpdatedFields;
@@ -1253,6 +1266,7 @@ router.post(
         qualificationRules: sanitizeText(req.body.qualificationRules, 400),
         prizeMoney: sanitizeText(req.body.prizeMoney, 120),
         prizes: sanitizeTournamentPrizes(req.body.prizes) || {},
+        customAwardFields: sanitizeCustomAwardFields(req.body.customAwardFields) || [],
         registrationOpen: req.body.registrationOpen !== false,
         paymentMode: payCfg.paymentMode,
         registrationFee: payCfg.registrationFee,
@@ -1505,6 +1519,9 @@ router.patch(
       }
       if (req.body.prizes !== undefined) {
         tournament.prizes = sanitizeTournamentPrizes(req.body.prizes) || {};
+      }
+      if (req.body.customAwardFields !== undefined) {
+        tournament.customAwardFields = sanitizeCustomAwardFields(req.body.customAwardFields) || [];
       }
       if (req.body.description !== undefined) {
         tournament.description = sanitizeText(req.body.description, 1500);
@@ -2009,9 +2026,34 @@ router.post(
         return;
       }
 
-      const tournament = await Tournament.findById(id);
-      if (!tournament) {
+      const rawTournament = await Tournament.findById(id);
+      if (!rawTournament) {
         res.status(404).json({ message: 'Tournament not found.' });
+        return;
+      }
+
+      const syncedTournament =
+        (await syncSingleTournamentStatus(Tournament, rawTournament.toObject())) || rawTournament;
+      const tournament = rawTournament;
+
+      if (tournament.isPublished === false || tournament.approvalStatus !== 'APPROVED') {
+        res.status(403).json({
+          message: 'Team registration is only available once the tournament is approved and published.',
+        });
+        return;
+      }
+
+      if (syncedTournament.status !== 'UPCOMING') {
+        res.status(400).json({
+          message: 'Team registration is closed because this tournament has already started.',
+        });
+        return;
+      }
+
+      if (tournament.registrationOpen === false) {
+        res.status(400).json({
+          message: 'Team registration is currently closed for this tournament.',
+        });
         return;
       }
 
@@ -2035,7 +2077,7 @@ router.post(
         return;
       }
 
-      const rosterCheck = normalizeAndValidateRoster(req.body.roster);
+      const rosterCheck = normalizeAndValidateRoster(req.body.roster, tournament.sportType);
       if ('error' in rosterCheck) {
         res.status(400).json({ message: rosterCheck.error });
         return;
@@ -2249,9 +2291,23 @@ router.patch(
         return;
       }
 
+      const parentTournament = reg.tournamentId
+        ? await Tournament.findById(reg.tournamentId).lean()
+        : null;
+      const syncedParent = parentTournament
+        ? await syncSingleTournamentStatus(Tournament, parentTournament as any)
+        : null;
+      if (syncedParent && syncedParent.status === 'COMPLETED') {
+        res.status(400).json({ message: 'Registrations cannot be edited after the tournament is completed.' });
+        return;
+      }
+
       let parsedRoster: IRosterPlayerEntry[] | null = null;
       if (Array.isArray(req.body.roster)) {
-        const rosterCheck = normalizeAndValidateRoster(req.body.roster);
+        const rosterCheck = normalizeAndValidateRoster(
+          req.body.roster,
+          parentTournament?.sportType || null
+        );
         if ('error' in rosterCheck) {
           res.status(400).json({ message: rosterCheck.error });
           return;

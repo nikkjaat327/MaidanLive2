@@ -172,6 +172,10 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
         second: { amount: '₹15,000', label: 'Runner-Up' },
         third: { amount: '₹5,000', label: '3rd Place' },
       },
+      customAwardFields: [
+        { id: 'best-bat', label: 'Best Batsman', value: '₹2,500 + Trophy' },
+        { id: 'best-bowl', label: 'Best Bowler', value: '₹2,500 + Trophy' },
+      ],
       rules: '20 overs per innings',
       qualificationRules: 'Top 2 from each group advance',
       applicantPhone: '+91 9876543210',
@@ -187,6 +191,8 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
     assert.equal(applyRes.json.tournament.securityDepositAmount, 1500);
     assert.equal(applyRes.json.tournament.groupCount, 4);
     assert.equal(applyRes.json.tournament.prizes?.first?.amount, '₹30,000');
+    assert.equal(applyRes.json.tournament.customAwardFields?.length, 2);
+    assert.equal(applyRes.json.tournament.customAwardFields?.[0]?.label, 'Best Batsman');
 
     // 2. Admin marks application as UNDER_REVIEW
     const underReviewRes = await apiJson(
@@ -287,11 +293,19 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
     );
     assert.ok(creatorOverrideRes.json.tournament.statusHistory.length >= 1);
 
-    // 6. Switching back to AUTO restores date-based ONGOING status
-    const autoRestoreRes = await apiJson(
+    // 6. Switching back to AUTO is strictly restricted to the publisher (non-publisher admin gets 403)
+    const nonPublisherAdminStatusRes = await apiJson(
       'PATCH',
       `/api/tournaments/${tournamentId}/status`,
       adminToken,
+      { mode: 'AUTO', reason: 'Admin trying to override publisher tournament' }
+    );
+    assert.equal(nonPublisherAdminStatusRes.status, 403);
+
+    const autoRestoreRes = await apiJson(
+      'PATCH',
+      `/api/tournaments/${tournamentId}/status`,
+      creatorToken,
       { mode: 'AUTO', reason: 'Weather cleared, resuming date schedule' }
     );
     assert.equal(autoRestoreRes.status, 200);
@@ -304,6 +318,64 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
     assert.equal(
       ongoingFilterRes.json.tournaments.some((t: any) => t.id === tournamentId),
       true
+    );
+
+    // 7b. Team registration is disabled once tournament has started (ONGOING)
+    const regWhileOngoingRes = await apiJson(
+      'POST',
+      `/api/v1/tournaments/${tournamentId}/register`,
+      otherCustomerToken,
+      {
+        teamName: 'Late Strikers',
+        captainName: 'Late Captain',
+        roster: [{ name: 'Player 1' }],
+      }
+    );
+    assert.equal(regWhileOngoingRes.status, 400);
+
+    // 7c. Switch tournament back to UPCOMING and enforce sport squad max limit (Cricket max = 18)
+    const backUpcomingRes = await apiJson(
+      'PATCH',
+      `/api/tournaments/${tournamentId}/status`,
+      creatorToken,
+      { mode: 'MANUAL', status: 'UPCOMING', reason: 'Extending registration window' }
+    );
+    assert.equal(backUpcomingRes.status, 200);
+
+    const oversizedRoster = Array.from({ length: 19 }, (_, idx) => ({
+      name: `Cricket Player ${idx + 1}`,
+      jerseyNumber: idx + 1,
+    }));
+    const oversizedRegRes = await apiJson(
+      'POST',
+      `/api/v1/tournaments/${tournamentId}/register`,
+      otherCustomerToken,
+      {
+        teamName: 'Oversized XI',
+        captainName: 'Captain Big',
+        roster: oversizedRoster,
+      }
+    );
+    assert.equal(oversizedRegRes.status, 400);
+
+    const validSquadRes = await apiJson(
+      'POST',
+      `/api/v1/tournaments/${tournamentId}/register`,
+      otherCustomerToken,
+      {
+        teamName: 'Jaipur Royals',
+        captainName: 'Captain Valid',
+        roster: oversizedRoster.slice(0, 18),
+      }
+    );
+    assert.equal(validSquadRes.status, 201);
+
+    // Restore ONGOING for subsequent check
+    await apiJson(
+      'PATCH',
+      `/api/tournaments/${tournamentId}/status`,
+      creatorToken,
+      { mode: 'AUTO', reason: 'Schedule active' }
     );
 
     // 8. Admin moving APPROVED -> UNDER_REVIEW and editing all 4 steps keeps isPublished: false

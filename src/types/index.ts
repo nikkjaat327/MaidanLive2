@@ -459,6 +459,7 @@ export interface TournamentData {
   followersCount?: number;
   teamIds?: string[];
   createdBy?: string;
+  publisherUserId?: string | null;
   createdAt: string;
 }
 
@@ -574,6 +575,15 @@ export interface TournamentRegistrationData {
   updatedAt: string;
 }
 
+export interface TeamSquadLimits {
+  playingOnField: number;
+  maxSquadSize: number;
+  currentCount: number;
+  slotsAvailable: number;
+  isFull: boolean;
+  unitLabel?: string;
+}
+
 export interface TeamData {
   id: string;
   _id?: string;
@@ -588,6 +598,10 @@ export interface TeamData {
   lastUpdatedAt?: string | null;
   followersCount?: number;
   playerCount?: number;
+  maxSquadSize?: number;
+  slotsAvailable?: number;
+  isFull?: boolean;
+  squadLimits?: TeamSquadLimits;
   tournamentId?: { _id: string; name: string } | string | null;
   createdAt: string;
 }

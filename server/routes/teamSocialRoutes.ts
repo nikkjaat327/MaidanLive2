@@ -25,6 +25,7 @@ import { notifyUser } from '../utils/notifications.ts';
 import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
 import { normalizeUsername } from '../utils/username.ts';
+import { getTeamSquadLimits } from '../utils/teamSquadLimits.ts';
 
 const router = Router();
 
@@ -33,6 +34,7 @@ const VALID_ROLES_IN_TEAM: TeamRoleInTeam[] = [
   'VICE_CAPTAIN',
   'PLAYER',
   'MANAGER',
+  'COACH',
 ];
 
 function hashInviteToken(token: string): string {
@@ -59,7 +61,7 @@ async function canManageTeamRoster(user: any, team: any): Promise<boolean> {
     userId: uid,
     status: 'APPROVED',
   }).lean();
-  if (membership && ['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER'].includes(membership.roleInTeam)) {
+  if (membership && ['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER', 'COACH'].includes(membership.roleInTeam)) {
     return true;
   }
 
@@ -149,7 +151,7 @@ async function getTeamCaptainUserIds(team: any): Promise<string[]> {
   const managers: any[] = await TeamMembership.find({
     teamId: String(team._id),
     status: 'APPROVED',
-    roleInTeam: { $in: ['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER'] },
+    roleInTeam: { $in: ['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER', 'COACH'] },
   })
     .select('userId')
     .lean();
@@ -269,32 +271,36 @@ router.get('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Res
       if (tid) playerCountByTeam.set(tid, (playerCountByTeam.get(tid) || 0) + 1);
     }
 
-    const myTeams = approvedMems
-      .map((m) => {
-        const t = teamMap.get(String(m.teamId));
-        if (!t) return null;
-        const tr = t.tournamentId ? tourMap.get(String(t.tournamentId)) : null;
-        return {
-          id: String(t._id),
-          name: t.name,
-          shortName: t.shortName || '',
-          logoUrl: t.logoUrl || '',
-          sportType: t.sportType || 'Cricket',
-          city: t.city || '',
-          captainName: t.captainName || '',
-          tournamentName: tr?.name || '',
-          myRoleInTeam: m.roleInTeam || 'PLAYER',
-          joinedVia: m.joinedVia || 'CREATOR',
-          joinedAt: m.joinedAt || m.createdAt,
-          memberCount: memberCountByTeam.get(String(t._id)) || 1,
-          playerCount: Math.max(
-            playerCountByTeam.get(String(t._id)) || 0,
-            memberCountByTeam.get(String(t._id)) || 0
-          ),
-          membersPreview: membersPreviewByTeam.get(String(t._id)) || [],
-        };
-      })
-      .filter(Boolean);
+    const myTeams = (
+      await Promise.all(
+        approvedMems.map(async (m) => {
+          const t = teamMap.get(String(m.teamId));
+          if (!t) return null;
+          const tr = t.tournamentId ? tourMap.get(String(t.tournamentId)) : null;
+          const squadLimits = await getTeamSquadLimits(t);
+          return {
+            id: String(t._id),
+            name: t.name,
+            shortName: t.shortName || '',
+            logoUrl: t.logoUrl || '',
+            sportType: t.sportType || 'Cricket',
+            city: t.city || '',
+            captainName: t.captainName || '',
+            tournamentName: tr?.name || '',
+            myRoleInTeam: m.roleInTeam || 'PLAYER',
+            joinedVia: m.joinedVia || 'CREATOR',
+            joinedAt: m.joinedAt || m.createdAt,
+            memberCount: memberCountByTeam.get(String(t._id)) || 1,
+            playerCount: squadLimits.currentCount,
+            maxSquadSize: squadLimits.maxSquadSize,
+            slotsAvailable: squadLimits.slotsAvailable,
+            isFull: squadLimits.isFull,
+            squadLimits,
+            membersPreview: membersPreviewByTeam.get(String(t._id)) || [],
+          };
+        })
+      )
+    ).filter(Boolean);
 
     // Fetch active direct invitations for invitedMems
     const activeDirectInvites: any[] =
@@ -440,6 +446,7 @@ router.get(
           roleInTeam: m.roleInTeam,
           status: m.status,
           joinedVia: m.joinedVia,
+          requestMessage: m.requestMessage || '',
           playerId: m.playerId ? String(m.playerId) : null,
           joinedAt: m.joinedAt || m.createdAt,
           isCreator: Boolean(team.createdBy && String(team.createdBy) === uid),
@@ -505,9 +512,11 @@ router.get(
       const myMem = viewerId
         ? allMemberships.find((m) => String(m.userId) === viewerId) || null
         : null;
+      const squadLimits = await getTeamSquadLimits(team);
 
       res.json({
         isCaptainOrManager,
+        squadLimits,
         myMembership: myMem
           ? {
               id: String(myMem._id),
@@ -652,7 +661,15 @@ router.post(
         return;
       }
       if (!(await canManageTeamRoster(req.user, team))) {
-        res.status(403).json({ message: 'Only team captains or managers can send team invites.' });
+        res.status(403).json({ message: 'Only team captains, managers, or coaches can send team invites.' });
+        return;
+      }
+
+      const squadLimits = await getTeamSquadLimits(team);
+      if (squadLimits.isFull) {
+        res.status(409).json({
+          message: `${team.name} has reached the maximum ${team.sportType || 'sport'} squad size (${squadLimits.maxSquadSize} players).`,
+        });
         return;
       }
 
@@ -1177,6 +1194,14 @@ router.post(
             ? 'QR_INVITE'
             : 'LINK_INVITE';
 
+      const squadLimits = await getTeamSquadLimits(team);
+      if (squadLimits.isFull) {
+        res.status(409).json({
+          message: `${team.name} squad is currently full (${squadLimits.currentCount}/${squadLimits.maxSquadSize}).`,
+        });
+        return;
+      }
+
       let playerLinks: {
         playerId: mongoose.Types.ObjectId | null;
         playerProfileId: mongoose.Types.ObjectId | null;
@@ -1300,7 +1325,7 @@ router.patch(
         return;
       }
       if (!(await canManageTeamRoster(req.user, team))) {
-        res.status(403).json({ message: 'Only team captains or managers can manage squad members.' });
+        res.status(403).json({ message: 'Only team captains, managers, or coaches can manage squad members.' });
         return;
       }
 
@@ -1316,6 +1341,13 @@ router.patch(
         .lean();
 
       if (action === 'APPROVE') {
+        const squadLimits = await getTeamSquadLimits(team);
+        if (squadLimits.isFull) {
+          res.status(409).json({
+            message: `${team.name} has reached its maximum ${team.sportType || 'sport'} squad limit (${squadLimits.maxSquadSize} players). Remove a member to free a slot before approving.`,
+          });
+          return;
+        }
         const links = targetUser
           ? await syncPlayerRosterEntryOnApproval(team, targetUser, req.user!._id)
           : { playerId: mem.playerId || null, playerProfileId: mem.playerProfileId || null };
@@ -1473,6 +1505,155 @@ router.post(
     } catch (err) {
       console.error('[TeamSocial] POST /teams/:teamId/leave error:', err);
       res.status(500).json({ message: 'Failed to leave team.' });
+    }
+  }
+);
+
+// 11. Any authenticated user can request to join a team when squad slots remain
+router.post(
+  '/teams/:teamId/join-request',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+
+      const uid = String(req.user!._id);
+      const existingMem: any = await TeamMembership.findOne({
+        teamId: String(team._id),
+        userId: uid,
+      }).lean();
+
+      if (existingMem?.status === 'APPROVED') {
+        res.status(409).json({ message: 'You are already a member of this team.' });
+        return;
+      }
+      if (existingMem?.status === 'PENDING_REQUEST') {
+        res.status(409).json({ message: 'Your join request is already pending approval.' });
+        return;
+      }
+
+      const squadLimits = await getTeamSquadLimits(team);
+      if (squadLimits.isFull) {
+        res.status(409).json({
+          message: `${team.name} squad is currently full (${squadLimits.currentCount}/${squadLimits.maxSquadSize} players).`,
+        });
+        return;
+      }
+
+      const requestMessage = sanitizeText(req.body?.message, 300);
+      const profile: any = await PlayerProfile.findOne({ userId: uid })
+        .select('_id')
+        .lean()
+        .catch(() => null);
+
+      const membership: any = existingMem
+        ? await TeamMembership.findOneAndUpdate(
+            { _id: existingMem._id },
+            {
+              $set: {
+                roleInTeam: 'PLAYER',
+                status: 'PENDING_REQUEST',
+                joinedVia: 'DIRECT_REQUEST',
+                requestMessage,
+                playerProfileId: profile?._id || existingMem.playerProfileId || null,
+                removedAt: null,
+              },
+            },
+            { new: true }
+          ).lean()
+        : await TeamMembership.create({
+            teamId: team._id,
+            userId: req.user!._id,
+            playerProfileId: profile?._id || null,
+            roleInTeam: 'PLAYER',
+            status: 'PENDING_REQUEST',
+            joinedVia: 'DIRECT_REQUEST',
+            requestMessage,
+          });
+
+      const managerIds = await getTeamCaptainUserIds(team);
+      for (const cid of managerIds) {
+        if (cid === uid) continue;
+        await notifyUser({
+          userId: cid,
+          type: 'TEAM_JOIN_REQUEST',
+          title: `New Join Request · ${team.name}`,
+          message: `${req.user!.name} requested to join ${team.name}${requestMessage ? `: "${requestMessage}"` : '.'}`,
+          entityType: 'Team',
+          entityId: String(team._id),
+          link: `/teams/${String(team._id)}`,
+          dedupeKey: `team-join-req-${String(team._id)}-${uid}-${Date.now()}`,
+          respectPreference: true,
+          metadata: {
+            teamId: String(team._id),
+            membershipId: String(membership._id),
+            requesterUserId: uid,
+          },
+        });
+      }
+
+      res.status(201).json({
+        ok: true,
+        status: 'PENDING_REQUEST',
+        membershipId: String(membership._id),
+        membership: {
+          id: String(membership._id),
+          status: membership.status,
+          roleInTeam: membership.roleInTeam,
+        },
+        squadLimits,
+        message: 'Join request sent to the team captain, manager, or coach.',
+      });
+    } catch (err) {
+      console.error('[TeamSocial] POST /teams/:teamId/join-request error:', err);
+      res.status(500).json({ message: 'Failed to submit team join request.' });
+    }
+  }
+);
+
+// 12. Cancel pending request to join a team
+router.delete(
+  '/teams/:teamId/join-request',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+
+      const uid = String(req.user!._id);
+      const existingMem: any = await TeamMembership.findOne({
+        teamId,
+        userId: uid,
+        status: 'PENDING_REQUEST',
+      }).lean();
+
+      if (!existingMem) {
+        res.status(404).json({ message: 'No pending join request found for this team.' });
+        return;
+      }
+
+      await TeamMembership.updateOne(
+        { _id: existingMem._id },
+        { $set: { status: 'LEFT', removedAt: new Date() } }
+      );
+
+      res.json({ ok: true, status: 'CANCELLED' });
+    } catch (err) {
+      console.error('[TeamSocial] DELETE /teams/:teamId/join-request error:', err);
+      res.status(500).json({ message: 'Failed to cancel join request.' });
     }
   }
 );

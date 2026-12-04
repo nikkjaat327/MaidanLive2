@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Archive,
@@ -153,6 +153,8 @@ export function MessagesPage() {
   const headerMenuRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesListRef = useRef<HTMLDivElement>(null);
+  const initialThreadScrollPendingRef = useRef(false);
+  const stickToBottomRef = useRef(true);
   const textInputRef = useRef<HTMLInputElement>(null);
   const typingTimerRef = useRef<number | null>(null);
 
@@ -160,6 +162,22 @@ export function MessagesPage() {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const suppressNextClickRef = useRef(false);
+
+  const scrollToLatestMessage = useCallback((instant = false) => {
+    const el = messagesListRef.current;
+    if (el) {
+      if (instant) {
+        el.scrollTop = el.scrollHeight;
+      } else {
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      }
+    } else {
+      messagesEndRef.current?.scrollIntoView({
+        behavior: instant ? 'auto' : 'smooth',
+        block: 'end',
+      });
+    }
+  }, []);
 
   useOutsideClick(headerMenuRef, headerMenuOpen, () => setHeaderMenuOpen(false));
 
@@ -302,6 +320,8 @@ export function MessagesPage() {
   // Load selected conversation messages
   useEffect(() => {
     if (!conversationId || !customerUser) {
+      initialThreadScrollPendingRef.current = false;
+      stickToBottomRef.current = true;
       setActiveConv(null);
       setMessages([]);
       setReplyingTo(null);
@@ -309,6 +329,8 @@ export function MessagesPage() {
       return;
     }
     let cancelled = false;
+    initialThreadScrollPendingRef.current = true;
+    stickToBottomRef.current = true;
     setLoadingMsgs(true);
     setError(null);
     setPeerTyping(false);
@@ -340,13 +362,29 @@ export function MessagesPage() {
     };
   }, [conversationId, customerUser?.id]);
 
-  useEffect(() => {
-    if (messagesListRef.current) {
-      messagesListRef.current.scrollTop = messagesListRef.current.scrollHeight;
-    } else {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  useLayoutEffect(() => {
+    if (!conversationId || loadingMsgs) return;
+    if (initialThreadScrollPendingRef.current) {
+      initialThreadScrollPendingRef.current = false;
+      stickToBottomRef.current = true;
+      scrollToLatestMessage(true);
+      const raf1 = window.requestAnimationFrame(() => {
+        scrollToLatestMessage(true);
+        window.requestAnimationFrame(() => scrollToLatestMessage(true));
+      });
+      const timer = window.setTimeout(() => {
+        if (stickToBottomRef.current) scrollToLatestMessage(true);
+      }, 120);
+      return () => {
+        window.cancelAnimationFrame(raf1);
+        window.clearTimeout(timer);
+      };
     }
-  }, [messages.length, peerTyping]);
+    if (stickToBottomRef.current) {
+      scrollToLatestMessage(true);
+    }
+    return undefined;
+  }, [conversationId, loadingMsgs, messages.length, peerTyping, scrollToLatestMessage]);
 
   // Real-time Socket.IO room + DM listeners
   useEffect(() => {
@@ -1290,6 +1328,12 @@ export function MessagesPage() {
               {/* Messages Feed */}
               <div
                 ref={messagesListRef}
+                onScroll={() => {
+                  const el = messagesListRef.current;
+                  if (!el) return;
+                  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                  stickToBottomRef.current = distanceFromBottom < 120;
+                }}
                 className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-3"
               >
                 {loadingMsgs ? (
@@ -1358,6 +1402,9 @@ export function MessagesPage() {
                                 src={resolveApiMediaUrl(m.mediaUrl)}
                                 alt="Chat photo"
                                 referrerPolicy="no-referrer"
+                                onLoad={() => {
+                                  if (stickToBottomRef.current) scrollToLatestMessage(true);
+                                }}
                                 className="max-h-72 w-full object-cover"
                               />
                             </button>

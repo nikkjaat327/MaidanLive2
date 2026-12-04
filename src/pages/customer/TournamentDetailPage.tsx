@@ -56,6 +56,7 @@ import { useLanguage } from '../../context/LanguageContext.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
 import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
+import { getSportSquadLimits } from '../../utils/sportPositions.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { LiveScoreboardView } from '../../components/scoreboard/LiveScoreboardView.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
@@ -428,9 +429,11 @@ export function TournamentDetailPage() {
   // Resolve default tab once tournament & registration state are loaded
   useEffect(() => {
     if (loading || !myRegLoaded || !tournament) return;
-    const canShowRegister =
-      (tournament.registrationOpen !== false && tournament.status !== 'COMPLETED') ||
-      Boolean(myRegistration);
+    const isRegStillOpen =
+      tournament.registrationOpen !== false &&
+      tournament.status === 'UPCOMING' &&
+      (!tournament.approvalStatus || tournament.approvalStatus === 'APPROVED');
+    const canShowRegister = isRegStillOpen || Boolean(myRegistration);
 
     if (!initialTabResolvedRef.current) {
       initialTabResolvedRef.current = true;
@@ -620,6 +623,13 @@ export function TournamentDetailPage() {
 
   function handleAddNewPlayerToRoster() {
     setNewPlayerError(null);
+    const maxAllowed = getSportSquadLimits(tournament?.sportType).maxSquadSize;
+    if (roster.length >= maxAllowed) {
+      setNewPlayerError(
+        `Maximum squad size for ${tournament?.sportType || 'this sport'} is ${maxAllowed} players.`
+      );
+      return;
+    }
     const cleanName = newPlayer.name.trim();
     if (!cleanName) {
       setNewPlayerError('Enter player name before adding to the roster.');
@@ -673,6 +683,14 @@ export function TournamentDetailPage() {
     setRegMessage(null);
     setNewPlayerError(null);
 
+    if (!myRegistration && tournament && tournament.status !== 'UPCOMING') {
+      setRegMessage({
+        type: 'error',
+        text: 'Team registration is closed because this tournament has already started.',
+      });
+      return;
+    }
+
     // If user typed a player into the top box without clicking "+ Add Player", validate & include it cleanly
     let combinedRoster = [...roster.filter((p) => p.name.trim())];
     if (newPlayer.name.trim()) {
@@ -681,6 +699,15 @@ export function TournamentDetailPage() {
 
     if (combinedRoster.length === 0) {
       setRegMessage({ type: 'error', text: 'Please add at least one player to your roster.' });
+      return;
+    }
+
+    const limitInfo = getSportSquadLimits(tournament?.sportType);
+    if (combinedRoster.length > limitInfo.maxSquadSize) {
+      setRegMessage({
+        type: 'error',
+        text: `Squad size cannot exceed ${limitInfo.maxSquadSize} players for ${tournament?.sportType || 'this sport'} (${limitInfo.playingOnField} playing + substitutes).`,
+      });
       return;
     }
 
@@ -840,7 +867,17 @@ export function TournamentDetailPage() {
     try {
       setSavingStatus(true);
       setStatusFeedback(null);
-      const portalToUse: 'admin' | 'customer' = adminUser ? 'admin' : 'customer';
+      const publisherIds = [
+        tournament.publisherUserId,
+        tournament.applicantUserId,
+        tournament.createdBy,
+      ]
+        .filter(Boolean)
+        .map((x) => String(x));
+      const canUseAdminPortal = Boolean(
+        adminUser?.id && publisherIds.includes(String(adminUser.id))
+      );
+      const portalToUse: 'admin' | 'customer' = canUseAdminPortal ? 'admin' : 'customer';
       const updated = await entityService.updateTournamentStatus(
         tournament.id,
         {
@@ -1081,7 +1118,23 @@ export function TournamentDetailPage() {
           : null;
 
   const isCricket = tournament.sportType === 'Cricket';
-  const regOpen = tournament.registrationOpen !== false && tournament.status !== 'COMPLETED';
+  const squadLimits = getSportSquadLimits(tournament.sportType);
+  const regOpen =
+    tournament.registrationOpen !== false &&
+    tournament.status === 'UPCOMING' &&
+    (!tournament.approvalStatus || tournament.approvalStatus === 'APPROVED');
+
+  const publisherIds = [
+    tournament.publisherUserId,
+    tournament.applicantUserId,
+    tournament.createdBy,
+  ]
+    .filter(Boolean)
+    .map((x) => String(x));
+  const isTournamentPublisher = Boolean(
+    (customerUser?.id && publisherIds.includes(String(customerUser.id))) ||
+      (adminUser?.id && publisherIds.includes(String(adminUser.id)))
+  );
 
   // Mutually exclusive tournament payment display
   const activePaymentMode =
@@ -1110,7 +1163,12 @@ export function TournamentDetailPage() {
   const hasCustomFields = Boolean(
     tournament.customAwardFields && tournament.customAwardFields.length > 0
   );
-  const showResultsAwards = hasPositions || hasBestPlayer || hasCustomFields;
+  const showResultsAwards =
+    hasPositions ||
+    hasBestPlayer ||
+    (hasCustomFields &&
+      (tournament.status === 'COMPLETED' ||
+        (tournament.customAwardFields || []).some((f) => Boolean(f.value?.trim()))));
 
   // Post-approval editing calculations
   const editsUsed = myRegistration?.editCount || 0;
@@ -1142,7 +1200,8 @@ export function TournamentDetailPage() {
     },
   ].filter((entry) => Boolean(entry.tier && (entry.tier.amount?.trim() || entry.tier.label?.trim())));
 
-  const showTournamentPrizes = configuredPrizeTiers.length > 0 || Boolean(tournament.prizeMoney?.trim());
+  const showTournamentPrizes =
+    configuredPrizeTiers.length > 0 || Boolean(tournament.prizeMoney?.trim()) || hasCustomFields;
   const tournamentDatesLabel = tournament.startDate
     ? `${new Date(tournament.startDate).toLocaleDateString()}${
         tournament.endDate ? ` – ${new Date(tournament.endDate).toLocaleDateString()}` : ''
@@ -1243,13 +1302,7 @@ export function TournamentDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto md:justify-end">
-            {(Boolean(adminUser) ||
-              Boolean(
-                customerUser &&
-                  tournament.isSubmittedByUser &&
-                  (String(tournament.applicantUserId || '') === String(customerUser.id) ||
-                    String(tournament.createdBy || '') === String(customerUser.id))
-              )) && (
+            {isTournamentPublisher && (
               <button
                 type="button"
                 onClick={openOrganizerStatusModal}
@@ -1427,6 +1480,29 @@ export function TournamentDetailPage() {
                   )}
                 </div>
               ))}
+            </div>
+          )}
+
+          {hasCustomFields && (
+            <div className="space-y-2 pt-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Special &amp; Individual Awards
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {(tournament.customAwardFields || []).map((field) => (
+                  <div
+                    key={field.id}
+                    className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-0.5"
+                  >
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                      {field.label}
+                    </p>
+                    <p className="text-sm font-bold text-slate-900 break-words">
+                      {field.value?.trim() || 'To be announced'}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </section>
@@ -2209,7 +2285,18 @@ export function TournamentDetailPage() {
             )}
           </div>
 
-          {!customerUser ? (
+          {!regOpen && !myRegistration ? (
+            <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-center space-y-1.5">
+              <p className="text-sm font-bold text-amber-950">
+                Team Registration Closed
+              </p>
+              <p className="text-xs text-amber-800">
+                {tournament.status !== 'UPCOMING'
+                  ? 'Team registration is automatically disabled once the tournament has started.'
+                  : 'Team registration is currently closed by the tournament organizer.'}
+              </p>
+            </div>
+          ) : !customerUser ? (
             <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-center space-y-3">
               <p className="text-sm font-semibold text-slate-900">
                 Sign in or create an account to register your squad.
@@ -2557,7 +2644,7 @@ export function TournamentDetailPage() {
                   </div>
                 )}
 
-              {showRegistrationForm && (
+              {showRegistrationForm && (regOpen || Boolean(myRegistration)) && (
                 <form
                   id="team-registration-form"
                   ref={registrationFormRef}
@@ -2699,10 +2786,15 @@ export function TournamentDetailPage() {
 
                   {/* Top-to-Bottom Player Addition UX (#12): Empty input box stays AT THE TOP */}
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-slate-900">
-                        Player Roster ({roster.length} added)
-                      </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-slate-900">
+                          Player Roster ({roster.length} / {squadLimits.maxSquadSize} max)
+                        </h3>
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                          {squadLimits.playingOnField} playing · max {squadLimits.maxSquadSize} squad
+                        </span>
+                      </div>
                       <span className="text-[11px] text-slate-500">
                         Add players at the top; added players appear below
                       </span>
@@ -2710,7 +2802,14 @@ export function TournamentDetailPage() {
 
                     {/* ALWAYS-TOP Empty Add Player Box */}
                     <div className="p-3.5 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 space-y-3">
-                      <p className="text-xs font-bold text-slate-800">Add New Player</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-slate-800">Add New Player</p>
+                        {roster.length >= squadLimits.maxSquadSize && (
+                          <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded">
+                            Squad limit reached ({squadLimits.maxSquadSize})
+                          </span>
+                        )}
+                      </div>
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                         <div className="sm:col-span-4">
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -2768,8 +2867,9 @@ export function TournamentDetailPage() {
                         <div className="sm:col-span-1 flex sm:justify-end">
                           <button
                             type="button"
+                            disabled={roster.length >= squadLimits.maxSquadSize}
                             onClick={handleAddNewPlayerToRoster}
-                            className="w-full sm:w-auto min-h-[36px] inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
+                            className="w-full sm:w-auto min-h-[36px] inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>Add</span>

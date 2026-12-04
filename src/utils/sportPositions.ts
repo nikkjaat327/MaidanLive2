@@ -53,6 +53,27 @@ export function getSportPositions(sport?: SportOption | string | null): string[]
   return SPORT_PLAYER_POSITIONS.Other;
 }
 
+export interface SportSquadLimitInfo {
+  playingOnField: number;
+  maxSquadSize: number;
+  unitLabel: string;
+}
+
+export const SPORT_SQUAD_LIMITS: Record<SportOption, SportSquadLimitInfo> = {
+  Cricket: { playingOnField: 11, maxSquadSize: 18, unitLabel: 'on field' },
+  Kabaddi: { playingOnField: 7, maxSquadSize: 12, unitLabel: 'on court' },
+  Volleyball: { playingOnField: 6, maxSquadSize: 14, unitLabel: 'on court' },
+  Football: { playingOnField: 11, maxSquadSize: 25, unitLabel: 'on field' },
+  Other: { playingOnField: 11, maxSquadSize: 20, unitLabel: 'playing' },
+};
+
+export function getSportSquadLimits(sport?: SportOption | string | null): SportSquadLimitInfo {
+  if (sport && sport in SPORT_SQUAD_LIMITS) {
+    return SPORT_SQUAD_LIMITS[sport as SportOption];
+  }
+  return SPORT_SQUAD_LIMITS.Other;
+}
+
 export interface UnifiedMatchPlayer {
   id: string;
   dbPlayerId?: string;

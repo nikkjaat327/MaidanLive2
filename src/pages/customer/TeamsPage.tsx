@@ -19,6 +19,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { buildTeamUrl } from '../../utils/shareUrl.ts';
+import { getSportSquadLimits } from '../../utils/sportPositions.ts';
 
 export function TeamsPage() {
   const { customerUser, updateCustomerUser } = useAuth();
@@ -407,7 +408,10 @@ export function TeamsPage() {
                             ))}
                           </div>
                           <span className="text-xs font-semibold text-[#EA580C]">
-                            {team.memberCount} Member{team.memberCount === 1 ? '' : 's'} · Open Squad
+                            {team.memberCount}/
+                            {team.maxSquadSize ??
+                              getSportSquadLimits(team.sportType).maxSquadSize}{' '}
+                            · Open Squad
                           </span>
                         </div>
                       </Link>
@@ -434,7 +438,11 @@ export function TeamsPage() {
                 ? team.tournamentId.name
                 : '';
             const isFollowed = followedIds.has(team.id);
-            const squadCount = team.playerCount ?? 0;
+            const followedCount = team.playerCount ?? 0;
+            const maxSquad =
+              team.maxSquadSize ?? getSportSquadLimits(team.sportType).maxSquadSize;
+            const slotsLeft =
+              team.slotsAvailable ?? Math.max(0, maxSquad - followedCount);
             const shareUrl = buildTeamUrl(team.id);
             return (
               <div
@@ -501,7 +509,10 @@ export function TeamsPage() {
                     <p className="text-xs font-semibold text-[#EA580C] pt-1 inline-flex items-center gap-1">
                       <Users className="w-3.5 h-3.5" />
                       <span>
-                        {squadCount} Player{squadCount === 1 ? '' : 's'} · View Squad
+                        {followedCount}/{maxSquad} Squad ·{' '}
+                        {slotsLeft > 0
+                          ? `${slotsLeft} slot${slotsLeft === 1 ? '' : 's'} open`
+                          : 'Squad Full'}
                       </span>
                     </p>
                   </Link>

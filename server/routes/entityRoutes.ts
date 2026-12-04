@@ -51,13 +51,17 @@ import {
 } from '../utils/verificationDiff.ts';
 import {
   isTournamentPubliclyVisible,
+  isTournamentPublisher,
   NON_PUBLIC_APPROVAL_STATUSES,
   resolveTournamentPaymentInput,
+  sanitizeCustomAwardFields,
   sanitizeTournamentPrizes,
   stripPrivateTournamentFields,
   syncSingleTournamentStatus,
   syncTournamentStatuses,
 } from '../utils/tournamentHelpers.ts';
+import { getTeamSquadLimits } from '../utils/teamSquadLimits.ts';
+import { getSportSquadLimits } from '../../src/utils/sportPositions.ts';
 import {
   buildRecentPlayerRegistrationsSummary,
   computeAdminQuickStats,
@@ -231,22 +235,7 @@ async function normalizeTournamentAwardsInput(body: any) {
     }
   }
 
-  let customAwardFields: Array<{ id: string; label: string; value: string }> | undefined;
-  if (Array.isArray(body.customAwardFields)) {
-    customAwardFields = [];
-    for (let i = 0; i < body.customAwardFields.length; i++) {
-      const f = body.customAwardFields[i];
-      if (!f || typeof f !== 'object') continue;
-      const label = sanitizeText(f.label, 100);
-      const value = sanitizeText(f.value, 240);
-      if (!label) continue;
-      customAwardFields.push({
-        id: sanitizeText(f.id, 60) || `custom-${Date.now()}-${i}`,
-        label,
-        value,
-      });
-    }
-  }
+  const customAwardFields = sanitizeCustomAwardFields(body.customAwardFields);
 
   return { positions, bestPlayer, customAwardFields };
 }
@@ -710,6 +699,7 @@ router.post(
         season: sanitizeText(req.body.season, 60),
         prizeMoney: sanitizeText(req.body.prizeMoney, 120),
         prizes: sanitizeTournamentPrizes(req.body.prizes) || {},
+        customAwardFields: sanitizeCustomAwardFields(req.body.customAwardFields) || [],
         registrationOpen: req.body.registrationOpen === true,
         paymentMode: payCfg.paymentMode,
         registrationFee: payCfg.registrationFee,
@@ -746,7 +736,7 @@ router.post(
 
       res
         .status(201)
-        .json({ tournament: { ...tournament.toObject(), id: tournament._id.toString() } });
+        .json({ tournament: { ...stripPrivateTournamentFields(tournament.toObject()), id: tournament._id.toString() } });
     } catch (err) {
       console.error('[Tournaments] Create error:', err);
       res.status(500).json({ message: 'Failed to create tournament.' });
@@ -868,6 +858,9 @@ router.patch(
       if (req.body.prizes !== undefined) {
         tournament.prizes = sanitizeTournamentPrizes(req.body.prizes) || {};
       }
+      if (req.body.customAwardFields !== undefined) {
+        tournament.customAwardFields = sanitizeCustomAwardFields(req.body.customAwardFields) || [];
+      }
       if (typeof req.body.registrationOpen === 'boolean') {
         tournament.registrationOpen = req.body.registrationOpen;
       }
@@ -899,6 +892,20 @@ router.patch(
         req.body.statusOverrideReason !== undefined
           ? sanitizeText(req.body.statusOverrideReason, 500)
           : undefined;
+
+      const requestedStatusChange = Boolean(
+        (reqMode && reqMode !== prevMode) ||
+          (reqMode === 'MANUAL' && req.body.status && req.body.status !== tournament.status) ||
+          (req.body.status &&
+            ['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.body.status) &&
+            req.body.status !== tournament.status)
+      );
+      if (requestedStatusChange && !isTournamentPublisher(req.user, tournament)) {
+        res.status(403).json({
+          message: 'Forbidden: Only the tournament publisher can change tournament status.',
+        });
+        return;
+      }
 
       if (reqMode === 'MANUAL') {
         const nextReason = reasonInput !== undefined ? reasonInput : tournament.statusOverrideReason || '';
@@ -1059,20 +1066,11 @@ router.patch(
         return;
       }
 
-      const isAdminPortalUser = ADMIN_PORTAL_ROLES.includes(req.user!.role);
-      const isApplicantOwner = Boolean(
-        tournament.isSubmittedByUser &&
-          ((tournament.applicantUserId &&
-            String(tournament.applicantUserId) === String(req.user!._id)) ||
-            (tournament.createdBy && String(tournament.createdBy) === String(req.user!._id)))
-      );
-      const allowed = isAdminPortalUser
-        ? await canManageTournament(req.user!, id)
-        : isApplicantOwner;
+      const allowed = isTournamentPublisher(req.user, tournament);
 
       if (!allowed) {
         res.status(403).json({
-          message: 'Forbidden: Only tournament admins or the organizer can change tournament status.',
+          message: 'Forbidden: Only the tournament publisher can change tournament status.',
         });
         return;
       }
@@ -1205,6 +1203,12 @@ router.patch(
       }
       if (req.body.status && ['UPCOMING', 'ONGOING', 'COMPLETED'].includes(req.body.status)) {
         if (req.body.status !== tournament.status) {
+          if (!isTournamentPublisher(req.user, tournament)) {
+            res.status(403).json({
+              message: 'Forbidden: Only the tournament publisher can change tournament status.',
+            });
+            return;
+          }
           const reason =
             sanitizeText(req.body.statusOverrideReason, 500) ||
             'Updated via Results & Awards';
@@ -1238,7 +1242,12 @@ router.patch(
         `${tournament.name} results & awards updated`
       );
 
-      res.json({ tournament: { ...tournament.toObject(), id: tournament._id.toString() } });
+      res.json({
+        tournament: {
+          ...stripPrivateTournamentFields(tournament.toObject()),
+          id: tournament._id.toString(),
+        },
+      });
     } catch (err) {
       console.error('[Tournaments] Results & awards error:', err);
       res.status(500).json({ message: 'Failed to update tournament results & awards.' });
@@ -1346,10 +1355,16 @@ router.get('/teams', async (req: Request, res: Response) => {
     res.json({
       teams: teams.map((t: any) => {
         const { lastUpdatedFields: _omitUpdated, lastUpdatedAt: _omitUpdatedAt, ...cleanTeam } = t;
+        const pCount = countByTeamId.get(t._id.toString()) || 0;
+        const limits = getSportSquadLimits(t.sportType || 'Cricket');
+        const slotsAvailable = Math.max(0, limits.maxSquadSize - pCount);
         return {
           ...cleanTeam,
           id: t._id.toString(),
-          playerCount: countByTeamId.get(t._id.toString()) || 0,
+          playerCount: pCount,
+          maxSquadSize: limits.maxSquadSize,
+          slotsAvailable,
+          isFull: slotsAvailable <= 0,
         };
       }),
     });
@@ -1433,12 +1448,17 @@ router.get('/teams/:id', optionalAuthenticate, async (req: AuthenticatedRequest,
 
     const { lastUpdatedFields: _omitTeamDiffs, lastUpdatedAt: _omitTeamUpd, ...publicTeamRest } =
       team as Record<string, any>;
+    const squadLimits = await getTeamSquadLimits(team);
 
     res.json({
       team: {
         ...(isAdminViewer ? team : publicTeamRest),
         id: team._id.toString(),
-        playerCount: players.length,
+        playerCount: squadLimits.currentCount,
+        maxSquadSize: squadLimits.maxSquadSize,
+        slotsAvailable: squadLimits.slotsAvailable,
+        isFull: squadLimits.isFull,
+        squadLimits,
       },
       players: players.map(sanitizePublicPlayer),
       streams: enrichedStreams,
@@ -1791,6 +1811,20 @@ router.post(
       const sportType = VALID_SPORTS.includes(req.body.sportType) ? req.body.sportType : 'Cricket';
       const teamId =
         req.body.teamId && mongoose.Types.ObjectId.isValid(req.body.teamId) ? req.body.teamId : null;
+      if (teamId) {
+        const targetTeam: any = await findDocByAnyId(Team, String(teamId), { lean: true });
+        if (!targetTeam) {
+          res.status(404).json({ message: 'Selected team not found.' });
+          return;
+        }
+        const squadLimits = await getTeamSquadLimits(targetTeam);
+        if (squadLimits.isFull) {
+          res.status(409).json({
+            message: `${targetTeam.name} has reached the maximum ${targetTeam.sportType || 'sport'} squad limit (${squadLimits.maxSquadSize} players).`,
+          });
+          return;
+        }
+      }
       const jerseyNumber =
         req.body.jerseyNumber !== undefined &&
         req.body.jerseyNumber !== '' &&
@@ -1868,10 +1902,25 @@ router.patch(
         player.name = cleanName;
       }
       if (req.body.teamId !== undefined) {
-        player.teamId =
+        const nextTeamId =
           req.body.teamId && mongoose.Types.ObjectId.isValid(req.body.teamId)
             ? req.body.teamId
             : null;
+        if (nextTeamId && String(nextTeamId) !== String(player.teamId || '')) {
+          const targetTeam: any = await findDocByAnyId(Team, String(nextTeamId), { lean: true });
+          if (!targetTeam) {
+            res.status(404).json({ message: 'Selected team not found.' });
+            return;
+          }
+          const squadLimits = await getTeamSquadLimits(targetTeam);
+          if (squadLimits.isFull) {
+            res.status(409).json({
+              message: `${targetTeam.name} has reached the maximum ${targetTeam.sportType || 'sport'} squad limit (${squadLimits.maxSquadSize} players).`,
+            });
+            return;
+          }
+        }
+        player.teamId = nextTeamId;
       }
       if (req.body.sportType && VALID_SPORTS.includes(req.body.sportType)) {
         player.sportType = req.body.sportType;

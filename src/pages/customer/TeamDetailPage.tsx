@@ -27,6 +27,7 @@ import {
   communityService,
   type TeamActiveInviteItem,
   type TeamInviteCandidateItem,
+  type TeamRoleInTeam,
   type TeamRosterManagementPayload,
 } from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -34,6 +35,7 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
+import { getSportSquadLimits } from '../../utils/sportPositions.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
@@ -70,6 +72,13 @@ export function TeamDetailPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [inviteRole, setInviteRole] = useState<TeamRoleInTeam>('PLAYER');
+  const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
+
+  // Player Request-to-Join states
+  const [joinBoxOpen, setJoinBoxOpen] = useState(false);
+  const [joinNote, setJoinNote] = useState('');
+  const [joinBusy, setJoinBusy] = useState(false);
 
   const [followBusy, setFollowBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -254,12 +263,12 @@ export function TeamDetailPage() {
       setError(null);
       await communityService.inviteUserToTeam(id, {
         targetUserId: candidate.userId,
-        roleInTeam: 'PLAYER',
+        roleInTeam: inviteRole,
       });
       setCandidates((prev) =>
         prev.map((c) => (c.userId === candidate.userId ? { ...c, membershipStatus: 'INVITED' } : c))
       );
-      setNotice(`Invitation sent to ${candidate.name}.`);
+      setNotice(`Invitation sent to ${candidate.name} as ${inviteRole}.`);
       await loadRosterMgmt();
     } catch (err) {
       setError(extractApiError(err, 'Failed to send invitation.'));
@@ -400,6 +409,59 @@ export function TeamDetailPage() {
     }
   }
 
+  async function handleRoleChange(membershipId: string, roleInTeam: TeamRoleInTeam) {
+    if (!id) return;
+    try {
+      setRoleBusyId(membershipId);
+      setError(null);
+      await communityService.updateTeamMembership(id, membershipId, {
+        action: 'SET_ROLE',
+        roleInTeam,
+      });
+      setNotice(`Updated member role to ${roleInTeam.replace('_', ' ')}.`);
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update member role.'));
+    } finally {
+      setRoleBusyId(null);
+    }
+  }
+
+  async function handleRequestToJoin(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    if (!id) return;
+    try {
+      setJoinBusy(true);
+      setError(null);
+      const res = await communityService.requestToJoinTeam(id, joinNote);
+      setJoinBoxOpen(false);
+      setJoinNote('');
+      setNotice(
+        res.message || 'Join request sent to the team captain, manager, or coach.'
+      );
+      await loadRosterMgmt();
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to send join request.'));
+    } finally {
+      setJoinBusy(false);
+    }
+  }
+
+  async function handleCancelJoinRequest() {
+    if (!id) return;
+    try {
+      setJoinBusy(true);
+      setError(null);
+      await communityService.cancelTeamJoinRequest(id);
+      setNotice('Join request cancelled.');
+      await loadRosterMgmt();
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to cancel join request.'));
+    } finally {
+      setJoinBusy(false);
+    }
+  }
+
   async function handleLeaveTeam() {
     if (!id) return;
     try {
@@ -437,7 +499,25 @@ export function TeamDetailPage() {
   const tourObj = typeof team.tournamentId === 'object' && team.tournamentId ? team.tournamentId : null;
   const connectedMembers = rosterMgmt?.members || [];
   const isApprovedMember = rosterMgmt?.myMembership?.status === 'APPROVED';
+  const myMembershipStatus = rosterMgmt?.myMembership?.status;
   const isCreator = Boolean(rosterMgmt?.myMembership?.isCreator);
+
+  const fallbackLimits = getSportSquadLimits(team.sportType);
+  const currentSquadCount =
+    rosterMgmt?.squadLimits?.currentCount ??
+    team.squadLimits?.currentCount ??
+    Math.max(players.length, connectedMembers.length, team.playerCount ?? 0);
+  const maxSquadSize =
+    rosterMgmt?.squadLimits?.maxSquadSize ??
+    team.maxSquadSize ??
+    team.squadLimits?.maxSquadSize ??
+    fallbackLimits.maxSquadSize;
+  const playingOnField =
+    rosterMgmt?.squadLimits?.playingOnField ??
+    team.squadLimits?.playingOnField ??
+    fallbackLimits.playingOnField;
+  const slotsAvailable = Math.max(0, maxSquadSize - currentSquadCount);
+  const isSquadFull = slotsAvailable === 0;
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-8">
@@ -503,12 +583,69 @@ export function TeamDetailPage() {
               <span className="font-mono tabular-nums">
                 {team.followersCount || 0} follower{(team.followersCount || 0) === 1 ? '' : 's'}
               </span>
+              <span
+                className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
+                  isSquadFull
+                    ? 'bg-red-50 text-red-700 border border-red-200'
+                    : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                }`}
+              >
+                {currentSquadCount}/{maxSquadSize} Squad ({playingOnField} playing) ·{' '}
+                {isSquadFull
+                  ? 'Squad Full'
+                  : `${slotsAvailable} slot${slotsAvailable === 1 ? '' : 's'} open`}
+              </span>
             </div>
             {team.bio && <p className="text-sm text-slate-600 pt-1 max-w-2xl">{team.bio}</p>}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto md:justify-end">
+          {!isApprovedMember &&
+            (customerUser ? (
+              myMembershipStatus === 'PENDING_REQUEST' ? (
+                <button
+                  type="button"
+                  disabled={joinBusy}
+                  onClick={handleCancelJoinRequest}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-semibold disabled:opacity-60"
+                >
+                  <span>{joinBusy ? 'Cancelling...' : 'Request Pending · Cancel'}</span>
+                </button>
+              ) : myMembershipStatus === 'INVITED' ? (
+                <Link
+                  to="/teams?tab=my-teams"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white hover:bg-[#c2410c] text-xs font-semibold"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Accept Team Invite</span>
+                </Link>
+              ) : isSquadFull ? (
+                <span className="min-h-[38px] inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
+                  Squad Full ({currentSquadCount}/{maxSquadSize})
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setJoinBoxOpen((v) => !v)}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white hover:bg-[#c2410c] text-xs font-semibold transition-colors"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Request to Join</span>
+                </button>
+              )
+            ) : (
+              !isSquadFull && (
+                <Link
+                  to="/login"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white hover:bg-[#c2410c] text-xs font-semibold"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Sign in to Join</span>
+                </Link>
+              )
+            ))}
+
           <button
             type="button"
             disabled={followBusy}
@@ -560,6 +697,52 @@ export function TeamDetailPage() {
         </div>
       </div>
 
+      {/* Inline Player Request-to-Join Box */}
+      {joinBoxOpen && customerUser && !isApprovedMember && !isSquadFull && (
+        <form
+          onSubmit={handleRequestToJoin}
+          className="bg-orange-50/70 border border-orange-200 rounded-xl p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Request to Join {team.name}
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Your request will be sent to the team Captain, Manager, or Coach ({slotsAvailable}{' '}
+                slot{slotsAvailable === 1 ? '' : 's'} remaining out of {maxSquadSize}).
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              maxLength={240}
+              value={joinNote}
+              onChange={(e) => setJoinNote(e.target.value)}
+              placeholder="Optional note (e.g. Right-arm pacer / Raider, experience)..."
+              className="flex-1 min-h-[40px] px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/30"
+            />
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                disabled={joinBusy}
+                className="min-h-[40px] px-4 rounded-lg bg-[#EA580C] text-white text-xs font-semibold hover:bg-[#c2410c] disabled:opacity-60"
+              >
+                {joinBusy ? 'Sending...' : 'Send Request'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setJoinBoxOpen(false)}
+                className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
       {/* Inline Leave Confirmation */}
       {confirmLeaveOpen && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -585,7 +768,7 @@ export function TeamDetailPage() {
         </div>
       )}
 
-      {/* Captain / Manager Invite & Squad Management Panel */}
+      {/* Captain / Manager / Coach Invite & Squad Management Panel */}
       {rosterMgmt?.isCaptainOrManager && (
         <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
@@ -595,17 +778,40 @@ export function TeamDetailPage() {
                 <span>Squad Invites &amp; Member Management</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Invite players by @username / Player ID, share an invite link, or generate a scannable QR code.
+                Captains, Managers, and Coaches can invite players, share invite links/QR, and approve join requests.
               </p>
             </div>
+            <span
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 ${
+                isSquadFull
+                  ? 'bg-red-50 text-red-700 border border-red-200'
+                  : 'bg-slate-100 text-slate-800'
+              }`}
+            >
+              Squad Slots: {currentSquadCount} / {maxSquadSize} ({slotsAvailable} open)
+            </span>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Method 1: Search & Invite Registered Player */}
             <div className="space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">
-                1. Invite by @username, Name, or Player ID
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  1. Invite by @username, Name, or Player ID
+                </h3>
+                <select
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value as TeamRoleInTeam)}
+                  aria-label="Role for invite"
+                  className="min-h-[34px] px-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-medium"
+                >
+                  <option value="PLAYER">Invite as Player</option>
+                  <option value="COACH">Invite as Coach</option>
+                  <option value="MANAGER">Invite as Manager</option>
+                  <option value="VICE_CAPTAIN">Invite as Vice Captain</option>
+                  <option value="CAPTAIN">Invite as Captain</option>
+                </select>
+              </div>
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -655,11 +861,15 @@ export function TeamDetailPage() {
                       ) : (
                         <button
                           type="button"
-                          disabled={inviteBusyId === c.userId}
+                          disabled={inviteBusyId === c.userId || isSquadFull}
                           onClick={() => handleInviteCandidate(c)}
                           className="min-h-[36px] px-3 rounded-lg bg-[#EA580C] text-white font-semibold hover:bg-[#c2410c] shrink-0 disabled:opacity-60"
                         >
-                          {inviteBusyId === c.userId ? 'Sending...' : 'Invite'}
+                          {inviteBusyId === c.userId
+                            ? 'Sending...'
+                            : isSquadFull
+                              ? 'Full'
+                              : 'Invite'}
                         </button>
                       )}
                     </div>
@@ -820,9 +1030,16 @@ export function TeamDetailPage() {
           {/* Pending Join Requests (Requires Approval) */}
           {rosterMgmt.pendingRequests.length > 0 && (
             <div className="space-y-2.5 pt-2 border-t border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900">
-                Pending Join Requests ({rosterMgmt.pendingRequests.length})
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Pending Join Requests ({rosterMgmt.pendingRequests.length})
+                </h3>
+                {isSquadFull && (
+                  <span className="text-[11px] font-semibold text-red-700 bg-red-50 px-2 py-0.5 rounded border border-red-200">
+                    Squad full ({currentSquadCount}/{maxSquadSize}) — remove a member to approve more
+                  </span>
+                )}
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {rosterMgmt.pendingRequests.map((req) => (
                   <div
@@ -837,13 +1054,19 @@ export function TeamDetailPage() {
                           {req.username ? `@${req.username}` : 'Player'}
                           {req.uniquePlayerId ? ` · ${req.uniquePlayerId}` : ''}
                         </p>
+                        {req.requestMessage && (
+                          <p className="text-[11px] text-slate-700 mt-1 line-clamp-2 italic">
+                            &ldquo;{req.requestMessage}&rdquo;
+                          </p>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
+                        disabled={isSquadFull}
                         onClick={() => handleMembershipAction(req.id, 'APPROVE')}
-                        className="min-h-[34px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                        className="min-h-[34px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         Approve
                       </button>
@@ -921,33 +1144,48 @@ export function TeamDetailPage() {
                   </div>
                 </Link>
                 {rosterMgmt?.isCaptainOrManager && !m.isCreator && (
-                  confirmRemoveId === m.id ? (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleMembershipAction(m.id, 'REMOVE')}
-                        className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
-                      >
-                        Remove
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmRemoveId(null)}
-                        className="px-2 py-1 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold"
-                      >
-                        No
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmRemoveId(m.id)}
-                      className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0"
-                      title="Remove from squad"
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <select
+                      aria-label={`Role for ${m.name}`}
+                      disabled={roleBusyId === m.id}
+                      value={m.roleInTeam}
+                      onChange={(e) => handleRoleChange(m.id, e.target.value as TeamRoleInTeam)}
+                      className="min-h-[30px] px-1.5 text-[11px] bg-slate-50 border border-slate-300 rounded-md font-semibold text-slate-700"
                     >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )
+                      <option value="PLAYER">Player</option>
+                      <option value="COACH">Coach</option>
+                      <option value="MANAGER">Manager</option>
+                      <option value="VICE_CAPTAIN">Vice Capt</option>
+                      <option value="CAPTAIN">Captain</option>
+                    </select>
+                    {confirmRemoveId === m.id ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleMembershipAction(m.id, 'REMOVE')}
+                          className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                        >
+                          Remove
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveId(null)}
+                          className="px-2 py-1 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemoveId(m.id)}
+                        className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0"
+                        title="Remove from squad"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             ))}

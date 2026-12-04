@@ -19,6 +19,24 @@ export function isTournamentPubliclyVisible(t: any): boolean {
   return true;
 }
 
+function extractRefId(val: any): string {
+  if (!val) return '';
+  if (typeof val === 'object' && val._id) return String(val._id);
+  return String(val);
+}
+
+export function isTournamentPublisher(
+  user: { _id?: any; id?: any } | null | undefined,
+  tournament: { applicantUserId?: any; createdBy?: any } | null | undefined
+): boolean {
+  if (!user || !tournament) return false;
+  const uid = user._id ? String(user._id) : user.id ? String(user.id) : '';
+  if (!uid) return false;
+  const applicantId = extractRefId(tournament.applicantUserId);
+  const createdById = extractRefId(tournament.createdBy);
+  return Boolean((applicantId && applicantId === uid) || (createdById && createdById === uid));
+}
+
 export function sanitizeTournamentPrizes(raw: unknown) {
   if (raw === undefined) return undefined;
   if (!raw || typeof raw !== 'object') return {};
@@ -36,9 +54,37 @@ export function sanitizeTournamentPrizes(raw: unknown) {
   return out;
 }
 
+export function sanitizeCustomAwardFields(
+  raw: unknown
+): Array<{ id: string; label: string; value: string }> | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ id: string; label: string; value: string }> = [];
+  for (let i = 0; i < raw.length && out.length < 30; i++) {
+    const f = raw[i];
+    if (!f || typeof f !== 'object') continue;
+    const label = sanitizeText((f as any).label, 100);
+    const value = sanitizeText((f as any).value, 240);
+    if (!label) continue;
+    out.push({
+      id: sanitizeText((f as any).id, 60) || `custom-${Date.now()}-${i}`,
+      label,
+      value,
+    });
+  }
+  return out;
+}
+
 export function stripPrivateTournamentFields(t: any) {
   if (!t || typeof t !== 'object') return t;
   const clone = { ...t };
+  const applicantId = extractRefId(clone.applicantUserId);
+  const createdById = extractRefId(clone.createdBy);
+  clone.applicantUserId = applicantId || null;
+  if (createdById) {
+    clone.createdBy = createdById;
+  }
+  clone.publisherUserId = applicantId || createdById || null;
   delete clone.applicantEmail;
   delete clone.applicantPhone;
   delete clone.aadhaarDocFileId;

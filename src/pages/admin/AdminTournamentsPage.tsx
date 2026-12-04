@@ -37,6 +37,7 @@ import {
 import { entityService } from '../../services/entities/entityService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { useAuth } from '../../hooks/useAuth.ts';
 import { safeExternalUrl } from '../../utils/safeUrl.ts';
 import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
 import { Modal } from '../../components/common/Modal.tsx';
@@ -64,6 +65,7 @@ function createInitialWizardForm(): TournamentWizardFormState {
     secondPrizeLabel: '',
     thirdPrizeAmount: '',
     thirdPrizeLabel: '',
+    customAwardFields: [],
     registrationOpen: false,
     paymentMode: 'NONE',
     registrationFee: '0',
@@ -90,6 +92,18 @@ function createInitialWizardForm(): TournamentWizardFormState {
 }
 
 export function AdminTournamentsPage() {
+  const { adminUser } = useAuth();
+  const isPublisherUser = useCallback(
+    (t?: TournamentData | null) => {
+      if (!t || !adminUser?.id) return false;
+      const uid = String(adminUser.id);
+      return [t.publisherUserId, t.applicantUserId, t.createdBy]
+        .filter(Boolean)
+        .map((x) => String(x))
+        .includes(uid);
+    },
+    [adminUser?.id]
+  );
   const [searchParams, setSearchParams] = useSearchParams();
   const [tournaments, setTournaments] = useState<TournamentData[]>([]);
   const [venues, setVenues] = useState<VenueData[]>([]);
@@ -237,6 +251,9 @@ export function AdminTournamentsPage() {
       secondPrizeLabel: t.prizes?.second?.label || '',
       thirdPrizeAmount: t.prizes?.third?.amount || '',
       thirdPrizeLabel: t.prizes?.third?.label || '',
+      customAwardFields: Array.isArray(t.customAwardFields)
+        ? t.customAwardFields.map((f) => ({ ...f }))
+        : [],
       registrationOpen: Boolean(t.registrationOpen),
       paymentMode: derivedMode,
       registrationFee: String(t.registrationFee ?? 0),
@@ -341,7 +358,7 @@ export function AdminTournamentsPage() {
               performanceNote: (bestPlayer.performanceNote || '').trim(),
             };
       const cleanedCustom = customAwardFields
-        .filter((f) => f.label.trim() && f.value.trim())
+        .filter((f) => f.label.trim())
         .map((f) => ({
           id: f.id || `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           label: f.label.trim(),
@@ -352,7 +369,7 @@ export function AdminTournamentsPage() {
         positions: cleanedPositions,
         bestPlayer: cleanedBestPlayer,
         customAwardFields: cleanedCustom,
-        status: awardsStatus,
+        ...(isPublisherUser(awardsTarget) ? { status: awardsStatus } : {}),
       });
       setAwardsTarget(null);
       setSuccess(`Saved results & awards for "${awardsTarget.name}".`);
@@ -481,6 +498,7 @@ export function AdminTournamentsPage() {
       const keepUnpublishedSubmission = Boolean(
         editing?.approvalStatus && editing.approvalStatus !== 'APPROVED'
       );
+      const canEditTargetStatus = !editing || isPublisherUser(editing);
       const payload: Partial<TournamentData> = {
         name: wizardForm.name.trim(),
         sportType: wizardForm.sportType,
@@ -488,6 +506,13 @@ export function AdminTournamentsPage() {
         season: wizardForm.season.trim(),
         prizeMoney: wizardForm.prizeMoney.trim(),
         prizes: buildPrizesPayload(wizardForm),
+        customAwardFields: (wizardForm.customAwardFields || [])
+          .filter((f) => f.label.trim())
+          .map((f, idx) => ({
+            id: f.id || `custom-${Date.now()}-${idx}`,
+            label: f.label.trim(),
+            value: f.value.trim(),
+          })),
         registrationOpen: wizardForm.registrationOpen,
         paymentMode: wizardForm.paymentMode,
         registrationFee: wizardForm.paymentMode === 'ENTRY_FEE' ? entryAmt : 0,
@@ -501,10 +526,16 @@ export function AdminTournamentsPage() {
         location: wizardForm.location.trim(),
         googleMapsUrl: cleanMaps,
         organizerName: wizardForm.organizerName.trim(),
-        status: wizardForm.status,
-        statusOverrideMode: wizardForm.statusOverrideMode,
-        statusOverrideReason:
-          wizardForm.statusOverrideMode === 'MANUAL' ? wizardForm.statusOverrideReason.trim() : '',
+        ...(canEditTargetStatus
+          ? {
+              status: wizardForm.status,
+              statusOverrideMode: wizardForm.statusOverrideMode,
+              statusOverrideReason:
+                wizardForm.statusOverrideMode === 'MANUAL'
+                  ? wizardForm.statusOverrideReason.trim()
+                  : '',
+            }
+          : {}),
         startDate: wizardForm.startDate || null,
         endDate: wizardForm.endDate || null,
         groupCount: Math.max(1, Number(wizardForm.groupCount) || 2),
@@ -1023,14 +1054,16 @@ export function AdminTournamentsPage() {
                         <span>Edit All Details (4 Steps)</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => openStatusOverrideModal(app)}
-                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" />
-                        <span>Status</span>
-                      </button>
+                      {isPublisherUser(app) && (
+                        <button
+                          type="button"
+                          onClick={() => openStatusOverrideModal(app)}
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          <span>Status</span>
+                        </button>
+                      )}
 
                       {status === 'APPROVED' && (
                         <Link
@@ -1201,14 +1234,16 @@ export function AdminTournamentsPage() {
                       <GitBranch className="w-3.5 h-3.5" />
                       <span>Fixtures</span>
                     </Link>
-                    <button
-                      type="button"
-                      onClick={() => openStatusOverrideModal(t)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 rounded-md mr-1"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5" />
-                      <span>Status</span>
-                    </button>
+                    {isPublisherUser(t) && (
+                      <button
+                        type="button"
+                        onClick={() => openStatusOverrideModal(t)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 rounded-md mr-1"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>Status</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openAwardsModal(t)}
@@ -1244,6 +1279,7 @@ export function AdminTournamentsPage() {
       <TournamentSetupWizardModal
         open={modalOpen}
         editing={editing}
+        canEditStatus={!editing || isPublisherUser(editing)}
         form={wizardForm}
         setForm={setWizardForm}
         venues={venues}
@@ -1276,17 +1312,24 @@ export function AdminTournamentsPage() {
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Tournament Status
               </label>
-              <select
-                value={awardsStatus}
-                onChange={(e) =>
-                  setAwardsStatus(e.target.value as 'UPCOMING' | 'ONGOING' | 'COMPLETED')
-                }
-                className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="UPCOMING">UPCOMING</option>
-                <option value="ONGOING">ONGOING</option>
-                <option value="COMPLETED">COMPLETED</option>
-              </select>
+              {isPublisherUser(awardsTarget) ? (
+                <select
+                  value={awardsStatus}
+                  onChange={(e) =>
+                    setAwardsStatus(e.target.value as 'UPCOMING' | 'ONGOING' | 'COMPLETED')
+                  }
+                  className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="UPCOMING">UPCOMING</option>
+                  <option value="ONGOING">ONGOING</option>
+                  <option value="COMPLETED">COMPLETED</option>
+                </select>
+              ) : (
+                <div className="min-h-[38px] px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-700 flex items-center justify-between">
+                  <span className="font-semibold text-slate-900">{awardsStatus}</span>
+                  <span>Publisher-only lock</span>
+                </div>
+              )}
             </div>
           </div>
 

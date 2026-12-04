@@ -5,12 +5,14 @@ import {
   BookmarkPlus,
   Check,
   ExternalLink,
+  Plus,
   Trash2,
   Trophy,
 } from 'lucide-react';
 import { SPORT_OPTIONS, SportOption } from '../../constants/sports.ts';
 import type {
   TeamData,
+  TournamentCustomAwardField,
   TournamentData,
   TournamentFormat,
   TournamentPaymentMode,
@@ -42,6 +44,7 @@ export interface TournamentWizardFormState {
   secondPrizeLabel: string;
   thirdPrizeAmount: string;
   thirdPrizeLabel: string;
+  customAwardFields: TournamentCustomAwardField[];
   registrationOpen: boolean;
   paymentMode: TournamentPaymentMode;
   registrationFee: string;
@@ -69,6 +72,7 @@ export interface TournamentWizardFormState {
 interface TournamentSetupWizardModalProps {
   open: boolean;
   editing: TournamentData | null;
+  canEditStatus?: boolean;
   form: TournamentWizardFormState;
   setForm: React.Dispatch<React.SetStateAction<TournamentWizardFormState>>;
   venues: VenueData[];
@@ -90,6 +94,7 @@ interface TournamentSetupWizardModalProps {
 export function TournamentSetupWizardModal({
   open,
   editing,
+  canEditStatus = true,
   form,
   setForm,
   venues,
@@ -332,44 +337,55 @@ export function TournamentSetupWizardModal({
                 <label className="block text-sm font-medium text-slate-700 mb-1">
                   Status Mode
                 </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    aria-pressed={form.statusOverrideMode === 'AUTO'}
-                    onClick={() => {
-                      const suggested =
-                        computeDateDrivenTournamentStatus(form.startDate, form.endDate) ??
-                        form.status;
-                      setForm((prev) => ({
-                        ...prev,
-                        statusOverrideMode: 'AUTO',
-                        status: suggested,
-                      }));
-                    }}
-                    className={`min-h-[42px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                      form.statusOverrideMode === 'AUTO'
-                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    Auto (By Dates)
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={form.statusOverrideMode === 'MANUAL'}
-                    onClick={() => update('statusOverrideMode', 'MANUAL')}
-                    className={`min-h-[42px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                      form.statusOverrideMode === 'MANUAL'
-                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    Manual Override
-                  </button>
-                </div>
+                {canEditStatus ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      aria-pressed={form.statusOverrideMode === 'AUTO'}
+                      onClick={() => {
+                        const suggested =
+                          computeDateDrivenTournamentStatus(form.startDate, form.endDate) ??
+                          form.status;
+                        setForm((prev) => ({
+                          ...prev,
+                          statusOverrideMode: 'AUTO',
+                          status: suggested,
+                        }));
+                      }}
+                      className={`min-h-[42px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                        form.statusOverrideMode === 'AUTO'
+                          ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      Auto (By Dates)
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={form.statusOverrideMode === 'MANUAL'}
+                      onClick={() => update('statusOverrideMode', 'MANUAL')}
+                      className={`min-h-[42px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                        form.statusOverrideMode === 'MANUAL'
+                          ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      Manual Override
+                    </button>
+                  </div>
+                ) : (
+                  <div className="min-h-[42px] px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 text-slate-600 flex items-center justify-between">
+                    <span className="font-semibold text-slate-800">{form.status}</span>
+                    <span>Publisher-only lock</span>
+                  </div>
+                )}
               </div>
 
-              {form.statusOverrideMode === 'MANUAL' ? (
+              {!canEditStatus ? (
+                <div className="sm:col-span-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  Only the tournament publisher can change tournament status.
+                </div>
+              ) : form.statusOverrideMode === 'MANUAL' ? (
                 <>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -816,6 +832,121 @@ export function TournamentSetupWizardModal({
                   />
                 </div>
               </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-bold text-slate-800">
+                    Special Awards &amp; Custom Labels (Optional)
+                  </span>
+                  <p className="text-[11px] text-slate-500">
+                    Add awards like Best Player, Best Raider, Best Batsman, Best Bowler, etc.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    update('customAwardFields', [
+                      ...(form.customAwardFields || []),
+                      {
+                        id: `award-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        label: '',
+                        value: '',
+                      },
+                    ])
+                  }
+                  className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Label &amp; Input</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {['Best Player', 'Best Raider', 'Best Batsman', 'Best Bowler', 'Best Defender'].map(
+                  (preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => {
+                          const list = prev.customAwardFields || [];
+                          if (list.some((x) => x.label.trim().toLowerCase() === preset.toLowerCase())) {
+                            return prev;
+                          }
+                          return {
+                            ...prev,
+                            customAwardFields: [
+                              ...list,
+                              {
+                                id: `award-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                label: preset,
+                                value: '',
+                              },
+                            ],
+                          };
+                        })
+                      }
+                      className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-orange-50 hover:border-orange-300 hover:text-orange-800 transition-colors"
+                    >
+                      + {preset}
+                    </button>
+                  )
+                )}
+              </div>
+
+              {(form.customAwardFields || []).length > 0 && (
+                <div className="space-y-2 pt-1">
+                  {form.customAwardFields.map((field, idx) => (
+                    <div key={field.id || idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <input
+                        type="text"
+                        value={field.label}
+                        onChange={(e) =>
+                          update(
+                            'customAwardFields',
+                            form.customAwardFields.map((item, i) =>
+                              i === idx ? { ...item, label: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="Label (e.g. Best Raider)"
+                        className="sm:col-span-5 min-h-[36px] px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={field.value}
+                        onChange={(e) =>
+                          update(
+                            'customAwardFields',
+                            form.customAwardFields.map((item, i) =>
+                              i === idx ? { ...item, value: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="Prize / Reward / Recipient"
+                        className="sm:col-span-6 min-h-[36px] px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
+                      />
+                      <div className="sm:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            update(
+                              'customAwardFields',
+                              form.customAwardFields.filter((_, i) => i !== idx)
+                            )
+                          }
+                          aria-label="Remove custom award"
+                          className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-md text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
