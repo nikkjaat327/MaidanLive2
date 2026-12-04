@@ -20,6 +20,8 @@ interface PostViewerModalProps {
   open: boolean;
   postId: string | null;
   manageOverlayAttr?: boolean;
+  onEditPost?: (post: SocialPostData) => void;
+  onDeletePost?: (post: SocialPostData) => void;
   onClose: () => void;
 }
 
@@ -27,6 +29,8 @@ export function PostViewerModal({
   open,
   postId,
   manageOverlayAttr = true,
+  onEditPost,
+  onDeletePost,
   onClose,
 }: PostViewerModalProps) {
   const { customerUser } = useAuth();
@@ -272,6 +276,22 @@ export function PostViewerModal({
                 onOpenComments={() => setCommentsOpen(true)}
                 onShare={() => setShareOpen(true)}
                 onFollowAuthor={handleFollowAuthor}
+                onEdit={
+                  onEditPost
+                    ? (p) => {
+                        onClose();
+                        onEditPost(p);
+                      }
+                    : undefined
+                }
+                onDelete={
+                  onDeletePost
+                    ? (p) => {
+                        onClose();
+                        onDeletePost(p);
+                      }
+                    : undefined
+                }
                 onReport={(p) =>
                   setReportTarget({
                     targetType: 'post',

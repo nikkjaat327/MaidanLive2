@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertCircle, AtSign, CheckCircle2, Loader2 } from 'lucide-react';
+import { AlertCircle, AtSign, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -66,6 +66,7 @@ export function CustomerRegisterPage() {
     'idle' | 'checking' | 'available' | 'taken' | 'invalid'
   >('idle');
   const [usernameFeedback, setUsernameFeedback] = useState<string>('');
+  const [usernameSuggestions, setUsernameSuggestions] = useState<string[]>([]);
   const latestQueryRef = useRef<string>('');
 
   useEffect(() => {
@@ -73,6 +74,7 @@ export function CustomerRegisterPage() {
     if (!trimmed) {
       setUsernameStatus('idle');
       setUsernameFeedback('');
+      setUsernameSuggestions([]);
       return;
     }
 
@@ -80,11 +82,13 @@ export function CustomerRegisterPage() {
     if (!clientCheck.valid) {
       setUsernameStatus('invalid');
       setUsernameFeedback(clientCheck.message || 'Invalid username format.');
+      setUsernameSuggestions([]);
       return;
     }
 
     setUsernameStatus('checking');
     setUsernameFeedback('Checking availability...');
+    setUsernameSuggestions([]);
     latestQueryRef.current = clientCheck.normalized;
 
     const timer = window.setTimeout(async () => {
@@ -94,17 +98,21 @@ export function CustomerRegisterPage() {
         if (!res.valid) {
           setUsernameStatus('invalid');
           setUsernameFeedback(res.message || 'Invalid username.');
+          setUsernameSuggestions(res.suggestions || []);
         } else if (res.available) {
           setUsernameStatus('available');
           setUsernameFeedback(res.message || `@${res.normalized} is available.`);
+          setUsernameSuggestions([]);
         } else {
           setUsernameStatus('taken');
           setUsernameFeedback(res.message || 'This username is already taken.');
+          setUsernameSuggestions(res.suggestions || []);
         }
       } catch {
         if (latestQueryRef.current !== clientCheck.normalized) return;
         setUsernameStatus('idle');
         setUsernameFeedback('');
+        setUsernameSuggestions([]);
       }
     }, 350);
 
@@ -231,6 +239,26 @@ export function CustomerRegisterPage() {
               <p className="text-[11px] text-slate-400 mt-1">
                 3–30 characters: letters, numbers, underscores (_) or dots (.).
               </p>
+            )}
+            {usernameSuggestions.length > 0 && (
+              <div className="mt-2 space-y-1">
+                <p className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-[#EA580C]" />
+                  <span>Try an available username:</span>
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {usernameSuggestions.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setUsername(s)}
+                      className="px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-mono font-bold text-[#EA580C] hover:bg-orange-100"
+                    >
+                      @{s}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 

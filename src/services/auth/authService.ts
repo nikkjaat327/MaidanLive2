@@ -35,13 +35,18 @@ export interface SetupStatusResponse {
 export interface UsernameAvailabilityResponse {
   available: boolean;
   valid: boolean;
+  isCurrent?: boolean;
   normalized: string;
   message: string;
+  suggestions?: string[];
 }
 
 export const authService = {
   async checkUsernameAvailability(username: string): Promise<UsernameAvailabilityResponse> {
-    const { data } = await publicApi.get<UsernameAvailabilityResponse>(
+    const hasCustomerToken =
+      typeof window !== 'undefined' && Boolean(localStorage.getItem(CUSTOMER_TOKEN_KEY));
+    const client = hasCustomerToken ? customerApi : publicApi;
+    const { data } = await client.get<UsernameAvailabilityResponse>(
       '/auth/username-availability',
       { params: { username } }
     );

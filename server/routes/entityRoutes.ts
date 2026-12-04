@@ -37,6 +37,10 @@ import { dispatchMatchNotifications } from '../utils/notifications.ts';
 import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
 import { deleteFromCloudinary } from '../services/cloudinaryService.ts';
 import {
+  cleanupReplacedMediaUrl,
+  deleteStoredCommunityMedia,
+} from '../services/communityMediaStorage.ts';
+import {
   buildIdMatchFilter,
   deleteDocByAnyId,
   findDocByAnyId,
@@ -823,6 +827,7 @@ router.patch(
       if (req.body.format && VALID_FORMATS.includes(req.body.format)) {
         tournament.format = req.body.format;
       }
+      const prevTournamentLogoUrl = String(tournament.logoUrl || '');
       if (req.body.logoUrl !== undefined) tournament.logoUrl = sanitizeImageUrl(req.body.logoUrl);
       if (req.body.location !== undefined) tournament.location = sanitizeText(req.body.location, 160);
       if (req.body.venueId !== undefined) {
@@ -1009,6 +1014,18 @@ router.patch(
 
       tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       await tournament.save();
+
+      if (
+        req.body.logoUrl !== undefined &&
+        prevTournamentLogoUrl &&
+        prevTournamentLogoUrl !== (tournament.logoUrl || '')
+      ) {
+        void cleanupReplacedMediaUrl({
+          prevUrl: prevTournamentLogoUrl,
+          nextUrl: tournament.logoUrl || '',
+          resourceType: 'image',
+        });
+      }
 
       if (tournamentDiffs.length > 0) {
         await recordVerificationAudit({
@@ -1303,6 +1320,12 @@ router.delete(
       ]);
 
       await recordActivity(req.user!, 'DELETE_TOURNAMENT', 'Tournament', id, deleted.name);
+      if (existing.logoUrl || deleted.logoUrl) {
+        void deleteStoredCommunityMedia({
+          url: existing.logoUrl || deleted.logoUrl,
+          resourceType: 'image',
+        }).catch(() => false);
+      }
       res.json({ message: 'Tournament deleted.' });
     } catch (err) {
       console.error('[Tournaments] Delete error:', err);
@@ -1542,6 +1565,7 @@ router.patch(
       if (req.body.shortName !== undefined) {
         team.shortName = sanitizeText(req.body.shortName, 12).toUpperCase();
       }
+      const prevTeamLogoUrl = String(team.logoUrl || '');
       if (req.body.logoUrl !== undefined) team.logoUrl = sanitizeImageUrl(req.body.logoUrl);
       if (req.body.sportType && VALID_SPORTS.includes(req.body.sportType)) {
         team.sportType = req.body.sportType;
@@ -1571,6 +1595,14 @@ router.patch(
 
       team.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       await team.save();
+
+      if (req.body.logoUrl !== undefined && prevTeamLogoUrl && prevTeamLogoUrl !== (team.logoUrl || '')) {
+        void cleanupReplacedMediaUrl({
+          prevUrl: prevTeamLogoUrl,
+          nextUrl: team.logoUrl || '',
+          resourceType: 'image',
+        });
+      }
 
       if (teamDiffs.length > 0) {
         await recordVerificationAudit({
@@ -1666,6 +1698,11 @@ router.delete(
       ]);
 
       await recordActivity(req.user!, 'DELETE_TEAM', 'Team', id, deleted.name);
+      if (deleted.logoUrl) {
+        void deleteStoredCommunityMedia({ url: deleted.logoUrl, resourceType: 'image' }).catch(
+          () => false
+        );
+      }
       res.json({ message: 'Team deleted.' });
     } catch (err) {
       console.error('[Teams] Delete error:', err);
@@ -1892,6 +1929,7 @@ router.patch(
       }
 
       const prevAvatarPublicId = String(player.avatarPublicId || '').trim();
+      const prevPlayerAvatarUrl = String(player.avatarUrl || '').trim();
 
       if (req.body.name !== undefined) {
         const cleanName = sanitizeText(req.body.name, 120);
@@ -1964,12 +2002,17 @@ router.patch(
       await player.save();
 
       const nextAvatarPublicId = String(player.avatarPublicId || '').trim();
+      const nextPlayerAvatarUrl = String(player.avatarUrl || '').trim();
       if (
-        prevAvatarPublicId &&
-        prevAvatarPublicId !== nextAvatarPublicId &&
-        prevAvatarPublicId.startsWith('maidanlive/players/')
+        (prevAvatarPublicId && prevAvatarPublicId !== nextAvatarPublicId) ||
+        (prevPlayerAvatarUrl && prevPlayerAvatarUrl !== nextPlayerAvatarUrl)
       ) {
-        void deleteFromCloudinary(prevAvatarPublicId);
+        void cleanupReplacedMediaUrl({
+          prevUrl: prevPlayerAvatarUrl,
+          nextUrl: nextPlayerAvatarUrl,
+          prevPublicId: prevAvatarPublicId || undefined,
+          resourceType: 'image',
+        });
       }
 
       const populated = await Player.findById(player._id)
@@ -2013,8 +2056,13 @@ router.delete(
       );
 
       const oldPublicId = String(existing?.avatarPublicId || deleted?.avatarPublicId || '').trim();
-      if (oldPublicId && oldPublicId.startsWith('maidanlive/players/')) {
-        void deleteFromCloudinary(oldPublicId);
+      const oldAvatarUrl = String(existing?.avatarUrl || deleted?.avatarUrl || '').trim();
+      if (oldPublicId || oldAvatarUrl) {
+        void deleteStoredCommunityMedia({
+          url: oldAvatarUrl,
+          publicId: oldPublicId || undefined,
+          resourceType: 'image',
+        }).catch(() => false);
       }
 
       await recordActivity(req.user!, 'DELETE_PLAYER', 'Player', id, deleted.name);
@@ -2336,6 +2384,11 @@ router.delete(
       if (!deleted) {
         res.status(404).json({ message: 'User not found.' });
         return;
+      }
+      if (deleted.avatarUrl) {
+        void deleteStoredCommunityMedia({ url: deleted.avatarUrl, resourceType: 'image' }).catch(
+          () => false
+        );
       }
       await recordActivity(req.user!, 'DELETE_USER', 'User', id, deleted.email);
       res.json({ message: 'User deleted.' });

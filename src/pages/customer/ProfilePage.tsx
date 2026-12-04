@@ -1,15 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Ban,
   Building2,
-  Camera,
   Check,
   ExternalLink,
-  Loader2,
-  Lock,
   LogOut,
+  Pencil,
   Share2,
   ShieldCheck,
   Trophy,
@@ -18,9 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { authService } from '../../services/auth/authService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { academyService } from '../../services/academies/academyService.ts';
@@ -29,25 +25,16 @@ import {
   type FollowRequestItem,
   type FollowUserItem,
 } from '../../services/community/communityService.ts';
-import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
-import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
+import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
+import { EditAccountProfileModal } from '../../components/profile/EditAccountProfileModal.tsx';
 import type { PlayerProfileSummary } from '../../types/index.ts';
 
 export function ProfilePage() {
   const { customerUser, customerLoading, refreshCustomer, logoutCustomer } = useAuth();
-  const [name, setName] = useState('');
-  const [username, setUsername] = useState('');
-  const [phone, setPhone] = useState('');
-  const [favoriteSport, setFavoriteSport] = useState('');
-  const [bio, setBio] = useState('');
-  const [city, setCity] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState('');
-  const [isPrivateProfile, setIsPrivateProfile] = useState(false);
-  const [chatPrivacy, setChatPrivacy] = useState<'everyone' | 'followers' | 'mutuals'>('everyone');
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -61,15 +48,6 @@ export function ProfilePage() {
 
   useEffect(() => {
     if (customerUser) {
-      setName(customerUser.name || '');
-      setUsername(customerUser.username || '');
-      setPhone(customerUser.phone || '');
-      setFavoriteSport(customerUser.favoriteSport || '');
-      setBio(customerUser.bio || '');
-      setCity(customerUser.city || '');
-      setAvatarUrl(customerUser.avatarUrl || '');
-      setIsPrivateProfile(Boolean(customerUser.isPrivateProfile));
-      setChatPrivacy(customerUser.chatPrivacy || 'everyone');
       playerProfileService.getMySummary().then(setPlayerSummary).catch(() => {});
       academyService
         .getMySummary()
@@ -79,6 +57,15 @@ export function ProfilePage() {
       communityService.listBlockedUsers().then(setBlockedUsers).catch(() => {});
     }
   }, [customerUser]);
+
+  useEffect(() => {
+    if (searchParams.get('edit') === '1' && customerUser) {
+      setEditModalOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('edit');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, customerUser]);
 
   if (customerLoading) {
     return (
@@ -90,28 +77,6 @@ export function ProfilePage() {
 
   if (!customerUser) {
     return <Navigate to="/login" replace />;
-  }
-
-  async function uploadCroppedAvatar(file: File) {
-    setUploadingAvatar(true);
-    setError(null);
-    try {
-      const normalized = await normalizeImageFileForUpload(file, 900, 0.9);
-      const uploaded = await communityService.uploadMedia(normalized, 'avatar');
-      setAvatarUrl(uploaded.url);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to upload avatar photo.'));
-    } finally {
-      setUploadingAvatar(false);
-    }
-  }
-
-  function handleAvatarPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setError(null);
-    setPendingAvatarFile(file);
   }
 
   async function handleShareMyProfile() {
@@ -133,32 +98,6 @@ export function ProfilePage() {
       }
     } catch {
       // cancelled share
-    }
-  }
-
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    try {
-      setSaving(true);
-      setError(null);
-      setSuccess(null);
-      await authService.updateCustomerProfile({
-        name,
-        username: username.trim().toLowerCase(),
-        phone,
-        favoriteSport,
-        bio,
-        city,
-        avatarUrl,
-        isPrivateProfile,
-        chatPrivacy,
-      });
-      await refreshCustomer();
-      setSuccess('Profile & social privacy settings saved.');
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to update profile.'));
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -186,53 +125,73 @@ export function ProfilePage() {
     : `/users/${customerUser.id}`;
 
   return (
-    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-14 h-14 rounded-full bg-slate-900 text-white font-display font-extrabold text-xl flex items-center justify-center overflow-hidden border border-slate-200 shrink-0">
-            {avatarUrl ? (
-              <img
-                src={resolveApiMediaUrl(avatarUrl)}
-                alt={customerUser.name}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
+    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-5">
+      {/* Profile Header */}
+      <div className="space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            {customerUser.avatarUrl ? (
+              <button
+                type="button"
+                onClick={() => setAvatarLightboxOpen(true)}
+                aria-label="View profile photo"
+                title="View profile photo"
+                className="w-14 h-14 rounded-full bg-slate-900 text-white font-display font-extrabold text-xl flex items-center justify-center overflow-hidden border border-slate-200 shrink-0 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+              >
+                <img
+                  src={resolveApiMediaUrl(customerUser.avatarUrl)}
+                  alt={customerUser.name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </button>
             ) : (
-              customerUser.name.charAt(0).toUpperCase()
+              <div className="w-14 h-14 rounded-full bg-slate-900 text-white font-display font-extrabold text-xl flex items-center justify-center overflow-hidden border border-slate-200 shrink-0">
+                {customerUser.name.charAt(0).toUpperCase()}
+              </div>
             )}
+
+            <div className="min-w-0">
+              <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 truncate">
+                {customerUser.name}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5 truncate">
+                {customerUser.username ? `@${customerUser.username} · ` : ''}
+                {customerUser.email}
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="font-display text-2xl font-bold text-slate-900">Your Profile</h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              {customerUser.username ? `@${customerUser.username} · ` : ''}
-              {customerUser.email}
-            </p>
+
+          <div className="flex items-center gap-2 shrink-0 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setEditModalOpen(true)}
+              aria-label="Edit profile"
+              title="Edit profile"
+              className="w-10 h-10 inline-flex items-center justify-center text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleShareMyProfile}
+              aria-label="Share profile"
+              title="Share profile"
+              className="w-10 h-10 inline-flex items-center justify-center text-[#EA580C] bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
           </div>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleShareMyProfile}
-            className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
-          >
-            <Share2 className="w-3.5 h-3.5 text-[#EA580C]" />
-            <span>Share Profile</span>
-          </button>
           <Link
             to={publicProfileLink}
-            className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#EA580C] bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-[#EA580C] bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100 transition"
           >
-            <span>Public Profile</span>
+            <span>My Profile</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </Link>
-          <button
-            type="button"
-            onClick={logoutCustomer}
-            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Sign Out</span>
-          </button>
         </div>
       </div>
 
@@ -260,7 +219,7 @@ export function ProfilePage() {
                 >
                   <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
                     {req.avatarUrl ? (
-                      <img src={req.avatarUrl} alt={req.name} className="w-full h-full object-cover" />
+                      <img src={resolveApiMediaUrl(req.avatarUrl)} alt={req.name} className="w-full h-full object-cover" />
                     ) : (
                       req.name.charAt(0).toUpperCase()
                     )}
@@ -422,164 +381,6 @@ export function ProfilePage() {
         </div>
       </div>
 
-      {/* Edit Profile & Social Privacy Settings */}
-      <form
-        onSubmit={handleSave}
-        className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
-      >
-        <h2 className="font-display font-bold text-slate-900 text-base">
-          Account &amp; Community Profile
-        </h2>
-
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-full bg-slate-900 text-white font-bold text-lg flex items-center justify-center overflow-hidden border border-slate-200 shrink-0">
-            {avatarUrl ? (
-              <img
-                src={resolveApiMediaUrl(avatarUrl)}
-                alt={name}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              (name || 'M').charAt(0).toUpperCase()
-            )}
-          </div>
-          <label className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 cursor-pointer">
-            {uploadingAvatar ? (
-              <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
-            ) : (
-              <Camera className="w-4 h-4 text-[#EA580C]" />
-            )}
-            <span>{uploadingAvatar ? 'Uploading...' : 'Change Profile Photo'}</span>
-            <input
-              type="file"
-              accept="image/*"
-              disabled={uploadingAvatar}
-              onChange={handleAvatarPick}
-              className="hidden"
-            />
-          </label>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Full Name</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Username</label>
-            <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-sm">
-                @
-              </span>
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value.replace(/[^a-zA-Z0-9._]/g, '').toLowerCase())}
-                className="w-full min-h-[44px] pl-8 pr-3.5 py-2 text-sm font-mono border border-slate-300 rounded-lg"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">City</label>
-            <input
-              type="text"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="e.g. Jaipur, Pune"
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Phone (Optional)</label>
-            <input
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+91 98..."
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Favorite Sport</label>
-            <select
-              value={favoriteSport}
-              onChange={(e) => setFavoriteSport(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="">Select sport</option>
-              {SPORT_OPTIONS.map((sp) => (
-                <option key={sp} value={sp}>
-                  {sp}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1 inline-flex items-center gap-1">
-              <Lock className="w-3.5 h-3.5 text-slate-500" />
-              <span>Who Can Message Me</span>
-            </label>
-            <select
-              value={chatPrivacy}
-              onChange={(e) => setChatPrivacy(e.target.value as 'everyone' | 'followers' | 'mutuals')}
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="everyone">Everyone (non-followers go to Requests)</option>
-              <option value="followers">Followers &amp; People I Follow</option>
-              <option value="mutuals">Mutual Followers Only</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Sports Bio</label>
-          <textarea
-            rows={3}
-            maxLength={300}
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            placeholder="Share your position, club, achievements, or tournament highlights..."
-            className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-          />
-        </div>
-
-        <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={isPrivateProfile}
-            onChange={(e) => setIsPrivateProfile(e.target.checked)}
-            className="w-4 h-4 accent-[#EA580C]"
-          />
-          <div>
-            <p className="text-xs font-bold text-slate-900">Private Community Profile</p>
-            <p className="text-[11px] text-slate-500">
-              Approve new followers before they can see your updates and follower lists.
-            </p>
-          </div>
-        </label>
-
-        <button
-          type="submit"
-          disabled={saving || uploadingAvatar}
-          className="min-h-[44px] px-5 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
-        >
-          {saving ? 'Saving...' : 'Save Changes'}
-        </button>
-      </form>
-
       {/* Blocked Users */}
       {blockedUsers.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
@@ -611,21 +412,34 @@ export function ProfilePage() {
           </div>
         </div>
       )}
-      <ImageCropEditModal
-        open={Boolean(pendingAvatarFile)}
-        file={pendingAvatarFile}
-        title="Crop & Edit Profile Photo"
-        defaultAspect="1:1"
-        allowAspectSwitch={false}
-        onCancel={() => setPendingAvatarFile(null)}
-        onSkipOriginal={(orig) => {
-          setPendingAvatarFile(null);
-          uploadCroppedAvatar(orig);
-        }}
-        onApply={(edited) => {
-          setPendingAvatarFile(null);
-          uploadCroppedAvatar(edited);
-        }}
+
+      {/* Full-width Sign Out Button at Bottom */}
+      <div className="pt-2">
+        <button
+          type="button"
+          onClick={logoutCustomer}
+          className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 transition"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>Sign Out</span>
+        </button>
+      </div>
+
+      <EditAccountProfileModal
+        open={editModalOpen}
+        onClose={() => setEditModalOpen(false)}
+        onSaved={(msg) => setSuccess(msg)}
+      />
+
+      <MediaLightboxModal
+        open={avatarLightboxOpen && Boolean(customerUser.avatarUrl)}
+        items={
+          customerUser.avatarUrl
+            ? [{ url: customerUser.avatarUrl, caption: customerUser.name }]
+            : []
+        }
+        title={customerUser.name}
+        onClose={() => setAvatarLightboxOpen(false)}
       />
     </div>
   );

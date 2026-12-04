@@ -228,3 +228,69 @@ export async function ensureExistingUsernames(): Promise<number> {
     return 0;
   }
 }
+
+export async function generateUsernameSuggestions(
+  rawInput: unknown,
+  excludeUserId?: string,
+  limit = 4
+): Promise<string[]> {
+  const rawBase = normalizeUsername(typeof rawInput === 'string' ? rawInput : '');
+  const sanitized = rawBase
+    .replace(/[^a-z0-9._]+/g, '_')
+    .replace(/([._]){2,}/g, '$1')
+    .replace(/^[._]+|[._]+$/g, '');
+
+  const core = sanitized.length >= 3 ? sanitized.slice(0, 20) : `${sanitized || 'player'}_ml`;
+  const altSep = core.includes('.') ? core.replace(/\./g, '_') : core.replace(/_/g, '.');
+  const year2 = String(new Date().getFullYear()).slice(-2);
+
+  const rawPool = [
+    `${core}_1`,
+    `${core}_7`,
+    `${core}_${year2}`,
+    `${core}_pro`,
+    `${core}.official`,
+    `the_${core}`,
+    altSep !== core ? `${altSep}_1` : `${core}_99`,
+    `${core}_play`,
+    `${core}_${Math.floor(10 + Math.random() * 89)}`,
+    `${core}_${Math.floor(100 + Math.random() * 899)}`,
+  ];
+
+  const validCandidates: string[] = [];
+  const seen = new Set<string>();
+  for (const item of rawPool) {
+    const trimmed = item.slice(0, 30).replace(/[._]+$/g, '');
+    const check = validateUsernameFormat(trimmed);
+    if (check.valid && !seen.has(check.normalized) && check.normalized !== rawBase) {
+      seen.add(check.normalized);
+      validCandidates.push(check.normalized);
+    }
+  }
+
+  if (validCandidates.length === 0) return [];
+
+  const filter: Record<string, any> = {
+    $or: [
+      { username: { $in: validCandidates } },
+      { usernameNormalized: { $in: validCandidates } },
+    ],
+  };
+  if (excludeUserId) {
+    filter._id = { $ne: excludeUserId };
+  }
+
+  const takenDocs: any[] = await User.find(filter)
+    .select('username usernameNormalized')
+    .lean();
+
+  const takenSet = new Set<string>();
+  for (const doc of takenDocs) {
+    if (doc.username) takenSet.add(String(doc.username).toLowerCase());
+    if (doc.usernameNormalized) takenSet.add(String(doc.usernameNormalized).toLowerCase());
+  }
+
+  const available = validCandidates.filter((c) => !takenSet.has(c));
+  return available.slice(0, Math.max(1, limit));
+}
+

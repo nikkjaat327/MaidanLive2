@@ -32,6 +32,7 @@ import { notifyTournamentAdminsAndOrganizers, notifyUser } from '../utils/notifi
 import { sanitizeExternalUrl, sanitizeGoogleMapsUrl, sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { emitEnquiryRealtimeEvent } from '../socket/index.ts';
 import { computeAcademyUpdateDiffs } from '../utils/verificationDiff.ts';
+import { cleanupRemovedOrReplacedMediaItems } from '../services/communityMediaStorage.ts';
 
 function normalizeGenderBatches(raw: unknown): Array<'Boys' | 'Girls'> {
   if (!Array.isArray(raw)) return [];
@@ -1190,6 +1191,20 @@ router.patch(
 
       await academy.save();
 
+      const oldAcademyUrls: Array<{ url?: string }> = [
+        ...(beforeAcademySnapshot.logoUrl ? [{ url: beforeAcademySnapshot.logoUrl }] : []),
+        ...(beforeAcademySnapshot.coverImageUrl
+          ? [{ url: beforeAcademySnapshot.coverImageUrl }]
+          : []),
+        ...(Array.isArray(beforeAcademySnapshot.images) ? beforeAcademySnapshot.images : []),
+      ];
+      const newAcademyUrls: Array<{ url?: string }> = [
+        ...(academy.logoUrl ? [{ url: academy.logoUrl }] : []),
+        ...(academy.coverImageUrl ? [{ url: academy.coverImageUrl }] : []),
+        ...(Array.isArray(academy.images) ? academy.images : []),
+      ];
+      void cleanupRemovedOrReplacedMediaItems(oldAcademyUrls, newAcademyUrls);
+
       if (Array.isArray(req.body?.sports)) {
         await AcademySportProgram.deleteMany({ academyId: academy._id });
         if (opt.sports.length > 0) {
@@ -2332,6 +2347,18 @@ router.post(
           ? academy.lastUpdatedFields
           : [];
 
+      let prevAcademyMedia: Array<{ url?: string }> = [];
+      if (
+        (decision === 'APPROVE' && academy.hasPendingReverification && academy.pendingUpdates) ||
+        decision === 'APPROVE_UPDATES'
+      ) {
+        prevAcademyMedia = [
+          ...(academy.logoUrl ? [{ url: academy.logoUrl }] : []),
+          ...(academy.coverImageUrl ? [{ url: academy.coverImageUrl }] : []),
+          ...(Array.isArray(academy.images) ? academy.images : []),
+        ];
+      }
+
       if (decision === 'APPROVE') {
         academy.approvalStatus = 'APPROVED';
         academy.approvedAt = academy.approvedAt || new Date();
@@ -2361,6 +2388,18 @@ router.post(
         academy.lastUpdatedAt = null;
         if (remarks) academy.adminRemarks = remarks;
       } else if (decision === 'REJECT_UPDATES') {
+        const rejectedPending = academy.pendingUpdates || {};
+        const rejectedPendingMedia: Array<{ url?: string }> = [
+          ...(rejectedPending.logoUrl ? [{ url: rejectedPending.logoUrl }] : []),
+          ...(rejectedPending.coverImageUrl ? [{ url: rejectedPending.coverImageUrl }] : []),
+          ...(Array.isArray(rejectedPending.images) ? rejectedPending.images : []),
+        ];
+        const liveAcademyMedia: Array<{ url?: string }> = [
+          ...(academy.logoUrl ? [{ url: academy.logoUrl }] : []),
+          ...(academy.coverImageUrl ? [{ url: academy.coverImageUrl }] : []),
+          ...(Array.isArray(academy.images) ? academy.images : []),
+        ];
+        void cleanupRemovedOrReplacedMediaItems(rejectedPendingMedia, liveAcademyMedia);
         academy.pendingUpdates = null;
         academy.hasPendingReverification = false;
         academy.lastUpdatedFields = [];
@@ -2398,6 +2437,14 @@ router.post(
       academy.reviewedBy = req.user!._id as mongoose.Types.ObjectId;
       academy.reviewedByName = req.user!.name;
       academy.reviewedAt = new Date();
+      if (prevAcademyMedia.length > 0) {
+        const nextAcademyMedia: Array<{ url?: string }> = [
+          ...(academy.logoUrl ? [{ url: academy.logoUrl }] : []),
+          ...(academy.coverImageUrl ? [{ url: academy.coverImageUrl }] : []),
+          ...(Array.isArray(academy.images) ? academy.images : []),
+        ];
+        void cleanupRemovedOrReplacedMediaItems(prevAcademyMedia, nextAcademyMedia);
+      }
       academy.reviewHistory.push({
         action: decision,
         status: academy.approvalStatus,

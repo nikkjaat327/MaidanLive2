@@ -37,6 +37,10 @@ import {
   isCloudinaryConfigured,
   uploadBufferToCloudinary,
 } from '../services/cloudinaryService.ts';
+import {
+  cleanupReplacedMediaUrl,
+  deleteStoredCommunityMedia,
+} from '../services/communityMediaStorage.ts';
 import { buildIdMatchFilter } from '../utils/mongoNormalize.ts';
 import { computePlayerUpdateDiffs } from '../utils/verificationDiff.ts';
 
@@ -1097,6 +1101,39 @@ router.put(
       }
 
       await existing.save();
+
+      const prevPhotoUrl = String(beforeProfileSnapshot?.profilePhotoUrl || '').trim();
+      const nextPhotoUrl = String(existing.profilePhotoUrl || '').trim();
+      const prevPhotoFileId = beforeProfileSnapshot?.profilePhotoFileId
+        ? String(beforeProfileSnapshot.profilePhotoFileId)
+        : '';
+      const nextPhotoFileId = existing.profilePhotoFileId
+        ? String(existing.profilePhotoFileId)
+        : '';
+      if (prevPhotoUrl && prevPhotoUrl !== nextPhotoUrl) {
+        void cleanupReplacedMediaUrl({
+          prevUrl: prevPhotoUrl,
+          nextUrl: nextPhotoUrl,
+          resourceType: 'image',
+        });
+      }
+      if (prevPhotoFileId && prevPhotoFileId !== nextPhotoFileId && mongoose.Types.ObjectId.isValid(prevPhotoFileId)) {
+        void StoredFile.findById(prevPhotoFileId)
+          .select('cloudinaryPublicId cloudinaryUrl')
+          .lean()
+          .then(async (oldStored: any) => {
+            if (!oldStored) return;
+            if (oldStored.cloudinaryPublicId || oldStored.cloudinaryUrl) {
+              await deleteStoredCommunityMedia({
+                url: oldStored.cloudinaryUrl || '',
+                publicId: oldStored.cloudinaryPublicId || '',
+                resourceType: 'image',
+              }).catch(() => false);
+            }
+            await StoredFile.deleteOne({ _id: prevPhotoFileId }).catch(() => {});
+          })
+          .catch(() => {});
+      }
 
       if (changedFields.length > 0) {
         const labelSummary = changedFields.map((f) => f.label).join(', ');

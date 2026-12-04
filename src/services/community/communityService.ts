@@ -215,6 +215,7 @@ export const communityService = {
       sportType?: string;
       caption?: string;
       location?: string;
+      mediaItems?: SocialMediaItem[];
       tournamentMeta?: SocialPostData['tournamentMeta'];
     }
   ): Promise<SocialPostData> {
@@ -428,11 +429,17 @@ export const communityService = {
   },
 
   async listConversations(
-    tab: 'inbox' | 'requests' | 'archived' = 'inbox',
+    tab: 'inbox' | 'groups' | 'requests' | 'archived' = 'inbox',
     q = ''
-  ): Promise<{ conversations: DirectConversationItem[]; requestCount: number; archivedCount?: number }> {
+  ): Promise<{
+    conversations: DirectConversationItem[];
+    groupCount?: number;
+    requestCount: number;
+    archivedCount?: number;
+  }> {
     const { data } = await customerApi.get<{
       conversations: DirectConversationItem[];
+      groupCount?: number;
       requestCount: number;
       archivedCount?: number;
     }>('/messages/conversations', { params: { tab, q: q || undefined } });

@@ -130,9 +130,10 @@ export function MessagesPage() {
   const navigate = useNavigate();
   const { customerUser, customerLoading } = useAuth();
 
-  const [tab, setTab] = useState<'inbox' | 'requests' | 'archived'>('inbox');
+  const [tab, setTab] = useState<'inbox' | 'groups' | 'requests' | 'archived'>('inbox');
   const [searchTerm, setSearchTerm] = useState('');
   const [conversations, setConversations] = useState<DirectConversationItem[]>([]);
+  const [groupCount, setGroupCount] = useState(0);
   const [requestCount, setRequestCount] = useState(0);
   const [archivedCount, setArchivedCount] = useState(0);
   const [loadingConvs, setLoadingConvs] = useState(true);
@@ -369,6 +370,7 @@ export function MessagesPage() {
     try {
       const res = await communityService.listConversations(tab, searchTerm);
       setConversations(res.conversations || []);
+      setGroupCount(res.groupCount ?? 0);
       setRequestCount(res.requestCount || 0);
       setArchivedCount(res.archivedCount || 0);
     } catch {
@@ -703,35 +705,7 @@ export function MessagesPage() {
     return () => window.clearTimeout(timer);
   }, [addGroupMembersOpen, addMemberQuery, customerUser?.id, activeConv]);
 
-  // Horizontal swipe gestures for Chat List tabs & Back from open thread
-  const visibleChatTabs: Array<'inbox' | 'requests' | 'archived'> = ['inbox', 'requests', 'archived'];
-
-  const listSwipeHandlers = useHorizontalSwipe({
-    enabled:
-      !conversationId &&
-      !convActionTarget &&
-      !mutePickerTarget &&
-      !newChatOpen &&
-      !createGroupOpen &&
-      !viewingHuddleGroup &&
-      !viewingPostId,
-    onSwipeLeft: () => {
-      const idx = visibleChatTabs.indexOf(tab);
-      if (idx >= 0 && idx + 1 < visibleChatTabs.length) {
-        setTab(visibleChatTabs[idx + 1]);
-      } else {
-        navigate('/search');
-      }
-    },
-    onSwipeRight: () => {
-      const idx = visibleChatTabs.indexOf(tab);
-      if (idx > 0) {
-        setTab(visibleChatTabs[idx - 1]);
-      } else {
-        navigate('/updates');
-      }
-    },
-  });
+  // Horizontal swipe right inside an open thread returns to conversation list on mobile (tab-bar buttons are never cycled by swipe)
 
   const threadSwipeHandlers = useHorizontalSwipe({
     enabled:
@@ -1171,24 +1145,22 @@ export function MessagesPage() {
   );
 
   return (
-    <div className="max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6">
+    <div className="max-w-6xl mx-auto px-0 md:px-4 py-0 md:py-4">
       <div
         style={
           isMobileViewport
             ? { height: `${mobileThreadHeight}px` }
             : undefined
         }
-        className="bg-white sm:border border-slate-200 sm:rounded-2xl overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-[320px_1fr] md:h-[calc(100vh-120px)] md:min-h-[600px] md:max-h-[780px]"
+        className="bg-white md:border border-slate-200 md:rounded-2xl overflow-hidden shadow-xs grid grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[320px_minmax(0,1fr)] md:h-[calc(100dvh-96px)] md:min-h-[380px] md:max-h-[820px]"
       >
         {/* Left Conversation Sidebar (hidden on mobile when thread active) */}
         <aside
-          onTouchStart={listSwipeHandlers.onTouchStart}
-          onTouchEnd={listSwipeHandlers.onTouchEnd}
-          className={`border-r border-slate-200 flex flex-col min-h-0 bg-white ${
+          className={`border-r border-slate-200 flex flex-col min-h-0 h-full overflow-hidden bg-white ${
             conversationId ? 'hidden md:flex' : 'flex'
           }`}
         >
-          <div className="p-3.5 border-b border-slate-200 space-y-3">
+          <div className="shrink-0 p-3.5 border-b border-slate-200 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h1 className="font-display font-extrabold text-lg text-slate-900">Messages</h1>
               <div className="flex items-center gap-1.5">
@@ -1220,11 +1192,11 @@ export function MessagesPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100">
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100">
               <button
                 type="button"
                 onClick={() => setTab('inbox')}
-                className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+                className={`min-h-[34px] px-1 rounded-lg text-[11px] sm:text-xs font-bold transition truncate ${
                   tab === 'inbox' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                 }`}
               >
@@ -1232,21 +1204,30 @@ export function MessagesPage() {
               </button>
               <button
                 type="button"
+                onClick={() => setTab('groups')}
+                className={`min-h-[34px] px-1 rounded-lg text-[11px] sm:text-xs font-bold transition truncate ${
+                  tab === 'groups' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                Groups{groupCount > 0 ? ` (${groupCount})` : ''}
+              </button>
+              <button
+                type="button"
                 onClick={() => setTab('requests')}
-                className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+                className={`min-h-[34px] px-1 rounded-lg text-[11px] sm:text-xs font-bold transition truncate ${
                   tab === 'requests' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                Requests {requestCount > 0 ? `(${requestCount})` : ''}
+                Requests{requestCount > 0 ? ` (${requestCount})` : ''}
               </button>
               <button
                 type="button"
                 onClick={() => setTab('archived')}
-                className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+                className={`min-h-[34px] px-1 rounded-lg text-[11px] sm:text-xs font-bold transition truncate ${
                   tab === 'archived' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                Archive {archivedCount > 0 ? `(${archivedCount})` : ''}
+                Archive{archivedCount > 0 ? ` (${archivedCount})` : ''}
               </button>
             </div>
 
@@ -1262,7 +1243,7 @@ export function MessagesPage() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100">
             {loadingConvs ? (
               <div className="flex justify-center py-8">
                 <Loader2 className="w-5 h-5 animate-spin text-[#EA580C]" />
@@ -1271,11 +1252,13 @@ export function MessagesPage() {
               <div className="p-6 text-center space-y-2">
                 <MessageCircle className="w-7 h-7 text-slate-300 mx-auto" />
                 <p className="text-xs font-semibold text-slate-600">
-                  {tab === 'requests'
-                    ? 'No pending message or group requests'
-                    : tab === 'archived'
-                      ? 'No archived chats'
-                      : 'No conversations yet'}
+                  {tab === 'groups'
+                    ? 'No group chats yet'
+                    : tab === 'requests'
+                      ? 'No pending message or group requests'
+                      : tab === 'archived'
+                        ? 'No archived chats'
+                        : 'No conversations yet'}
                 </p>
                 {tab === 'inbox' && (
                   <button
@@ -1284,6 +1267,24 @@ export function MessagesPage() {
                     className="text-xs font-bold text-[#EA580C] hover:underline"
                   >
                     Start a conversation
+                  </button>
+                )}
+                {tab === 'groups' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGroupNameInput('');
+                      setGroupDescInput('');
+                      setGroupAvatarUrl('');
+                      setGroupUserQuery('');
+                      setSelectedInvitees([]);
+                      setNewGroupRequireApproval(false);
+                      setNewGroupAdminsOnlySend(false);
+                      setCreateGroupOpen(true);
+                    }}
+                    className="text-xs font-bold text-[#EA580C] hover:underline"
+                  >
+                    Create a Group
                   </button>
                 )}
               </div>
@@ -1868,7 +1869,7 @@ export function MessagesPage() {
                   const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
                   stickToBottomRef.current = distanceFromBottom < 120;
                 }}
-                className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-3"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-3"
               >
                 {loadingMsgs ? (
                   <div className="flex justify-center py-10">

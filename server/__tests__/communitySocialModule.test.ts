@@ -23,9 +23,15 @@ const { Notification } = await import('../models/Notification.ts');
 const { PlayerMatchStat } = await import('../models/PlayerMatchStat.ts');
 const { TeamMembership } = await import('../models/TeamSocial.ts');
 const { signAuthToken } = await import('../middleware/auth.ts');
-const { ensureExistingUsernames, validateUsernameFormat } = await import('../utils/username.ts');
+const {
+  ensureExistingUsernames,
+  generateUsernameSuggestions,
+  validateUsernameFormat,
+} = await import('../utils/username.ts');
 const { validateShortVideoDuration } = await import('../utils/videoDuration.ts');
 const {
+  cleanupRemovedOrReplacedMediaItems,
+  extractCloudinaryMetaFromUrl,
   resolveCommunityMediaDir,
   storeCommunityMediaBuffer,
 } = await import('../services/communityMediaStorage.ts');
@@ -762,4 +768,117 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
     assert.equal(delHuddle.json.mediaDeleted, true);
     assert.equal(fs.existsSync(huddleMediaPath), false);
   });
+
+  it('returns username suggestions and isCurrent, filters group conversations, and cleans up replaced media', async () => {
+    // 1. Username availability: taken handle returns available suggestions; own handle returns isCurrent
+    const takenCheck = await apiJson('GET', '/auth/username-availability?username=alice_cap');
+    assert.equal(takenCheck.status, 200);
+    assert.equal(takenCheck.json.available, false);
+    assert.ok(Array.isArray(takenCheck.json.suggestions) && takenCheck.json.suggestions.length >= 1);
+
+    const selfCheck = await apiJson(
+      'GET',
+      '/auth/username-availability?username=alice_cap',
+      aliceToken
+    );
+    assert.equal(selfCheck.status, 200);
+    assert.equal(selfCheck.json.available, true);
+    assert.equal(selfCheck.json.isCurrent, true);
+
+    const directSuggestions = await generateUsernameSuggestions('alice_cap');
+    assert.ok(directSuggestions.length >= 1);
+    assert.equal(directSuggestions.includes('alice_cap'), false);
+
+    // 2. Group chat creation and tab=groups vs tab=inbox filtering
+    const groupRes = await apiJson('POST', '/messages/conversations/group', aliceToken, {
+      name: 'Morning Turf Squad',
+      inviteUserIds: [bobId, charlieId],
+    });
+    assert.equal(groupRes.status, 201);
+    const groupConvId = groupRes.json.conversation.id;
+
+    const groupsTabRes = await apiJson('GET', '/messages/conversations?tab=groups', aliceToken);
+    assert.equal(groupsTabRes.status, 200);
+    assert.ok(groupsTabRes.json.groupCount >= 1);
+    assert.ok(groupsTabRes.json.conversations.length >= 1);
+    assert.ok(groupsTabRes.json.conversations.every((c: any) => c.conversationType === 'group'));
+    assert.ok(groupsTabRes.json.conversations.some((c: any) => c.id === groupConvId));
+
+    const inboxTabRes = await apiJson('GET', '/messages/conversations?tab=inbox', aliceToken);
+    assert.equal(inboxTabRes.status, 200);
+    assert.ok(inboxTabRes.json.conversations.some((c: any) => c.id === groupConvId));
+
+    // 3. Cloudinary URL parser + media replacement cleanup on post edit & avatar change
+    const parsedCloud = extractCloudinaryMetaFromUrl(
+      'https://res.cloudinary.com/demo/video/upload/v1730001234/maidanlive/posts/match_clip.mp4'
+    );
+    assert.ok(parsedCloud);
+    assert.equal(parsedCloud.publicId, 'maidanlive/posts/match_clip');
+    assert.equal(parsedCloud.resourceType, 'video');
+
+    const imgA = await storeCommunityMediaBuffer({
+      buffer: Buffer.from('old-post-image-bytes'),
+      fileName: 'old.jpg',
+      mimeType: 'image/jpeg',
+      folder: 'maidanlive/posts',
+    });
+    const imgB = await storeCommunityMediaBuffer({
+      buffer: Buffer.from('new-post-image-bytes'),
+      fileName: 'new.jpg',
+      mimeType: 'image/jpeg',
+      folder: 'maidanlive/posts',
+    });
+    const pathA = path.join(resolveCommunityMediaDir(), imgA.publicId.replace(/^local:/, ''));
+    const pathB = path.join(resolveCommunityMediaDir(), imgB.publicId.replace(/^local:/, ''));
+
+    const postForEdit = await apiJson('POST', '/community/posts', aliceToken, {
+      category: 'SPORTS_POST',
+      caption: 'Before media edit',
+      mediaItems: [{ type: 'image', url: imgA.url, publicId: imgA.publicId }],
+    });
+    assert.equal(postForEdit.status, 201);
+    const editPostId = postForEdit.json.post.id;
+
+    const editedPost = await apiJson('PATCH', `/community/posts/${editPostId}`, aliceToken, {
+      caption: 'After media edit',
+      mediaItems: [{ type: 'image', url: imgB.url, publicId: imgB.publicId }],
+    });
+    assert.equal(editedPost.status, 200);
+    assert.equal(fs.existsSync(pathA), false);
+    assert.equal(fs.existsSync(pathB), true);
+
+    // Direct helper check for cleanupRemovedOrReplacedMediaItems
+    const extraStored = await storeCommunityMediaBuffer({
+      buffer: Buffer.from('removed-media-helper'),
+      fileName: 'extra.jpg',
+      mimeType: 'image/jpeg',
+      folder: 'maidanlive/posts',
+    });
+    const extraPath = path.join(
+      resolveCommunityMediaDir(),
+      extraStored.publicId.replace(/^local:/, '')
+    );
+    await cleanupRemovedOrReplacedMediaItems(
+      [{ url: extraStored.url, publicId: extraStored.publicId }],
+      []
+    );
+    assert.equal(fs.existsSync(extraPath), false);
+
+    // Avatar replacement removes previous local stored avatar file
+    const oldAvatar = await storeCommunityMediaBuffer({
+      buffer: Buffer.from('old-avatar-bytes'),
+      fileName: 'old-avatar.jpg',
+      mimeType: 'image/jpeg',
+      folder: 'maidanlive/avatars',
+    });
+    const oldAvatarPath = path.join(
+      resolveCommunityMediaDir(),
+      oldAvatar.publicId.replace(/^local:/, '')
+    );
+    await apiJson('PATCH', '/auth/me', charlieToken, { avatarUrl: oldAvatar.url });
+    assert.equal(fs.existsSync(oldAvatarPath), true);
+    await apiJson('PATCH', '/auth/me', charlieToken, { avatarUrl: '' });
+    assert.equal(fs.existsSync(oldAvatarPath), false);
+  });
 });
+

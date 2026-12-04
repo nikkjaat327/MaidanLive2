@@ -23,9 +23,11 @@ import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
 import {
   generateUniqueUsernameForUser,
+  generateUsernameSuggestions,
   normalizeUsername,
   validateUsernameFormat,
 } from '../utils/username.ts';
+import { cleanupReplacedMediaUrl } from '../services/communityMediaStorage.ts';
 import {
   buildOtpAuthUri,
   generateTotpQrDataUrl,
@@ -156,33 +158,61 @@ export function serializeUser(user: any) {
   };
 }
 
-// Live Username Availability Check (case-insensitive)
-router.get('/username-availability', async (req: Request, res: Response) => {
+// Live Username Availability Check (case-insensitive + real-time suggestions)
+router.get('/username-availability', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const raw = typeof req.query.username === 'string' ? req.query.username : '';
+    const meId = req.user?._id ? String(req.user._id) : undefined;
     const check = validateUsernameFormat(raw);
     if (!check.valid) {
+      const suggestions =
+        raw.trim().length >= 2
+          ? await generateUsernameSuggestions(raw, meId, 4).catch(() => [])
+          : [];
       res.json({
         available: false,
         valid: false,
+        isCurrent: false,
         normalized: check.normalized,
         message: check.reason || 'Invalid username format.',
+        suggestions,
+      });
+      return;
+    }
+
+    const currentNormalized = String(
+      req.user?.usernameNormalized || req.user?.username || ''
+    ).toLowerCase();
+    if (meId && currentNormalized && currentNormalized === check.normalized) {
+      res.json({
+        available: true,
+        valid: true,
+        isCurrent: true,
+        normalized: check.normalized,
+        message: `Current username (@${check.normalized}).`,
+        suggestions: [],
       });
       return;
     }
 
     const existing = await User.findOne({
+      ...(meId ? { _id: { $ne: meId } } : {}),
       $or: [{ username: check.normalized }, { usernameNormalized: check.normalized }],
     })
       .select('_id')
       .lean();
 
     if (existing) {
+      const suggestions = await generateUsernameSuggestions(check.normalized, meId, 4).catch(
+        () => []
+      );
       res.json({
         available: false,
         valid: true,
+        isCurrent: false,
         normalized: check.normalized,
         message: 'Username is already taken.',
+        suggestions,
       });
       return;
     }
@@ -190,8 +220,10 @@ router.get('/username-availability', async (req: Request, res: Response) => {
     res.json({
       available: true,
       valid: true,
+      isCurrent: false,
       normalized: check.normalized,
       message: `@${check.normalized} is available.`,
+      suggestions: [],
     });
   } catch (err) {
     console.error('[Auth] Username availability check error:', err);
@@ -1306,6 +1338,7 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
     if (req.body.city !== undefined) {
       user.city = sanitizeText(req.body.city, 100);
     }
+    const prevAvatarUrl = String(user.avatarUrl || '');
     if (req.body.avatarUrl !== undefined) {
       const rawAvatar = typeof req.body.avatarUrl === 'string' ? req.body.avatarUrl.trim() : '';
       user.avatarUrl = rawAvatar ? sanitizeImageUrl(rawAvatar) : '';
@@ -1321,6 +1354,13 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
     }
 
     await user.save();
+    if (req.body.avatarUrl !== undefined && prevAvatarUrl && prevAvatarUrl !== (user.avatarUrl || '')) {
+      void cleanupReplacedMediaUrl({
+        prevUrl: prevAvatarUrl,
+        nextUrl: user.avatarUrl || '',
+        resourceType: 'image',
+      });
+    }
     invalidateAuthUserCache(user._id.toString());
     res.json({ user: serializeUser(user) });
   } catch (err: any) {

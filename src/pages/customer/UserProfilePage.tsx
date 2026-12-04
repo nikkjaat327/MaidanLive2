@@ -5,14 +5,22 @@ import {
   Ban,
   Check,
   Clock,
+  Film,
   Flag,
+  Grid,
+  Heart,
+  Layers,
+  LayoutList,
   Loader2,
   Lock,
   MapPin,
   MessageCircle,
   MoreHorizontal,
+  Pencil,
+  Plus,
   Share2,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -37,12 +45,16 @@ import {
   ReportContentModal,
   type ReportTargetSpec,
 } from '../../components/community/ReportContentModal.tsx';
+import { CreatePostModal } from '../../components/community/CreatePostModal.tsx';
+import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
+import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
+import { EditAccountProfileModal } from '../../components/profile/EditAccountProfileModal.tsx';
 
 export function UserProfilePage() {
   const { username, id } = useParams<{ username?: string; id?: string }>();
   const identifier = username || id || '';
   const navigate = useNavigate();
-  const { customerUser } = useAuth();
+  const { customerUser, refreshCustomer } = useAuth();
   const isLoggedIn = Boolean(customerUser);
 
   const [profile, setProfile] = useState<PublicUserProfile | null>(null);
@@ -60,6 +72,15 @@ export function UserProfilePage() {
   const [listUsers, setListUsers] = useState<FollowUserItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [listFollowBusyId, setListFollowBusyId] = useState<string | null>(null);
+
+  const [viewMode, setViewMode] = useState<'grid' | 'feed'>('grid');
+  const [creatingPostOpen, setCreatingPostOpen] = useState(false);
+  const [editingPost, setEditingPost] = useState<SocialPostData | null>(null);
+  const [viewingPostId, setViewingPostId] = useState<string | null>(null);
+  const [deleteConfirmPost, setDeleteConfirmPost] = useState<SocialPostData | null>(null);
+  const [deletingPost, setDeletingPost] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
 
   const [commentsPost, setCommentsPost] = useState<SocialPostData | null>(null);
   const [sharingPost, setSharingPost] = useState<SocialPostData | null>(null);
@@ -80,7 +101,7 @@ export function UserProfilePage() {
       setProfile(prof);
       if (prof.canViewContent) {
         const feedRes = await communityService.listPosts(
-          { authorId: prof.id, page: 1, limit: 25 },
+          { authorId: prof.id, page: 1, limit: 36 },
           isLoggedIn
         );
         setPosts(feedRes.posts || []);
@@ -167,7 +188,13 @@ export function UserProfilePage() {
         );
       }
 
-      if (profile && targetId === profile.id && isAccepted && !profile.canViewContent && customerUser?.id === followerId) {
+      if (
+        profile &&
+        targetId === profile.id &&
+        isAccepted &&
+        !profile.canViewContent &&
+        customerUser?.id === followerId
+      ) {
         loadProfile();
       }
     };
@@ -330,6 +357,26 @@ export function UserProfilePage() {
     setSharingPost(post);
   }
 
+  async function handleConfirmDeletePost() {
+    if (!deleteConfirmPost) return;
+    setDeletingPost(true);
+    try {
+      await communityService.deletePost(deleteConfirmPost.id);
+      const deletedId = deleteConfirmPost.id;
+      setPosts((prev) => prev.filter((p) => p.id !== deletedId));
+      setProfile((prev) =>
+        prev ? { ...prev, postsCount: Math.max(0, prev.postsCount - 1) } : prev
+      );
+      if (viewingPostId === deletedId) setViewingPostId(null);
+      setDeleteConfirmPost(null);
+      showToast('Post deleted.');
+    } catch (err) {
+      showToast(extractApiError(err, 'Unable to delete post.'));
+    } finally {
+      setDeletingPost(false);
+    }
+  }
+
   async function handleShareProfile() {
     if (!profile) return;
     const path = profile.username
@@ -381,36 +428,50 @@ export function UserProfilePage() {
 
   return (
     <div className="max-w-3xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5">
-      {/* Back navigation */}
-      <div>
+      {/* Top navigation row */}
+      <div className="flex items-center justify-between gap-3">
         <Link
-          to="/updates"
+          to={profile.isSelf ? '/profile' : '/updates'}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Updates</span>
+          <span>{profile.isSelf ? 'Account & Portals' : 'Updates'}</span>
         </Link>
+        {profile.isSelf && (
+          <span className="px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-bold text-[#EA580C]">
+            My Profile
+          </span>
+        )}
       </div>
 
       {/* Profile Header Card */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="flex items-start gap-4 min-w-0">
-            <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-slate-900 text-white font-display text-2xl font-extrabold flex items-center justify-center overflow-hidden shrink-0 border-2 border-slate-100">
-              {profile.avatarUrl ? (
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3.5 sm:gap-4 min-w-0">
+            {profile.avatarUrl ? (
+              <button
+                type="button"
+                onClick={() => setAvatarLightboxOpen(true)}
+                aria-label="View profile photo"
+                title="View profile photo"
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-900 text-white font-display text-2xl font-extrabold flex items-center justify-center overflow-hidden shrink-0 border-2 border-slate-100 hover:opacity-95"
+              >
                 <img
                   src={resolveApiMediaUrl(profile.avatarUrl)}
                   alt={profile.name}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
-              ) : (
-                profile.name.charAt(0).toUpperCase()
-              )}
-            </div>
+              </button>
+            ) : (
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-900 text-white font-display text-2xl font-extrabold flex items-center justify-center overflow-hidden shrink-0 border-2 border-slate-100">
+                {profile.name.charAt(0).toUpperCase()}
+              </div>
+            )}
+
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="font-display text-xl font-extrabold text-slate-900 truncate">
+                <h1 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 truncate">
                   {profile.name}
                 </h1>
                 {profile.isMutual && (
@@ -452,12 +513,26 @@ export function UserProfilePage() {
           {/* Actions */}
           <div className="flex items-center gap-2 shrink-0 flex-nowrap">
             {profile.isSelf ? (
-              <Link
-                to="/profile"
-                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center whitespace-nowrap"
-              >
-                Edit Profile
-              </Link>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setEditProfileOpen(true)}
+                  aria-label="Edit profile"
+                  title="Edit profile"
+                  className="w-10 h-10 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center shrink-0"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareProfile}
+                  aria-label="Share profile"
+                  title="Share profile"
+                  className="w-10 h-10 rounded-xl border border-slate-300 bg-white text-[#EA580C] hover:bg-slate-50 inline-flex items-center justify-center shrink-0"
+                >
+                  <Share2 className="w-4 h-4" />
+                </button>
+              </>
             ) : profile.isBlockedByMe ? (
               <button
                 type="button"
@@ -596,7 +671,7 @@ export function UserProfilePage() {
           <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 text-center">
             <div className="py-1.5 rounded-xl bg-slate-50">
               <p className="font-mono text-base font-extrabold text-slate-900">{profile.postsCount}</p>
-              <p className="text-[11px] font-medium text-slate-500">Updates</p>
+              <p className="text-[11px] font-medium text-slate-500">Posts</p>
             </div>
             <button
               type="button"
@@ -671,7 +746,7 @@ export function UserProfilePage() {
         )}
       </div>
 
-      {/* Private or Blocked State vs Posts */}
+      {/* Posts Section with Instagram-style Grid & Feed Management */}
       {!profile.canViewContent ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
           <Lock className="w-7 h-7 text-slate-400 mx-auto" />
@@ -688,30 +763,202 @@ export function UserProfilePage() {
                 : 'Follow this user to see their sports updates and teams.'}
           </p>
         </div>
-      ) : posts.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-500">
-          No sports updates shared yet.
-        </div>
       ) : (
-        <div className="space-y-4">
-          {posts.map((post) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              onToggleLike={handleToggleLike}
-              onToggleBookmark={handleToggleBookmark}
-              onOpenComments={(p) => setCommentsPost(p)}
-              onShare={handleShare}
-              onFollowAuthor={() => handleFollowToggle(true)}
-              onReport={(p) =>
-                setReportTarget({
-                  targetType: 'post',
-                  targetId: p.id,
-                  label: 'Update',
-                })
-              }
-            />
-          ))}
+        <div className="space-y-3">
+          {/* Toolbar: Grid vs Feed view + New Post */}
+          <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl px-3 py-2">
+            <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="Grid view"
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                  viewMode === 'grid'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Grid className="w-3.5 h-3.5" />
+                <span>Grid</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('feed')}
+                aria-label="Feed view"
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                  viewMode === 'feed'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LayoutList className="w-3.5 h-3.5" />
+                <span>Feed</span>
+              </button>
+            </div>
+
+            {profile.isSelf && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPost(null);
+                  setCreatingPostOpen(true);
+                }}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Post</span>
+              </button>
+            )}
+          </div>
+
+          {posts.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
+              <p className="text-xs text-slate-500">
+                {profile.isSelf
+                  ? 'You have not shared any posts yet.'
+                  : 'No sports updates shared yet.'}
+              </p>
+              {profile.isSelf && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPost(null);
+                    setCreatingPostOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Share Your First Post</span>
+                </button>
+              )}
+            </div>
+          ) : viewMode === 'grid' ? (
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+              {posts.map((post) => {
+                const firstMedia = post.mediaItems?.[0];
+                const hasMultiple = (post.mediaItems?.length || 0) > 1;
+                return (
+                  <div
+                    key={post.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setViewingPostId(post.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setViewingPostId(post.id);
+                      }
+                    }}
+                    className="group relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                  >
+                    {firstMedia ? (
+                      firstMedia.type === 'video' ? (
+                        <video
+                          src={resolveApiMediaUrl(firstMedia.url)}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <img
+                          src={resolveApiMediaUrl(firstMedia.url)}
+                          alt={post.caption || 'Post media'}
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                        />
+                      )
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-slate-900 via-slate-800 to-orange-950 p-2.5 sm:p-3 flex flex-col justify-between text-left">
+                        <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-orange-400 truncate">
+                          {post.sportType || post.category.replace(/_/g, ' ')}
+                        </span>
+                        <p className="text-[11px] sm:text-xs font-medium text-white line-clamp-4 leading-snug">
+                          {post.caption ||
+                            post.linkedTournament?.name ||
+                            post.linkedAcademy?.name ||
+                            post.linkedTeam?.name ||
+                            'Sports Update'}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Top-right media badge */}
+                    {(firstMedia?.type === 'video' || hasMultiple) && (
+                      <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white flex items-center gap-1 pointer-events-none">
+                        {firstMedia?.type === 'video' ? (
+                          <Film className="w-3 h-3" />
+                        ) : (
+                          <Layers className="w-3 h-3" />
+                        )}
+                      </div>
+                    )}
+
+                    {/* Self post management quick buttons */}
+                    {profile.isSelf && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute top-1.5 left-1.5 flex items-center gap-1 z-10"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setEditingPost(post)}
+                          aria-label="Edit post"
+                          title="Edit post"
+                          className="w-7 h-7 rounded-lg bg-black/70 hover:bg-black text-white flex items-center justify-center backdrop-blur-xs"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmPost(post)}
+                          aria-label="Delete post"
+                          title="Delete post"
+                          className="w-7 h-7 rounded-lg bg-black/70 hover:bg-red-600 text-white flex items-center justify-center backdrop-blur-xs"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Hover stats bar */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-2 py-1.5 flex items-center gap-2.5 text-white text-[10px] font-bold opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                      <span className="inline-flex items-center gap-1">
+                        <Heart className="w-3 h-3 fill-white" />
+                        {post.likesCount}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <MessageCircle className="w-3 h-3 fill-white" />
+                        {post.commentsCount}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {posts.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  onToggleLike={handleToggleLike}
+                  onToggleBookmark={handleToggleBookmark}
+                  onOpenComments={(p) => setCommentsPost(p)}
+                  onShare={handleShare}
+                  onFollowAuthor={() => handleFollowToggle(true)}
+                  onEdit={profile.isSelf ? (p) => setEditingPost(p) : undefined}
+                  onDelete={profile.isSelf ? (p) => setDeleteConfirmPost(p) : undefined}
+                  onReport={(p) =>
+                    setReportTarget({
+                      targetType: 'post',
+                      targetId: p.id,
+                      label: 'Update',
+                    })
+                  }
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -815,7 +1062,11 @@ export function UserProfilePage() {
                       >
                         <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
                           {u.avatarUrl ? (
-                            <img src={u.avatarUrl} alt={u.name} className="w-full h-full object-cover" />
+                            <img
+                              src={resolveApiMediaUrl(u.avatarUrl)}
+                              alt={u.name}
+                              className="w-full h-full object-cover"
+                            />
                           ) : (
                             u.name.charAt(0).toUpperCase()
                           )}
@@ -853,6 +1104,98 @@ export function UserProfilePage() {
           </div>
         </div>
       )}
+
+      {/* Delete Post Confirmation Modal */}
+      {deleteConfirmPost && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingPost) setDeleteConfirmPost(null);
+          }}
+          className="fixed inset-0 z-[95] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4">
+            <div>
+              <h3 className="font-display font-bold text-base text-slate-900">Delete Post?</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                This will permanently remove the post and its uploaded media.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingPost}
+                onClick={() => setDeleteConfirmPost(null)}
+                className="min-h-[38px] px-4 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingPost}
+                onClick={handleConfirmDeletePost}
+                className="min-h-[38px] px-4 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {deletingPost && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CreatePostModal
+        open={creatingPostOpen || Boolean(editingPost)}
+        editingPost={editingPost}
+        onClose={() => {
+          setCreatingPostOpen(false);
+          setEditingPost(null);
+        }}
+        onSaved={(saved, mode) => {
+          if (mode === 'create') {
+            setPosts((prev) => [saved, ...prev]);
+            setProfile((prev) =>
+              prev ? { ...prev, postsCount: prev.postsCount + 1 } : prev
+            );
+            showToast('Post published.');
+          } else {
+            setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+            showToast('Post updated.');
+          }
+        }}
+      />
+
+      <PostViewerModal
+        open={Boolean(viewingPostId)}
+        postId={viewingPostId}
+        onEditPost={profile.isSelf ? (p) => setEditingPost(p) : undefined}
+        onDeletePost={profile.isSelf ? (p) => setDeleteConfirmPost(p) : undefined}
+        onClose={() => setViewingPostId(null)}
+      />
+
+      <EditAccountProfileModal
+        open={editProfileOpen}
+        onClose={() => setEditProfileOpen(false)}
+        onSaved={async (msg, savedUsername) => {
+          showToast(msg);
+          await refreshCustomer();
+          if (savedUsername && username && savedUsername !== username.toLowerCase()) {
+            navigate(`/u/${encodeURIComponent(savedUsername)}`, { replace: true });
+          } else {
+            await loadProfile();
+          }
+        }}
+      />
+
+      <MediaLightboxModal
+        open={avatarLightboxOpen && Boolean(profile.avatarUrl)}
+        items={
+          profile.avatarUrl ? [{ url: profile.avatarUrl, caption: profile.name }] : []
+        }
+        title={profile.name}
+        onClose={() => setAvatarLightboxOpen(false)}
+      />
 
       <CommentsSheetModal
         open={Boolean(commentsPost)}

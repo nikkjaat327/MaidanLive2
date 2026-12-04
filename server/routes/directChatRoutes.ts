@@ -30,8 +30,51 @@ import {
 import { notifyUser } from '../utils/notifications.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
+import {
+  cleanupReplacedMediaUrl,
+  deleteStoredCommunityMedia,
+} from '../services/communityMediaStorage.ts';
 
 const router = Router();
+
+async function cleanupDirectMessagesMedia(
+  messages: Array<{ _id?: any; messageType?: string; mediaUrl?: string; mediaPublicId?: string }>,
+  excludeIds: string[] = []
+): Promise<void> {
+  const mediaMsgs = messages.filter(
+    (m) =>
+      (m.messageType === 'image' || m.messageType === 'video') &&
+      (String(m.mediaUrl || '').trim() || String(m.mediaPublicId || '').trim())
+  );
+  if (mediaMsgs.length === 0) return;
+
+  const excludeOids = excludeIds
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+
+  await Promise.all(
+    mediaMsgs.map(async (m) => {
+      const url = String(m.mediaUrl || '').trim();
+      const publicId = String(m.mediaPublicId || '').trim();
+      const orClauses: Record<string, any>[] = [];
+      if (url) orClauses.push({ mediaUrl: url });
+      if (publicId) orClauses.push({ mediaPublicId: publicId });
+      if (orClauses.length === 0) return;
+
+      const stillReferenced = await DirectMessage.exists({
+        ...(excludeOids.length > 0 ? { _id: { $nin: excludeOids } } : {}),
+        $or: orClauses,
+      }).catch(() => false);
+      if (stillReferenced) return;
+
+      await deleteStoredCommunityMedia({
+        url,
+        publicId,
+        resourceType: m.messageType === 'video' ? 'video' : 'image',
+      }).catch(() => false);
+    })
+  );
+}
 
 export function makeParticipantKey(userA: string, userB: string): string {
   return [userA, userB].sort().join('_');
@@ -458,6 +501,9 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
       if (tab === 'archived') {
         return isArchived && !isPendingGroupInvite;
       }
+      if (tab === 'groups') {
+        return isGroup && isParticipant(c, meId) && !isArchived;
+      }
       if (isPendingGroupInvite) return false;
       return (c.status === 'ACTIVE' || String(c.requestedByUserId || '') === meId) && !isArchived;
     });
@@ -504,11 +550,15 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
       return c.status === 'REQUEST' && String(c.requestedByUserId || '') !== meId;
     }).length;
 
+    const groupCount = visibleConvs.filter(
+      (c) => isGroupConv(c) && isParticipant(c, meId) && !Boolean(c.archivedByUser?.[meId])
+    ).length;
+
     const archivedCount = visibleConvs.filter(
       (c) => Boolean(c.archivedByUser?.[meId]) && !(isGroupConv(c) && !isParticipant(c, meId))
     ).length;
 
-    res.json({ conversations: items, requestCount, archivedCount });
+    res.json({ conversations: items, groupCount, requestCount, archivedCount });
   } catch (err) {
     console.error('[DirectChat] Conversations list error:', err);
     res.status(500).json({ message: 'Failed to load messages.' });
@@ -992,8 +1042,20 @@ router.post('/messages/conversations/:id/decline-request', authenticate, async (
       res.status(404).json({ message: 'Conversation not found.' });
       return;
     }
+    const msgsToClean: any[] = await DirectMessage.find({
+      conversationId: convId,
+      messageType: { $in: ['image', 'video'] },
+    })
+      .select('_id messageType mediaUrl mediaPublicId')
+      .lean();
     await DirectMessage.deleteMany({ conversationId: convId });
     await DirectConversation.deleteOne({ _id: convId });
+    if (msgsToClean.length > 0) {
+      void cleanupDirectMessagesMedia(
+        msgsToClean,
+        msgsToClean.map((m) => String(m._id))
+      );
+    }
     res.json({ ok: true });
   } catch (err) {
     console.error('[DirectChat] Decline request error:', err);
@@ -1163,6 +1225,7 @@ router.patch('/messages/conversations/:id/group', authenticate, async (req: Auth
 
     const me: any = await User.findById(meId).select('name').lean();
     let changedSummary = '';
+    const prevGroupAvatarUrl = String(conv.groupAvatarUrl || '');
 
     if (typeof req.body.name === 'string') {
       const nextName = sanitizeText(req.body.name, 80);
@@ -1215,6 +1278,17 @@ router.patch('/messages/conversations/:id/group', authenticate, async (req: Auth
     }
 
     await conv.save();
+    if (
+      typeof req.body.avatarUrl === 'string' &&
+      prevGroupAvatarUrl &&
+      prevGroupAvatarUrl !== (conv.groupAvatarUrl || '')
+    ) {
+      void cleanupReplacedMediaUrl({
+        prevUrl: prevGroupAvatarUrl,
+        nextUrl: conv.groupAvatarUrl || '',
+        resourceType: 'image',
+      });
+    }
     const plain = conv.toObject ? conv.toObject() : conv;
     const userMap = await loadConversationUserMap([plain]);
     const participantList = idStrings(plain.participantIds);
@@ -1712,8 +1786,26 @@ router.post('/messages/conversations/:id/group/leave', authenticate, async (req:
 
     if (remainingIds.length === 0) {
       const inviteeIds = idStrings(conv.invitedUserIds);
+      const msgsToClean: any[] = await DirectMessage.find({
+        conversationId: convId,
+        messageType: { $in: ['image', 'video'] },
+      })
+        .select('_id messageType mediaUrl mediaPublicId')
+        .lean();
+      const groupAvatarToClean = String(conv.groupAvatarUrl || '');
       await DirectMessage.deleteMany({ conversationId: convId });
       await DirectConversation.deleteOne({ _id: convId });
+      if (msgsToClean.length > 0) {
+        void cleanupDirectMessagesMedia(
+          msgsToClean,
+          msgsToClean.map((m) => String(m._id))
+        );
+      }
+      if (groupAvatarToClean) {
+        void deleteStoredCommunityMedia({ url: groupAvatarToClean, resourceType: 'image' }).catch(
+          () => false
+        );
+      }
       emitDirectChatEvent({ userIds: [meId, ...inviteeIds], conversationId: convId }, 'dm:group-removed', {
         conversationId: convId,
       });
@@ -1809,8 +1901,25 @@ router.delete('/messages/conversations/:id/group', authenticate, async (req: Aut
     const notifyTargets = Array.from(
       new Set([...idStrings(conv.participantIds), ...idStrings(conv.invitedUserIds)])
     );
+    const msgsToClean: any[] = await DirectMessage.find({
+      conversationId: convId,
+      messageType: { $in: ['image', 'video'] },
+    })
+      .select('_id messageType mediaUrl mediaPublicId')
+      .lean();
     await DirectMessage.deleteMany({ conversationId: convId });
     await DirectConversation.deleteOne({ _id: convId });
+    if (msgsToClean.length > 0) {
+      void cleanupDirectMessagesMedia(
+        msgsToClean,
+        msgsToClean.map((m) => String(m._id))
+      );
+    }
+    if (conv.groupAvatarUrl) {
+      void deleteStoredCommunityMedia({ url: conv.groupAvatarUrl, resourceType: 'image' }).catch(
+        () => false
+      );
+    }
 
     emitDirectChatEvent({ userIds: notifyTargets, conversationId: convId }, 'dm:group-removed', {
       conversationId: convId,
@@ -2430,7 +2539,16 @@ router.delete(
       }
 
       if ((isSender || canGroupAdminUnsend) && requestedScope !== 'me') {
+        const msgSnapshot = {
+          _id: msg._id,
+          messageType: msg.messageType,
+          mediaUrl: msg.mediaUrl,
+          mediaPublicId: msg.mediaPublicId,
+        };
         await DirectMessage.deleteOne({ _id: messageId });
+        if (msgSnapshot.messageType === 'image' || msgSnapshot.messageType === 'video') {
+          void cleanupDirectMessagesMedia([msgSnapshot], [messageId]);
+        }
 
         if (String(conv.pinnedMessageId || '') === messageId) {
           conv.pinnedMessageId = null;
@@ -2476,8 +2594,27 @@ router.delete(
       const prevDeletedFor = Array.isArray(msg.deletedForUserIds)
         ? msg.deletedForUserIds.map(String)
         : [];
-      if (!prevDeletedFor.includes(meId)) {
-        msg.deletedForUserIds = [...prevDeletedFor, meId];
+      const nextDeletedFor = prevDeletedFor.includes(meId)
+        ? prevDeletedFor
+        : [...prevDeletedFor, meId];
+      const nextDeletedSet = new Set(nextDeletedFor);
+      const deletedForAllParticipants =
+        idStrings(conv.participantIds).length > 0 &&
+        idStrings(conv.participantIds).every((id) => nextDeletedSet.has(id));
+
+      if (deletedForAllParticipants) {
+        const msgSnapshot = {
+          _id: msg._id,
+          messageType: msg.messageType,
+          mediaUrl: msg.mediaUrl,
+          mediaPublicId: msg.mediaPublicId,
+        };
+        await DirectMessage.deleteOne({ _id: messageId });
+        if (msgSnapshot.messageType === 'image' || msgSnapshot.messageType === 'video') {
+          void cleanupDirectMessagesMedia([msgSnapshot], [messageId]);
+        }
+      } else if (!prevDeletedFor.includes(meId)) {
+        msg.deletedForUserIds = nextDeletedFor;
         msg.markModified?.('deletedForUserIds');
         await msg.save();
       }
@@ -2692,8 +2829,20 @@ router.delete(
       const allDeleted = idStrings(conv.participantIds).every((id) => Boolean(nextDeletedFor[id]));
 
       if (allDeleted && !isGroupConv(conv)) {
+        const msgsToClean: any[] = await DirectMessage.find({
+          conversationId: convId,
+          messageType: { $in: ['image', 'video'] },
+        })
+          .select('_id messageType mediaUrl mediaPublicId')
+          .lean();
         await DirectMessage.deleteMany({ conversationId: convId });
         await DirectConversation.deleteOne({ _id: convId });
+        if (msgsToClean.length > 0) {
+          void cleanupDirectMessagesMedia(
+            msgsToClean,
+            msgsToClean.map((m) => String(m._id))
+          );
+        }
       } else {
         conv.deletedForUser = nextDeletedFor;
         conv.clearedAtByUser = { ...(conv.clearedAtByUser || {}), [meId]: nowIso };

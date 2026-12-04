@@ -99,7 +99,7 @@ export async function storeCommunityMediaBuffer(params: {
   };
 }
 
-function extractCloudinaryMetaFromUrl(rawUrl: string): {
+export function extractCloudinaryMetaFromUrl(rawUrl: string): {
   publicId: string;
   resourceType: 'image' | 'video';
 } | null {
@@ -180,3 +180,75 @@ export async function deleteStoredCommunityMedia(params: {
   // Legacy external URL with no deletable publicId -> treat as cleaned
   return true;
 }
+
+export async function cleanupReplacedMediaUrl(params: {
+  prevUrl?: string | null;
+  nextUrl?: string | null;
+  prevPublicId?: string | null;
+  resourceType?: 'image' | 'video';
+}): Promise<boolean> {
+  const prevUrl = String(params.prevUrl || '').trim();
+  const prevPublicId = String(params.prevPublicId || '').trim();
+  const nextUrl = String(params.nextUrl || '').trim();
+
+  if (!prevUrl && !prevPublicId) return true;
+  if (prevUrl && nextUrl && prevUrl === nextUrl) return true;
+
+  const prevMeta = prevUrl ? extractCloudinaryMetaFromUrl(prevUrl) : null;
+  const nextMeta = nextUrl ? extractCloudinaryMetaFromUrl(nextUrl) : null;
+  if (prevMeta?.publicId && nextMeta?.publicId && prevMeta.publicId === nextMeta.publicId) {
+    return true;
+  }
+
+  return deleteStoredCommunityMedia({
+    url: prevUrl,
+    publicId: prevPublicId,
+    resourceType: params.resourceType,
+  }).catch(() => false);
+}
+
+export async function cleanupRemovedOrReplacedMediaItems(
+  prevItems: Array<{ url?: string; publicId?: string; resourceType?: string; type?: string }> = [],
+  nextItems: Array<{ url?: string; publicId?: string }> = []
+): Promise<void> {
+  if (!Array.isArray(prevItems) || prevItems.length === 0) return;
+
+  const keepUrls = new Set(
+    nextItems.map((it) => String(it?.url || '').trim()).filter(Boolean)
+  );
+  const keepPublicIds = new Set(
+    nextItems
+      .flatMap((it) => {
+        const ids: string[] = [];
+        const pid = String(it?.publicId || '').trim();
+        if (pid) ids.push(pid);
+        const url = String(it?.url || '').trim();
+        const meta = url ? extractCloudinaryMetaFromUrl(url) : null;
+        if (meta?.publicId) ids.push(meta.publicId);
+        return ids;
+      })
+      .filter(Boolean)
+  );
+
+  const tasks: Promise<boolean>[] = [];
+  for (const prev of prevItems) {
+    const prevUrl = String(prev?.url || '').trim();
+    const prevPid = String(prev?.publicId || '').trim();
+    const parsedPid = prevUrl ? extractCloudinaryMetaFromUrl(prevUrl)?.publicId || '' : '';
+    if (!prevUrl && !prevPid) continue;
+    if (prevUrl && keepUrls.has(prevUrl)) continue;
+    if (prevPid && keepPublicIds.has(prevPid)) continue;
+    if (parsedPid && keepPublicIds.has(parsedPid)) continue;
+
+    tasks.push(
+      deleteStoredCommunityMedia({
+        url: prevUrl,
+        publicId: prevPid,
+        resourceType:
+          prev?.resourceType || (prev?.type === 'video' ? 'video' : 'image'),
+      }).catch(() => false)
+    );
+  }
+  await Promise.all(tasks);
+}
+

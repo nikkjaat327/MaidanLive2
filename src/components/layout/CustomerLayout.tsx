@@ -36,6 +36,7 @@ import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx';
 import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
 import { retainFeedRoom, getSocketClient } from '../../services/socket/socketClient.ts';
+import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { communityService } from '../../services/community/communityService.ts';
@@ -261,10 +262,21 @@ export function CustomerLayout() {
     }
   }, [isUpdatesOrChatTab, location.pathname]);
 
+  const anyLayoutOverlayOpen = Boolean(
+    mobileMenuOpen ||
+      composerChooserOpen ||
+      globalCreatePostOpen ||
+      globalCreateHuddleOpen ||
+      searchOpen
+  );
+
   const isTopLevelSwipeRoute =
-    location.pathname === '/' ||
-    location.pathname === '/live' ||
-    location.pathname === '/search';
+    !anyLayoutOverlayOpen &&
+    (location.pathname === '/' ||
+      location.pathname === '/updates' ||
+      location.pathname === '/messages' ||
+      location.pathname === '/live' ||
+      location.pathname === '/search');
 
   const primarySwipeHandlers = useHorizontalSwipe({
     enabled: isTopLevelSwipeRoute,
@@ -272,13 +284,17 @@ export function CustomerLayout() {
       markInitialDefaultTabHandled();
       if (location.pathname === '/') {
         navigate('/updates');
-      } else if (location.pathname === '/live') {
+      } else if (location.pathname === '/updates') {
+        navigate(customerUser ? '/messages' : '/live');
+      } else if (location.pathname === '/messages' || location.pathname === '/live') {
         navigate('/search');
       }
     },
     onSwipeRight: () => {
       markInitialDefaultTabHandled();
-      if (location.pathname === '/live') {
+      if (location.pathname === '/updates') {
+        navigate('/');
+      } else if (location.pathname === '/messages' || location.pathname === '/live') {
         navigate('/updates');
       } else if (location.pathname === '/search') {
         navigate(lastPrimaryModeRef.current === 'social' && customerUser ? '/messages' : '/live');
@@ -505,9 +521,20 @@ export function CustomerLayout() {
                 to="/profile"
                 aria-label={`Profile (${customerUser.name})`}
                 title={customerUser.name}
-                className="min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-0 inline-flex items-center justify-center gap-2 px-0 sm:px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-0 inline-flex items-center justify-center gap-2 p-0.5 sm:pl-1.5 sm:pr-3 sm:py-1 text-xs font-semibold text-white bg-slate-900 rounded-full sm:rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 overflow-hidden"
               >
-                <User className="w-4 h-4 shrink-0" />
+                {customerUser.avatarUrl ? (
+                  <img
+                    src={resolveApiMediaUrl(customerUser.avatarUrl)}
+                    alt={customerUser.name}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 sm:w-6 sm:h-6 rounded-full object-cover shrink-0 bg-slate-800"
+                  />
+                ) : (
+                  <span className="w-8 h-8 sm:w-6 sm:h-6 rounded-full bg-slate-800 flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  </span>
+                )}
                 <span className="hidden sm:inline max-w-[120px] truncate">{customerUser.name}</span>
               </Link>
             ) : (
@@ -704,7 +731,16 @@ export function CustomerLayout() {
                         }`
                       }
                     >
-                      <User className="w-4 h-4 shrink-0" />
+                      {customerUser.avatarUrl ? (
+                        <img
+                          src={resolveApiMediaUrl(customerUser.avatarUrl)}
+                          alt={customerUser.name}
+                          referrerPolicy="no-referrer"
+                          className="w-6 h-6 rounded-full object-cover shrink-0"
+                        />
+                      ) : (
+                        <User className="w-4 h-4 shrink-0" />
+                      )}
                       <span className="truncate">{customerUser.name}</span>
                     </NavLink>
                   ) : (

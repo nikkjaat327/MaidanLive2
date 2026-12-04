@@ -15,7 +15,6 @@ import {
 } from '../../services/community/communityService.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { HuddleStrip } from '../../components/community/HuddleStrip.tsx';
@@ -557,40 +556,8 @@ export function UpdatesPage() {
     { id: 'saved', label: 'Saved', authOnly: true },
   ];
 
-  const visibleTabs = tabs.filter((item) => !item.authOnly || isLoggedIn);
-  const feedSwipeHandlers = useHorizontalSwipe({
-    enabled:
-      viewerGroupIdx === null &&
-      !createHuddleOpen &&
-      !createPostOpen &&
-      !commentsPost &&
-      !sharingPost,
-    onSwipeLeft: () => {
-      const idx = visibleTabs.findIndex((t) => t.id === tab);
-      if (idx >= 0 && idx + 1 < visibleTabs.length) {
-        setTab(visibleTabs[idx + 1].id);
-      } else if (customerUser) {
-        navigate('/messages');
-      } else {
-        navigate('/search');
-      }
-    },
-    onSwipeRight: () => {
-      const idx = visibleTabs.findIndex((t) => t.id === tab);
-      if (idx > 0) {
-        setTab(visibleTabs[idx - 1].id);
-      } else {
-        navigate('/');
-      }
-    },
-  });
-
   return (
-    <div
-      onTouchStart={feedSwipeHandlers.onTouchStart}
-      onTouchEnd={feedSwipeHandlers.onTouchEnd}
-      className="max-w-3xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3.5"
-    >
+    <div className="max-w-3xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3.5">
       {/* 24h Huddles Strip */}
       <HuddleStrip
         groups={huddleGroups}

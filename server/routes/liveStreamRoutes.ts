@@ -51,6 +51,7 @@ import {
   triggerBroadcastGraphicEvent,
 } from '../services/broadcastGraphicsService.ts';
 import { handleMatchSessionEndedForSchedules } from '../services/broadcastAdScheduleService.ts';
+import { deleteFromCloudinary } from '../services/cloudinaryService.ts';
 import {
   authenticate,
   canManageStream,
@@ -2726,6 +2727,19 @@ router.delete(
 
       await clearLiveGraphics(id, req.user!).catch(() => {});
       await handleMatchSessionEndedForSchedules(id).catch(() => {});
+
+      const graphicsAssetsToClean = await BroadcastGraphicsAsset.find({ matchId: stream._id })
+        .select('cloudinaryPublicId')
+        .lean()
+        .catch(() => []);
+      if (graphicsAssetsToClean.length > 0) {
+        await Promise.all(
+          graphicsAssetsToClean
+            .map((asset: any) => String(asset?.cloudinaryPublicId || '').trim())
+            .filter(Boolean)
+            .map((publicId) => deleteFromCloudinary(publicId, 'image').catch(() => false))
+        );
+      }
 
       // Delete all match-scoped child documents
       await Promise.all([

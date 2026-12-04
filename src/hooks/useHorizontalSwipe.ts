@@ -62,7 +62,8 @@ export function useHorizontalSwipe({
     if (
       ds.huddleViewerOpen === 'true' ||
       ds.modalOverlayOpen === 'true' ||
-      ds.fullscreenDrawerOpen === 'true'
+      ds.fullscreenDrawerOpen === 'true' ||
+      ds.layoutOverlayOpen === 'true'
     ) {
       return;
     }

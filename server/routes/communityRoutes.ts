@@ -16,7 +16,10 @@ import { Academy } from '../models/Academy.ts';
 import { Team } from '../models/Team.ts';
 import { Player } from '../models/Player.ts';
 import { PlayerProfile } from '../models/PlayerProfile.ts';
-import { deleteStoredCommunityMedia } from '../services/communityMediaStorage.ts';
+import {
+  cleanupRemovedOrReplacedMediaItems,
+  deleteStoredCommunityMedia,
+} from '../services/communityMediaStorage.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { notifyUser } from '../utils/notifications.ts';
 import { emitCommunityEvent } from '../socket/index.ts';
@@ -775,9 +778,37 @@ router.patch('/community/posts/:id', authenticate, async (req: AuthenticatedRequ
       return;
     }
 
+    const prevMediaItems = Array.isArray(post.mediaItems)
+      ? post.mediaItems.map((m: any) => ({
+          url: m?.url,
+          publicId: m?.publicId,
+          resourceType: m?.resourceType,
+          type: m?.type,
+        }))
+      : [];
+
     if (req.body.caption !== undefined) {
       post.caption = sanitizeText(req.body.caption, 2200);
       post.hashtags = extractHashtags(post.caption);
+    }
+    if (req.body.mediaItems !== undefined) {
+      const mediaCheck = sanitizeMediaItems(req.body.mediaItems);
+      if (!mediaCheck.valid) {
+        res.status(400).json({ message: mediaCheck.error || 'Invalid post media.' });
+        return;
+      }
+      const hasSharedRef = Boolean(
+        post.sharedMatchStreamId ||
+          post.sharedTournamentId ||
+          post.sharedAcademyId ||
+          post.sharedTeamId ||
+          post.sharedPlayerId
+      );
+      if (!post.caption && mediaCheck.items.length === 0 && !hasSharedRef) {
+        res.status(400).json({ message: 'Post must have a caption, media, or shared card.' });
+        return;
+      }
+      post.mediaItems = mediaCheck.items;
     }
     if (req.body.location !== undefined) {
       post.location = sanitizeText(req.body.location, 140);
@@ -802,6 +833,11 @@ router.patch('/community/posts/:id', authenticate, async (req: AuthenticatedRequ
     }
 
     await post.save();
+    if (req.body.mediaItems !== undefined) {
+      await cleanupRemovedOrReplacedMediaItems(prevMediaItems, post.mediaItems || []).catch(
+        () => {}
+      );
+    }
     const plain = post.toObject ? post.toObject() : post;
     const [hydrated] = await hydratePosts([plain], String(req.user!._id));
     res.json({ post: hydrated });

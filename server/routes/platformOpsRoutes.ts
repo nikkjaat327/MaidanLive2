@@ -31,6 +31,10 @@ import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { emitStreamEvent, getAllActiveViewerCounts } from '../socket/index.ts';
 import { syncTournamentStatuses } from '../utils/tournamentHelpers.ts';
+import {
+  cleanupReplacedMediaUrl,
+  deleteStoredCommunityMedia,
+} from '../services/communityMediaStorage.ts';
 
 const router = Router();
 
@@ -298,6 +302,7 @@ router.patch(
         return;
       }
 
+      const prevLogoUrl = String(sponsor.logoUrl || '');
       if (req.body.name !== undefined) {
         const clean = sanitizeText(req.body.name, 140);
         if (clean) sponsor.name = clean;
@@ -328,6 +333,14 @@ router.patch(
       if (typeof req.body.isPublished === 'boolean') sponsor.isPublished = req.body.isPublished;
       if (typeof req.body.isActive === 'boolean') sponsor.isActive = req.body.isActive;
       await sponsor.save();
+
+      if (req.body.logoUrl !== undefined && prevLogoUrl && prevLogoUrl !== (sponsor.logoUrl || '')) {
+        void cleanupReplacedMediaUrl({
+          prevUrl: prevLogoUrl,
+          nextUrl: sponsor.logoUrl || '',
+          resourceType: 'image',
+        });
+      }
 
       await recordActivity(req.user!, 'UPDATE_SPONSOR', 'Sponsor', id, sponsor.name);
       res.json({ sponsor: { ...sponsor.toObject(), id: sponsor._id.toString() } });
@@ -364,6 +377,11 @@ router.delete(
         return;
       }
       await SponsorOverlay.deleteMany({ sponsorId: id });
+      if (deleted.logoUrl) {
+        void deleteStoredCommunityMedia({ url: deleted.logoUrl, resourceType: 'image' }).catch(
+          () => false
+        );
+      }
       await recordActivity(req.user!, 'DELETE_SPONSOR', 'Sponsor', id, deleted.name);
       res.json({ message: 'Sponsor deleted.' });
     } catch (err) {

@@ -144,6 +144,8 @@ export function CreatePostModal({
 
   if (!open) return null;
 
+  const totalMediaCount = mediaItems.length + pendingMedia.length;
+
   async function stagePostImage(file: File) {
     setError(null);
     setPreparingMedia(true);
@@ -151,7 +153,7 @@ export function CreatePostModal({
       const normalized = await normalizeImageFileForUpload(file, 1600, 0.88);
       const previewUrl = URL.createObjectURL(normalized);
       setPendingMedia((prev) => {
-        if (prev.length >= 10) {
+        if (mediaItems.length + prev.length >= 10) {
           URL.revokeObjectURL(previewUrl);
           return prev;
         }
@@ -176,7 +178,7 @@ export function CreatePostModal({
     setError(null);
     const previewUrl = URL.createObjectURL(file);
     setPendingMedia((prev) => {
-      if (prev.length >= 10) {
+      if (mediaItems.length + prev.length >= 10) {
         URL.revokeObjectURL(previewUrl);
         return prev;
       }
@@ -191,6 +193,10 @@ export function CreatePostModal({
         },
       ];
     });
+  }
+
+  function removeExistingMedia(idx: number) {
+    setMediaItems((prev) => prev.filter((_, i) => i !== idx));
   }
 
   function removePendingMedia(id: string) {
@@ -209,8 +215,7 @@ export function CreatePostModal({
     if (files.length === 0) return;
 
     setError(null);
-    const totalCount = editingPost ? mediaItems.length : pendingMedia.length;
-    const remainingSlots = Math.max(0, 10 - totalCount);
+    const remainingSlots = Math.max(0, 10 - totalMediaCount);
     if (remainingSlots <= 0) {
       setError('Maximum 10 media items allowed per update.');
       return;
@@ -232,9 +237,15 @@ export function CreatePostModal({
   }
 
   async function handleSubmit() {
-    const hasContent = editingPost
-      ? Boolean(caption.trim() || mediaItems.length > 0 || linkedTournamentId || linkedAcademyId || linkedTeamId || linkedPlayerId)
-      : Boolean(caption.trim() || pendingMedia.length > 0 || linkedTournamentId || linkedAcademyId || linkedTeamId || linkedPlayerId);
+    const hasContent = Boolean(
+      caption.trim() ||
+        mediaItems.length > 0 ||
+        pendingMedia.length > 0 ||
+        linkedTournamentId ||
+        linkedAcademyId ||
+        linkedTeamId ||
+        linkedPlayerId
+    );
 
     if (!hasContent) {
       setError('Add a caption, photo/video, or linked tournament/academy/team/player.');
@@ -244,17 +255,32 @@ export function CreatePostModal({
     try {
       setSubmitting(true);
       setError(null);
+
+      const uploadedItems: SocialMediaItem[] = [];
+      for (const item of pendingMedia) {
+        const uploaded = await communityService.uploadMedia(
+          item.file,
+          'post',
+          item.durationSeconds
+        );
+        uploadedItems.push(uploaded);
+      }
+
       if (editingPost) {
+        const nextMediaItems = [...mediaItems, ...uploadedItems];
         const updated = await communityService.updatePost(editingPost.id, {
           category,
           sportType,
           caption: caption.trim(),
           location: location.trim(),
+          mediaItems: nextMediaItems,
           tournamentMeta:
             category === 'TOURNAMENT_ANNOUNCEMENT'
               ? { pamphletTitle, scheduleSummary, registrationNote }
               : undefined,
         });
+        clearPendingMediaUrls(pendingMedia);
+        setPendingMedia([]);
         onSaved(updated, 'edit');
       } else {
         const uploadedItems: SocialMediaItem[] = [];
@@ -294,13 +320,14 @@ export function CreatePostModal({
     }
   }
 
-  const previewMediaItems: SocialMediaItem[] = editingPost
-    ? mediaItems
-    : pendingMedia.map((m) => ({
-        type: m.type,
-        url: m.previewUrl,
-        durationSeconds: m.durationSeconds ?? null,
-      }));
+  const previewMediaItems: SocialMediaItem[] = [
+    ...mediaItems,
+    ...pendingMedia.map((m) => ({
+      type: m.type,
+      url: m.previewUrl,
+      durationSeconds: m.durationSeconds ?? null,
+    })),
+  ];
 
   const previewPost: SocialPostData = {
     id: 'preview',
@@ -497,81 +524,113 @@ export function CreatePostModal({
                 </div>
               </div>
 
-              {/* Media Staging (uploads only when user clicks Publish Live) */}
-              {!editingPost && (
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
-                      <ImagePlus className="w-4 h-4 text-[#EA580C]" />
-                      <span>Add Photos</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        disabled={preparingMedia || submitting}
-                        onChange={(e) => handleFilesSelected(e, 'image')}
-                        className="hidden"
-                      />
-                    </label>
-                    <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
-                      <Film className="w-4 h-4 text-[#EA580C]" />
-                      <span>Add Short Video (≤ 15s)</span>
-                      <input
-                        type="file"
-                        accept="video/mp4,video/webm,video/quicktime"
-                        disabled={preparingMedia || submitting}
-                        onChange={(e) => handleFilesSelected(e, 'video')}
-                        className="hidden"
-                      />
-                    </label>
-                    {preparingMedia && (
-                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                        <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
-                        <span>Preparing photo...</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {pendingMedia.length > 0 && (
-                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                      {pendingMedia.map((item, idx) => (
-                        <div
-                          key={item.id}
-                          className="relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200"
-                        >
-                          {item.type === 'video' ? (
-                            <video
-                              src={item.previewUrl}
-                              muted
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <img
-                              src={item.previewUrl}
-                              alt={`Selected ${idx + 1}`}
-                              className="w-full h-full object-cover"
-                            />
-                          )}
-                          {item.type === 'video' && (
-                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
-                              {item.durationSeconds ? `${Math.round(item.durationSeconds)}s` : 'VIDEO'}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            aria-label="Remove media"
-                            disabled={submitting}
-                            onClick={() => removePendingMedia(item.id)}
-                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-40"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
+              {/* Media Staging (uploads only when user saves/publishes) */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
+                    <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                    <span>Add Photos</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={preparingMedia || submitting}
+                      onChange={(e) => handleFilesSelected(e, 'image')}
+                      className="hidden"
+                    />
+                  </label>
+                  <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
+                    <Film className="w-4 h-4 text-[#EA580C]" />
+                    <span>Add Short Video (≤ 15s)</span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime"
+                      disabled={preparingMedia || submitting}
+                      onChange={(e) => handleFilesSelected(e, 'video')}
+                      className="hidden"
+                    />
+                  </label>
+                  {preparingMedia && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                      <span>Preparing photo...</span>
+                    </span>
                   )}
                 </div>
-              )}
+
+                {(mediaItems.length > 0 || pendingMedia.length > 0) && (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                    {mediaItems.map((item, idx) => (
+                      <div
+                        key={`${item.url}_${idx}`}
+                        className="relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200"
+                      >
+                        {item.type === 'video' ? (
+                          <video
+                            src={resolveApiMediaUrl(item.url)}
+                            muted
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <img
+                            src={resolveApiMediaUrl(item.url)}
+                            alt={`Media ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                        {item.type === 'video' && (
+                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
+                            {item.durationSeconds ? `${Math.round(item.durationSeconds)}s` : 'VIDEO'}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Remove existing media"
+                          disabled={submitting}
+                          onClick={() => removeExistingMedia(idx)}
+                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                    {pendingMedia.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200"
+                      >
+                        {item.type === 'video' ? (
+                          <video
+                            src={item.previewUrl}
+                            muted
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <img
+                            src={item.previewUrl}
+                            alt={`Selected ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                        {item.type === 'video' && (
+                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
+                            {item.durationSeconds ? `${Math.round(item.durationSeconds)}s` : 'VIDEO'}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Remove media"
+                          disabled={submitting}
+                          onClick={() => removePendingMedia(item.id)}
+                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               {/* Entity Tagging */}
               {!editingPost && options && (
