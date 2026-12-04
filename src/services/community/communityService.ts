@@ -832,7 +832,10 @@ export interface FollowUserItem {
   bio?: string;
   favoriteSport?: string;
   city?: string;
+  followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
   isFollowedByMe?: boolean;
+  followsMe?: boolean;
+  isMutual?: boolean;
 }
 
 export interface FollowRequestItem {

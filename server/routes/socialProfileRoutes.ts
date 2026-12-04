@@ -736,16 +736,25 @@ router.get('/community/discover', optionalAuthenticate, async (req: Authenticate
 
     let blockedSet = new Set<string>();
     let followingSet = new Set<string>();
+    let pendingFollowingSet = new Set<string>();
+    let followsMeSet = new Set<string>();
     if (viewerId) {
-      const [meDoc, reverseBlocks, follows] = await Promise.all([
+      const [meDoc, reverseBlocks, follows, reverseFollows] = await Promise.all([
         User.findById(viewerId).select('blockedUserIds').lean(),
         User.find({ blockedUserIds: viewerId }).select('_id').lean(),
         UserFollow.find({ followerUserId: viewerId }).select('followingUserId status').lean(),
+        UserFollow.find({ followingUserId: viewerId, status: 'ACCEPTED' }).select('followerUserId').lean(),
       ]);
       for (const b of meDoc?.blockedUserIds || []) blockedSet.add(String(b));
       for (const rb of reverseBlocks) blockedSet.add(String((rb as any)._id));
       for (const f of follows) {
         if ((f as any).status === 'ACCEPTED') followingSet.add(String((f as any).followingUserId));
+        else if ((f as any).status === 'PENDING') {
+          pendingFollowingSet.add(String((f as any).followingUserId));
+        }
+      }
+      for (const rf of reverseFollows) {
+        followsMeSet.add(String((rf as any).followerUserId));
       }
     }
 
@@ -885,17 +894,30 @@ router.get('/community/discover', optionalAuthenticate, async (req: Authenticate
 
     res.json({
       query: q,
-      users: filteredUsers.map((u) => ({
-        id: String(u._id),
-        name: u.name,
-        username: u.username || '',
-        avatarUrl: u.avatarUrl || '',
-        bio: u.bio || '',
-        city: u.city || '',
-        favoriteSport: u.favoriteSport || '',
-        followersCount: Number(u.followersCount || 0),
-        isFollowedByMe: followingSet.has(String(u._id)),
-      })),
+      users: filteredUsers.map((u) => {
+        const uid = String(u._id);
+        const isFollowedByMe = followingSet.has(uid);
+        const followStatus: 'NONE' | 'PENDING' | 'ACCEPTED' = isFollowedByMe
+          ? 'ACCEPTED'
+          : pendingFollowingSet.has(uid)
+            ? 'PENDING'
+            : 'NONE';
+        const followsMe = followsMeSet.has(uid);
+        return {
+          id: uid,
+          name: u.name,
+          username: u.username || '',
+          avatarUrl: u.avatarUrl || '',
+          bio: u.bio || '',
+          city: u.city || '',
+          favoriteSport: u.favoriteSport || '',
+          followersCount: Number(u.followersCount || 0),
+          followStatus,
+          isFollowedByMe,
+          followsMe,
+          isMutual: isFollowedByMe && followsMe,
+        };
+      }),
       players: [
         ...(verifiedPlayers as any[]).map((vp) => ({
           id: String(vp._id),

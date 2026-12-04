@@ -38,6 +38,7 @@ const socialProfileRoutes = (await import('../routes/socialProfileRoutes.ts')).d
 const directChatRoutes = (await import('../routes/directChatRoutes.ts')).default;
 const teamSocialRoutes = (await import('../routes/teamSocialRoutes.ts')).default;
 const socialModerationRoutes = (await import('../routes/socialModerationRoutes.ts')).default;
+const entityRoutes = (await import('../routes/entityRoutes.ts')).default;
 
 let server: http.Server;
 let baseUrl = '';
@@ -111,6 +112,7 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
     app.use('/api', socialProfileRoutes);
     app.use('/api', directChatRoutes);
     app.use('/api', socialModerationRoutes);
+    app.use('/api', entityRoutes);
 
     server = http.createServer(app);
     initSocketServer(server);
@@ -670,5 +672,94 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
     assert.equal(deletedChat.status, 200);
     const bobInboxAfterDelete = await apiJson('GET', '/messages/conversations?tab=inbox', bobToken);
     assert.ok(!bobInboxAfterDelete.json.conversations.some((c: any) => c.id === convId));
+  });
+
+  it('returns Followed and Mutual flags in people search and deletes stored media on post & huddle deletion', async () => {
+    // At this point in test suite: Alice & Bob follow each other (Mutual), Charlie follows Bob (Bob does not follow Charlie -> Follows you for Bob, Followed for Charlie)
+    const searchAsBob = await apiJson('GET', '/search?q=Alice&type=users', bobToken);
+    assert.equal(searchAsBob.status, 200);
+    const aliceInBobSearch = (searchAsBob.json.users || []).find((u: any) => u.id === aliceId);
+    assert.ok(aliceInBobSearch);
+    assert.equal(aliceInBobSearch.isFollowedByMe, true);
+    assert.equal(aliceInBobSearch.followsMe, true);
+    assert.equal(aliceInBobSearch.isMutual, true);
+
+    const searchCharlieAsBob = await apiJson('GET', '/search?q=Charlie&type=users', bobToken);
+    assert.equal(searchCharlieAsBob.status, 200);
+    const charlieInBobSearch = (searchCharlieAsBob.json.users || []).find((u: any) => u.id === charlieId);
+    assert.ok(charlieInBobSearch);
+    assert.equal(charlieInBobSearch.isFollowedByMe, false);
+    assert.equal(charlieInBobSearch.followsMe, true);
+    assert.equal(charlieInBobSearch.isMutual, false);
+
+    const discoverAsCharlie = await apiJson('GET', '/community/discover?q=Bob&type=users', charlieToken);
+    assert.equal(discoverAsCharlie.status, 200);
+    const bobInCharlieDiscover = (discoverAsCharlie.json.users || []).find((u: any) => u.id === bobId);
+    assert.ok(bobInCharlieDiscover);
+    assert.equal(bobInCharlieDiscover.isFollowedByMe, true);
+    assert.equal(bobInCharlieDiscover.isMutual, false);
+
+    // Owner post deletion removes stored post photo/video file
+    const postPhoto = await storeCommunityMediaBuffer({
+      buffer: Buffer.from('synthetic-post-photo-bytes'),
+      fileName: 'post-photo.jpg',
+      mimeType: 'image/jpeg',
+      folder: 'maidanlive/posts',
+    });
+    const postPhotoPath = path.join(resolveCommunityMediaDir(), postPhoto.publicId.replace(/^local:/, ''));
+    assert.equal(fs.existsSync(postPhotoPath), true);
+
+    const createdPost = await apiJson('POST', '/community/posts', aliceToken, {
+      category: 'SPORTS_POST',
+      caption: 'Post with stored photo',
+      mediaItems: [{ type: 'image', url: postPhoto.url, publicId: postPhoto.publicId, resourceType: 'image' }],
+    });
+    assert.equal(createdPost.status, 201);
+    const delPost = await apiJson('DELETE', `/community/posts/${createdPost.json.post.id}`, aliceToken);
+    assert.equal(delPost.status, 200);
+    assert.equal(fs.existsSync(postPhotoPath), false);
+
+    // Admin post deletion also removes stored post media file
+    const adminPostMedia = await storeCommunityMediaBuffer({
+      buffer: Buffer.from('synthetic-admin-del-photo'),
+      fileName: 'admin-del.jpg',
+      mimeType: 'image/jpeg',
+      folder: 'maidanlive/posts',
+    });
+    const adminPostMediaPath = path.join(
+      resolveCommunityMediaDir(),
+      adminPostMedia.publicId.replace(/^local:/, '')
+    );
+    const postForAdmin = await apiJson('POST', '/community/posts', aliceToken, {
+      category: 'SPORTS_POST',
+      caption: 'Post deleted by admin',
+      mediaItems: [{ type: 'image', url: adminPostMedia.url, publicId: adminPostMedia.publicId }],
+    });
+    assert.equal(postForAdmin.status, 201);
+    const adminDelRes = await apiJson('DELETE', `/admin/social/posts/${postForAdmin.json.post.id}`, adminToken);
+    assert.equal(adminDelRes.status, 200);
+    assert.equal(fs.existsSync(adminPostMediaPath), false);
+
+    // Owner huddle deletion removes stored huddle photo file
+    const huddleMedia = await storeCommunityMediaBuffer({
+      buffer: Buffer.from('synthetic-huddle-photo'),
+      fileName: 'huddle-photo.jpg',
+      mimeType: 'image/jpeg',
+      folder: 'maidanlive/huddles',
+    });
+    const huddleMediaPath = path.join(resolveCommunityMediaDir(), huddleMedia.publicId.replace(/^local:/, ''));
+    assert.equal(fs.existsSync(huddleMediaPath), true);
+
+    const createdHuddle = await apiJson('POST', '/community/huddles', aliceToken, {
+      mediaType: 'image',
+      mediaUrl: huddleMedia.url,
+      mediaPublicId: huddleMedia.publicId,
+      privacy: 'public',
+    });
+    assert.equal(createdHuddle.status, 201);
+    const delHuddle = await apiJson('DELETE', `/community/huddles/${createdHuddle.json.huddle.id}`, aliceToken);
+    assert.equal(delHuddle.status, 200);
+    assert.equal(delHuddle.json.mediaDeleted, true);
+    assert.equal(fs.existsSync(huddleMediaPath), false);
   });
 });

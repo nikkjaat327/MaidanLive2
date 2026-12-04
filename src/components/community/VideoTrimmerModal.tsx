@@ -287,7 +287,7 @@ export function VideoTrimmerModal({
       aria-label={title}
       className="fixed inset-0 z-[110] bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
     >
-      <div className="bg-slate-900 border border-slate-800 text-white rounded-2xl w-full max-w-lg max-h-[94vh] flex flex-col overflow-hidden shadow-2xl">
+      <div className="bg-slate-900 border border-slate-800 text-white rounded-2xl w-full max-w-lg max-h-[92dvh] sm:max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl">
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -414,7 +414,7 @@ export function VideoTrimmerModal({
           )}
         </div>
 
-        <div className="px-4 py-3 border-t border-slate-800 bg-slate-900 flex items-center justify-end gap-2 shrink-0">
+        <div className="px-4 pt-3 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] border-t border-slate-800 bg-slate-900 flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             disabled={exporting}

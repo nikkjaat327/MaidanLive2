@@ -23,6 +23,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
+import { useAuth } from '../../hooks/useAuth.ts';
 
 type SearchTab =
   | 'all'
@@ -62,6 +63,7 @@ function saveRecentSearch(term: string): string[] {
 }
 
 export function SearchPage() {
+  const { customerUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQ = searchParams.get('q') || '';
   const [queryInput, setQueryInput] = useState(initialQ);
@@ -209,20 +211,64 @@ export function SearchPage() {
       });
     };
 
+    const handleFollowChanged = (payload: {
+      followerUserId?: string;
+      followingUserId?: string;
+      targetUserId?: string;
+      followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
+      following?: boolean;
+    }) => {
+      const myId = customerUser?.id;
+      if (!myId || !payload) return;
+      const targetId = payload.targetUserId || payload.followingUserId;
+      const followerId = payload.followerUserId;
+      const nextStatus: 'NONE' | 'PENDING' | 'ACCEPTED' =
+        payload.followStatus || (payload.following ? 'ACCEPTED' : 'NONE');
+
+      setResults((prev) => {
+        if (!prev?.users?.length) return prev;
+        return {
+          ...prev,
+          users: prev.users.map((u) => {
+            if (followerId === myId && targetId === u.id) {
+              const isFollowedByMe = nextStatus === 'ACCEPTED';
+              return {
+                ...u,
+                followStatus: nextStatus,
+                isFollowedByMe,
+                isMutual: isFollowedByMe && Boolean(u.followsMe),
+              };
+            }
+            if (targetId === myId && followerId === u.id) {
+              const followsMe = nextStatus === 'ACCEPTED';
+              return {
+                ...u,
+                followsMe,
+                isMutual: Boolean(u.isFollowedByMe) && followsMe,
+              };
+            }
+            return u;
+          }),
+        };
+      });
+    };
+
     socket.on('live:updated', handleStreamUpdated);
     socket.on('live:started', handleStreamUpdated);
     socket.on('live:ended', handleStreamEnded);
     socket.on('live:deleted', handleStreamDeleted);
     socket.on('score:updated', handleScoreUpdated);
+    socket.on('community:follow-changed', handleFollowChanged);
     return () => {
       socket.off('live:updated', handleStreamUpdated);
       socket.off('live:started', handleStreamUpdated);
       socket.off('live:ended', handleStreamEnded);
       socket.off('live:deleted', handleStreamDeleted);
       socket.off('score:updated', handleScoreUpdated);
+      socket.off('community:follow-changed', handleFollowChanged);
       releaseFeed();
     };
-  }, []);
+  }, [customerUser?.id]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -388,24 +434,55 @@ export function SearchPage() {
                   <span>People &amp; Athletes ({results.users!.length})</span>
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {results.users!.map((u) => (
-                    <Link
-                      key={u.id}
-                      to={u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`}
-                      className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3 hover:border-orange-300 transition-colors"
-                    >
-                      <TeamAvatar name={u.name} logoUrl={u.avatarUrl} />
-                      <div className="min-w-0">
-                        <p className="font-semibold text-slate-900 truncate">{u.name}</p>
-                        {u.username && (
-                          <p className="text-xs font-mono text-[#EA580C] truncate">@{u.username}</p>
+                  {results.users!.map((u) => {
+                    const isMutual = Boolean(u.isMutual || (u.isFollowedByMe && u.followsMe));
+                    const isFollowed = Boolean(u.isFollowedByMe || u.followStatus === 'ACCEPTED');
+                    const isRequested = !isFollowed && u.followStatus === 'PENDING';
+                    const badgeLabel = isMutual
+                      ? 'Mutual'
+                      : isFollowed
+                        ? 'Followed'
+                        : isRequested
+                          ? 'Requested'
+                          : u.followsMe
+                            ? 'Follows you'
+                            : null;
+                    const badgeCls = isMutual
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : isFollowed
+                        ? 'bg-slate-100 text-slate-700 border-slate-200'
+                        : isRequested
+                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                          : 'bg-sky-50 text-sky-700 border-sky-200';
+
+                    return (
+                      <Link
+                        key={u.id}
+                        to={u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`}
+                        className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3 hover:border-orange-300 transition-colors"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <TeamAvatar name={u.name} logoUrl={u.avatarUrl} />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">{u.name}</p>
+                            {u.username && (
+                              <p className="text-xs font-mono text-[#EA580C] truncate">@{u.username}</p>
+                            )}
+                            <p className="text-xs text-slate-500 truncate">
+                              {[u.favoriteSport, u.city].filter(Boolean).join(' · ') || 'MaidanLive Member'}
+                            </p>
+                          </div>
+                        </div>
+                        {badgeLabel && (
+                          <span
+                            className={`shrink-0 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${badgeCls}`}
+                          >
+                            {badgeLabel}
+                          </span>
                         )}
-                        <p className="text-xs text-slate-500 truncate">
-                          {[u.favoriteSport, u.city].filter(Boolean).join(' · ') || 'MaidanLive Member'}
-                        </p>
-                      </div>
-                    </Link>
-                  ))}
+                      </Link>
+                    );
+                  })}
                 </div>
               </section>
             )}

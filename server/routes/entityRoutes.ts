@@ -17,6 +17,7 @@ import { PlayerMatchStat } from '../models/PlayerMatchStat.ts';
 import { TournamentRegistration } from '../models/TournamentRegistration.ts';
 import { User, ADMIN_PORTAL_ROLES, ALL_GRANULAR_PERMISSIONS } from '../models/User.ts';
 import type { UserRole } from '../models/User.ts';
+import { UserFollow } from '../models/UserFollow.ts';
 import { ActivityLog } from '../models/ActivityLog.ts';
 import { Sponsor, SponsorOverlay } from '../models/Sponsor.ts';
 import {
@@ -2448,6 +2449,36 @@ router.get('/search', optionalAuthenticate, async (req: AuthenticatedRequest, re
       }
     }
 
+    const viewerId = req.user ? String(req.user._id) : '';
+    const searchedUserIds = (users as any[]).map((u) => String(u._id)).filter(Boolean);
+    const myFollowStatusMap = new Map<string, 'ACCEPTED' | 'PENDING'>();
+    const followsMeSet = new Set<string>();
+    if (viewerId && searchedUserIds.length > 0) {
+      const [myFollows, reverseFollows] = await Promise.all([
+        UserFollow.find({
+          followerUserId: viewerId,
+          followingUserId: { $in: searchedUserIds },
+        })
+          .select('followingUserId status')
+          .lean(),
+        UserFollow.find({
+          followerUserId: { $in: searchedUserIds },
+          followingUserId: viewerId,
+          status: 'ACCEPTED',
+        })
+          .select('followerUserId')
+          .lean(),
+      ]);
+      for (const f of myFollows as any[]) {
+        if (f.status === 'ACCEPTED' || f.status === 'PENDING') {
+          myFollowStatusMap.set(String(f.followingUserId), f.status);
+        }
+      }
+      for (const rf of reverseFollows as any[]) {
+        followsMeSet.add(String(rf.followerUserId));
+      }
+    }
+
     res.json({
       query: rawQ,
       matches: uniqueStreams.map((s) => {
@@ -2470,14 +2501,24 @@ router.get('/search', optionalAuthenticate, async (req: AuthenticatedRequest, re
         sports: Array.from(o.sports),
         latestTournamentId: o.latestTournamentId,
       })),
-      users: (users as any[]).map((u) => ({
-        id: u._id.toString(),
-        name: u.name,
-        username: u.username || '',
-        avatarUrl: u.avatarUrl || '',
-        city: u.city || '',
-        favoriteSport: u.favoriteSport || '',
-      })),
+      users: (users as any[]).map((u) => {
+        const uid = u._id.toString();
+        const followStatus: 'NONE' | 'PENDING' | 'ACCEPTED' = myFollowStatusMap.get(uid) || 'NONE';
+        const isFollowedByMe = followStatus === 'ACCEPTED';
+        const followsMe = followsMeSet.has(uid);
+        return {
+          id: uid,
+          name: u.name,
+          username: u.username || '',
+          avatarUrl: u.avatarUrl || '',
+          city: u.city || '',
+          favoriteSport: u.favoriteSport || '',
+          followStatus,
+          isFollowedByMe,
+          followsMe,
+          isMutual: isFollowedByMe && followsMe,
+        };
+      }),
       academies: (academies as any[]).map((a) => ({
         id: a._id.toString(),
         name: a.name,

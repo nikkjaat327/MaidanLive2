@@ -99,6 +99,47 @@ export async function storeCommunityMediaBuffer(params: {
   };
 }
 
+function extractCloudinaryMetaFromUrl(rawUrl: string): {
+  publicId: string;
+  resourceType: 'image' | 'video';
+} | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (!parsed.hostname.includes('res.cloudinary.com')) return null;
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    const uploadIdx = parts.indexOf('upload');
+    if (uploadIdx < 0 || uploadIdx + 1 >= parts.length) return null;
+
+    const rTypePart = uploadIdx > 0 ? parts[uploadIdx - 1].toLowerCase() : '';
+    const resourceType: 'image' | 'video' = rTypePart === 'video' ? 'video' : 'image';
+
+    const rest = parts.slice(uploadIdx + 1);
+    const versionIdx = rest.findIndex((seg) => /^v\d+$/.test(seg));
+    let idParts: string[] = [];
+    if (versionIdx >= 0 && versionIdx + 1 < rest.length) {
+      idParts = rest.slice(versionIdx + 1);
+    } else {
+      // Skip leading transformation segments (containing comma or known transform prefixes)
+      let startIdx = 0;
+      while (
+        startIdx < rest.length - 1 &&
+        (rest[startIdx].includes(',') ||
+          /^(f_|q_|w_|h_|c_|so_|e_|dpr_|ar_)/.test(rest[startIdx]))
+      ) {
+        startIdx += 1;
+      }
+      idParts = rest.slice(startIdx);
+    }
+    if (idParts.length === 0) return null;
+    const joined = decodeURIComponent(idParts.join('/'));
+    const publicId = joined.replace(/\.[a-zA-Z0-9]+$/, '');
+    if (!publicId) return null;
+    return { publicId, resourceType };
+  } catch {
+    return null;
+  }
+}
+
 export async function deleteStoredCommunityMedia(params: {
   url?: string;
   publicId?: string;
@@ -125,12 +166,17 @@ export async function deleteStoredCommunityMedia(params: {
     }
   }
 
-  if (publicId && isCloudinaryConfigured()) {
-    const rType: 'image' | 'video' | 'raw' =
-      params.resourceType === 'video' ? 'video' : 'image';
-    return deleteFromCloudinary(publicId, rType);
+  const parsedFromUrl = url ? extractCloudinaryMetaFromUrl(url) : null;
+  const effectivePublicId = publicId || parsedFromUrl?.publicId || '';
+  if (effectivePublicId && isCloudinaryConfigured()) {
+    const isVideo =
+      params.resourceType === 'video' ||
+      parsedFromUrl?.resourceType === 'video' ||
+      url.includes('/video/upload/');
+    const rType: 'image' | 'video' | 'raw' = isVideo ? 'video' : 'image';
+    return deleteFromCloudinary(effectivePublicId, rType);
   }
 
-  // Legacy URL with no deletable publicId -> treat as cleaned
+  // Legacy external URL with no deletable publicId -> treat as cleaned
   return true;
 }

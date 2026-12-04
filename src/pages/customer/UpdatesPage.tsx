@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Check,
   Loader2,
@@ -34,6 +34,7 @@ type FeedTab = 'all' | 'following' | 'tournaments' | 'academies' | 'teams' | 'sa
 export function UpdatesPage() {
   const { customerUser } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isLoggedIn = Boolean(customerUser);
 
   const [tab, setTab] = useState<FeedTab>('all');
@@ -44,6 +45,10 @@ export function UpdatesPage() {
   const [loadingHuddles, setLoadingHuddles] = useState(true);
   const [createHuddleOpen, setCreateHuddleOpen] = useState(false);
   const [viewerGroupIdx, setViewerGroupIdx] = useState<number | null>(null);
+  const [viewerItemId, setViewerItemId] = useState<string | null>(null);
+  const viewerOpenRef = useRef(false);
+  const pendingHuddleRefreshRef = useRef(false);
+  viewerOpenRef.current = viewerGroupIdx !== null;
 
   const [posts, setPosts] = useState<SocialPostData[]>([]);
   const [loadingPosts, setLoadingPosts] = useState(true);
@@ -161,6 +166,23 @@ export function UpdatesPage() {
     loadHuddles();
   }, [loadHuddles]);
 
+  const deepLinkHuddleId = searchParams.get('huddle');
+  useEffect(() => {
+    if (!deepLinkHuddleId || loadingHuddles) return;
+    const grpIdx = huddleGroups.findIndex((g) =>
+      g.items.some((it) => it.id === deepLinkHuddleId)
+    );
+    if (grpIdx >= 0) {
+      setViewerItemId(deepLinkHuddleId);
+      setViewerGroupIdx(grpIdx);
+    } else {
+      showToast('This Huddle has expired or is no longer available.');
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('huddle');
+    setSearchParams(next, { replace: true });
+  }, [deepLinkHuddleId, loadingHuddles, huddleGroups, searchParams, setSearchParams]);
+
   useEffect(() => {
     loadPosts(1, false);
   }, [loadPosts]);
@@ -257,6 +279,28 @@ export function UpdatesPage() {
     };
 
     const onHuddleChanged = () => {
+      if (viewerOpenRef.current) {
+        pendingHuddleRefreshRef.current = true;
+        return;
+      }
+      loadHuddles();
+    };
+
+    const onHuddleViewedSocket = (payload: { huddleId?: string; viewsCount?: number }) => {
+      if (payload?.huddleId && typeof payload.viewsCount === 'number') {
+        setHuddleGroups((prev) =>
+          prev.map((g) => ({
+            ...g,
+            items: g.items.map((it) =>
+              it.id === payload.huddleId ? { ...it, viewsCount: payload.viewsCount! } : it
+            ),
+          }))
+        );
+      }
+      if (viewerOpenRef.current) {
+        pendingHuddleRefreshRef.current = true;
+        return;
+      }
       loadHuddles();
     };
 
@@ -279,7 +323,11 @@ export function UpdatesPage() {
               : p
           )
         );
-        loadHuddles();
+        if (!viewerOpenRef.current) {
+          loadHuddles();
+        } else {
+          pendingHuddleRefreshRef.current = true;
+        }
       }
     };
 
@@ -295,7 +343,7 @@ export function UpdatesPage() {
     socket.on('community:post:shared', onPostShared);
     socket.on('community:huddle:new', onHuddleChanged);
     socket.on('community:huddle:deleted', onHuddleChanged);
-    socket.on('community:huddle:viewed', onHuddleChanged);
+    socket.on('community:huddle:viewed', onHuddleViewedSocket);
     socket.on('community:follow-changed', onFollowChanged);
 
     return () => {
@@ -306,7 +354,7 @@ export function UpdatesPage() {
       socket.off('community:post:shared', onPostShared);
       socket.off('community:huddle:new', onHuddleChanged);
       socket.off('community:huddle:deleted', onHuddleChanged);
-      socket.off('community:huddle:viewed', onHuddleChanged);
+      socket.off('community:huddle:viewed', onHuddleViewedSocket);
       socket.off('community:follow-changed', onFollowChanged);
     };
   }, [customerUser, sportFilter, tab, loadHuddles, loadPosts]);
@@ -736,8 +784,16 @@ export function UpdatesPage() {
       <HuddleViewerModal
         groups={huddleGroups}
         initialGroupIndex={viewerGroupIdx ?? 0}
+        initialItemId={viewerItemId}
         open={viewerGroupIdx !== null}
-        onClose={() => setViewerGroupIdx(null)}
+        onClose={() => {
+          setViewerGroupIdx(null);
+          setViewerItemId(null);
+          if (pendingHuddleRefreshRef.current) {
+            pendingHuddleRefreshRef.current = false;
+            loadHuddles();
+          }
+        }}
         onHuddleViewed={handleHuddleViewed}
         onHuddleDeleted={handleHuddleDeleted}
       />

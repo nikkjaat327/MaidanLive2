@@ -838,12 +838,13 @@ router.delete('/community/posts/:id', authenticate, async (req: AuthenticatedReq
           deleteStoredCommunityMedia({
             url: m.url,
             publicId: m.publicId,
-            resourceType: m.type === 'video' ? 'video' : 'image',
+            resourceType: m.resourceType || (m.type === 'video' ? 'video' : 'image'),
           }).catch(() => false)
         )
       );
     }
 
+    emitCommunityEvent('community:post:deleted', { postId });
     res.json({ ok: true, id: postId });
   } catch (err) {
     console.error('[Community] Delete post error:', err);

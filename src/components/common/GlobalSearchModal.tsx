@@ -465,6 +465,25 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
                       const idx = indexByKey.get(`u-${u.id}`);
                       const isActive = idx === activeIndex;
                       const to = u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`;
+                      const isMutual = Boolean(u.isMutual || (u.isFollowedByMe && u.followsMe));
+                      const isFollowed = Boolean(u.isFollowedByMe || u.followStatus === 'ACCEPTED');
+                      const isRequested = !isFollowed && u.followStatus === 'PENDING';
+                      const badgeLabel = isMutual
+                        ? 'Mutual'
+                        : isFollowed
+                          ? 'Followed'
+                          : isRequested
+                            ? 'Requested'
+                            : u.followsMe
+                              ? 'Follows you'
+                              : null;
+                      const badgeCls = isMutual
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : isFollowed
+                          ? 'bg-slate-100 text-slate-700 border-slate-200'
+                          : isRequested
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-sky-50 text-sky-700 border-sky-200';
                       return (
                         <button
                           key={u.id}
@@ -495,7 +514,16 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
                               </p>
                             </div>
                           </div>
-                          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                          <div className="flex items-center gap-2 shrink-0">
+                            {badgeLabel && (
+                              <span
+                                className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${badgeCls}`}
+                              >
+                                {badgeLabel}
+                              </span>
+                            )}
+                            <ArrowRight className="w-4 h-4 text-slate-400" />
+                          </div>
                         </button>
                       );
                     })}

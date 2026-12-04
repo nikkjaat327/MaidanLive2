@@ -61,6 +61,12 @@ export function ImageCropEditModal({
   const [exporting, setExporting] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const zoomRef = useRef(zoom);
+  const panRef = useRef(pan);
+  zoomRef.current = zoom;
+  panRef.current = pan;
+
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -68,6 +74,16 @@ export function ImageCropEditModal({
     origX: 0,
     origY: 0,
   });
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startZoom: number;
+    startMidX: number;
+    startMidY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+  const lastTapRef = useRef<number>(0);
 
   useEffect(() => {
     if (!open || !file) {
@@ -122,7 +138,9 @@ export function ImageCropEditModal({
   }, [brightness, contrast, activePreset]);
 
   const stageStyle = useMemo(() => {
-    const maxW = 360;
+    const viewportMaxW =
+      typeof window !== 'undefined' ? Math.max(240, window.innerWidth - 56) : 360;
+    const maxW = Math.min(360, viewportMaxW);
     const maxH = 340;
     let w = maxW;
     let h = w / targetRatio;
@@ -152,25 +170,106 @@ export function ImageCropEditModal({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    dragRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: pan.x,
-      origY: pan.y,
-    };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unsupported
+    }
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size === 1) {
+      // Check double-tap / double-click zoom toggle
+      const now = Date.now();
+      if (now - lastTapRef.current < 280) {
+        lastTapRef.current = 0;
+        const nextZoom = zoomRef.current > 1.25 ? 1 : 2;
+        setZoom(nextZoom);
+        setPan(nextZoom === 1 ? { x: 0, y: 0 } : clampPan(panRef.current.x, panRef.current.y, nextZoom));
+      } else {
+        lastTapRef.current = now;
+      }
+
+      pinchRef.current = null;
+      dragRef.current = {
+        active: true,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: panRef.current.x,
+        origY: panRef.current.y,
+      };
+    } else if (pointersRef.current.size >= 2) {
+      dragRef.current.active = false;
+      const [p1, p2] = Array.from(pointersRef.current.values());
+      const startDist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      pinchRef.current = {
+        active: true,
+        startDist,
+        startZoom: zoomRef.current,
+        startMidX: (p1.x + p2.x) / 2,
+        startMidY: (p1.y + p2.y) / 2,
+        origX: panRef.current.x,
+        origY: panRef.current.y,
+      };
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    setPan(clampPan(dragRef.current.origX + dx, dragRef.current.origY + dy, zoom));
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size >= 2 && pinchRef.current?.active) {
+      const [p1, p2] = Array.from(pointersRef.current.values());
+      const curDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const curMidX = (p1.x + p2.x) / 2;
+      const curMidY = (p1.y + p2.y) / 2;
+      const ps = pinchRef.current;
+
+      const nextZoom = Math.min(3, Math.max(1, ps.startZoom * (curDist / ps.startDist)));
+      const rect = stageRef.current?.getBoundingClientRect();
+      const cx = rect ? rect.left + rect.width / 2 : ps.startMidX;
+      const cy = rect ? rect.top + rect.height / 2 : ps.startMidY;
+      const relStartX = ps.startMidX - cx;
+      const relStartY = ps.startMidY - cy;
+      const k = nextZoom / ps.startZoom;
+
+      const rawX = ps.origX * k + relStartX * (1 - k) + (curMidX - ps.startMidX);
+      const rawY = ps.origY * k + relStartY * (1 - k) + (curMidY - ps.startMidY);
+      setZoom(nextZoom);
+      setPan(clampPan(rawX, rawY, nextZoom));
+      return;
+    }
+
+    if (pointersRef.current.size === 1 && dragRef.current.active) {
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      setPan(clampPan(dragRef.current.origX + dx, dragRef.current.origY + dy, zoomRef.current));
+    }
   };
 
-  const handlePointerUp = () => {
-    dragRef.current.active = false;
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size === 1) {
+      const [remaining] = Array.from(pointersRef.current.values());
+      pinchRef.current = null;
+      dragRef.current = {
+        active: true,
+        startX: remaining.x,
+        startY: remaining.y,
+        origX: panRef.current.x,
+        origY: panRef.current.y,
+      };
+    } else if (pointersRef.current.size === 0) {
+      pinchRef.current = null;
+      dragRef.current.active = false;
+    }
+  };
+
+  const handleWheelZoom = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const delta = -e.deltaY * 0.0025;
+    const nextZoom = Math.min(3, Math.max(1, zoomRef.current + delta));
+    setZoom(nextZoom);
+    setPan((p) => clampPan(p.x, p.y, nextZoom));
   };
 
   const handleSave = async () => {
@@ -255,7 +354,7 @@ export function ImageCropEditModal({
       aria-label={title}
       className="fixed inset-0 z-[110] bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
     >
-      <div className="bg-slate-900 border border-slate-800 text-white rounded-2xl w-full max-w-lg max-h-[94vh] flex flex-col overflow-hidden shadow-2xl">
+      <div className="bg-slate-900 border border-slate-800 text-white rounded-2xl w-full max-w-lg max-h-[92dvh] sm:max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl">
         {/* Top bar */}
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -292,7 +391,8 @@ export function ImageCropEditModal({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              style={stageStyle}
+              onWheel={handleWheelZoom}
+              style={{ ...stageStyle, touchAction: 'none' }}
               className="relative overflow-hidden rounded-lg border-2 border-white/60 bg-slate-950 touch-none cursor-grab active:cursor-grabbing select-none"
             >
               {imgUrl && (
@@ -325,7 +425,7 @@ export function ImageCropEditModal({
           </div>
 
           <p className="text-[11px] text-center text-slate-400">
-            Drag to reposition · Pinch or adjust zoom below
+            Pinch with 2 fingers or slide to zoom · Double-tap to toggle 2× · Drag to crop
           </p>
 
           {/* Aspect Ratio + Rotate/Flip Controls */}
@@ -460,7 +560,7 @@ export function ImageCropEditModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="px-4 py-3 border-t border-slate-800 bg-slate-900 flex items-center justify-end gap-2 shrink-0">
+        <div className="px-4 pt-3 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] border-t border-slate-800 bg-slate-900 flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={onCancel}

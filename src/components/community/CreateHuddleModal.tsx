@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Film, ImagePlus, Loader2, Lock, Scissors, Sparkles, Type, X } from 'lucide-react';
 import {
   communityService,
   type HuddleItem,
 } from '../../services/community/communityService.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
-import { extractApiError, customerApi, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { extractApiError, customerApi } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
 import { ImageCropEditModal } from './ImageCropEditModal.tsx';
@@ -28,9 +28,8 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
   const { customerUser } = useAuth();
   const [phase, setPhase] = useState<'pick' | 'compose'>('pick');
   const [mode, setMode] = useState<'image' | 'video' | 'text'>('image');
-  const [mediaUrl, setMediaUrl] = useState('');
-  const [mediaPublicId, setMediaPublicId] = useState('');
-  const [thumbnailUrl, setThumbnailUrl] = useState('');
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingPreviewUrl, setPendingPreviewUrl] = useState('');
   const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
   const [caption, setCaption] = useState('');
   const [cardText, setCardText] = useState('');
@@ -43,17 +42,38 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
   const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
   const [pendingTrimFile, setPendingTrimFile] = useState<File | null>(null);
 
-  const [uploading, setUploading] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const previewUrlRef = useRef('');
+  previewUrlRef.current = pendingPreviewUrl;
+
+  const revokePreview = (url?: string) => {
+    const target = url ?? previewUrlRef.current;
+    if (target && target.startsWith('blob:')) {
+      URL.revokeObjectURL(target);
+    }
+  };
+
   useEffect(() => {
-    if (!open) return;
+    return () => {
+      revokePreview();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      revokePreview();
+      setPendingFile(null);
+      setPendingPreviewUrl('');
+      return;
+    }
+    revokePreview();
     setPhase('pick');
     setMode('image');
-    setMediaUrl('');
-    setMediaPublicId('');
-    setThumbnailUrl('');
+    setPendingFile(null);
+    setPendingPreviewUrl('');
     setDurationSeconds(null);
     setCaption('');
     setCardText('');
@@ -77,41 +97,34 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
 
   if (!open) return null;
 
-  async function uploadImageFile(rawFile: File) {
+  async function stageImageFile(rawFile: File) {
     setError(null);
-    setUploading(true);
+    setPreparing(true);
     try {
       const normalized = await normalizeImageFileForUpload(rawFile, 1440, 0.88);
-      const uploaded = await communityService.uploadMedia(normalized, 'huddle');
+      const nextUrl = URL.createObjectURL(normalized);
+      revokePreview();
       setMode('image');
-      setMediaUrl(uploaded.url);
-      setMediaPublicId(uploaded.publicId || '');
-      setThumbnailUrl(uploaded.thumbnailUrl || '');
+      setPendingFile(normalized);
+      setPendingPreviewUrl(nextUrl);
       setDurationSeconds(null);
       setPhase('compose');
     } catch (err) {
-      setError(extractApiError(err, 'Failed to upload Huddle photo.'));
+      setError(extractApiError(err, 'Failed to prepare Huddle photo.'));
     } finally {
-      setUploading(false);
+      setPreparing(false);
     }
   }
 
-  async function uploadVideoFile(videoFile: File, dur: number) {
+  function stageVideoFile(videoFile: File, dur: number) {
     setError(null);
-    setUploading(true);
-    try {
-      const uploaded = await communityService.uploadMedia(videoFile, 'huddle', dur);
-      setMode('video');
-      setMediaUrl(uploaded.url);
-      setMediaPublicId(uploaded.publicId || '');
-      setThumbnailUrl(uploaded.thumbnailUrl || '');
-      setDurationSeconds(uploaded.durationSeconds ?? dur ?? null);
-      setPhase('compose');
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to upload Huddle video.'));
-    } finally {
-      setUploading(false);
-    }
+    const nextUrl = URL.createObjectURL(videoFile);
+    revokePreview();
+    setMode('video');
+    setPendingFile(videoFile);
+    setPendingPreviewUrl(nextUrl);
+    setDurationSeconds(dur ?? null);
+    setPhase('compose');
   }
 
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
@@ -129,7 +142,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
     if (dur > 15.2) {
       setPendingTrimFile(file);
     } else {
-      await uploadVideoFile(file, dur);
+      stageVideoFile(file, dur);
     }
   }
 
@@ -139,8 +152,8 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
       setError('Enter text for your Huddle card.');
       return;
     }
-    if (mode !== 'text' && !mediaUrl) {
-      setError('Upload a photo or short video (≤ 15s) first.');
+    if (mode !== 'text' && !pendingFile) {
+      setError('Select a photo or short video (≤ 15s) first.');
       return;
     }
     if (privacy === 'team_only' && !teamId) {
@@ -151,18 +164,40 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
     try {
       setSubmitting(true);
       setError(null);
+      let uploadedUrl: string | undefined;
+      let uploadedPublicId: string | undefined;
+      let uploadedThumb: string | undefined;
+      let uploadedDuration: number | null = mode === 'video' ? durationSeconds : null;
+
+      if (mode !== 'text' && pendingFile) {
+        const uploaded = await communityService.uploadMedia(
+          pendingFile,
+          'huddle',
+          mode === 'video' ? (durationSeconds ?? undefined) : undefined
+        );
+        uploadedUrl = uploaded.url;
+        uploadedPublicId = uploaded.publicId || '';
+        uploadedThumb = uploaded.thumbnailUrl || '';
+        if (mode === 'video') {
+          uploadedDuration = uploaded.durationSeconds ?? durationSeconds ?? null;
+        }
+      }
+
       const created = await communityService.createHuddle({
         mediaType: mode,
-        mediaUrl: mode !== 'text' ? mediaUrl : undefined,
-        mediaPublicId: mode !== 'text' ? mediaPublicId : undefined,
-        thumbnailUrl: mode !== 'text' ? thumbnailUrl : undefined,
-        durationSeconds: mode === 'video' ? durationSeconds : null,
+        mediaUrl: uploadedUrl,
+        mediaPublicId: uploadedPublicId,
+        thumbnailUrl: uploadedThumb,
+        durationSeconds: uploadedDuration,
         caption: caption.trim(),
         textCard: mode === 'text' ? { text: cardText.trim(), bgStyle } : undefined,
         sportType,
         privacy,
         teamId: privacy === 'team_only' ? teamId : null,
       });
+      revokePreview();
+      setPendingFile(null);
+      setPendingPreviewUrl('');
       onCreated(created);
       onClose();
     } catch (err) {
@@ -178,22 +213,23 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
     <>
       <div
         onClick={(e) => {
-          if (e.target === e.currentTarget && !pendingCropFile && !pendingTrimFile) onClose();
+          if (e.target === e.currentTarget && !pendingCropFile && !pendingTrimFile && !submitting) onClose();
         }}
-        className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        className="fixed inset-0 z-[75] bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
       >
         <form
           onSubmit={handlePublish}
-          className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]"
+          className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[90dvh] sm:max-h-[92dvh] overflow-hidden"
         >
-          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               {phase === 'compose' && (
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setPhase('pick')}
                   aria-label="Back to media picker"
-                  className="min-h-[34px] min-w-[34px] rounded-lg inline-flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                  className="min-h-[34px] min-w-[34px] rounded-lg inline-flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -207,9 +243,10 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
             </div>
             <button
               type="button"
+              disabled={submitting}
               onClick={onClose}
               aria-label="Close modal"
-              className="min-h-[38px] min-w-[38px] rounded-xl inline-flex items-center justify-center text-slate-500 hover:bg-slate-100"
+              className="min-h-[38px] min-w-[38px] rounded-xl inline-flex items-center justify-center text-slate-500 hover:bg-slate-100 disabled:opacity-40"
             >
               <X className="w-5 h-5" />
             </button>
@@ -222,10 +259,10 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
               </div>
             )}
 
-            {uploading && (
+            {(preparing || submitting) && (
               <div className="p-4 rounded-2xl bg-orange-50 border border-orange-200 flex items-center justify-center gap-2.5 text-xs font-bold text-[#EA580C]">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Preparing &amp; uploading your Huddle media...</span>
+                <span>{submitting ? 'Uploading media & publishing Huddle...' : 'Preparing Huddle photo...'}</span>
               </div>
             )}
 
@@ -247,7 +284,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
                     <input
                       type="file"
                       accept="image/*"
-                      disabled={uploading}
+                      disabled={preparing || submitting}
                       onChange={(e) => handleFileSelect(e, 'image')}
                       className="hidden"
                     />
@@ -267,7 +304,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
                     <input
                       type="file"
                       accept="video/mp4,video/webm,video/quicktime"
-                      disabled={uploading}
+                      disabled={preparing || submitting}
                       onChange={(e) => handleFileSelect(e, 'video')}
                       className="hidden"
                     />
@@ -277,6 +314,9 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
                 <button
                   type="button"
                   onClick={() => {
+                    revokePreview();
+                    setPendingFile(null);
+                    setPendingPreviewUrl('');
                     setMode('text');
                     setPhase('compose');
                   }}
@@ -317,20 +357,19 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {mediaUrl && (
+                    {pendingPreviewUrl && (
                       <div className="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 max-h-[290px] flex items-center justify-center">
                         {mode === 'video' ? (
                           <video
-                            src={resolveApiMediaUrl(mediaUrl)}
+                            src={pendingPreviewUrl}
                             controls
                             muted
                             className="max-h-[290px] w-full object-contain"
                           />
                         ) : (
                           <img
-                            src={resolveApiMediaUrl(mediaUrl)}
+                            src={pendingPreviewUrl}
                             alt="Huddle preview"
-                            referrerPolicy="no-referrer"
                             className="max-h-[290px] w-full object-contain"
                           />
                         )}
@@ -342,7 +381,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
                       <input
                         type="file"
                         accept={mode === 'video' ? 'video/mp4,video/webm,video/quicktime' : 'image/*'}
-                        disabled={uploading}
+                        disabled={preparing || submitting}
                         onChange={(e) => handleFileSelect(e, mode)}
                         className="hidden"
                       />
@@ -410,22 +449,23 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
             )}
           </div>
 
-          <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex items-center justify-end gap-2 safe-pb">
+          <div className="px-4 pt-3 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] border-t border-slate-200 bg-slate-50 sm:rounded-b-2xl flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
+              disabled={submitting}
               onClick={onClose}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
             >
               Cancel
             </button>
             {phase === 'compose' && (
               <button
                 type="submit"
-                disabled={submitting || uploading}
+                disabled={submitting || preparing}
                 className="min-h-[42px] px-5 py-2 rounded-xl bg-[#EA580C] text-white text-sm font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-2"
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>Publish Huddle</span>
+                <span>{submitting ? 'Publishing...' : 'Publish Huddle'}</span>
               </button>
             )}
           </div>
@@ -441,11 +481,11 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
         onCancel={() => setPendingCropFile(null)}
         onSkipOriginal={(orig) => {
           setPendingCropFile(null);
-          uploadImageFile(orig);
+          stageImageFile(orig);
         }}
         onApply={(edited) => {
           setPendingCropFile(null);
-          uploadImageFile(edited);
+          stageImageFile(edited);
         }}
       />
 
@@ -457,7 +497,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
         onCancel={() => setPendingTrimFile(null)}
         onApply={(trimmed, trimmedDur) => {
           setPendingTrimFile(null);
-          uploadVideoFile(trimmed, trimmedDur);
+          stageVideoFile(trimmed, trimmedDur);
         }}
       />
     </>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Eye,
   Film,
@@ -41,6 +41,14 @@ const POST_CATEGORIES: Array<{ value: SocialPostCategory; label: string }> = [
   { value: 'GENERAL', label: 'General Sports' },
 ];
 
+interface PendingPostMediaItem {
+  id: string;
+  type: 'image' | 'video';
+  file: File;
+  previewUrl: string;
+  durationSeconds?: number;
+}
+
 export function CreatePostModal({
   open,
   editingPost,
@@ -54,6 +62,7 @@ export function CreatePostModal({
   const [caption, setCaption] = useState('');
   const [location, setLocation] = useState('');
   const [mediaItems, setMediaItems] = useState<SocialMediaItem[]>([]);
+  const [pendingMedia, setPendingMedia] = useState<PendingPostMediaItem[]>([]);
   const [linkedTournamentId, setLinkedTournamentId] = useState('');
   const [linkedAcademyId, setLinkedAcademyId] = useState('');
   const [linkedTeamId, setLinkedTeamId] = useState('');
@@ -65,16 +74,41 @@ export function CreatePostModal({
   const [options, setOptions] = useState<EntityTagOptionsPayload | null>(null);
   const [cropQueue, setCropQueue] = useState<File[]>([]);
   const [pendingTrimVideo, setPendingTrimVideo] = useState<File | null>(null);
-  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [preparingMedia, setPreparingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const pendingMediaRef = useRef<PendingPostMediaItem[]>([]);
+  pendingMediaRef.current = pendingMedia;
+
+  const clearPendingMediaUrls = (items: PendingPostMediaItem[]) => {
+    for (const item of items) {
+      if (item.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    }
+  };
+
   useEffect(() => {
-    if (!open) return;
+    return () => {
+      clearPendingMediaUrls(pendingMediaRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      if (pendingMediaRef.current.length > 0) {
+        clearPendingMediaUrls(pendingMediaRef.current);
+        setPendingMedia([]);
+      }
+      return;
+    }
     setStep('edit');
     setCropQueue([]);
     setPendingTrimVideo(null);
     setError(null);
+    clearPendingMediaUrls(pendingMediaRef.current);
+    setPendingMedia([]);
     if (editingPost) {
       setCategory(editingPost.category);
       setSportType(editingPost.sportType || '');
@@ -110,31 +144,63 @@ export function CreatePostModal({
 
   if (!open) return null;
 
-  async function uploadSinglePostImage(file: File) {
+  async function stagePostImage(file: File) {
     setError(null);
-    setUploadingMedia(true);
+    setPreparingMedia(true);
     try {
       const normalized = await normalizeImageFileForUpload(file, 1600, 0.88);
-      const uploaded = await communityService.uploadMedia(normalized, 'post');
-      setMediaItems((prev) => (prev.length >= 10 ? prev : [...prev, uploaded]));
+      const previewUrl = URL.createObjectURL(normalized);
+      setPendingMedia((prev) => {
+        if (prev.length >= 10) {
+          URL.revokeObjectURL(previewUrl);
+          return prev;
+        }
+        return [
+          ...prev,
+          {
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            type: 'image',
+            file: normalized,
+            previewUrl,
+          },
+        ];
+      });
     } catch (err) {
-      setError(extractApiError(err, 'Failed to upload selected photo.'));
+      setError(extractApiError(err, 'Failed to process selected photo.'));
     } finally {
-      setUploadingMedia(false);
+      setPreparingMedia(false);
     }
   }
 
-  async function uploadSinglePostVideo(file: File, duration: number) {
+  function stagePostVideo(file: File, duration: number) {
     setError(null);
-    setUploadingMedia(true);
-    try {
-      const uploaded = await communityService.uploadMedia(file, 'post', duration);
-      setMediaItems((prev) => (prev.length >= 10 ? prev : [...prev, uploaded]));
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to upload selected video.'));
-    } finally {
-      setUploadingMedia(false);
-    }
+    const previewUrl = URL.createObjectURL(file);
+    setPendingMedia((prev) => {
+      if (prev.length >= 10) {
+        URL.revokeObjectURL(previewUrl);
+        return prev;
+      }
+      return [
+        ...prev,
+        {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          type: 'video',
+          file,
+          previewUrl,
+          durationSeconds: duration,
+        },
+      ];
+    });
+  }
+
+  function removePendingMedia(id: string) {
+    setPendingMedia((prev) => {
+      const target = prev.find((m) => m.id === id);
+      if (target && target.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((m) => m.id !== id);
+    });
   }
 
   async function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
@@ -143,7 +209,8 @@ export function CreatePostModal({
     if (files.length === 0) return;
 
     setError(null);
-    const remainingSlots = Math.max(0, 10 - mediaItems.length);
+    const totalCount = editingPost ? mediaItems.length : pendingMedia.length;
+    const remainingSlots = Math.max(0, 10 - totalCount);
     if (remainingSlots <= 0) {
       setError('Maximum 10 media items allowed per update.');
       return;
@@ -160,12 +227,16 @@ export function CreatePostModal({
     if (duration > 15.2) {
       setPendingTrimVideo(firstVideo);
     } else {
-      await uploadSinglePostVideo(firstVideo, duration);
+      stagePostVideo(firstVideo, duration);
     }
   }
 
   async function handleSubmit() {
-    if (!caption.trim() && mediaItems.length === 0 && !linkedTournamentId && !linkedAcademyId && !linkedTeamId && !linkedPlayerId) {
+    const hasContent = editingPost
+      ? Boolean(caption.trim() || mediaItems.length > 0 || linkedTournamentId || linkedAcademyId || linkedTeamId || linkedPlayerId)
+      : Boolean(caption.trim() || pendingMedia.length > 0 || linkedTournamentId || linkedAcademyId || linkedTeamId || linkedPlayerId);
+
+    if (!hasContent) {
       setError('Add a caption, photo/video, or linked tournament/academy/team/player.');
       return;
     }
@@ -186,12 +257,22 @@ export function CreatePostModal({
         });
         onSaved(updated, 'edit');
       } else {
+        const uploadedItems: SocialMediaItem[] = [];
+        for (const item of pendingMedia) {
+          const uploaded = await communityService.uploadMedia(
+            item.file,
+            'post',
+            item.durationSeconds
+          );
+          uploadedItems.push(uploaded);
+        }
+
         const created = await communityService.createPost({
           category,
           sportType,
           caption: caption.trim(),
           location: location.trim(),
-          mediaItems,
+          mediaItems: uploadedItems,
           linkedTournamentId: linkedTournamentId || null,
           linkedAcademyId: linkedAcademyId || null,
           linkedTeamId: linkedTeamId || null,
@@ -201,6 +282,8 @@ export function CreatePostModal({
               ? { pamphletTitle, scheduleSummary, registrationNote }
               : undefined,
         });
+        clearPendingMediaUrls(pendingMedia);
+        setPendingMedia([]);
         onSaved(created, 'create');
       }
       onClose();
@@ -210,6 +293,14 @@ export function CreatePostModal({
       setSubmitting(false);
     }
   }
+
+  const previewMediaItems: SocialMediaItem[] = editingPost
+    ? mediaItems
+    : pendingMedia.map((m) => ({
+        type: m.type,
+        url: m.previewUrl,
+        durationSeconds: m.durationSeconds ?? null,
+      }));
 
   const previewPost: SocialPostData = {
     id: 'preview',
@@ -228,7 +319,7 @@ export function CreatePostModal({
     sportType,
     caption,
     location,
-    mediaItems,
+    mediaItems: previewMediaItems,
     linkedTournament: linkedTournamentId
       ? options?.tournaments.find((t) => t.id === linkedTournamentId)
         ? {
@@ -288,12 +379,12 @@ export function CreatePostModal({
     <>
       <div
         onClick={(e) => {
-          if (e.target === e.currentTarget && !activeCropFile && !pendingTrimVideo) onClose();
+          if (e.target === e.currentTarget && !activeCropFile && !pendingTrimVideo && !submitting) onClose();
         }}
-        className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        className="fixed inset-0 z-[75] bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
       >
-        <div className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[90dvh] sm:max-h-[92dvh] overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <h2 className="font-display font-bold text-slate-900 text-base">
             {editingPost ? 'Edit Sports Update' : 'Create Sports Update'}
           </h2>
@@ -406,7 +497,7 @@ export function CreatePostModal({
                 </div>
               </div>
 
-              {/* Media Upload */}
+              {/* Media Staging (uploads only when user clicks Publish Live) */}
               {!editingPost && (
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -417,7 +508,7 @@ export function CreatePostModal({
                         type="file"
                         accept="image/*"
                         multiple
-                        disabled={uploadingMedia}
+                        disabled={preparingMedia || submitting}
                         onChange={(e) => handleFilesSelected(e, 'image')}
                         className="hidden"
                       />
@@ -428,37 +519,36 @@ export function CreatePostModal({
                       <input
                         type="file"
                         accept="video/mp4,video/webm,video/quicktime"
-                        disabled={uploadingMedia}
+                        disabled={preparingMedia || submitting}
                         onChange={(e) => handleFilesSelected(e, 'video')}
                         className="hidden"
                       />
                     </label>
-                    {uploadingMedia && (
+                    {preparingMedia && (
                       <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
                         <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
-                        <span>Uploading...</span>
+                        <span>Preparing photo...</span>
                       </span>
                     )}
                   </div>
 
-                  {mediaItems.length > 0 && (
+                  {pendingMedia.length > 0 && (
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                      {mediaItems.map((item, idx) => (
+                      {pendingMedia.map((item, idx) => (
                         <div
-                          key={idx}
+                          key={item.id}
                           className="relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200"
                         >
                           {item.type === 'video' ? (
                             <video
-                              src={resolveApiMediaUrl(item.url)}
+                              src={item.previewUrl}
                               muted
                               className="w-full h-full object-cover"
                             />
                           ) : (
                             <img
-                              src={resolveApiMediaUrl(item.url)}
-                              alt={`Upload ${idx + 1}`}
-                              referrerPolicy="no-referrer"
+                              src={item.previewUrl}
+                              alt={`Selected ${idx + 1}`}
                               className="w-full h-full object-cover"
                             />
                           )}
@@ -470,10 +560,9 @@ export function CreatePostModal({
                           <button
                             type="button"
                             aria-label="Remove media"
-                            onClick={() =>
-                              setMediaItems((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600"
+                            disabled={submitting}
+                            onClick={() => removePendingMedia(item.id)}
+                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-40"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -575,10 +664,10 @@ export function CreatePostModal({
           )}
         </div>
 
-        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex flex-wrap items-center justify-between gap-2 safe-pb">
+        <div className="px-4 pt-3 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] border-t border-slate-200 bg-slate-50 sm:rounded-b-2xl flex flex-wrap items-center justify-between gap-2 shrink-0">
           {!editingPost ? (
             <p className="text-[11px] text-slate-500">
-              Updates publish live immediately on MaidanLive.
+              {submitting ? 'Uploading media & publishing live...' : 'Updates publish live immediately on MaidanLive.'}
             </p>
           ) : (
             <span />
@@ -586,19 +675,20 @@ export function CreatePostModal({
           <div className="flex items-center gap-2 ml-auto">
             <button
               type="button"
+              disabled={submitting}
               onClick={onClose}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="button"
-              disabled={submitting || uploadingMedia}
+              disabled={submitting || preparingMedia}
               onClick={handleSubmit}
               className="min-h-[42px] px-5 py-2 rounded-xl bg-[#EA580C] text-white text-sm font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-2"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{editingPost ? 'Save Changes' : 'Publish Live'}</span>
+              <span>{editingPost ? 'Save Changes' : submitting ? 'Publishing...' : 'Publish Live'}</span>
             </button>
           </div>
         </div>
@@ -618,11 +708,11 @@ export function CreatePostModal({
         onCancel={() => setCropQueue((prev) => prev.slice(1))}
         onSkipOriginal={(orig) => {
           setCropQueue((prev) => prev.slice(1));
-          uploadSinglePostImage(orig);
+          stagePostImage(orig);
         }}
         onApply={(edited) => {
           setCropQueue((prev) => prev.slice(1));
-          uploadSinglePostImage(edited);
+          stagePostImage(edited);
         }}
       />
 
@@ -634,7 +724,7 @@ export function CreatePostModal({
         onCancel={() => setPendingTrimVideo(null)}
         onApply={(trimmed, trimmedDur) => {
           setPendingTrimVideo(null);
-          uploadSinglePostVideo(trimmed, trimmedDur);
+          stagePostVideo(trimmed, trimmedDur);
         }}
       />
     </>

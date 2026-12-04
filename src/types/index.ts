@@ -1013,6 +1013,10 @@ export interface SearchResultsPayload {
     avatarUrl: string;
     city: string;
     favoriteSport: string;
+    followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
+    isFollowedByMe?: boolean;
+    followsMe?: boolean;
+    isMutual?: boolean;
   }>;
   academies?: Array<{
     id: string;

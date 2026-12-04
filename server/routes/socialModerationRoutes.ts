@@ -347,10 +347,24 @@ router.post(
       if (action === 'HIDE_CONTENT' || action === 'DELETE_CONTENT') {
         const isDelete = action === 'DELETE_CONTENT';
         if (report.targetType === 'post' && mongoose.Types.ObjectId.isValid(report.targetId)) {
-          await SocialPost.updateOne(
-            { _id: report.targetId },
-            { $set: isDelete ? { isDeleted: true, isHidden: true } : { isHidden: true } }
-          );
+          const targetPost: any = await SocialPost.findById(report.targetId);
+          if (targetPost) {
+            targetPost.isHidden = true;
+            if (isDelete) targetPost.isDeleted = true;
+            await targetPost.save();
+            if (isDelete && Array.isArray(targetPost.mediaItems)) {
+              await Promise.all(
+                targetPost.mediaItems.map((m: any) =>
+                  deleteStoredCommunityMedia({
+                    url: m.url,
+                    publicId: m.publicId,
+                    resourceType: m.resourceType || (m.type === 'video' ? 'video' : 'image'),
+                  }).catch(() => false)
+                )
+              );
+              emitCommunityEvent('community:post:deleted', { postId: report.targetId });
+            }
+          }
         } else if (
           report.targetType === 'comment' &&
           mongoose.Types.ObjectId.isValid(report.targetId)
@@ -503,13 +517,16 @@ router.delete(
       post.isDeleted = true;
       post.isHidden = true;
       await post.save();
-      for (const m of post.mediaItems || []) {
-        if (m.publicId) {
-          await deleteStoredCommunityMedia({
-            publicId: m.publicId,
-            resourceType: m.type === 'video' ? 'video' : 'image',
-          }).catch(() => {});
-        }
+      if (Array.isArray(post.mediaItems)) {
+        await Promise.all(
+          post.mediaItems.map((m: any) =>
+            deleteStoredCommunityMedia({
+              url: m.url,
+              publicId: m.publicId,
+              resourceType: m.resourceType || (m.type === 'video' ? 'video' : 'image'),
+            }).catch(() => false)
+          )
+        );
       }
       await recordActivity(req.user!, 'SOCIAL_POST_DELETED', 'SocialPost', id, 'Deleted by admin');
       emitCommunityEvent('community:post:deleted', { postId: id });
