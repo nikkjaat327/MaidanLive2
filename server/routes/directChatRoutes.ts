@@ -15,6 +15,26 @@ export function makeParticipantKey(userA: string, userB: string): string {
   return [userA, userB].sort().join('_');
 }
 
+function isConversationMuted(
+  conv: any,
+  userId: string
+): { isMuted: boolean; mutedUntil: string | null } {
+  if (!conv?.mutedByUser?.[userId]) {
+    return { isMuted: false, mutedUntil: null };
+  }
+  const rawUntil = conv?.mutedUntilByUser?.[userId];
+  if (rawUntil) {
+    const untilMs = new Date(rawUntil).getTime();
+    if (Number.isFinite(untilMs)) {
+      if (untilMs <= Date.now()) {
+        return { isMuted: false, mutedUntil: null };
+      }
+      return { isMuted: true, mutedUntil: new Date(untilMs).toISOString() };
+    }
+  }
+  return { isMuted: true, mutedUntil: null };
+}
+
 async function computeUserDmUnreadSummary(userId: string): Promise<{
   unreadCount: number;
   unreadUsersCount: number;
@@ -24,14 +44,21 @@ async function computeUserDmUnreadSummary(userId: string): Promise<{
   }
   const convs = await DirectConversation.find({
     participantIds: new mongoose.Types.ObjectId(userId),
-    status: 'ACTIVE',
   })
-    .select('unreadByUser markedUnreadByUser deletedForUser')
+    .select('status requestedByUserId archivedByUser unreadByUser markedUnreadByUser deletedForUser')
     .lean();
   let unreadCount = 0;
   let unreadUsersCount = 0;
   for (const c of convs as any[]) {
     if (c.deletedForUser?.[userId]) continue;
+    // Archived chats do not trigger notifications or active unread badge counts
+    if (c.archivedByUser?.[userId]) continue;
+    const isVisibleInInboxOrIncomingRequests =
+      c.status === 'ACTIVE' ||
+      (c.status === 'REQUEST' &&
+        Boolean(c.requestedByUserId) &&
+        String(c.requestedByUserId) !== userId);
+    if (!isVisibleInInboxOrIncomingRequests) continue;
     const count = Number(c.unreadByUser?.[userId] || 0);
     const markedUnread = Boolean(c.markedUnreadByUser?.[userId]);
     if (count > 0 || markedUnread) {
@@ -72,6 +99,7 @@ function serializeConversation(conv: any, viewerId: string, peerUser: any) {
   const lastMsgTime = conv.lastMessageAt ? new Date(conv.lastMessageAt).getTime() : 0;
   const clearedTime = clearedAtIso ? new Date(clearedAtIso).getTime() : 0;
   const wasClearedAfterLast = clearedTime > 0 && clearedTime >= lastMsgTime;
+  const muteState = isConversationMuted(conv, viewerId);
 
   return {
     id: String(conv._id),
@@ -90,6 +118,7 @@ function serializeConversation(conv: any, viewerId: string, peerUser: any) {
           favoriteSport: peerUser.favoriteSport || '',
           city: peerUser.city || '',
           isOnline: isUserOnline(peerId),
+          lastSeenAt: peerUser.lastSeenAt || peerUser.lastLoginAt || peerUser.updatedAt || null,
         }
       : null,
     lastMessageText: wasClearedAfterLast ? '' : conv.lastMessageText || '',
@@ -97,7 +126,8 @@ function serializeConversation(conv: any, viewerId: string, peerUser: any) {
     lastMessageSenderId: conv.lastMessageSenderId ? String(conv.lastMessageSenderId) : null,
     lastMessageAt: conv.lastMessageAt || conv.updatedAt || conv.createdAt,
     unreadCount: Number(conv.unreadByUser?.[viewerId] || 0),
-    isMuted: Boolean(conv.mutedByUser?.[viewerId]),
+    isMuted: muteState.isMuted,
+    mutedUntil: muteState.mutedUntil,
     isPinned: Boolean(conv.pinnedByUser?.[viewerId]),
     isArchived: Boolean(conv.archivedByUser?.[viewerId]),
     isMarkedUnread: Boolean(conv.markedUnreadByUser?.[viewerId]),
@@ -154,7 +184,7 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
 
     const peers = peerIds.length
       ? await User.find({ _id: { $in: peerIds }, isActive: true })
-          .select('name username avatarUrl favoriteSport city')
+          .select('name username avatarUrl favoriteSport city lastSeenAt lastLoginAt updatedAt')
           .lean()
       : [];
     const peerMap = new Map<string, any>(peers.map((u: any) => [String(u._id), u]));
@@ -214,7 +244,7 @@ router.post('/messages/conversations/direct', authenticate, async (req: Authenti
     const [me, target]: any[] = await Promise.all([
       User.findById(meId).select('isActive blockedUserIds').lean(),
       User.findById(targetUserId)
-        .select('isActive name username avatarUrl favoriteSport city blockedUserIds chatPrivacy suspendedUntil')
+        .select('isActive name username avatarUrl favoriteSport city blockedUserIds chatPrivacy suspendedUntil lastSeenAt lastLoginAt updatedAt')
         .lean(),
     ]);
 
@@ -279,6 +309,7 @@ router.post('/messages/conversations/direct', authenticate, async (req: Authenti
       unreadByUser: { [meId]: 0, [targetUserId]: 0 },
       lastReadAtByUser: {},
       mutedByUser: {},
+      mutedUntilByUser: {},
       pinnedByUser: {},
       archivedByUser: {},
       markedUnreadByUser: {},
@@ -358,7 +389,7 @@ router.get('/messages/conversations/:id/messages', authenticate, async (req: Aut
       .find((id: string) => id !== meId);
     const peer = peerId
       ? await User.findById(peerId)
-          .select('name username avatarUrl favoriteSport city')
+          .select('name username avatarUrl favoriteSport city lastSeenAt lastLoginAt updatedAt')
           .lean()
       : null;
 
@@ -547,18 +578,29 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
     await conv.save();
 
     const serialized = serializeMessage(msg);
+    User.updateOne({ _id: meId }, { $set: { lastSeenAt: now } }).catch(() => {});
+
+    const peerMute = isConversationMuted(conv, peerId);
+    const isArchivedForPeer = Boolean(conv.archivedByUser?.[peerId]);
+    const shouldNotifyPeer = !isArchivedForPeer && !peerMute.isMuted;
+
     emitDirectChatEvent(
       { userIds: [meId, peerId], conversationId: convId },
       'dm:message',
       {
         conversationId: convId,
         message: serialized,
+        senderName: me?.name || 'MaidanLive User',
+        senderUsername: me?.username || '',
+        conversationStatus: conv.status || 'ACTIVE',
         lastMessageText: conv.lastMessageText,
         lastMessageType: messageType,
         lastMessageAt: now.toISOString(),
         unreadByUser: prevUnread,
         peerViewingChat,
-        isMutedForPeer: Boolean(conv.mutedByUser?.[peerId]),
+        isArchivedForPeer,
+        isMutedForPeer: peerMute.isMuted,
+        shouldNotifyPeer,
       }
     );
 
@@ -758,9 +800,24 @@ router.patch(
         return;
       }
 
-      if (typeof req.body.isMuted === 'boolean') {
-        conv.mutedByUser = { ...(conv.mutedByUser || {}), [meId]: req.body.isMuted };
+      const rawMuteDuration =
+        typeof req.body.muteDuration === 'string' ? req.body.muteDuration.toLowerCase() : '';
+      if (rawMuteDuration === '8h' || rawMuteDuration === '1w' || rawMuteDuration === 'always') {
+        const nextUntil =
+          rawMuteDuration === '8h'
+            ? new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString()
+            : rawMuteDuration === '1w'
+              ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+              : null;
+        conv.mutedByUser = { ...(conv.mutedByUser || {}), [meId]: true };
+        conv.mutedUntilByUser = { ...(conv.mutedUntilByUser || {}), [meId]: nextUntil };
         conv.markModified?.('mutedByUser');
+        conv.markModified?.('mutedUntilByUser');
+      } else if (typeof req.body.isMuted === 'boolean') {
+        conv.mutedByUser = { ...(conv.mutedByUser || {}), [meId]: req.body.isMuted };
+        conv.mutedUntilByUser = { ...(conv.mutedUntilByUser || {}), [meId]: null };
+        conv.markModified?.('mutedByUser');
+        conv.markModified?.('mutedUntilByUser');
       }
       if (typeof req.body.isPinned === 'boolean') {
         conv.pinnedByUser = { ...(conv.pinnedByUser || {}), [meId]: req.body.isPinned };
@@ -794,10 +851,12 @@ router.patch(
         }
       );
 
+      const muteState = isConversationMuted(conv, meId);
       res.json({
         ok: true,
         preferences: {
-          isMuted: Boolean(conv.mutedByUser?.[meId]),
+          isMuted: muteState.isMuted,
+          mutedUntil: muteState.mutedUntil,
           isPinned: Boolean(conv.pinnedByUser?.[meId]),
           isArchived: Boolean(conv.archivedByUser?.[meId]),
           isMarkedUnread: Boolean(conv.markedUnreadByUser?.[meId]),

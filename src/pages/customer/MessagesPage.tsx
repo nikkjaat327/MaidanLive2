@@ -58,6 +58,40 @@ function formatShortTime(iso: string): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function formatPresenceStatus(
+  peer: { isOnline?: boolean; lastSeenAt?: string | null; username?: string } | null | undefined,
+  isTyping = false
+): string {
+  if (isTyping) return 'Typing...';
+  if (!peer) return 'Offline';
+  if (peer.isOnline) return 'Online';
+  if (peer.lastSeenAt) {
+    const seenMs = new Date(peer.lastSeenAt).getTime();
+    if (Number.isFinite(seenMs)) {
+      const diffMs = Math.max(0, Date.now() - seenMs);
+      if (diffMs < 60_000) return 'Last seen just now';
+      const mins = Math.floor(diffMs / 60_000);
+      if (mins < 60) return `Last seen ${mins}m ago`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) return `Last seen ${hours}h ago`;
+      const days = Math.floor(hours / 24);
+      if (days < 7) return `Last seen ${days}d ago`;
+      return `Last seen ${new Date(seenMs).toLocaleDateString()}`;
+    }
+  }
+  return peer.username ? `@${peer.username}` : 'Offline';
+}
+
+function formatMuteSummary(mutedUntil?: string | null): string {
+  if (!mutedUntil) return 'Always';
+  const diffMs = new Date(mutedUntil).getTime() - Date.now();
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return 'Always';
+  const hours = Math.ceil(diffMs / (60 * 60 * 1000));
+  if (hours <= 24) return `${hours}h left`;
+  const days = Math.ceil(hours / 24);
+  return `${days}d left`;
+}
+
 interface ConfirmDialogState {
   title: string;
   description: string;
@@ -110,9 +144,11 @@ export function MessagesPage() {
   // WhatsApp / Instagram tap-and-hold & 3-dot menus
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [convActionTarget, setConvActionTarget] = useState<DirectConversationItem | null>(null);
+  const [mutePickerTarget, setMutePickerTarget] = useState<DirectConversationItem | null>(null);
   const [msgActionTarget, setMsgActionTarget] = useState<DirectMessageItem | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [, setPresenceTick] = useState(0);
 
   const headerMenuRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -134,6 +170,14 @@ export function MessagesPage() {
     }, 2400);
   }
 
+  // Keep "Last seen Xm ago" relative labels fresh in real time
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setPresenceTick((t) => t + 1);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // Register overlay flag for Android back button handling
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -142,6 +186,7 @@ export function MessagesPage() {
         reportTarget ||
         lightboxUrl ||
         convActionTarget ||
+        mutePickerTarget ||
         msgActionTarget ||
         confirmDialog ||
         headerMenuOpen
@@ -159,6 +204,7 @@ export function MessagesPage() {
     reportTarget,
     lightboxUrl,
     convActionTarget,
+    mutePickerTarget,
     msgActionTarget,
     confirmDialog,
     headerMenuOpen,
@@ -169,6 +215,7 @@ export function MessagesPage() {
       if (confirmDialog && !confirmBusy) setConfirmDialog(null);
       else if (reportTarget) setReportTarget(null);
       else if (lightboxUrl) setLightboxUrl(null);
+      else if (mutePickerTarget) setMutePickerTarget(null);
       else if (msgActionTarget) setMsgActionTarget(null);
       else if (convActionTarget) setConvActionTarget(null);
       else if (headerMenuOpen) setHeaderMenuOpen(false);
@@ -181,6 +228,7 @@ export function MessagesPage() {
     confirmBusy,
     reportTarget,
     lightboxUrl,
+    mutePickerTarget,
     msgActionTarget,
     convActionTarget,
     headerMenuOpen,
@@ -374,18 +422,38 @@ export function MessagesPage() {
       }
     };
 
-    const onPresence = (payload: { userId?: string; isOnline?: boolean }) => {
+    const onPresence = (payload: {
+      userId?: string;
+      isOnline?: boolean;
+      lastSeenAt?: string | null;
+    }) => {
       if (!payload?.userId) return;
+      const nextOnline = Boolean(payload.isOnline);
+      const nextSeen = payload.lastSeenAt || (!nextOnline ? new Date().toISOString() : undefined);
       setConversations((prev) =>
         prev.map((c) =>
           c.peer && c.peer.id === payload.userId
-            ? { ...c, peer: { ...c.peer, isOnline: Boolean(payload.isOnline) } }
+            ? {
+                ...c,
+                peer: {
+                  ...c.peer,
+                  isOnline: nextOnline,
+                  ...(nextSeen ? { lastSeenAt: nextSeen } : {}),
+                },
+              }
             : c
         )
       );
       setActiveConv((prev) =>
         prev && prev.peer && prev.peer.id === payload.userId
-          ? { ...prev, peer: { ...prev.peer, isOnline: Boolean(payload.isOnline) } }
+          ? {
+              ...prev,
+              peer: {
+                ...prev.peer,
+                isOnline: nextOnline,
+                ...(nextSeen ? { lastSeenAt: nextSeen } : {}),
+              },
+            }
           : prev
       );
     };
@@ -425,11 +493,10 @@ export function MessagesPage() {
   }, [newChatOpen, userSearch, customerUser?.id]);
 
   // Horizontal swipe gestures for Chat List tabs & Back from open thread
-  const visibleChatTabs: Array<'inbox' | 'requests' | 'archived'> =
-    archivedCount > 0 || tab === 'archived' ? ['inbox', 'requests', 'archived'] : ['inbox', 'requests'];
+  const visibleChatTabs: Array<'inbox' | 'requests' | 'archived'> = ['inbox', 'requests', 'archived'];
 
   const listSwipeHandlers = useHorizontalSwipe({
-    enabled: !conversationId && !convActionTarget && !newChatOpen,
+    enabled: !conversationId && !convActionTarget && !mutePickerTarget && !newChatOpen,
     onSwipeLeft: () => {
       const idx = visibleChatTabs.indexOf(tab);
       if (idx >= 0 && idx + 1 < visibleChatTabs.length) {
@@ -632,6 +699,7 @@ export function MessagesPage() {
     conv: DirectConversationItem,
     patch: {
       isMuted?: boolean;
+      muteDuration?: '8h' | '1w' | 'always';
       isPinned?: boolean;
       isArchived?: boolean;
       isMarkedUnread?: boolean;
@@ -639,6 +707,7 @@ export function MessagesPage() {
     successText: string
   ) {
     setConvActionTarget(null);
+    setMutePickerTarget(null);
     setHeaderMenuOpen(false);
     try {
       const res = await communityService.updateConversationPreferences(conv.id, patch);
@@ -658,6 +727,16 @@ export function MessagesPage() {
       showToast(successText);
     } catch (err) {
       showToast(extractApiError(err, 'Failed to update chat settings.'));
+    }
+  }
+
+  function handleMuteActionClick(conv: DirectConversationItem) {
+    setConvActionTarget(null);
+    setHeaderMenuOpen(false);
+    if (conv.isMuted) {
+      handleToggleConvPref(conv, { isMuted: false }, 'Notifications unmuted.');
+    } else {
+      setMutePickerTarget(conv);
     }
   }
 
@@ -755,11 +834,7 @@ export function MessagesPage() {
               </button>
             </div>
 
-            <div
-              className={`grid gap-1 p-1 rounded-xl bg-slate-100 ${
-                visibleChatTabs.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
-              }`}
-            >
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100">
               <button
                 type="button"
                 onClick={() => setTab('inbox')}
@@ -778,17 +853,15 @@ export function MessagesPage() {
               >
                 Requests {requestCount > 0 ? `(${requestCount})` : ''}
               </button>
-              {visibleChatTabs.length === 3 && (
-                <button
-                  type="button"
-                  onClick={() => setTab('archived')}
-                  className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
-                    tab === 'archived' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  Archived {archivedCount > 0 ? `(${archivedCount})` : ''}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setTab('archived')}
+                className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+                  tab === 'archived' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                Archive {archivedCount > 0 ? `(${archivedCount})` : ''}
+              </button>
             </div>
 
             <div className="relative">
@@ -914,8 +987,7 @@ export function MessagesPage() {
                             hasUnread ? 'font-bold text-slate-900' : 'text-slate-500'
                           }`}
                         >
-                          {conv.lastMessageText ||
-                            (conv.peer?.username ? `@${conv.peer.username}` : 'Tap to chat')}
+                          {conv.lastMessageText || formatPresenceStatus(conv.peer, false)}
                         </p>
                         <div className="flex items-center gap-1 shrink-0">
                           {conv.unreadCount > 0 ? (
@@ -1039,13 +1111,7 @@ export function MessagesPage() {
                             )}
                           </p>
                           <p className="text-[11px] text-slate-500 truncate">
-                            {peerTyping
-                              ? 'Typing...'
-                              : activeConv.peer.isOnline
-                                ? 'Online'
-                                : activeConv.peer.username
-                                  ? `@${activeConv.peer.username}`
-                                  : 'Offline'}
+                            {formatPresenceStatus(activeConv.peer, peerTyping)}
                           </p>
                         </div>
                       </Link>
@@ -1065,24 +1131,22 @@ export function MessagesPage() {
                     </button>
 
                     {headerMenuOpen && (
-                      <div className="absolute right-0 mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-30 text-xs font-semibold">
+                      <div className="absolute right-0 mt-1.5 w-56 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-30 text-xs font-semibold">
                         <button
                           type="button"
-                          onClick={() =>
-                            handleToggleConvPref(
-                              activeConv,
-                              { isMuted: !activeConv.isMuted },
-                              activeConv.isMuted ? 'Notifications unmuted.' : 'Notifications muted.'
-                            )
-                          }
+                          onClick={() => handleMuteActionClick(activeConv)}
                           className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
                         >
                           {activeConv.isMuted ? (
-                            <Bell className="w-4 h-4 text-slate-500" />
+                            <Bell className="w-4 h-4 text-slate-500 shrink-0" />
                           ) : (
-                            <BellOff className="w-4 h-4 text-slate-500" />
+                            <BellOff className="w-4 h-4 text-slate-500 shrink-0" />
                           )}
-                          <span>{activeConv.isMuted ? 'Unmute Notifications' : 'Mute Notifications'}</span>
+                          <span className="truncate">
+                            {activeConv.isMuted
+                              ? `Unmute (${formatMuteSummary(activeConv.mutedUntil)})`
+                              : 'Mute Notifications'}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -1535,7 +1599,7 @@ export function MessagesPage() {
                     className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
                   >
                     <Trash2 className="w-4 h-4" />
-                    <span>Delete Permanently</span>
+                    <span>Delete for Me</span>
                   </button>
                   <button
                     type="button"
@@ -1603,13 +1667,7 @@ export function MessagesPage() {
 
             <button
               type="button"
-              onClick={() =>
-                handleToggleConvPref(
-                  convActionTarget,
-                  { isMuted: !convActionTarget.isMuted },
-                  convActionTarget.isMuted ? 'Notifications unmuted.' : 'Notifications muted.'
-                )
-              }
+              onClick={() => handleMuteActionClick(convActionTarget)}
               className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
             >
               {convActionTarget.isMuted ? (
@@ -1618,7 +1676,9 @@ export function MessagesPage() {
                 <BellOff className="w-4 h-4 text-slate-500" />
               )}
               <span>
-                {convActionTarget.isMuted ? 'Unmute Notifications' : 'Mute Notifications'}
+                {convActionTarget.isMuted
+                  ? `Unmute Notifications (${formatMuteSummary(convActionTarget.mutedUntil)})`
+                  : 'Mute Notifications'}
               </span>
             </button>
 
@@ -1751,6 +1811,57 @@ export function MessagesPage() {
             <button
               type="button"
               onClick={() => setConvActionTarget(null)}
+              className="w-full min-h-[46px] px-4 text-center text-slate-500 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* WhatsApp-style Mute Duration Picker */}
+      {mutePickerTarget && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMutePickerTarget(null);
+          }}
+          className="fixed inset-0 z-[55] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4"
+        >
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-sm font-semibold">
+            <div className="px-4 py-3.5 border-b border-slate-100">
+              <p className="font-display font-bold text-slate-900">
+                Mute {mutePickerTarget.peer?.name || 'Chat'}
+              </p>
+              <p className="text-xs font-normal text-slate-500 mt-0.5">
+                Choose how long to mute notifications for this chat.
+              </p>
+            </div>
+            {(
+              [
+                { id: '8h', label: '8 Hours', msg: 'Muted for 8 hours.' },
+                { id: '1w', label: '1 Week', msg: 'Muted for 1 week.' },
+                { id: 'always', label: 'Always (Until I change it)', msg: 'Muted until you unmute.' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() =>
+                  handleToggleConvPref(
+                    mutePickerTarget,
+                    { muteDuration: opt.id },
+                    opt.msg
+                  )
+                }
+                className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-orange-50/60 border-b border-slate-100 flex items-center justify-between"
+              >
+                <span>{opt.label}</span>
+                <BellOff className="w-4 h-4 text-slate-400" />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setMutePickerTarget(null)}
               className="w-full min-h-[46px] px-4 text-center text-slate-500 hover:bg-slate-50"
             >
               Cancel

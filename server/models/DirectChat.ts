@@ -17,6 +17,7 @@ export interface IDirectConversation extends Document {
   unreadByUser: Record<string, number>;
   lastReadAtByUser: Record<string, string>;
   mutedByUser: Record<string, boolean>;
+  mutedUntilByUser: Record<string, string | null>;
   pinnedByUser: Record<string, boolean>;
   archivedByUser: Record<string, boolean>;
   markedUnreadByUser: Record<string, boolean>;
@@ -66,6 +67,7 @@ const directConversationSchema = new Schema<IDirectConversation>(
     unreadByUser: { type: Schema.Types.Mixed, default: {} },
     lastReadAtByUser: { type: Schema.Types.Mixed, default: {} },
     mutedByUser: { type: Schema.Types.Mixed, default: {} },
+    mutedUntilByUser: { type: Schema.Types.Mixed, default: {} },
     pinnedByUser: { type: Schema.Types.Mixed, default: {} },
     archivedByUser: { type: Schema.Types.Mixed, default: {} },
     markedUnreadByUser: { type: Schema.Types.Mixed, default: {} },

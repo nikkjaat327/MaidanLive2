@@ -22,6 +22,7 @@ import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import { UserSession } from '../models/UserSession.ts';
 import { deleteHuddleWithMedia } from '../services/huddleCleanupWorker.ts';
+import { deleteStoredCommunityMedia } from '../services/communityMediaStorage.ts';
 import { notifyUser } from '../utils/notifications.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
@@ -445,7 +446,7 @@ router.post(
   }
 );
 
-// Admin Post Approval Queue (All Community posts publish after admin approval)
+// Admin Posts Feed (All posts sorted latest on top)
 router.get(
   '/admin/social/posts',
   authenticate,
@@ -457,7 +458,7 @@ router.get(
         return;
       }
 
-      const statusParam = String(req.query.status || 'PENDING').toUpperCase();
+      const statusParam = String(req.query.status || 'ALL').toUpperCase();
       const query: Record<string, unknown> = {
         isDeleted: { $ne: true },
       };
@@ -469,12 +470,149 @@ router.get(
         query.approvalStatus = { $nin: ['PENDING', 'REJECTED'] };
       }
 
-      const rawPosts = await SocialPost.find(query).sort({ createdAt: -1 }).limit(100).lean();
+      const rawPosts = await SocialPost.find(query).sort({ createdAt: -1 }).limit(150).lean();
       const hydrated = await hydratePosts(rawPosts, '');
       res.json({ posts: hydrated });
     } catch (err) {
       console.error('[SocialModeration] GET /admin/social/posts error:', err);
-      res.status(500).json({ message: 'Failed to load community posts queue.' });
+      res.status(500).json({ message: 'Failed to load community posts.' });
+    }
+  }
+);
+
+router.delete(
+  '/admin/social/posts/:id',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!canModerateSocial(req.user)) {
+        res.status(403).json({ message: 'Forbidden: Moderation permission required.' });
+        return;
+      }
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid post ID.' });
+        return;
+      }
+      const post: any = await SocialPost.findById(id);
+      if (!post || post.isDeleted) {
+        res.status(404).json({ message: 'Post not found.' });
+        return;
+      }
+      post.isDeleted = true;
+      post.isHidden = true;
+      await post.save();
+      for (const m of post.mediaItems || []) {
+        if (m.publicId) {
+          await deleteStoredCommunityMedia({
+            publicId: m.publicId,
+            resourceType: m.type === 'video' ? 'video' : 'image',
+          }).catch(() => {});
+        }
+      }
+      await recordActivity(req.user!, 'SOCIAL_POST_DELETED', 'SocialPost', id, 'Deleted by admin');
+      emitCommunityEvent('community:post:deleted', { postId: id });
+      res.json({ ok: true, postId: id });
+    } catch (err) {
+      console.error('[SocialModeration] DELETE /admin/social/posts/:id error:', err);
+      res.status(500).json({ message: 'Failed to delete post.' });
+    }
+  }
+);
+
+// Admin Huddles Feed (All huddles sorted latest on top)
+router.get(
+  '/admin/social/huddles',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!canModerateSocial(req.user)) {
+        res.status(403).json({ message: 'Forbidden: Moderation permission required.' });
+        return;
+      }
+
+      const rawHuddles: any[] = await Huddle.find({
+        isDeleted: { $ne: true },
+        cleanupStatus: { $ne: 'deleted' },
+      })
+        .sort({ createdAt: -1 })
+        .limit(150)
+        .lean();
+
+      const authorIds = Array.from(
+        new Set(rawHuddles.map((h) => String(h.authorUserId)).filter((id) => mongoose.Types.ObjectId.isValid(id)))
+      );
+      const authors: any[] = authorIds.length
+        ? await User.find({ _id: { $in: authorIds } })
+            .select('name username avatarUrl')
+            .lean()
+        : [];
+      const authorMap = new Map<string, any>(authors.map((a) => [String(a._id), a]));
+
+      res.json({
+        huddles: rawHuddles.map((h) => {
+          const author = authorMap.get(String(h.authorUserId));
+          return {
+            id: String(h._id),
+            authorUserId: String(h.authorUserId),
+            author: author
+              ? {
+                  id: String(author._id),
+                  name: author.name,
+                  username: author.username || '',
+                  avatarUrl: author.avatarUrl || '',
+                }
+              : null,
+            mediaType: h.mediaType,
+            mediaUrl: h.mediaUrl || '',
+            thumbnailUrl: h.thumbnailUrl || '',
+            caption: h.caption || '',
+            textCard: h.textCard || null,
+            sportType: h.sportType || '',
+            privacy: h.privacy || 'public',
+            viewsCount: Number(h.viewsCount || 0),
+            isHidden: Boolean(h.isHidden),
+            expiresAt: h.expiresAt,
+            createdAt: h.createdAt,
+          };
+        }),
+      });
+    } catch (err) {
+      console.error('[SocialModeration] GET /admin/social/huddles error:', err);
+      res.status(500).json({ message: 'Failed to load community huddles.' });
+    }
+  }
+);
+
+router.delete(
+  '/admin/social/huddles/:id',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!canModerateSocial(req.user)) {
+        res.status(403).json({ message: 'Forbidden: Moderation permission required.' });
+        return;
+      }
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid huddle ID.' });
+        return;
+      }
+      const huddle: any = await Huddle.findById(id).lean();
+      if (!huddle || huddle.isDeleted) {
+        res.status(404).json({ message: 'Huddle not found.' });
+        return;
+      }
+      await deleteHuddleWithMedia(id);
+      await recordActivity(req.user!, 'SOCIAL_HUDDLE_DELETED', 'Huddle', id, 'Deleted by admin');
+      emitCommunityEvent('community:huddle:deleted', { huddleId: id });
+      res.json({ ok: true, huddleId: id });
+    } catch (err) {
+      console.error('[SocialModeration] DELETE /admin/social/huddles/:id error:', err);
+      res.status(500).json({ message: 'Failed to delete huddle.' });
     }
   }
 );

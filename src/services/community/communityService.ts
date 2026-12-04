@@ -506,6 +506,7 @@ export const communityService = {
     conversationId: string,
     payload: {
       isMuted?: boolean;
+      muteDuration?: '8h' | '1w' | 'always';
       isPinned?: boolean;
       isArchived?: boolean;
       isMarkedUnread?: boolean;
@@ -514,6 +515,7 @@ export const communityService = {
     ok: boolean;
     preferences: {
       isMuted: boolean;
+      mutedUntil?: string | null;
       isPinned: boolean;
       isArchived: boolean;
       isMarkedUnread: boolean;
@@ -525,6 +527,7 @@ export const communityService = {
       ok: boolean;
       preferences: {
         isMuted: boolean;
+        mutedUntil?: string | null;
         isPinned: boolean;
         isArchived: boolean;
         isMarkedUnread: boolean;
@@ -699,11 +702,24 @@ export const communityService = {
     return data;
   },
 
-  async listAdminSocialPosts(status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL' = 'PENDING'): Promise<SocialPostData[]> {
+  async listAdminSocialPosts(status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL' = 'ALL'): Promise<SocialPostData[]> {
     const { data } = await adminApi.get<{ posts: SocialPostData[] }>('/admin/social/posts', {
       params: { status },
     });
     return data.posts || [];
+  },
+
+  async deleteAdminSocialPost(postId: string): Promise<void> {
+    await adminApi.delete(`/admin/social/posts/${encodeURIComponent(postId)}`);
+  },
+
+  async listAdminSocialHuddles(): Promise<AdminHuddleItem[]> {
+    const { data } = await adminApi.get<{ huddles: AdminHuddleItem[] }>('/admin/social/huddles');
+    return data.huddles || [];
+  },
+
+  async deleteAdminSocialHuddle(huddleId: string): Promise<void> {
+    await adminApi.delete(`/admin/social/huddles/${encodeURIComponent(huddleId)}`);
   },
 
   async reviewAdminSocialPost(
@@ -732,6 +748,7 @@ export interface DirectConversationItem {
     favoriteSport: string;
     city: string;
     isOnline: boolean;
+    lastSeenAt?: string | null;
   } | null;
   lastMessageText: string;
   lastMessageType: 'text' | 'image' | 'video';
@@ -739,6 +756,7 @@ export interface DirectConversationItem {
   lastMessageAt: string;
   unreadCount: number;
   isMuted?: boolean;
+  mutedUntil?: string | null;
   isPinned?: boolean;
   isArchived?: boolean;
   isMarkedUnread?: boolean;
@@ -1117,6 +1135,28 @@ export interface ContentReportItem {
     warningCount: number;
     suspendedUntil: string | null;
   } | null;
+}
+
+export interface AdminHuddleItem {
+  id: string;
+  authorUserId: string;
+  author: {
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl: string;
+  } | null;
+  mediaType: 'image' | 'video' | 'text';
+  mediaUrl: string;
+  thumbnailUrl: string;
+  caption: string;
+  textCard?: { text: string; bgStyle: string } | null;
+  sportType: string;
+  privacy: 'public' | 'followers' | 'team_only';
+  viewsCount: number;
+  isHidden: boolean;
+  expiresAt: string;
+  createdAt: string;
 }
 
 

@@ -19,6 +19,7 @@ import { engagementService } from '../../services/engagement/engagementService.t
 import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
 import {
   communityService,
+  type AdminHuddleItem,
   type ContentReportItem,
   type SocialPostData,
 } from '../../services/community/communityService.ts';
@@ -61,10 +62,10 @@ export function AdminModerationPage() {
   const [socialBusyId, setSocialBusyId] = useState<string | null>(null);
 
   const [socialPosts, setSocialPosts] = useState<SocialPostData[]>([]);
-  const [postApprovalFilter, setPostApprovalFilter] = useState<'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'>('PENDING');
+  const [socialHuddles, setSocialHuddles] = useState<AdminHuddleItem[]>([]);
+  const [contentTab, setContentTab] = useState<'posts' | 'huddles'>('posts');
   const [postBusyId, setPostBusyId] = useState<string | null>(null);
-  const [rejectingPostId, setRejectingPostId] = useState<string | null>(null);
-  const [rejectionReasonInput, setRejectionReasonInput] = useState('');
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<{ type: 'post' | 'huddle'; id: string } | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -117,14 +118,18 @@ export function AdminModerationPage() {
     }
   }, [socialStatusFilter]);
 
-  const loadSocialPosts = useCallback(async (statusFilter = postApprovalFilter) => {
+  const loadSocialContent = useCallback(async () => {
     try {
-      const list = await communityService.listAdminSocialPosts(statusFilter);
-      setSocialPosts(list);
+      const [postsList, huddlesList] = await Promise.all([
+        communityService.listAdminSocialPosts('ALL'),
+        communityService.listAdminSocialHuddles(),
+      ]);
+      setSocialPosts(postsList);
+      setSocialHuddles(huddlesList);
     } catch {
       // Non-blocking if only chat moderation permission exists
     }
-  }, [postApprovalFilter]);
+  }, []);
 
   useEffect(() => {
     loadModeration();
@@ -135,19 +140,25 @@ export function AdminModerationPage() {
   }, [socialStatusFilter, loadSocialReports]);
 
   useEffect(() => {
-    loadSocialPosts(postApprovalFilter);
-  }, [postApprovalFilter, loadSocialPosts]);
+    loadSocialContent();
+  }, [loadSocialContent]);
 
   useEffect(() => {
     const socket = getSocketClient();
-    const onPendingPost = () => {
-      loadSocialPosts(postApprovalFilter);
+    const onFeedUpdated = () => {
+      loadSocialContent();
     };
-    socket.on('community:post:pending', onPendingPost);
+    socket.on('community:post:approved', onFeedUpdated);
+    socket.on('community:post:deleted', onFeedUpdated);
+    socket.on('community:huddle:new', onFeedUpdated);
+    socket.on('community:huddle:deleted', onFeedUpdated);
     return () => {
-      socket.off('community:post:pending', onPendingPost);
+      socket.off('community:post:approved', onFeedUpdated);
+      socket.off('community:post:deleted', onFeedUpdated);
+      socket.off('community:huddle:new', onFeedUpdated);
+      socket.off('community:huddle:deleted', onFeedUpdated);
     };
-  }, [loadSocialPosts, postApprovalFilter]);
+  }, [loadSocialContent]);
 
   useEffect(() => {
     return subscribeStickyMatchId((nextId) => {
@@ -163,28 +174,31 @@ export function AdminModerationPage() {
     }
   }, [selectedStreamId, loadPolls]);
 
-  async function handleReviewSocialPost(
-    postId: string,
-    action: 'APPROVE' | 'REJECT',
-    reason?: string
-  ) {
+  async function handleDeleteAdminPost(postId: string) {
     try {
       setPostBusyId(postId);
       setError(null);
-      await communityService.reviewAdminSocialPost(postId, {
-        action,
-        ...(reason ? { rejectionReason: reason } : {}),
-      });
-      setRejectingPostId(null);
-      setRejectionReasonInput('');
-      setSuccess(
-        action === 'APPROVE'
-          ? 'Community update approved and published live.'
-          : 'Community update rejected.'
-      );
-      await loadSocialPosts(postApprovalFilter);
+      await communityService.deleteAdminSocialPost(postId);
+      setConfirmDeleteItem(null);
+      setSocialPosts((prev) => prev.filter((p) => p.id !== postId));
+      setSuccess('Community post deleted.');
     } catch (err) {
-      setError(extractApiError(err, 'Failed to review community update.'));
+      setError(extractApiError(err, 'Failed to delete community post.'));
+    } finally {
+      setPostBusyId(null);
+    }
+  }
+
+  async function handleDeleteAdminHuddle(huddleId: string) {
+    try {
+      setPostBusyId(huddleId);
+      setError(null);
+      await communityService.deleteAdminSocialHuddle(huddleId);
+      setConfirmDeleteItem(null);
+      setSocialHuddles((prev) => prev.filter((h) => h.id !== huddleId));
+      setSuccess('Community huddle deleted.');
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to delete community huddle.'));
     } finally {
       setPostBusyId(null);
     }
@@ -557,192 +571,275 @@ export function AdminModerationPage() {
         </div>
       )}
 
-      {/* Community Updates Approval Queue */}
+      {/* Community Posts & Huddles (2-Tab Latest-First Monitor) */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
               <FileCheck2 className="w-4 h-4 text-[#EA580C]" />
-              <span>Community Updates Approval Queue ({socialPosts.length})</span>
+              <span>Community Posts &amp; Huddles</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              New community posts wait here until approved. Approving publishes the post live and notifies followers.
+              All community posts and 24h huddles go live immediately. Newest items appear at the top.
             </p>
           </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(['PENDING', 'APPROVED', 'REJECTED', 'ALL'] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setPostApprovalFilter(st)}
-                className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                  postApprovalFilter === st
-                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+          <div className="inline-flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setContentTab('posts')}
+              className={`min-h-[34px] px-3.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                contentTab === 'posts'
+                  ? 'bg-[#EA580C] text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white/70'
+              }`}
+            >
+              Posts ({socialPosts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setContentTab('huddles')}
+              className={`min-h-[34px] px-3.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                contentTab === 'huddles'
+                  ? 'bg-[#EA580C] text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white/70'
+              }`}
+            >
+              Huddles ({socialHuddles.length})
+            </button>
           </div>
         </div>
 
-        {socialPosts.length === 0 ? (
-          <p className="text-xs text-slate-500 py-6 text-center">
-            No {postApprovalFilter === 'ALL' ? '' : postApprovalFilter.toLowerCase()} community updates found.
-          </p>
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {socialPosts.map((post) => {
-              const status = post.approvalStatus || 'APPROVED';
-              const entityLabel = post.linkedTournament
-                ? `Tournament: ${post.linkedTournament.name}`
-                : post.linkedAcademy
-                  ? `Academy: ${post.linkedAcademy.name}`
-                  : post.linkedTeam
-                    ? `Team: ${post.linkedTeam.name}`
-                    : post.linkedPlayer
-                      ? `Player: ${post.linkedPlayer.name}`
-                      : '';
-              return (
-                <div
-                  key={post.id}
-                  className="py-3.5 flex flex-col lg:flex-row lg:items-start justify-between gap-3 text-xs"
-                >
-                  <div className="min-w-0 space-y-2 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-slate-900">
-                        {post.author?.name || 'Community User'}
-                      </span>
-                      {post.author?.username && (
-                        <span className="text-slate-500">@{post.author.username}</span>
-                      )}
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px] uppercase">
-                        {post.category.replace(/_/g, ' ')}
-                      </span>
-                      {post.sportType && (
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold text-[10px]">
-                          {post.sportType}
+        {contentTab === 'posts' ? (
+          socialPosts.length === 0 ? (
+            <p className="text-xs text-slate-500 py-6 text-center">No community posts published yet.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto pr-1">
+              {socialPosts.map((post) => {
+                const entityLabel = post.linkedTournament
+                  ? `Tournament: ${post.linkedTournament.name}`
+                  : post.linkedAcademy
+                    ? `Academy: ${post.linkedAcademy.name}`
+                    : post.linkedTeam
+                      ? `Team: ${post.linkedTeam.name}`
+                      : post.linkedPlayer
+                        ? `Player: ${post.linkedPlayer.name}`
+                        : '';
+                const isConfirming =
+                  confirmDeleteItem?.type === 'post' && confirmDeleteItem.id === post.id;
+                return (
+                  <div
+                    key={post.id}
+                    className="py-3.5 flex flex-col lg:flex-row lg:items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0 space-y-2 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-900">
+                          {post.author?.name || 'Community User'}
                         </span>
+                        {post.author?.username && (
+                          <span className="text-slate-500">@{post.author.username}</span>
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px] uppercase">
+                          {post.category.replace(/_/g, ' ')}
+                        </span>
+                        {post.sportType && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold text-[10px]">
+                            {post.sportType}
+                          </span>
+                        )}
+                        <span className="text-slate-400">
+                          {new Date(post.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+
+                      {post.caption && (
+                        <p className="text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 break-words whitespace-pre-line">
+                          {post.caption}
+                        </p>
                       )}
-                      <span
-                        className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                          status === 'PENDING'
-                            ? 'bg-amber-100 text-amber-800'
-                            : status === 'APPROVED'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-red-100 text-red-700'
-                        }`}
-                      >
-                        {status}
-                      </span>
-                      <span className="text-slate-400">
-                        {new Date(post.createdAt).toLocaleString()}
-                      </span>
+
+                      {entityLabel && (
+                        <p className="text-[11px] font-semibold text-[#EA580C]">
+                          Linked {entityLabel}
+                        </p>
+                      )}
+
+                      {post.mediaItems && post.mediaItems.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {post.mediaItems.map((m, idx) => (
+                            <div
+                              key={`${post.id}-media-${idx}`}
+                              className="w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-900 shrink-0"
+                            >
+                              {m.type === 'video' ? (
+                                <video
+                                  src={resolveApiMediaUrl(m.url)}
+                                  poster={m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined}
+                                  controls
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <img
+                                  src={resolveApiMediaUrl(m.url)}
+                                  alt="Post attachment"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                        <span>{post.likesCount} likes</span>
+                        <span>{post.commentsCount} comments</span>
+                        <span>{post.sharesCount} shares</span>
+                      </div>
                     </div>
 
-                    {post.caption && (
-                      <p className="text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 break-words whitespace-pre-line">
-                        {post.caption}
-                      </p>
-                    )}
-
-                    {entityLabel && (
-                      <p className="text-[11px] font-semibold text-[#EA580C]">
-                        Linked {entityLabel}
-                      </p>
-                    )}
-
-                    {post.mediaItems && post.mediaItems.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {post.mediaItems.map((m, idx) => (
-                          <div
-                            key={`${post.id}-media-${idx}`}
-                            className="w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-900 shrink-0"
-                          >
-                            {m.type === 'video' ? (
-                              <video
-                                src={resolveApiMediaUrl(m.url)}
-                                poster={m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined}
-                                controls
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <img
-                                src={resolveApiMediaUrl(m.url)}
-                                alt="Post attachment"
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {status === 'REJECTED' && post.rejectionReason && (
-                      <p className="text-[11px] text-red-700">
-                        <strong>Rejection note:</strong> {post.rejectionReason}
-                      </p>
-                    )}
-
-                    {rejectingPostId === post.id && (
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-                        <input
-                          type="text"
-                          value={rejectionReasonInput}
-                          onChange={(e) => setRejectionReasonInput(e.target.value)}
-                          placeholder="Optional reason shown to author..."
-                          className="flex-1 min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 text-xs"
-                        />
-                        <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {isConfirming ? (
+                        <>
                           <button
                             type="button"
                             disabled={postBusyId === post.id}
-                            onClick={() => handleReviewSocialPost(post.id, 'REJECT', rejectionReasonInput.trim())}
-                            className="min-h-[34px] px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold"
+                            onClick={() => handleDeleteAdminPost(post.id)}
+                            className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold disabled:opacity-50"
                           >
-                            Confirm Reject
+                            Confirm Delete
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setRejectingPostId(null);
-                              setRejectionReasonInput('');
-                            }}
+                            onClick={() => setConfirmDeleteItem(null)}
                             className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold"
                           >
                             Cancel
                           </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={postBusyId === post.id}
+                          onClick={() => setConfirmDeleteItem({ type: 'post', id: post.id })}
+                          className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 font-semibold disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : socialHuddles.length === 0 ? (
+          <p className="text-xs text-slate-500 py-6 text-center">No community huddles posted yet.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto pr-1">
+            {socialHuddles.map((huddle) => {
+              const isExpired = huddle.expiresAt ? new Date(huddle.expiresAt).getTime() <= Date.now() : false;
+              const isConfirming =
+                confirmDeleteItem?.type === 'huddle' && confirmDeleteItem.id === huddle.id;
+              return (
+                <div
+                  key={huddle.id}
+                  className="py-3.5 flex flex-col lg:flex-row lg:items-start justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <div className="w-16 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-900 shrink-0 flex items-center justify-center">
+                      {huddle.mediaType === 'video' && huddle.mediaUrl ? (
+                        <video
+                          src={resolveApiMediaUrl(huddle.mediaUrl)}
+                          poster={huddle.thumbnailUrl ? resolveApiMediaUrl(huddle.thumbnailUrl) : undefined}
+                          muted
+                          controls
+                          className="w-full h-full object-cover"
+                        />
+                      ) : huddle.mediaType === 'image' && huddle.mediaUrl ? (
+                        <img
+                          src={resolveApiMediaUrl(huddle.mediaUrl)}
+                          alt="Huddle attachment"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-orange-600 to-slate-900 p-1.5 flex items-center justify-center text-center text-[9px] font-bold text-white leading-tight line-clamp-4">
+                          {huddle.textCard?.text || huddle.caption || 'Text Huddle'}
                         </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 space-y-1.5 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-900">
+                          {huddle.author?.name || 'Community User'}
+                        </span>
+                        {huddle.author?.username && (
+                          <span className="text-slate-500">@{huddle.author.username}</span>
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px] uppercase">
+                          {huddle.mediaType}
+                        </span>
+                        {huddle.sportType && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold text-[10px]">
+                            {huddle.sportType}
+                          </span>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                            isExpired ? 'bg-slate-100 text-slate-500' : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {isExpired ? 'EXPIRED' : 'ACTIVE 24H'}
+                        </span>
+                        <span className="text-slate-400">
+                          {new Date(huddle.createdAt).toLocaleString()}
+                        </span>
                       </div>
-                    )}
+
+                      {(huddle.caption || huddle.textCard?.text) && (
+                        <p className="text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 break-words">
+                          {huddle.caption || huddle.textCard?.text}
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                        <span>{huddle.viewsCount} views</span>
+                        <span>Privacy: {huddle.privacy}</span>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {status !== 'APPROVED' && (
+                    {isConfirming ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={postBusyId === huddle.id}
+                          onClick={() => handleDeleteAdminHuddle(huddle.id)}
+                          className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold disabled:opacity-50"
+                        >
+                          Confirm Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteItem(null)}
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
                       <button
                         type="button"
-                        disabled={postBusyId === post.id}
-                        onClick={() => handleReviewSocialPost(post.id, 'APPROVE')}
-                        className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Approve</span>
-                      </button>
-                    )}
-                    {status !== 'REJECTED' && rejectingPostId !== post.id && (
-                      <button
-                        type="button"
-                        disabled={postBusyId === post.id}
-                        onClick={() => {
-                          setRejectingPostId(post.id);
-                          setRejectionReasonInput('');
-                        }}
+                        disabled={postBusyId === huddle.id}
+                        onClick={() => setConfirmDeleteItem({ type: 'huddle', id: huddle.id })}
                         className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 font-semibold disabled:opacity-50"
                       >
-                        <XCircle className="w-3.5 h-3.5" />
-                        <span>Reject</span>
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
                       </button>
                     )}
                   </div>

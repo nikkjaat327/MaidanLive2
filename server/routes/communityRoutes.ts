@@ -668,20 +668,90 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
       tournamentMeta,
       taggedUserIds: mentionUsers.map((m) => m._id),
       hashtags,
-      approvalStatus: 'PENDING',
+      approvalStatus: 'APPROVED',
     });
 
     const plain = created.toObject ? created.toObject() : created;
     const [hydrated] = await hydratePosts([plain], String(user._id));
+    const authorId = String(user._id);
+    const postId = String(created._id);
 
-    emitCommunityEvent('community:post:pending', {
-      postId: String(created._id),
-      authorUserId: String(user._id),
+    emitCommunityEvent('community:post:approved', {
+      post: hydrated,
+      postId,
+      authorUserId: authorId,
     });
+
+    // Dispatch mention & follower notifications immediately on publish
+    void (async () => {
+      try {
+        const authorDoc: any = await User.findById(authorId)
+          .select('name username isActive')
+          .lean();
+        if (!authorDoc || !authorDoc.isActive) return;
+
+        const authorHandle = authorDoc.username ? `@${authorDoc.username}` : authorDoc.name;
+        const preview = caption
+          ? String(caption).slice(0, 90)
+          : `Shared a new ${String(category || 'sports_post')
+              .replace(/_/g, ' ')
+              .toLowerCase()}`;
+
+        const mentionedIds = new Set<string>();
+        for (const m of mentionUsers) {
+          const mid = String(m._id);
+          if (!mid || mid === authorId) continue;
+          mentionedIds.add(mid);
+          await notifyUser({
+            userId: mid,
+            type: 'USER_MENTION',
+            title: `${authorHandle} mentioned you`,
+            message: preview,
+            entityType: 'SocialPost',
+            entityId: postId,
+            link: `/updates/${postId}`,
+            dedupeKey: `mention-post-${postId}-${mid}`,
+            respectPreference: true,
+          });
+        }
+
+        const followers = await UserFollow.find({
+          followingUserId: authorId,
+          status: 'ACCEPTED',
+        })
+          .select('followerUserId')
+          .limit(400)
+          .lean();
+
+        const CHUNK = 25;
+        for (let i = 0; i < followers.length; i += CHUNK) {
+          const batch = followers.slice(i, i + CHUNK);
+          await Promise.all(
+            batch.map((f: any) => {
+              const fid = String(f.followerUserId);
+              if (fid === authorId || mentionedIds.has(fid)) return Promise.resolve();
+              return notifyUser({
+                userId: fid,
+                type: 'FOLLOWED_USER_POST',
+                title: `${authorDoc.name} posted an update`,
+                message: preview,
+                entityType: 'SocialPost',
+                entityId: postId,
+                link: `/updates/${postId}`,
+                dedupeKey: `follower-post-${postId}-${fid}`,
+                respectPreference: true,
+              });
+            })
+          );
+        }
+      } catch (err) {
+        console.warn('[Community] Post publish notification dispatch warning:', err);
+      }
+    })();
 
     res.status(201).json({
       post: hydrated,
-      message: 'Post submitted and awaiting admin approval before appearing in the public feed.',
+      message: 'Post published live!',
     });
   } catch (err) {
     console.error('[Community] Create post error:', err);

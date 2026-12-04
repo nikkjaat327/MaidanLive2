@@ -936,13 +936,13 @@ export function CustomerLayout() {
             onClick={(e) => {
               if (e.target === e.currentTarget) setComposerChooserOpen(false);
             }}
-            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end justify-center p-3 sm:items-center"
+            className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-xs flex items-end justify-center px-3 pt-3 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:p-4 sm:items-center"
           >
             <motion.div
               initial={{ y: 40, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 40, opacity: 0 }}
-              className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 space-y-2.5 safe-pb"
+              className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 space-y-2.5"
             >
               <div className="flex items-center justify-between pb-1">
                 <h3 className="font-display font-bold text-slate-900 text-sm">
@@ -968,7 +968,7 @@ export function CustomerLayout() {
                 <div>
                   <p className="text-sm font-bold text-slate-900">Post Update</p>
                   <p className="text-[11px] text-slate-600">
-                    Share photos, clips, or announcements (Admin reviewed)
+                    Share photos, clips, or announcements live
                   </p>
                 </div>
               </button>
@@ -1000,7 +1000,7 @@ export function CustomerLayout() {
           try {
             sessionStorage.setItem(
               'maidanlive_pending_toast',
-              'Submitted! Your post will go live after Admin approval.'
+              'Post published live!'
             );
           } catch {
             // ignore

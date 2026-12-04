@@ -68,6 +68,17 @@ interface TrackedViewerSession {
 const activeViewerSessions = new Map<string, Map<string, TrackedViewerSession>>();
 const visibilityCache = new Map<string, { value: 'public' | 'admin_only' | 'hidden'; cachedAt: number }>();
 const onlineUserSockets = new Map<string, Set<string>>();
+const lastSeenWriteByUser = new Map<string, number>();
+
+function touchUserLastSeen(userId: string, at = new Date(), force = false) {
+  const cleanId = String(userId || '').trim();
+  if (!cleanId || !mongoose.Types.ObjectId.isValid(cleanId)) return;
+  const nowMs = at.getTime();
+  const prevWrite = lastSeenWriteByUser.get(cleanId) || 0;
+  if (!force && nowMs - prevWrite < 20_000) return;
+  lastSeenWriteByUser.set(cleanId, nowMs);
+  User.updateOne({ _id: cleanId }, { $set: { lastSeenAt: at } }).catch(() => {});
+}
 
 export type FanCheerReaction = 'FIRE' | 'SIX' | 'CLAP' | 'TROPHY';
 export type FanCheerCounts = Record<FanCheerReaction, number>;
@@ -653,6 +664,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         return;
       }
       if (verifiedUserId) {
+        const now = new Date();
         const prevUserId = (socket.data as any)?.verifiedUserId;
         if (prevUserId && prevUserId !== verifiedUserId) {
           socket.leave(`user:${prevUserId}`);
@@ -661,7 +673,15 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             prevSet.delete(socket.id);
             if (prevSet.size === 0) {
               onlineUserSockets.delete(prevUserId);
-              io?.emit('dm:presence', attachMeta({ userId: prevUserId, isOnline: false }));
+              touchUserLastSeen(prevUserId, now, true);
+              io?.emit(
+                'dm:presence',
+                attachMeta({
+                  userId: prevUserId,
+                  isOnline: false,
+                  lastSeenAt: now.toISOString(),
+                })
+              );
             }
           }
         }
@@ -674,11 +694,25 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           onlineUserSockets.set(verifiedUserId, set);
         }
         set.add(socket.id);
+        touchUserLastSeen(verifiedUserId, now, wasOffline);
         if (wasOffline) {
-          io?.emit('dm:presence', attachMeta({ userId: verifiedUserId, isOnline: true }));
+          io?.emit(
+            'dm:presence',
+            attachMeta({
+              userId: verifiedUserId,
+              isOnline: true,
+              lastSeenAt: now.toISOString(),
+            })
+          );
         }
         socket.emit('user:joined', attachMeta({ userId: verifiedUserId }));
       }
+    });
+
+    socket.on('user:heartbeat', () => {
+      const uid = (socket.data as any)?.verifiedUserId;
+      if (!uid) return;
+      touchUserLastSeen(uid, new Date(), false);
     });
 
     socket.on('user:leave', (payload: string | { token?: string; userId?: string }) => {
@@ -711,7 +745,16 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           set.delete(socket.id);
           if (set.size === 0) {
             onlineUserSockets.delete(targetUserId);
-            io?.emit('dm:presence', attachMeta({ userId: targetUserId, isOnline: false }));
+            const now = new Date();
+            touchUserLastSeen(targetUserId, now, true);
+            io?.emit(
+              'dm:presence',
+              attachMeta({
+                userId: targetUserId,
+                isOnline: false,
+                lastSeenAt: now.toISOString(),
+              })
+            );
           }
         }
       }
@@ -818,7 +861,16 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           set.delete(socket.id);
           if (set.size === 0) {
             onlineUserSockets.delete(uid);
-            io?.emit('dm:presence', attachMeta({ userId: uid, isOnline: false }));
+            const now = new Date();
+            touchUserLastSeen(uid, now, true);
+            io?.emit(
+              'dm:presence',
+              attachMeta({
+                userId: uid,
+                isOnline: false,
+                lastSeenAt: now.toISOString(),
+              })
+            );
           }
         }
       }

@@ -578,7 +578,7 @@ export function CreatePostModal({
         <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex flex-wrap items-center justify-between gap-2 safe-pb">
           {!editingPost ? (
             <p className="text-[11px] text-slate-500">
-              Submitted updates go live after Admin approval.
+              Updates publish live immediately on MaidanLive.
             </p>
           ) : (
             <span />
@@ -598,7 +598,7 @@ export function CreatePostModal({
               className="min-h-[42px] px-5 py-2 rounded-xl bg-[#EA580C] text-white text-sm font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-2"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{editingPost ? 'Save Changes' : 'Submit for Approval'}</span>
+              <span>{editingPost ? 'Save Changes' : 'Publish Live'}</span>
             </button>
           </div>
         </div>

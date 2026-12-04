@@ -240,7 +240,7 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
     });
     assert.equal(longPostRes.status, 400);
 
-    // Valid post succeeds in PENDING state and is hidden from public feed until admin approves
+    // Valid post publishes live immediately in APPROVED state and notifies followers/mentioned users
     const postRes = await apiJson('POST', '/community/posts', aliceToken, {
       category: 'SPORTS_POST',
       sportType: 'Cricket',
@@ -248,46 +248,59 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
       mediaItems: [{ type: 'video', url: 'https://example.com/short.mp4', durationSeconds: 10 }],
     });
     assert.equal(postRes.status, 201);
-    assert.equal(postRes.json.post.approvalStatus, 'PENDING');
+    assert.equal(postRes.json.post.approvalStatus, 'APPROVED');
     const createdPostId = postRes.json.post.id;
-
-    // Not publicly listed before admin approval
-    const publicFeedBefore = await apiJson('GET', '/community/posts', bobToken);
-    assert.equal(publicFeedBefore.status, 200);
-    assert.equal(
-      (publicFeedBefore.json.posts || []).some((p: any) => p.id === createdPostId),
-      false
-    );
-
-    // Zero follower notifications dispatched while PENDING
-    const bobNotifsBefore: any[] = await Notification.find({
-      userId: bobId,
-      entityId: createdPostId,
-    }).lean();
-    assert.equal(bobNotifsBefore.length, 0);
-
-    // Admin approves post -> now visible in public feed and notifies follower/mentioned user
-    const approveRes = await apiJson(
-      'POST',
-      `/admin/social/posts/${createdPostId}/review`,
-      adminToken,
-      { action: 'APPROVE' }
-    );
-    assert.equal(approveRes.status, 200);
-    assert.equal(approveRes.json.approvalStatus, 'APPROVED');
 
     // Allow fire-and-forget async notification dispatch to settle
     await new Promise((r) => setTimeout(r, 80));
 
+    // Immediately visible in public feed without admin approval
     const publicFeedAfter = await apiJson('GET', '/community/posts', bobToken);
     assert.equal(publicFeedAfter.status, 200);
     assert.ok((publicFeedAfter.json.posts || []).some((p: any) => p.id === createdPostId));
 
+    // Follower & mentioned user notifications dispatched immediately
     const bobNotifs: any[] = await Notification.find({
       userId: bobId,
       entityId: createdPostId,
     }).lean();
     assert.ok(bobNotifs.length >= 1);
+
+    // Admin sees latest posts and huddles in the 2-tab Admin Panel APIs and can delete items
+    const adminPostsRes = await apiJson('GET', '/admin/social/posts', adminToken);
+    assert.equal(adminPostsRes.status, 200);
+    assert.ok((adminPostsRes.json.posts || []).some((p: any) => p.id === createdPostId));
+
+    const tempPost = await apiJson('POST', '/community/posts', aliceToken, {
+      category: 'SPORTS_POST',
+      sportType: 'Cricket',
+      caption: 'Temporary post for admin deletion check',
+    });
+    assert.equal(tempPost.status, 201);
+    const delAdminPost = await apiJson(
+      'DELETE',
+      `/admin/social/posts/${tempPost.json.post.id}`,
+      adminToken
+    );
+    assert.equal(delAdminPost.status, 200);
+
+    const tempHuddle = await apiJson('POST', '/community/huddles', aliceToken, {
+      mediaType: 'text',
+      textCard: { text: 'Temp huddle for admin view', bgStyle: 'ember' },
+      privacy: 'public',
+    });
+    assert.equal(tempHuddle.status, 201);
+    const adminHuddlesRes = await apiJson('GET', '/admin/social/huddles', adminToken);
+    assert.equal(adminHuddlesRes.status, 200);
+    assert.ok(
+      (adminHuddlesRes.json.huddles || []).some((h: any) => h.id === tempHuddle.json.huddle.id)
+    );
+    const delAdminHuddle = await apiJson(
+      'DELETE',
+      `/admin/social/huddles/${tempHuddle.json.huddle.id}`,
+      adminToken
+    );
+    assert.equal(delAdminHuddle.status, 200);
   });
 
   it('filters expired 24h Huddles and deletes media before deleting expired Huddle DB doc', async () => {
@@ -604,29 +617,42 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
     assert.ok(!afterUnsend.json.messages.some((m: any) => m.id === msg2Id));
     assert.equal(afterUnsend.json.conversation.lastMessageText, 'Warmup starts at 6am');
 
-    // 4. Mute, Pin, Mark Unread, Archive
+    // 4. Mute with duration ('8h'), Pin, Mark Unread, Archive (suppresses unread count)
     const prefs = await apiJson('PATCH', `/messages/conversations/${convId}/preferences`, bobToken, {
-      isMuted: true,
+      muteDuration: '8h',
       isPinned: true,
       isMarkedUnread: true,
       isArchived: true,
     });
     assert.equal(prefs.status, 200);
     assert.equal(prefs.json.preferences.isMuted, true);
+    assert.ok(prefs.json.preferences.mutedUntil);
+    assert.ok(new Date(prefs.json.preferences.mutedUntil).getTime() > Date.now());
     assert.equal(prefs.json.preferences.isPinned, true);
     assert.equal(prefs.json.preferences.isMarkedUnread, true);
     assert.equal(prefs.json.preferences.isArchived, true);
 
+    // Archived chat must be excluded from active unread DM badge counts
+    const bobUnreadWhileArchived = await apiJson('GET', '/messages/unread-count', bobToken);
+    assert.equal(bobUnreadWhileArchived.status, 200);
+    assert.equal(bobUnreadWhileArchived.json.unreadUsersCount, 0);
+
     const archivedList = await apiJson('GET', '/messages/conversations?tab=archived', bobToken);
     assert.equal(archivedList.status, 200);
     assert.ok(archivedList.json.archivedCount >= 1);
-    assert.ok(archivedList.json.conversations.some((c: any) => c.id === convId));
+    const archivedConv = archivedList.json.conversations.find((c: any) => c.id === convId);
+    assert.ok(archivedConv);
+    assert.ok(archivedConv.peer?.lastSeenAt);
 
-    // Unarchive before clear/delete checks
-    await apiJson('PATCH', `/messages/conversations/${convId}/preferences`, bobToken, {
+    // Unmute & Unarchive before clear/delete checks
+    const unmutePrefs = await apiJson('PATCH', `/messages/conversations/${convId}/preferences`, bobToken, {
+      isMuted: false,
       isArchived: false,
       isMarkedUnread: false,
     });
+    assert.equal(unmutePrefs.status, 200);
+    assert.equal(unmutePrefs.json.preferences.isMuted, false);
+    assert.equal(unmutePrefs.json.preferences.mutedUntil, null);
 
     // 5. Clear chat for Bob (Alice still sees messages)
     const cleared = await apiJson('POST', `/messages/conversations/${convId}/clear`, bobToken, {});

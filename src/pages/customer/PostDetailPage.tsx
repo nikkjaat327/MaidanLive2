@@ -7,6 +7,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CreatePostModal } from '../../components/community/CreatePostModal.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
@@ -51,6 +52,55 @@ export function PostDetailPage() {
       });
     return () => {
       cancelled = true;
+    };
+  }, [postId, customerUser?.id]);
+
+  useEffect(() => {
+    if (!postId) return;
+    const socket = getSocketClient();
+    const onFollowChanged = (payload: {
+      followerUserId?: string;
+      followingUserId?: string;
+      targetUserId?: string;
+      followStatus?: string;
+      following?: boolean;
+    }) => {
+      if (!customerUser) return;
+      const targetId = payload?.targetUserId || payload?.followingUserId;
+      if (!targetId || payload.followerUserId !== customerUser.id) return;
+      const isFollowing =
+        payload.followStatus ? payload.followStatus === 'ACCEPTED' : Boolean(payload.following);
+      setPost((curr) =>
+        curr && curr.authorUserId === targetId && curr.author
+          ? { ...curr, author: { ...curr.author, isFollowedByMe: isFollowing } }
+          : curr
+      );
+    };
+    const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
+      if (payload?.postId === postId && typeof payload.likesCount === 'number') {
+        setPost((curr) => (curr ? { ...curr, likesCount: payload.likesCount! } : curr));
+      }
+    };
+    const onPostCommented = (payload: { postId?: string; commentsCount?: number }) => {
+      if (payload?.postId === postId && typeof payload.commentsCount === 'number') {
+        setPost((curr) => (curr ? { ...curr, commentsCount: payload.commentsCount! } : curr));
+      }
+    };
+    const onPostDeleted = (payload: { postId?: string }) => {
+      if (payload?.postId === postId) {
+        setError('This update was deleted.');
+        setPost(null);
+      }
+    };
+    socket.on('community:follow-changed', onFollowChanged);
+    socket.on('community:post:liked', onPostLiked);
+    socket.on('community:post:commented', onPostCommented);
+    socket.on('community:post:deleted', onPostDeleted);
+    return () => {
+      socket.off('community:follow-changed', onFollowChanged);
+      socket.off('community:post:liked', onPostLiked);
+      socket.off('community:post:commented', onPostCommented);
+      socket.off('community:post:deleted', onPostDeleted);
     };
   }, [postId, customerUser?.id]);
 

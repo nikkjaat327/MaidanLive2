@@ -29,6 +29,7 @@ import {
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import {
@@ -94,6 +95,86 @@ export function UserProfilePage() {
   useEffect(() => {
     loadProfile();
   }, [loadProfile]);
+
+  useEffect(() => {
+    const socket = getSocketClient();
+    const onFollowChanged = (payload: {
+      followerUserId?: string;
+      followingUserId?: string;
+      targetUserId?: string;
+      followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
+      following?: boolean;
+      targetFollowersCount?: number;
+      followerFollowingCount?: number;
+    }) => {
+      if (!payload) return;
+      const targetId = payload.targetUserId || payload.followingUserId || '';
+      const followerId = payload.followerUserId || '';
+      const nextStatus: 'NONE' | 'PENDING' | 'ACCEPTED' =
+        payload.followStatus || (payload.following ? 'ACCEPTED' : 'NONE');
+      const isAccepted = nextStatus === 'ACCEPTED';
+
+      setProfile((prev) => {
+        if (!prev) return prev;
+        let next = prev;
+        if (targetId === prev.id) {
+          const updatedCount =
+            typeof payload.targetFollowersCount === 'number'
+              ? payload.targetFollowersCount
+              : prev.followersCount;
+          if (customerUser && followerId === customerUser.id) {
+            next = {
+              ...next,
+              followStatus: nextStatus,
+              isMutual: isAccepted && next.followsMe,
+              followersCount: updatedCount,
+            };
+          } else {
+            next = { ...next, followersCount: updatedCount };
+          }
+        }
+        if (followerId === prev.id) {
+          const updatedFollowingCount =
+            typeof payload.followerFollowingCount === 'number'
+              ? payload.followerFollowingCount
+              : prev.followingCount;
+          if (customerUser && targetId === customerUser.id) {
+            next = {
+              ...next,
+              followsMe: isAccepted,
+              isMutual: next.followStatus === 'ACCEPTED' && isAccepted,
+              followingCount: updatedFollowingCount,
+            };
+          } else {
+            next = { ...next, followingCount: updatedFollowingCount };
+          }
+        }
+        return next;
+      });
+
+      if (customerUser && followerId === customerUser.id && targetId) {
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.authorUserId === targetId && p.author
+              ? { ...p, author: { ...p.author, isFollowedByMe: isAccepted } }
+              : p
+          )
+        );
+        setListUsers((prev) =>
+          prev.map((u) => (u.id === targetId ? { ...u, isFollowedByMe: isAccepted } : u))
+        );
+      }
+
+      if (profile && targetId === profile.id && isAccepted && !profile.canViewContent && customerUser?.id === followerId) {
+        loadProfile();
+      }
+    };
+
+    socket.on('community:follow-changed', onFollowChanged);
+    return () => {
+      socket.off('community:follow-changed', onFollowChanged);
+    };
+  }, [customerUser?.id, profile?.id, profile?.canViewContent, loadProfile]);
 
   async function handleFollowToggle(skipConfirm = false) {
     if (!profile) return;
@@ -372,11 +453,11 @@ export function UserProfilePage() {
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-2 shrink-0 flex-nowrap">
             {profile.isSelf ? (
               <Link
                 to="/profile"
-                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center"
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center whitespace-nowrap"
               >
                 Edit Profile
               </Link>
@@ -384,7 +465,7 @@ export function UserProfilePage() {
               <button
                 type="button"
                 onClick={handleBlockToggle}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold whitespace-nowrap"
               >
                 Unblock User
               </button>
@@ -394,7 +475,7 @@ export function UserProfilePage() {
                   type="button"
                   disabled={followBusy}
                   onClick={() => handleFollowToggle(false)}
-                  className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                  className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
                     profile.followStatus === 'ACCEPTED'
                       ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
                       : profile.followStatus === 'PENDING'
@@ -404,17 +485,17 @@ export function UserProfilePage() {
                 >
                   {profile.followStatus === 'ACCEPTED' ? (
                     <>
-                      <UserCheck className="w-4 h-4 text-emerald-600" />
+                      <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                       <span>Following</span>
                     </>
                   ) : profile.followStatus === 'PENDING' ? (
                     <>
-                      <Clock className="w-4 h-4" />
+                      <Clock className="w-4 h-4 shrink-0" />
                       <span>Requested</span>
                     </>
                   ) : (
                     <>
-                      <UserPlus className="w-4 h-4" />
+                      <UserPlus className="w-4 h-4 shrink-0" />
                       <span>{profile.followsMe ? 'Follow Back' : 'Follow'}</span>
                     </>
                   )}
@@ -423,11 +504,13 @@ export function UserProfilePage() {
                 {customerUser && (
                   <button
                     type="button"
+                    aria-label="Message"
+                    title="Message"
                     onClick={() => navigate(`/messages?userId=${encodeURIComponent(profile.id)}`)}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5"
+                    className="min-h-[40px] min-w-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
                   >
-                    <MessageCircle className="w-4 h-4 text-[#EA580C]" />
-                    <span>Message</span>
+                    <MessageCircle className="w-4 h-4 text-[#EA580C] shrink-0" />
+                    <span className="hidden sm:inline">Message</span>
                   </button>
                 )}
 
@@ -435,14 +518,15 @@ export function UserProfilePage() {
                   type="button"
                   onClick={handleShareProfile}
                   aria-label="Share profile"
-                  className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5"
+                  title="Share profile"
+                  className="min-h-[40px] min-w-[40px] px-2.5 sm:px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
                 >
-                  <Share2 className="w-3.5 h-3.5 text-[#EA580C]" />
-                  <span>Share</span>
+                  <Share2 className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                  <span className="hidden sm:inline">Share</span>
                 </button>
 
                 {customerUser && (
-                  <div ref={menuRef} className="relative">
+                  <div ref={menuRef} className="relative shrink-0">
                     <button
                       type="button"
                       onClick={() => setMenuOpen((p) => !p)}
@@ -452,7 +536,7 @@ export function UserProfilePage() {
                       <MoreHorizontal className="w-4 h-4" />
                     </button>
                     {menuOpen && (
-                      <div className="absolute right-0 mt-1 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-20 text-xs font-semibold">
+                      <div className="absolute right-0 top-full mt-1 w-44 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-40 text-xs font-semibold">
                         {profile.followStatus === 'ACCEPTED' && (
                           <button
                             type="button"

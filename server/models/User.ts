@@ -137,6 +137,7 @@ export interface IUser extends Document {
   passwordResetTokenHash?: string;
   passwordResetExpiresAt?: Date | null;
   lastLoginAt?: Date;
+  lastSeenAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -249,6 +250,7 @@ const userSchema = new Schema<IUser>(
     passwordResetTokenHash: { type: String, default: '', select: false },
     passwordResetExpiresAt: { type: Date, default: null },
     lastLoginAt: { type: Date },
+    lastSeenAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

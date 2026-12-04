@@ -262,15 +262,20 @@ export function UpdatesPage() {
 
     const onFollowChanged = (payload: {
       followerUserId?: string;
+      followingUserId?: string;
       targetUserId?: string;
+      followStatus?: string;
       following?: boolean;
     }) => {
-      if (!payload?.targetUserId || !customerUser) return;
+      const targetId = payload?.targetUserId || payload?.followingUserId;
+      if (!targetId || !customerUser) return;
+      const isFollowing =
+        payload.followStatus ? payload.followStatus === 'ACCEPTED' : Boolean(payload.following);
       if (payload.followerUserId === customerUser.id) {
         setPosts((prev) =>
           prev.map((p) =>
-            p.authorUserId === payload.targetUserId && p.author
-              ? { ...p, author: { ...p.author, isFollowedByMe: Boolean(payload.following) } }
+            p.authorUserId === targetId && p.author
+              ? { ...p, author: { ...p.author, isFollowedByMe: isFollowing } }
               : p
           )
         );
@@ -278,7 +283,13 @@ export function UpdatesPage() {
       }
     };
 
+    const onPostDeleted = (payload: { postId?: string }) => {
+      if (!payload?.postId) return;
+      setPosts((prev) => prev.filter((p) => p.id !== payload.postId));
+    };
+
     socket.on('community:post:approved', onPostApproved);
+    socket.on('community:post:deleted', onPostDeleted);
     socket.on('community:post:liked', onPostLiked);
     socket.on('community:post:commented', onPostCommented);
     socket.on('community:post:shared', onPostShared);
@@ -289,6 +300,7 @@ export function UpdatesPage() {
 
     return () => {
       socket.off('community:post:approved', onPostApproved);
+      socket.off('community:post:deleted', onPostDeleted);
       socket.off('community:post:liked', onPostLiked);
       socket.off('community:post:commented', onPostCommented);
       socket.off('community:post:shared', onPostShared);
@@ -694,8 +706,10 @@ export function UpdatesPage() {
             setPosts((prev) => prev.map((p) => (p.id === savedPost.id ? savedPost : p)));
             showToast('Update saved.');
           } else {
-            setPosts((prev) => [savedPost, ...prev]);
-            showToast('Submitted! Your post will go live after Admin approval.');
+            setPosts((prev) =>
+              prev.some((p) => p.id === savedPost.id) ? prev : [savedPost, ...prev]
+            );
+            showToast('Post published live!');
           }
         }}
       />

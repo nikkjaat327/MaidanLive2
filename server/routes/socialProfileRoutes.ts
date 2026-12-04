@@ -275,14 +275,24 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
     if (existing) {
       await UserFollow.deleteOne({ _id: existing._id });
       await syncUserFollowCounts([viewerId, targetId]);
-      const followersCount = await UserFollow.countDocuments({
-        followingUserId: targetId,
-        status: 'ACCEPTED',
-      });
+      const [followersCount, followerFollowingCount] = await Promise.all([
+        UserFollow.countDocuments({
+          followingUserId: targetId,
+          status: 'ACCEPTED',
+        }),
+        UserFollow.countDocuments({
+          followerUserId: viewerId,
+          status: 'ACCEPTED',
+        }),
+      ]);
       emitCommunityEvent('community:follow-changed', {
         followerUserId: viewerId,
         followingUserId: targetId,
+        targetUserId: targetId,
+        following: false,
         followStatus: 'NONE',
+        targetFollowersCount: followersCount,
+        followerFollowingCount,
       });
       res.json({ followStatus: 'NONE', followersCount });
       return;
@@ -332,15 +342,25 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
       });
     }
 
-    const followersCount = await UserFollow.countDocuments({
-      followingUserId: targetId,
-      status: 'ACCEPTED',
-    });
+    const [followersCount, followerFollowingCount] = await Promise.all([
+      UserFollow.countDocuments({
+        followingUserId: targetId,
+        status: 'ACCEPTED',
+      }),
+      UserFollow.countDocuments({
+        followerUserId: viewerId,
+        status: 'ACCEPTED',
+      }),
+    ]);
 
     emitCommunityEvent('community:follow-changed', {
       followerUserId: viewerId,
       followingUserId: targetId,
+      targetUserId: targetId,
+      following: status === 'ACCEPTED',
       followStatus: status,
+      targetFollowersCount: followersCount,
+      followerFollowingCount,
     });
 
     res.json({
@@ -422,6 +442,19 @@ router.post('/community/follow-requests/:followerUserId/respond', authenticate, 
       reqDoc.status = 'ACCEPTED';
       await reqDoc.save();
       await syncUserFollowCounts([meId, followerUserId]);
+      const [targetFollowersCount, followerFollowingCount] = await Promise.all([
+        UserFollow.countDocuments({ followingUserId: meId, status: 'ACCEPTED' }),
+        UserFollow.countDocuments({ followerUserId, status: 'ACCEPTED' }),
+      ]);
+      emitCommunityEvent('community:follow-changed', {
+        followerUserId,
+        followingUserId: meId,
+        targetUserId: meId,
+        following: true,
+        followStatus: 'ACCEPTED',
+        targetFollowersCount,
+        followerFollowingCount,
+      });
       const meHandle = req.user!.username ? `@${req.user!.username}` : req.user!.name;
       await notifyUser({
         userId: followerUserId,

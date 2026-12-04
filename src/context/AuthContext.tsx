@@ -407,15 +407,96 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const onDmMessageNotify = (payload: {
+      conversationId?: string;
+      message?: {
+        id?: string;
+        senderUserId?: string;
+        messageType?: string;
+        text?: string;
+      };
+      senderName?: string;
+      conversationStatus?: string;
+      shouldNotifyPeer?: boolean;
+      isArchivedForPeer?: boolean;
+      isMutedForPeer?: boolean;
+    }) => {
+      const msg = payload?.message;
+      const convId = String(payload?.conversationId || '');
+      if (!msg || !convId) return;
+      if (String(msg.senderUserId || '') === String(customerId)) return;
+      if (payload.isArchivedForPeer || payload.isMutedForPeer || payload.shouldNotifyPeer === false) {
+        return;
+      }
+      if (customerUser.notificationPreferences?.directMessages === false) return;
+
+      const isCurrentlyViewingThisChat =
+        typeof window !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        window.location.pathname === `/messages/${convId}`;
+      if (isCurrentlyViewingThisChat) return;
+
+      const preview =
+        msg.text ||
+        (msg.messageType === 'image' ? 'Sent a photo' : msg.messageType === 'video' ? 'Sent a video' : 'New message');
+      const senderLabel = payload.senderName || 'New message';
+      const title =
+        payload.conversationStatus === 'REQUEST'
+          ? `Message request from ${senderLabel}`
+          : senderLabel;
+
+      const dmNotif: NotificationData = {
+        id: `dm-${msg.id || Date.now()}`,
+        userId: String(customerId),
+        type: 'DIRECT_MESSAGE',
+        title,
+        message: preview,
+        entityType: 'DirectConversation',
+        entityId: convId,
+        link: `/messages/${convId}`,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('maidanlive:notification', {
+            detail: { portal: 'customer', notification: dmNotif },
+          })
+        );
+      }
+
+      if (
+        customerUser.notificationPreferences?.browserPushEnabled &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission === 'granted'
+      ) {
+        try {
+          new window.Notification(title, { body: preview });
+        } catch {
+          // Ignore browser notification restrictions
+        }
+      }
+    };
+
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         joinCustomerRoom();
+        socket.emit('user:heartbeat');
       }
     };
+
+    const heartbeatTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        socket.emit('user:heartbeat');
+      }
+    }, 30_000);
 
     socket.on('connect', joinCustomerRoom);
     socket.io?.on?.('reconnect', joinCustomerRoom);
     socket.on('notification:new', onNewNotification);
+    socket.on('dm:message', onDmMessageNotify);
     socket.on('community:follow-changed', onFollowChanged);
     socket.on('community:post:approved', onCommunityPostApproved);
     socket.on('community:huddle:new', onCommunityHuddleNew);
@@ -426,9 +507,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       disposed = true;
+      window.clearInterval(heartbeatTimer);
       socket.off('connect', joinCustomerRoom);
       socket.io?.off?.('reconnect', joinCustomerRoom);
       socket.off('notification:new', onNewNotification);
+      socket.off('dm:message', onDmMessageNotify);
       socket.off('community:follow-changed', onFollowChanged);
       socket.off('community:post:approved', onCommunityPostApproved);
       socket.off('community:huddle:new', onCommunityHuddleNew);
@@ -441,7 +524,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         socket.emit('user:leave', { userId: customerId });
       }
     };
-  }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled, refreshNotifications]);
+  }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled, customerUser?.notificationPreferences?.directMessages, refreshNotifications]);
 
   useEffect(() => {
     if (!adminUser) return;

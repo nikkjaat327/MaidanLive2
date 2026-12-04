@@ -24,7 +24,6 @@ export function LiveNotificationToast({ portal }: LiveNotificationToastProps) {
         ev as CustomEvent<{ portal?: 'customer' | 'admin'; notification?: NotificationData | null }>
       ).detail;
       if (!detail || detail.portal !== portal || !detail.notification) return;
-      if (detail.notification.type === 'DIRECT_MESSAGE') return;
       setActiveNotif(detail.notification);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
