@@ -457,14 +457,46 @@ async function startServer() {
     at: 0,
     value: null,
   };
+  const readEnvAssets = () => {
+    const pick = (viteKey: string, plainKey: string) =>
+      (process.env[viteKey] || process.env[plainKey] || '').trim();
+    return {
+      brandLogo: pick('VITE_BRAND_LOGO_URL', 'BRAND_LOGO_URL'),
+      brandLogoWhite: pick('VITE_BRAND_LOGO_WHITE_URL', 'BRAND_LOGO_WHITE_URL'),
+      brandLogoHorizontal: pick('VITE_BRAND_LOGO_HORIZONTAL_URL', 'BRAND_LOGO_HORIZONTAL_URL'),
+      favicon: pick('VITE_FAVICON_URL', 'FAVICON_URL'),
+      faviconIco: pick('VITE_FAVICON_ICO_URL', 'FAVICON_ICO_URL'),
+      favicon32: pick('VITE_FAVICON_32_URL', 'FAVICON_32_URL'),
+      favicon64: pick('VITE_FAVICON_64_URL', 'FAVICON_64_URL'),
+      appleTouchIcon: pick('VITE_APPLE_TOUCH_ICON_URL', 'APPLE_TOUCH_ICON_URL'),
+      pwaIcon192: pick('VITE_PWA_ICON_192_URL', 'PWA_ICON_192_URL'),
+      pwaIcon512: pick('VITE_PWA_ICON_512_URL', 'PWA_ICON_512_URL'),
+      pwaIconMaskable512: pick('VITE_PWA_ICON_MASKABLE_512_URL', 'PWA_ICON_MASKABLE_512_URL'),
+      appIcon: pick('VITE_APP_ICON_URL', 'APP_ICON_URL'),
+      splash: pick('VITE_SPLASH_URL', 'SPLASH_URL'),
+      splashLight: pick('VITE_SPLASH_LIGHT_URL', 'SPLASH_LIGHT_URL'),
+      placeholderTeam: pick('VITE_PLACEHOLDER_TEAM_URL', 'PLACEHOLDER_TEAM_URL'),
+      placeholderPlayer: pick('VITE_PLACEHOLDER_PLAYER_URL', 'PLACEHOLDER_PLAYER_URL'),
+      placeholderTournament: pick('VITE_PLACEHOLDER_TOURNAMENT_URL', 'PLACEHOLDER_TOURNAMENT_URL'),
+      placeholderVideo: pick('VITE_PLACEHOLDER_VIDEO_URL', 'PLACEHOLDER_VIDEO_URL'),
+      emptyMatches: pick('VITE_EMPTY_MATCHES_URL', 'EMPTY_MATCHES_URL'),
+      emptyTeams: pick('VITE_EMPTY_TEAMS_URL', 'EMPTY_TEAMS_URL'),
+      emptyTournaments: pick('VITE_EMPTY_TOURNAMENTS_URL', 'EMPTY_TOURNAMENTS_URL'),
+      emptyInternet: pick('VITE_EMPTY_INTERNET_URL', 'EMPTY_INTERNET_URL'),
+      heroBanner: pick('VITE_HERO_BANNER_URL', 'HERO_BANNER_URL'),
+      emptyArena: pick('VITE_EMPTY_ARENA_IMAGE_URL', 'EMPTY_ARENA_IMAGE_URL'),
+    };
+  };
+
   app.get('/api/health', async (req, res) => {
-    const brandLogoUrl =
-      (process.env.VITE_BRAND_LOGO_URL || process.env.BRAND_LOGO_URL || '').trim();
+    const envAssets = readEnvAssets();
+    const brandLogoUrl = envAssets.brandLogo;
     if (req.query.lite === '1') {
       res.json({
         ok: true,
         dbMode: dbInfo.mode,
         brandLogoUrl,
+        envAssets,
         timestamp: new Date().toISOString(),
       });
       return;
@@ -481,6 +513,7 @@ async function startServer() {
       ok: true,
       dbMode: cachedHealthDiag.value?.engine || dbInfo.mode,
       brandLogoUrl,
+      envAssets,
       diagnostics: cachedHealthDiag.value,
       timestamp: new Date().toISOString(),
     });

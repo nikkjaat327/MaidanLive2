@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { publicApi } from '../services/api/httpClient.ts';
+import { BRAND_ASSETS } from '../constants/branding.ts';
 import { ENV_BRAND_LOGO_URL, sanitizeBrandLogoUrl } from '../utils/overlayConfig.ts';
 
 let cachedServerLogo: string | null = ENV_BRAND_LOGO_URL
@@ -41,8 +42,8 @@ async function loadEnvBrandLogoFromHealth(): Promise<string> {
 }
 
 /**
- * Resolves the brand logo URL strictly from .env (VITE_BRAND_LOGO_URL or server BRAND_LOGO_URL).
- * Returns '' if no .env logo is configured — never falls back to hardcoded or custom logos.
+ * Resolves the brand logo URL from .env (VITE_BRAND_LOGO_URL or server BRAND_LOGO_URL).
+ * Falls back to the bundled MaidanLive white logo from assets/branding/ when unset.
  */
 export function useEnvBrandLogo(explicitServerLogoUrl?: string | null): string {
   const safeExplicit = sanitizeBrandLogoUrl(explicitServerLogoUrl);
@@ -74,5 +75,5 @@ export function useEnvBrandLogo(explicitServerLogoUrl?: string | null): string {
     };
   }, [safeBuildEnv, safeExplicit]);
 
-  return safeBuildEnv || safeExplicit || logoUrl;
+  return safeBuildEnv || safeExplicit || logoUrl || BRAND_ASSETS.logoWhite;
 }

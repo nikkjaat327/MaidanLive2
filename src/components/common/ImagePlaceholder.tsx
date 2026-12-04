@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PLACEHOLDER_ASSETS, type PlaceholderVariant } from '../../constants/branding.ts';
+import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
 
 interface ImagePlaceholderProps {
   src?: string | null;
@@ -20,15 +21,24 @@ export function ImagePlaceholder({
   placeholderClassName = 'w-full h-full object-contain',
   loading = 'lazy',
 }: ImagePlaceholderProps) {
+  const { placeholderAssets } = useEnvAssets();
   const [failed, setFailed] = useState(false);
+  const [envFallbackFailed, setEnvFallbackFailed] = useState(false);
+
+  const envFallbackSrc = placeholderAssets[variant];
+  const bundledFallbackSrc = PLACEHOLDER_ASSETS[variant];
 
   useEffect(() => {
     setFailed(false);
   }, [src]);
 
+  useEffect(() => {
+    setEnvFallbackFailed(false);
+  }, [envFallbackSrc]);
+
   const cleanSrc = typeof src === 'string' ? src.trim() : '';
   const showFallback = !cleanSrc || failed;
-  const fallbackSrc = PLACEHOLDER_ASSETS[variant];
+  const fallbackSrc = !envFallbackFailed ? envFallbackSrc : bundledFallbackSrc;
 
   return (
     <div
@@ -41,6 +51,12 @@ export function ImagePlaceholder({
           src={fallbackSrc}
           alt={alt}
           loading={loading}
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (fallbackSrc !== bundledFallbackSrc) {
+              setEnvFallbackFailed(true);
+            }
+          }}
           className={`${placeholderClassName} select-none`}
         />
       ) : (

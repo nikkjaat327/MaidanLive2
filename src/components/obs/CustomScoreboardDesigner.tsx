@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Palette, RotateCcw, Sparkles, Type } from 'lucide-react';
 import type { BroadcastOverlayConfig } from '../../types/index.ts';
 import { useEnvBrandLogo } from '../../hooks/useEnvBrandLogo.ts';
+import { BRAND_ASSETS } from '../../constants/branding.ts';
 import {
   BRAND_LOGO_BOUNDS,
   CUSTOM_DESIGN_BOUNDS,
@@ -183,7 +184,10 @@ export function CustomScoreboardDesigner({
   const pendingPatchRef = useRef<Partial<BroadcastOverlayConfig>>({});
 
   const envLogoUrl = useEnvBrandLogo(serverLogoUrl);
-  const effectiveLogoUrl = resolveBrandLogoUrl(config, envLogoUrl);
+  const effectiveLogoUrl = resolveBrandLogoUrl(config, envLogoUrl) || BRAND_ASSETS.logoWhite;
+  const previewLogoUrl = logoThumbFailed ? BRAND_ASSETS.logoWhite : effectiveLogoUrl;
+  const hasExplicitEnvLogo =
+    Boolean((serverLogoUrl || '').trim()) || (Boolean(envLogoUrl) && envLogoUrl !== BRAND_ASSETS.logoWhite);
 
   useEffect(() => {
     setLogoThumbFailed(false);
@@ -307,33 +311,29 @@ export function CustomScoreboardDesigner({
           </label>
         </div>
 
-        {/* .env Logo Source Preview */}
+        {/* .env / Default Logo Source Preview */}
         <div className={`rounded-lg border p-2.5 flex items-center gap-3 ${subCardBg}`}>
           <div className="w-20 h-12 rounded-md bg-slate-900/90 border border-slate-700/70 flex items-center justify-center p-1 shrink-0 overflow-hidden">
-            {effectiveLogoUrl && !logoThumbFailed ? (
-              <img
-                src={effectiveLogoUrl}
-                alt="Broadcast Logo Preview"
-                referrerPolicy="no-referrer"
-                onError={() => setLogoThumbFailed(true)}
-                className="max-h-full max-w-full object-contain"
-              />
-            ) : (
-              <span className="text-[10px] font-medium text-slate-500 text-center leading-tight">
-                No logo
-              </span>
-            )}
+            <img
+              src={previewLogoUrl}
+              alt="Broadcast Logo Preview"
+              referrerPolicy="no-referrer"
+              onError={() => {
+                if (previewLogoUrl !== BRAND_ASSETS.logoWhite) setLogoThumbFailed(true);
+              }}
+              className="max-h-full max-w-full object-contain"
+            />
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-[11px] font-semibold">
-              {effectiveLogoUrl && !logoThumbFailed
+              {hasExplicitEnvLogo && !logoThumbFailed
                 ? 'Active .env Brand Logo'
-                : 'No .env Brand Logo Configured'}
+                : 'Default Folder Brand Logo'}
             </p>
             <p className={`text-[10px] truncate ${labelMuted}`}>
-              {effectiveLogoUrl && !logoThumbFailed
+              {hasExplicitEnvLogo && !logoThumbFailed
                 ? effectiveLogoUrl
-                : 'Set VITE_BRAND_LOGO_URL or BRAND_LOGO_URL in .env to display a logo.'}
+                : 'Showing assets/branding/logo-white.png (override with VITE_BRAND_LOGO_URL in .env).'}
             </p>
           </div>
         </div>

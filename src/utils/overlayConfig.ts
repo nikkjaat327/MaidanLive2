@@ -619,8 +619,8 @@ export const VALID_SCOREBOARD_STYLES: readonly ScoreboardStyleId[] = SCOREBOARD_
 );
 
 const VITE_BRAND_LOGO =
-  typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string> }).env?.VITE_BRAND_LOGO_URL
-    ? String((import.meta as { env?: Record<string, string> }).env?.VITE_BRAND_LOGO_URL).trim()
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? String(import.meta.env.VITE_BRAND_LOGO_URL || '').trim()
     : '';
 const PROC_BRAND_LOGO =
   typeof process !== 'undefined' && (process.env?.VITE_BRAND_LOGO_URL || process.env?.BRAND_LOGO_URL)

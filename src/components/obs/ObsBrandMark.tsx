@@ -8,6 +8,7 @@ import {
   type OverlayPosition,
 } from '../../utils/overlayConfig.ts';
 import { useEnvBrandLogo } from '../../hooks/useEnvBrandLogo.ts';
+import { BRAND_ASSETS } from '../../constants/branding.ts';
 import type { ObsThemeTokens } from './obsTheme.ts';
 
 interface ObsBrandMarkProps {
@@ -38,7 +39,9 @@ export function ObsBrandMark({
     setFailed(false);
   }, [logoUrl]);
 
-  if (!logoUrl || failed) {
+  const activeLogoUrl = failed ? BRAND_ASSETS.logoWhite : logoUrl;
+
+  if (!activeLogoUrl) {
     return null;
   }
 
@@ -62,10 +65,12 @@ export function ObsBrandMark({
       className="flex items-center justify-center shrink-0 select-none"
     >
       <img
-        src={logoUrl}
+        src={activeLogoUrl}
         alt="Broadcast Logo"
         referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
+        onError={() => {
+          if (activeLogoUrl !== BRAND_ASSETS.logoWhite) setFailed(true);
+        }}
         style={{ height: logoHeight, width: 'auto' }}
         className="object-contain max-w-[96px] shrink-0"
       />
@@ -97,7 +102,9 @@ export function BroadcastBrandLogoBug({
     setFailed(false);
   }, [logoUrl]);
 
-  if (!show || !logoUrl || failed) {
+  const activeLogoUrl = failed ? BRAND_ASSETS.logoWhite : logoUrl;
+
+  if (!show || !activeLogoUrl) {
     return null;
   }
 
@@ -137,10 +144,12 @@ export function BroadcastBrandLogoBug({
   return (
     <div style={posStyle} className={`select-none ${className}`} data-obs-brand-logo="true">
       <img
-        src={logoUrl}
+        src={activeLogoUrl}
         alt="Broadcast Logo"
         referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
+        onError={() => {
+          if (activeLogoUrl !== BRAND_ASSETS.logoWhite) setFailed(true);
+        }}
         style={{ height: heightStyle, width: 'auto' }}
         className="object-contain max-w-[320px] drop-shadow-[0_4px_14px_rgba(0,0,0,0.75)]"
       />
@@ -163,16 +172,20 @@ export function EnvBrandLogoImg({
     setFailed(false);
   }, [logoUrl]);
 
-  if (!logoUrl || failed) {
+  const activeLogoUrl = failed ? BRAND_ASSETS.logoWhite : logoUrl;
+
+  if (!activeLogoUrl) {
     return null;
   }
 
   return (
     <img
-      src={logoUrl}
+      src={activeLogoUrl}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (activeLogoUrl !== BRAND_ASSETS.logoWhite) setFailed(true);
+      }}
       className={className}
     />
   );

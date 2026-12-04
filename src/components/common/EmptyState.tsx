@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { EMPTY_STATE_ASSETS, type EmptyStateIllustration } from '../../constants/branding.ts';
+import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
 
 interface EmptyStateProps {
   title: string;
@@ -20,7 +21,17 @@ export function EmptyState({
   hideIllustration = false,
   className = '',
 }: EmptyStateProps) {
-  const illustrationSrc = EMPTY_STATE_ASSETS[variant] || EMPTY_STATE_ASSETS.matches;
+  const { emptyStateAssets } = useEnvAssets();
+  const [envFailed, setEnvFailed] = useState(false);
+
+  const envSrc = emptyStateAssets[variant] || emptyStateAssets.matches;
+  const bundledSrc = EMPTY_STATE_ASSETS[variant] || EMPTY_STATE_ASSETS.matches;
+
+  useEffect(() => {
+    setEnvFailed(false);
+  }, [envSrc]);
+
+  const illustrationSrc = !envFailed ? envSrc : bundledSrc;
 
   return (
     <div
@@ -37,6 +48,10 @@ export function EmptyState({
           src={illustrationSrc}
           alt=""
           aria-hidden="true"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (illustrationSrc !== bundledSrc) setEnvFailed(true);
+          }}
           className="h-24 sm:h-28 w-auto object-contain mb-4 select-none opacity-95"
         />
       )}

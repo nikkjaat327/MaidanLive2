@@ -84,6 +84,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import stadiumHeroImg from '../../assets/images/stadium_floodlight_hero_1795011087164.jpg';
 import arenaTurfImg from '../../assets/images/arena_turf_empty_1795011087551.jpg';
+import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
 import {
   clearStickyMatchId,
   resolveStickyOrPreferredMatch,
@@ -197,6 +198,17 @@ export function BroadcastOverlayConfigPage() {
   const { closeOverlayPreview } = useBroadcastPreview();
 
   const [backdrop, setBackdrop] = useState<PreviewBackdrop>('stadium');
+  const { backdrops } = useEnvAssets();
+  const [stadiumBackdropFailed, setStadiumBackdropFailed] = useState(false);
+  const [turfBackdropFailed, setTurfBackdropFailed] = useState(false);
+
+  useEffect(() => {
+    setStadiumBackdropFailed(false);
+  }, [backdrops.heroBanner]);
+
+  useEffect(() => {
+    setTurfBackdropFailed(false);
+  }, [backdrops.emptyArena]);
   const [previewOrientation, setPreviewOrientation] = useState<'landscape' | 'portrait'>('landscape');
   const [customBackdropUrl, setCustomBackdropUrl] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1259,15 +1271,27 @@ export function BroadcastOverlayConfigPage() {
                     >
                       {backdrop === 'stadium' && (
                         <img
-                          src={stadiumHeroImg}
+                          src={!stadiumBackdropFailed ? backdrops.heroBanner : stadiumHeroImg}
                           alt="Simulated stadium broadcast camera"
+                          referrerPolicy="no-referrer"
+                          onError={() => {
+                            if (!stadiumBackdropFailed && backdrops.heroBanner !== stadiumHeroImg) {
+                              setStadiumBackdropFailed(true);
+                            }
+                          }}
                           className="absolute inset-0 w-full h-full object-cover brightness-75"
                         />
                       )}
                       {backdrop === 'turf' && (
                         <img
-                          src={arenaTurfImg}
+                          src={!turfBackdropFailed ? backdrops.emptyArena : arenaTurfImg}
                           alt="Simulated sports turf broadcast camera"
+                          referrerPolicy="no-referrer"
+                          onError={() => {
+                            if (!turfBackdropFailed && backdrops.emptyArena !== arenaTurfImg) {
+                              setTurfBackdropFailed(true);
+                            }
+                          }}
                           className="absolute inset-0 w-full h-full object-cover brightness-75"
                         />
                       )}

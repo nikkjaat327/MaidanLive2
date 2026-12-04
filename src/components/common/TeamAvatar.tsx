@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PLACEHOLDER_ASSETS } from '../../constants/branding.ts';
+import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
 
 interface TeamAvatarProps {
   name: string;
@@ -16,11 +17,20 @@ export function TeamAvatar({
   variant = 'team',
   fallbackMode = 'initials',
 }: TeamAvatarProps) {
+  const { placeholderAssets } = useEnvAssets();
   const [imgError, setImgError] = useState(false);
+  const [envFallbackFailed, setEnvFallbackFailed] = useState(false);
+
+  const envPlaceholder = variant === 'player' ? placeholderAssets.player : placeholderAssets.team;
+  const bundledPlaceholder = variant === 'player' ? PLACEHOLDER_ASSETS.player : PLACEHOLDER_ASSETS.team;
 
   useEffect(() => {
     setImgError(false);
   }, [logoUrl]);
+
+  useEffect(() => {
+    setEnvFallbackFailed(false);
+  }, [envPlaceholder]);
 
   const dims =
     size === 'sm'
@@ -49,10 +59,15 @@ export function TeamAvatar({
   }
 
   if (fallbackMode === 'placeholder') {
+    const fallbackSrc = !envFallbackFailed ? envPlaceholder : bundledPlaceholder;
     return (
       <img
-        src={variant === 'player' ? PLACEHOLDER_ASSETS.player : PLACEHOLDER_ASSETS.team}
+        src={fallbackSrc}
         alt={`${name} placeholder`}
+        referrerPolicy="no-referrer"
+        onError={() => {
+          if (fallbackSrc !== bundledPlaceholder) setEnvFallbackFailed(true);
+        }}
         className={`${dims} rounded-lg object-cover border border-slate-200 bg-[#111827] shrink-0`}
       />
     );

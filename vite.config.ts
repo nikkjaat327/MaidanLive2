@@ -1,15 +1,51 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const pickEnv = (viteKey: string, plainKey: string, fallback: string) =>
+    (env[viteKey] || env[plainKey] || '').trim() || fallback;
+
+  const faviconUrl = (env.VITE_FAVICON_URL || env.FAVICON_URL || '').trim();
+  const faviconIcoUrl = (env.VITE_FAVICON_ICO_URL || env.FAVICON_ICO_URL || faviconUrl).trim();
+  const favicon32Url = (env.VITE_FAVICON_32_URL || env.FAVICON_32_URL || faviconUrl).trim();
+  const favicon64Url = (env.VITE_FAVICON_64_URL || env.FAVICON_64_URL || faviconUrl).trim();
+  const appleTouchUrl = (env.VITE_APPLE_TOUCH_ICON_URL || env.APPLE_TOUCH_ICON_URL || '').trim();
+  const pwaIcon192 = pickEnv('VITE_PWA_ICON_192_URL', 'PWA_ICON_192_URL', '/pwa-192x192.png');
+  const pwaIcon512 = pickEnv('VITE_PWA_ICON_512_URL', 'PWA_ICON_512_URL', '/pwa-512x512.png');
+  const pwaIconMaskable512 =
+    (env.VITE_PWA_ICON_MASKABLE_512_URL || env.PWA_ICON_MASKABLE_512_URL || '').trim() ||
+    (env.VITE_PWA_ICON_512_URL || env.PWA_ICON_512_URL || '').trim() ||
+    '/pwa-maskable-512x512.png';
+  const ogImageUrl =
+    (env.VITE_PWA_ICON_512_URL || env.PWA_ICON_512_URL || '').trim() ||
+    (env.VITE_APP_ICON_URL || env.APP_ICON_URL || '').trim() ||
+    (env.VITE_BRAND_LOGO_URL || env.BRAND_LOGO_URL || '').trim();
+
   return {
     base: '/',
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'maidanlive-env-head-assets',
+        transformIndexHtml(html) {
+          const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+          let out = html;
+          if (faviconIcoUrl) out = out.replace('href="/favicon.ico"', `href="${esc(faviconIcoUrl)}"`);
+          if (favicon32Url) out = out.replace('href="/favicon-32.png"', `href="${esc(favicon32Url)}"`);
+          if (favicon64Url) out = out.replace('href="/favicon-64.png"', `href="${esc(favicon64Url)}"`);
+          if (faviconUrl) out = out.replace('href="/favicon.png"', `href="${esc(faviconUrl)}"`);
+          if (appleTouchUrl) {
+            out = out.replace('href="/apple-touch-icon.png"', `href="${esc(appleTouchUrl)}"`);
+          }
+          if (ogImageUrl) out = out.replace('content="/pwa-512x512.png"', `content="${esc(ogImageUrl)}"`);
+          return out;
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: false,
@@ -41,17 +77,17 @@ export default defineConfig(() => {
           start_url: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: pwaIcon192,
               sizes: '192x192',
               type: 'image/png',
             },
             {
-              src: '/pwa-512x512.png',
+              src: pwaIcon512,
               sizes: '512x512',
               type: 'image/png',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: pwaIconMaskable512,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

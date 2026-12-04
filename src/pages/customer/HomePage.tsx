@@ -37,6 +37,7 @@ import { PWAInstallButton } from '../../components/common/PWAInstallButton.tsx';
 import { RecentMatchEntry, recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
 import { MatchStatusBadge } from '../../components/common/MatchStatusBadge.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
 import {
   getCachedViewerData,
   pickFresherScore,
@@ -46,6 +47,12 @@ import {
 export function HomePage() {
   const { t } = useLanguage();
   const isOnline = useOnlineStatus();
+  const { backdrops } = useEnvAssets();
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+
+  useEffect(() => {
+    setHeroImgFailed(false);
+  }, [backdrops.heroBanner]);
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
@@ -312,8 +319,14 @@ export function HomePage() {
       {/* Hero Banner */}
       <section className="relative bg-slate-950 text-white overflow-hidden">
         <img
-          src={HERO_BANNER_IMAGE}
+          src={!heroImgFailed ? backdrops.heroBanner : HERO_BANNER_IMAGE}
           alt="Community sports ground under evening floodlights"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (!heroImgFailed && backdrops.heroBanner !== HERO_BANNER_IMAGE) {
+              setHeroImgFailed(true);
+            }
+          }}
           className="absolute inset-0 w-full h-full object-cover opacity-55"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-slate-950/35" />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BRAND_ASSETS } from '../../constants/branding.ts';
-import { useEnvBrandLogo } from '../../hooks/useEnvBrandLogo.ts';
+import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
 
 export type BrandLogoVariant = 'mark' | 'white' | 'horizontal' | 'auto';
 export type BrandLogoSize = 'xs' | 'sm' | 'md' | 'lg';
@@ -49,14 +49,8 @@ export function BrandLogo({
   alt = 'MaidanLive',
   useEnvOverride = true,
 }: BrandLogoProps) {
-  const envLogo = useEnvBrandLogo();
+  const { brandAssets } = useEnvAssets();
   const [envFailed, setEnvFailed] = useState(false);
-
-  useEffect(() => {
-    setEnvFailed(false);
-  }, [envLogo]);
-
-  const effectiveEnvLogo = useEnvOverride && envLogo && !envFailed ? envLogo : '';
 
   const resolvedVariant: Exclude<BrandLogoVariant, 'auto'> =
     variant === 'auto'
@@ -74,20 +68,33 @@ export function BrandLogo({
         ? BRAND_ASSETS.logoHorizontal
         : BRAND_ASSETS.logo;
 
-  const isHorizontal = !effectiveEnvLogo && resolvedVariant === 'horizontal';
+  const envResolvedSrc =
+    resolvedVariant === 'white'
+      ? brandAssets.logoWhite
+      : resolvedVariant === 'horizontal'
+        ? brandAssets.logoHorizontal
+        : brandAssets.logo;
+
+  useEffect(() => {
+    setEnvFailed(false);
+  }, [envResolvedSrc]);
+
+  const activeSrc = useEnvOverride && !envFailed ? envResolvedSrc : bundledSrc;
+  const isHorizontal = resolvedVariant === 'horizontal';
   const heightClass = isHorizontal ? HORIZONTAL_SIZE_CLASSES[size] : MARK_SIZE_CLASSES[size];
   const shouldRenderTextWordmark = showWordmark && !isHorizontal;
   const resolvedWordmarkColor =
-    wordmarkClassName || (themeTone === 'dark' || resolvedVariant === 'white' ? 'text-white' : 'text-slate-900');
+    wordmarkClassName ||
+    (themeTone === 'dark' || resolvedVariant === 'white' ? 'text-white' : 'text-slate-900');
 
   return (
     <span className={`inline-flex items-center gap-2 shrink-0 select-none ${className}`}>
       <img
-        src={effectiveEnvLogo || bundledSrc}
+        src={activeSrc}
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => {
-          if (effectiveEnvLogo) setEnvFailed(true);
+          if (activeSrc !== bundledSrc) setEnvFailed(true);
         }}
         className={`${heightClass} w-auto max-w-full object-contain shrink-0 ${imgClassName}`}
       />

@@ -26,6 +26,7 @@ import { FloatingScoreboardLogoPreview } from "./components/broadcast/FloatingSc
 
 import { offlineScoreService } from "./services/scoreboard/offlineScoreService.ts";
 import { useAuth } from "./hooks/useAuth.ts";
+import { useEnvAssets } from "./hooks/useEnvAssets.ts";
 
 import { CustomerLayout } from "./components/layout/CustomerLayout.tsx";
 import {
@@ -248,6 +249,61 @@ function InitialHomeOrDefaultRoute() {
   return <HomePage />;
 }
 
+function EnvHeadIconsSync() {
+  const { rawOverrides } = useEnvAssets();
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+
+    const anyIcon = rawOverrides.faviconIco || rawOverrides.favicon;
+    if (anyIcon) {
+      const icoLink = document.querySelector<HTMLLinkElement>('link[rel="icon"][sizes="any"]');
+      if (icoLink) icoLink.href = anyIcon;
+    }
+
+    const icon32 = rawOverrides.favicon32 || rawOverrides.favicon;
+    if (icon32) {
+      const link32 = document.querySelector<HTMLLinkElement>('link[rel="icon"][sizes="32x32"]');
+      if (link32) link32.href = icon32;
+    }
+
+    const icon64 = rawOverrides.favicon64 || rawOverrides.favicon;
+    if (icon64) {
+      const link64 = document.querySelector<HTMLLinkElement>('link[rel="icon"][sizes="64x64"]');
+      if (link64) link64.href = icon64;
+    }
+
+    if (rawOverrides.favicon) {
+      const link512 = document.querySelector<HTMLLinkElement>('link[rel="icon"][sizes="512x512"]');
+      if (link512) link512.href = rawOverrides.favicon;
+    }
+
+    if (rawOverrides.appleTouchIcon) {
+      const appleLink = document.querySelector<HTMLLinkElement>(
+        'link[rel="apple-touch-icon"]'
+      );
+      if (appleLink) appleLink.href = rawOverrides.appleTouchIcon;
+    }
+
+    const ogImg = rawOverrides.pwaIcon512 || rawOverrides.appIcon || rawOverrides.brandLogo;
+    if (ogImg) {
+      const ogMeta = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
+      if (ogMeta) ogMeta.content = ogImg;
+    }
+  }, [
+    rawOverrides.favicon,
+    rawOverrides.faviconIco,
+    rawOverrides.favicon32,
+    rawOverrides.favicon64,
+    rawOverrides.appleTouchIcon,
+    rawOverrides.pwaIcon512,
+    rawOverrides.appIcon,
+    rawOverrides.brandLogo,
+  ]);
+
+  return null;
+}
+
 export default function App() {
   useEffect(() => {
     offlineScoreService.ensureLifecycleListeners();
@@ -262,6 +318,7 @@ export default function App() {
             <BroadcastPreviewProvider>
               <BrowserRouter>
                 <PullToRefreshProvider>
+                  <EnvHeadIconsSync />
                   <AndroidBackButtonHandler />
 
                   <RouteErrorBoundary>

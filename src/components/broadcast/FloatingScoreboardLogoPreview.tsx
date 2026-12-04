@@ -15,6 +15,7 @@ import {
   resolveTimeoutOverlayDecision,
 } from '../../utils/matchTimeout.ts';
 import stadiumHeroImg from '../../assets/images/stadium_floodlight_hero_1795011087164.jpg';
+import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
 
 const EDGE_MARGIN = 12;
 
@@ -61,6 +62,12 @@ function getDefaultCornerPosition(
 
 export function FloatingScoreboardLogoPreview() {
   const location = useLocation();
+  const { backdrops } = useEnvAssets();
+  const [backdropFailed, setBackdropFailed] = useState(false);
+
+  useEffect(() => {
+    setBackdropFailed(false);
+  }, [backdrops.heroBanner]);
   const {
     overlayPreview,
     overlayPreviewPosition,
@@ -309,8 +316,14 @@ export function FloatingScoreboardLogoPreview() {
           className="relative overflow-hidden rounded-lg border border-slate-800 bg-slate-900 shrink-0"
         >
           <img
-            src={stadiumHeroImg}
+            src={!backdropFailed ? backdrops.heroBanner : stadiumHeroImg}
             alt="Broadcast stage backdrop"
+            referrerPolicy="no-referrer"
+            onError={() => {
+              if (!backdropFailed && backdrops.heroBanner !== stadiumHeroImg) {
+                setBackdropFailed(true);
+              }
+            }}
             draggable={false}
             className="absolute inset-0 w-full h-full object-cover brightness-75 pointer-events-none"
           />
