@@ -162,7 +162,28 @@ export function TournamentsPage() {
     };
   }, [customerUser, loadPublicTournaments, loadMyApplications]);
 
+  const isOrganizerOfTournament = useCallback(
+    (t?: TournamentData | null) => {
+      if (!t || !customerUser?.id) return false;
+      const uid = String(customerUser.id);
+      const extractRefId = (val: unknown): string => {
+        if (!val) return '';
+        if (typeof val === 'object') {
+          const obj = val as { _id?: unknown; id?: unknown };
+          return obj._id ? String(obj._id) : obj.id ? String(obj.id) : '';
+        }
+        return String(val);
+      };
+      return [t.publisherUserId, t.applicantUserId, t.createdBy]
+        .map(extractRefId)
+        .filter(Boolean)
+        .includes(uid);
+    },
+    [customerUser?.id]
+  );
+
   const openOrganizerStatusModal = (app: TournamentData) => {
+    if (!isOrganizerOfTournament(app)) return;
     setStatusModalTarget(app);
     setStatusMode(app.statusOverrideMode || 'AUTO');
     setStatusValue(app.status);
@@ -171,7 +192,7 @@ export function TournamentsPage() {
 
   const handleSaveOrganizerStatus = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!statusModalTarget) return;
+    if (!statusModalTarget || !isOrganizerOfTournament(statusModalTarget)) return;
     if (statusMode === 'MANUAL' && statusReason.trim().length < 3) {
       setError('Please enter a reason (at least 3 characters) when overriding tournament status.');
       return;
@@ -528,14 +549,16 @@ export function TournamentsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => openOrganizerStatusModal(app)}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5" />
-                      <span>Change Status</span>
-                    </button>
+                    {status === 'APPROVED' && isOrganizerOfTournament(app) && (
+                      <button
+                        type="button"
+                        onClick={() => openOrganizerStatusModal(app)}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>Change Status</span>
+                      </button>
+                    )}
 
                     {status !== 'APPROVED' && (
                       <button
@@ -714,27 +737,39 @@ export function TournamentsPage() {
                         )}
                       </div>
 
-                      <ShareButton
-                        variant="card-icon"
-                        title={t.name}
-                        text={`${t.sportType} Tournament on MaidanLive`}
-                        url={shareUrl}
-                        shareCard={{
-                          type: 'TOURNAMENT',
-                          title: t.name,
-                          sport: t.sportType,
-                          format: t.format,
-                          status: t.status,
-                          season: t.season,
-                          location: t.location,
-                          datesText: datesLabel,
-                          prizeMoney: t.prizeMoney,
-                          prizes: t.prizes,
-                          teamCount: t.teamIds?.length,
-                          logoUrl: t.logoUrl,
-                          shareUrl,
-                        }}
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isOrganizerOfTournament(t) && (
+                          <button
+                            type="button"
+                            onClick={() => openOrganizerStatusModal(t)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 transition-colors"
+                          >
+                            <SlidersHorizontal className="w-3 h-3" />
+                            <span>Change Status</span>
+                          </button>
+                        )}
+                        <ShareButton
+                          variant="card-icon"
+                          title={t.name}
+                          text={`${t.sportType} Tournament on MaidanLive`}
+                          url={shareUrl}
+                          shareCard={{
+                            type: 'TOURNAMENT',
+                            title: t.name,
+                            sport: t.sportType,
+                            format: t.format,
+                            status: t.status,
+                            season: t.season,
+                            location: t.location,
+                            datesText: datesLabel,
+                            prizeMoney: t.prizeMoney,
+                            prizes: t.prizes,
+                            teamCount: t.teamIds?.length,
+                            logoUrl: t.logoUrl,
+                            shareUrl,
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
                 );
@@ -761,7 +796,7 @@ export function TournamentsPage() {
       />
 
       <Modal
-        open={Boolean(statusModalTarget)}
+        open={Boolean(statusModalTarget && isOrganizerOfTournament(statusModalTarget))}
         onClose={() => setStatusModalTarget(null)}
         title={`Organizer Status Control · ${statusModalTarget?.name || ''}`}
         subtitle="Status updates automatically by dates, or override manually with a clear reason."

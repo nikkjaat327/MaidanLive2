@@ -179,7 +179,7 @@ function validateRosterList(list: RosterPlayerEntry[]): string | null {
 export function TournamentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { customerUser, adminUser, updateCustomerUser } = useAuth();
+  const { customerUser, updateCustomerUser } = useAuth();
   const { t } = useLanguage();
   const [followBusy, setFollowBusy] = useState(false);
 
@@ -845,8 +845,31 @@ export function TournamentDetailPage() {
     }
   }
 
+  const extractTournamentRefId = (val: unknown): string => {
+    if (!val) return '';
+    if (typeof val === 'object') {
+      const obj = val as { _id?: unknown; id?: unknown };
+      return obj._id ? String(obj._id) : obj.id ? String(obj.id) : '';
+    }
+    return String(val);
+  };
+
+  const publisherIds = useMemo(
+    () =>
+      tournament
+        ? [tournament.publisherUserId, tournament.applicantUserId, tournament.createdBy]
+            .map(extractTournamentRefId)
+            .filter(Boolean)
+        : [],
+    [tournament]
+  );
+
+  const isTournamentPublisher = Boolean(
+    customerUser?.id && publisherIds.includes(String(customerUser.id))
+  );
+
   const openOrganizerStatusModal = () => {
-    if (!tournament) return;
+    if (!tournament || !isTournamentPublisher) return;
     setStatusFeedback(null);
     setStatusMode(tournament.statusOverrideMode || 'AUTO');
     setStatusValue(tournament.status);
@@ -856,7 +879,7 @@ export function TournamentDetailPage() {
 
   async function handleSaveTournamentStatus(e: React.FormEvent) {
     e.preventDefault();
-    if (!tournament) return;
+    if (!tournament || !isTournamentPublisher) return;
     if (statusMode === 'MANUAL' && statusReason.trim().length < 3) {
       setStatusFeedback({
         type: 'error',
@@ -867,17 +890,6 @@ export function TournamentDetailPage() {
     try {
       setSavingStatus(true);
       setStatusFeedback(null);
-      const publisherIds = [
-        tournament.publisherUserId,
-        tournament.applicantUserId,
-        tournament.createdBy,
-      ]
-        .filter(Boolean)
-        .map((x) => String(x));
-      const canUseAdminPortal = Boolean(
-        adminUser?.id && publisherIds.includes(String(adminUser.id))
-      );
-      const portalToUse: 'admin' | 'customer' = canUseAdminPortal ? 'admin' : 'customer';
       const updated = await entityService.updateTournamentStatus(
         tournament.id,
         {
@@ -887,7 +899,7 @@ export function TournamentDetailPage() {
             statusReason.trim() ||
             (statusMode === 'AUTO' ? 'Restored automatic date-based schedule' : ''),
         },
-        portalToUse
+        'customer'
       );
       setTournament(updated);
       setStatusModalOpen(false);
@@ -1123,18 +1135,6 @@ export function TournamentDetailPage() {
     tournament.registrationOpen !== false &&
     tournament.status === 'UPCOMING' &&
     (!tournament.approvalStatus || tournament.approvalStatus === 'APPROVED');
-
-  const publisherIds = [
-    tournament.publisherUserId,
-    tournament.applicantUserId,
-    tournament.createdBy,
-  ]
-    .filter(Boolean)
-    .map((x) => String(x));
-  const isTournamentPublisher = Boolean(
-    (customerUser?.id && publisherIds.includes(String(customerUser.id))) ||
-      (adminUser?.id && publisherIds.includes(String(adminUser.id)))
-  );
 
   // Mutually exclusive tournament payment display
   const activePaymentMode =
@@ -3121,7 +3121,7 @@ export function TournamentDetailPage() {
       )}
 
       <Modal
-        open={statusModalOpen}
+        open={Boolean(statusModalOpen && isTournamentPublisher)}
         onClose={() => setStatusModalOpen(false)}
         title={`Tournament Status Control · ${tournament.name}`}
         subtitle="Automatically follows start & end dates, or manually override with a reason."

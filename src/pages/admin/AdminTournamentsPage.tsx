@@ -97,9 +97,17 @@ export function AdminTournamentsPage() {
     (t?: TournamentData | null) => {
       if (!t || !adminUser?.id) return false;
       const uid = String(adminUser.id);
+      const extractRefId = (val: unknown): string => {
+        if (!val) return '';
+        if (typeof val === 'object') {
+          const obj = val as { _id?: unknown; id?: unknown };
+          return obj._id ? String(obj._id) : obj.id ? String(obj.id) : '';
+        }
+        return String(val);
+      };
       return [t.publisherUserId, t.applicantUserId, t.createdBy]
+        .map(extractRefId)
         .filter(Boolean)
-        .map((x) => String(x))
         .includes(uid);
     },
     [adminUser?.id]
