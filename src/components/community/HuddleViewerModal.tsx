@@ -49,6 +49,9 @@ export function HuddleViewerModal({
   const [viewers, setViewers] = useState<HuddleViewer[]>([]);
   const [loadingViewers, setLoadingViewers] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDraggingY, setIsDraggingY] = useState(false);
+  const [isDismissing, setIsDismissing] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const recordedViewsRef = useRef<Set<string>>(new Set());
@@ -56,18 +59,53 @@ export function HuddleViewerModal({
   const viewersOpenRef = useRef(viewersOpen);
   const pushedHistoryRef = useRef(false);
   const closedViaPopStateRef = useRef(false);
+  const suppressClickRef = useRef(false);
+  const dismissTimerRef = useRef<number | null>(null);
+  const gestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lock: 'none' | 'down' | 'horizontal';
+    lastDx: number;
+    lastDy: number;
+  } | null>(null);
 
   onCloseRef.current = onClose;
   viewersOpenRef.current = viewersOpen;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (dismissTimerRef.current) {
+        window.clearTimeout(dismissTimerRef.current);
+        dismissTimerRef.current = null;
+      }
+      setDragOffsetY(0);
+      setIsDraggingY(false);
+      setIsDismissing(false);
+      gestureRef.current = null;
+      suppressClickRef.current = false;
+      return;
+    }
     setGroupIdx(Math.max(0, Math.min(initialGroupIndex, groups.length - 1)));
     setItemIdx(0);
     setProgress(0);
     setPaused(false);
     setViewersOpen(false);
+    setDragOffsetY(0);
+    setIsDraggingY(false);
+    setIsDismissing(false);
+    gestureRef.current = null;
+    suppressClickRef.current = false;
   }, [open, initialGroupIndex, groups.length]);
+
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current) {
+        window.clearTimeout(dismissTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -185,7 +223,7 @@ export function HuddleViewerModal({
 
   // Auto-advance timer for image & text Huddles
   useEffect(() => {
-    if (!open || !currentItem || paused || viewersOpen) return;
+    if (!open || !currentItem || paused || viewersOpen || isDraggingY || isDismissing) return;
     if (currentItem.mediaType === 'video') return;
 
     const totalMs = 5500;
@@ -203,20 +241,130 @@ export function HuddleViewerModal({
     }, stepMs);
 
     return () => window.clearInterval(timer);
-  }, [open, currentItem?.id, paused, viewersOpen, groupIdx, itemIdx]);
+  }, [open, currentItem?.id, paused, viewersOpen, isDraggingY, isDismissing, groupIdx, itemIdx]);
 
   // Pause/resume video cleanly
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !currentItem || currentItem.mediaType !== 'video') return;
-    if (paused || viewersOpen) {
+    if (paused || viewersOpen || isDraggingY || isDismissing) {
       v.pause();
     } else {
       v.play().catch(() => {});
     }
-  }, [paused, viewersOpen, currentItem?.id]);
+  }, [paused, viewersOpen, isDraggingY, isDismissing, currentItem?.id]);
 
   if (!open || !currentGroup || !currentItem) return null;
+
+  function triggerSlideDownDismiss() {
+    if (isDismissing) return;
+    setIsDraggingY(false);
+    setIsDismissing(true);
+    setDragOffsetY(typeof window !== 'undefined' ? window.innerHeight : 800);
+    dismissTimerRef.current = window.setTimeout(() => {
+      dismissTimerRef.current = null;
+      onCloseRef.current();
+    }, 180);
+  }
+
+  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (viewersOpen || isDismissing) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    setPaused(true);
+    suppressClickRef.current = false;
+    gestureRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: Date.now(),
+      lock: 'none',
+      lastDx: 0,
+      lastDy: 0,
+    };
+  }
+
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== e.pointerId || viewersOpen || isDismissing) return;
+
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    g.lastDx = dx;
+    g.lastDy = dy;
+
+    if (g.lock === 'none') {
+      if (dy > 8 && dy > Math.abs(dx) * 1.15) {
+        g.lock = 'down';
+        setIsDraggingY(true);
+        suppressClickRef.current = true;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if pointer cannot be captured
+        }
+      } else if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        g.lock = 'horizontal';
+        suppressClickRef.current = true;
+      }
+    }
+
+    if (g.lock === 'down') {
+      setDragOffsetY(Math.max(0, dy));
+    }
+  }
+
+  function finishPointerGesture(e: React.PointerEvent<HTMLDivElement>, cancelled = false) {
+    setPaused(false);
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== e.pointerId) return;
+    gestureRef.current = null;
+
+    if (g.lock === 'down') {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+      const elapsed = Math.max(1, Date.now() - g.startTime);
+      const velocity = g.lastDy / elapsed;
+      if (!cancelled && (g.lastDy >= 100 || (g.lastDy >= 40 && velocity >= 0.45))) {
+        triggerSlideDownDismiss();
+      } else {
+        setIsDraggingY(false);
+        setDragOffsetY(0);
+      }
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 80);
+      return;
+    }
+
+    if (g.lock === 'horizontal' && !cancelled) {
+      if (g.lastDx < -60) {
+        if (groupIdx + 1 < groups.length) {
+          setGroupIdx(groupIdx + 1);
+          setItemIdx(0);
+          setProgress(0);
+        } else {
+          goNext();
+        }
+      } else if (g.lastDx > 60) {
+        if (groupIdx > 0) {
+          setGroupIdx(groupIdx - 1);
+          setItemIdx(0);
+          setProgress(0);
+        } else {
+          goPrev();
+        }
+      }
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 80);
+    }
+  }
 
   async function openViewersDrawer() {
     if (!currentItem) return;
@@ -253,14 +401,49 @@ export function HuddleViewerModal({
     ? `/u/${encodeURIComponent(currentGroup.author.username)}`
     : `/users/${currentGroup.author.id}`;
 
+  const dragProgress = Math.min(1, dragOffsetY / 360);
+  const backdropOpacity = isDismissing ? 0 : Math.max(0.1, 0.95 - dragProgress * 0.85);
+  const cardScale = Math.max(0.88, 1 - dragProgress * 0.12);
+
   return (
-    <div className="fixed inset-0 z-[70] bg-black/95 flex items-center justify-center sm:p-4">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+      style={{
+        backgroundColor: `rgba(0, 0, 0, ${backdropOpacity.toFixed(3)})`,
+        transition: isDraggingY ? 'none' : 'background-color 180ms ease-out',
+      }}
+      className="fixed inset-0 z-[70] flex items-center justify-center sm:p-4 overflow-hidden"
+    >
       <div
-        className="relative w-full h-full sm:max-w-md sm:max-h-[860px] sm:rounded-2xl overflow-hidden bg-slate-950 flex flex-col select-none"
-        onMouseDown={() => setPaused(true)}
-        onMouseUp={() => setPaused(false)}
-        onTouchStart={() => setPaused(true)}
-        onTouchEnd={() => setPaused(false)}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(e) => finishPointerGesture(e, false)}
+        onPointerCancel={(e) => finishPointerGesture(e, true)}
+        onClickCapture={(e) => {
+          if (suppressClickRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            suppressClickRef.current = false;
+          }
+        }}
+        style={{
+          touchAction: viewersOpen ? 'auto' : 'none',
+          transform:
+            dragOffsetY > 0 || isDismissing
+              ? `translate3d(0, ${dragOffsetY}px, 0) scale(${cardScale})`
+              : undefined,
+          opacity: isDismissing ? 0 : 1,
+          transition: isDraggingY
+            ? 'none'
+            : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out',
+        }}
+        className={`relative w-full h-full sm:max-w-md sm:max-h-[860px] overflow-hidden bg-slate-950 flex flex-col select-none ${
+          dragOffsetY > 4 ? 'rounded-2xl shadow-2xl' : 'sm:rounded-2xl'
+        }`}
       >
         {/* Top segmented progress bars */}
         <div className="absolute top-0 left-0 right-0 z-20 p-3 bg-gradient-to-b from-black/75 to-transparent space-y-2.5 safe-pt">
@@ -285,6 +468,7 @@ export function HuddleViewerModal({
           <div className="flex items-center justify-between gap-2">
             <Link
               to={profileHref}
+              draggable={false}
               onClick={(e) => {
                 e.stopPropagation();
                 onClose();
@@ -296,6 +480,7 @@ export function HuddleViewerModal({
                   <img
                     src={currentGroup.author.avatarUrl}
                     alt={currentGroup.author.name}
+                    draggable={false}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -376,6 +561,7 @@ export function HuddleViewerModal({
             <img
               src={currentItem.mediaUrl}
               alt={currentItem.caption || 'Huddle update'}
+              draggable={false}
               referrerPolicy="no-referrer"
               className="w-full h-full object-contain bg-black"
             />
@@ -433,6 +619,9 @@ export function HuddleViewerModal({
         {/* Owner Viewer List Drawer */}
         {viewersOpen && (
           <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               setViewersOpen(false);
