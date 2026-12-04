@@ -2,10 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bookmark,
-  Building2,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   ExternalLink,
   Flag,
@@ -17,18 +14,13 @@ import {
   Share2,
   ShieldCheck,
   Trash2,
-  Trophy,
-  UserCheck,
-  UserMinus,
-  UserPlus,
-  Users,
 } from 'lucide-react';
+import { UserCheck, UserMinus, UserPlus } from 'lucide-react';
 import type { SocialPostCategory, SocialPostData } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
-import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
-import { ShortVideoPlayer } from './ShortVideoPlayer.tsx';
+import { AppImage } from '../common/AppImage.tsx';
+import { MediaGalleryCarousel } from './MediaGalleryCarousel.tsx';
 import { MediaLightboxModal } from './MediaLightboxModal.tsx';
 
 interface PostCardProps {
@@ -111,19 +103,9 @@ export function PostCard({
   const [unfollowConfirmOpen, setUnfollowConfirmOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
-  const singleTapTimerRef = useRef<number | null>(null);
-  const lastTapAtRef = useRef(0);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useOutsideClick(menuRef, menuOpen, () => setMenuOpen(false));
-
-  useEffect(() => {
-    return () => {
-      if (singleTapTimerRef.current) {
-        window.clearTimeout(singleTapTimerRef.current);
-      }
-    };
-  }, []);
 
   const isOwner = Boolean(customerUser && customerUser.id === post.authorUserId);
   const mediaList = post.mediaItems || [];
@@ -140,6 +122,12 @@ export function PostCard({
     ? `/u/${encodeURIComponent(post.author.username)}`
     : `/users/${post.authorUserId}`;
 
+  useEffect(() => {
+    if (mediaIdx >= mediaList.length && mediaList.length > 0) {
+      setMediaIdx(0);
+    }
+  }, [mediaIdx, mediaList.length]);
+
   function triggerHeartLike() {
     if (isPreview) return;
     setShowHeartBurst(true);
@@ -147,28 +135,6 @@ export function PostCard({
     if (!post.likedByMe) {
       onToggleLike(post.id);
     }
-  }
-
-  function handleImageContainerClick() {
-    if (isPreview || !currentMedia || currentMedia.type !== 'image') return;
-    const now = Date.now();
-    if (now - lastTapAtRef.current < 260) {
-      if (singleTapTimerRef.current) {
-        window.clearTimeout(singleTapTimerRef.current);
-        singleTapTimerRef.current = null;
-      }
-      lastTapAtRef.current = 0;
-      triggerHeartLike();
-      return;
-    }
-    lastTapAtRef.current = now;
-    if (singleTapTimerRef.current) {
-      window.clearTimeout(singleTapTimerRef.current);
-    }
-    singleTapTimerRef.current = window.setTimeout(() => {
-      singleTapTimerRef.current = null;
-      setLightboxOpen(true);
-    }, 250);
   }
 
   return (
@@ -181,20 +147,18 @@ export function PostCard({
             onClick={(e) => {
               if (isPreview) e.preventDefault();
             }}
-            className="w-10 h-10 rounded-full bg-slate-900 text-white font-bold text-sm flex items-center justify-center overflow-hidden shrink-0"
+            className="w-10 h-10 rounded-full overflow-hidden shrink-0"
           >
-            {post.author?.avatarUrl ? (
-              <img
-                src={optimizeThumbnailImageUrl(resolveApiMediaUrl(post.author.avatarUrl), 96)}
-                alt={post.author.name}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              (post.author?.name || 'M').charAt(0).toUpperCase()
-            )}
+            <AppImage
+              src={post.author?.avatarUrl}
+              name={post.author?.name || 'M'}
+              alt={post.author?.name || 'Athlete'}
+              variant="avatar"
+              maxWidth={128}
+              showSkeleton={false}
+              className="w-10 h-10 rounded-full text-sm font-bold"
+              fallbackClassName="bg-slate-900 text-white"
+            />
           </Link>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -347,90 +311,34 @@ export function PostCard({
         )}
       </div>
 
-      {/* Media Carousel (Images + <=15s Short Videos) */}
-      {currentMedia && (
-        <div className="relative bg-slate-950 border-y border-slate-100">
-          {currentMedia.type === 'video' ? (
-            <ShortVideoPlayer
-              src={resolveApiMediaUrl(currentMedia.url)}
-              poster={currentMedia.thumbnailUrl ? resolveApiMediaUrl(currentMedia.thumbnailUrl) : undefined}
-              durationSeconds={currentMedia.durationSeconds}
-              autoPlayWhenVisible={!isPreview}
-              className="aspect-[4/5] sm:aspect-video"
-            />
-          ) : (
-            <div
-              onClick={handleImageContainerClick}
-              role={!isPreview ? 'button' : undefined}
-              tabIndex={!isPreview ? 0 : undefined}
-              onKeyDown={(e) => {
-                if (!isPreview && (e.key === 'Enter' || e.key === ' ')) {
-                  e.preventDefault();
-                  setLightboxOpen(true);
-                }
-              }}
-              aria-label={!isPreview ? 'Tap photo to open full frame, double-tap to like' : undefined}
-              className="relative w-full max-h-[540px] flex items-center justify-center bg-slate-950 cursor-pointer select-none"
-            >
-              <img
-                src={optimizeThumbnailImageUrl(resolveApiMediaUrl(currentMedia.url), 960)}
-                alt={post.caption || 'Sports update'}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="w-full max-h-[540px] object-contain"
-              />
-              {showHeartBurst && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <Heart className="w-20 h-20 text-rose-500 fill-rose-500 animate-ping opacity-90" />
-                </div>
-              )}
-            </div>
-          )}
-
-          {mediaList.length > 1 && (
-            <>
-              <button
-                type="button"
-                aria-label="Previous media"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMediaIdx((i) => (i - 1 + mediaList.length) % mediaList.length);
-                }}
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Next media"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMediaIdx((i) => (i + 1) % mediaList.length);
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/45">
-                {mediaList.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    aria-label={`Slide ${idx + 1}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMediaIdx(idx);
-                    }}
-                    className={`w-1.5 h-1.5 rounded-full transition-all ${
-                      idx === mediaIdx ? 'bg-white w-3' : 'bg-white/50'
-                    }`}
-                  />
-                ))}
-              </div>
-            </>
-          )}
-        </div>
+      {/* Swipeable Media Carousel (Images + <=15s Short Videos) */}
+      {mediaList.length > 0 && (
+        <MediaGalleryCarousel
+          items={mediaList.map((m) => ({
+            type: m.type,
+            url: m.url,
+            thumbnailUrl: m.thumbnailUrl,
+            durationSeconds: m.durationSeconds,
+            caption: post.caption,
+          }))}
+          activeIndex={mediaIdx}
+          onIndexChange={setMediaIdx}
+          title={post.author?.name || 'Sports Update'}
+          isPreview={isPreview}
+          variant="post"
+          imageVariant="post"
+          containerClassName="bg-slate-950 border-y border-slate-100"
+          slideClassName="max-h-[540px] bg-slate-950"
+          imageClassName="w-full max-h-[540px] object-contain"
+          imageMaxWidth={960}
+          autoPlayVideoWhenVisible={!isPreview}
+          showHeartBurst={showHeartBurst}
+          onImageTap={(idx) => {
+            setMediaIdx(idx);
+            setLightboxOpen(true);
+          }}
+          onImageDoubleTap={() => triggerHeartLike()}
+        />
       )}
 
       {/* Linked Entity Cards (Direct Navigation to Tournament, Academy, Team, Player) */}
@@ -444,23 +352,17 @@ export function PostCard({
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-white border border-orange-200 flex items-center justify-center overflow-hidden shrink-0">
-                {post.linkedTournament.logoUrl ? (
-                  <img
-                    src={optimizeThumbnailImageUrl(
-                      resolveApiMediaUrl(post.linkedTournament.logoUrl),
-                      128
-                    )}
-                    alt={post.linkedTournament.name}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Trophy className="w-5 h-5 text-[#EA580C]" />
-                )}
-              </div>
+              <AppImage
+                src={post.linkedTournament.logoUrl}
+                name={post.linkedTournament.name}
+                alt={post.linkedTournament.name}
+                variant="tournament"
+                fallbackMode="icon"
+                maxWidth={128}
+                showSkeleton={false}
+                className="w-11 h-11 rounded-xl bg-white border border-orange-200 shrink-0"
+                fallbackClassName="bg-white text-[#EA580C]"
+              />
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[#EA580C]">
                   Tournament Announcement
@@ -509,23 +411,17 @@ export function PostCard({
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-white border border-sky-200 flex items-center justify-center overflow-hidden shrink-0">
-                {post.linkedAcademy.logoUrl ? (
-                  <img
-                    src={optimizeThumbnailImageUrl(
-                      resolveApiMediaUrl(post.linkedAcademy.logoUrl),
-                      128
-                    )}
-                    alt={post.linkedAcademy.name}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Building2 className="w-5 h-5 text-sky-600" />
-                )}
-              </div>
+              <AppImage
+                src={post.linkedAcademy.logoUrl}
+                name={post.linkedAcademy.name}
+                alt={post.linkedAcademy.name}
+                variant="academy"
+                fallbackMode="initials"
+                maxWidth={128}
+                showSkeleton={false}
+                className="w-10 h-10 rounded-xl bg-white border border-sky-200 shrink-0"
+                fallbackClassName="bg-sky-100 text-sky-700 font-bold text-xs"
+              />
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
                   Sports Academy {post.linkedAcademy.admissionOpen ? '· Admissions Open' : ''}
@@ -553,23 +449,17 @@ export function PostCard({
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-white border border-emerald-200 flex items-center justify-center overflow-hidden shrink-0">
-                {post.linkedTeam.logoUrl ? (
-                  <img
-                    src={optimizeThumbnailImageUrl(
-                      resolveApiMediaUrl(post.linkedTeam.logoUrl),
-                      128
-                    )}
-                    alt={post.linkedTeam.name}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Users className="w-5 h-5 text-emerald-700" />
-                )}
-              </div>
+              <AppImage
+                src={post.linkedTeam.logoUrl}
+                name={post.linkedTeam.name}
+                alt={post.linkedTeam.name}
+                variant="team"
+                fallbackMode="initials"
+                maxWidth={128}
+                showSkeleton={false}
+                className="w-10 h-10 rounded-xl bg-white border border-emerald-200 shrink-0"
+                fallbackClassName="bg-emerald-700 text-white font-bold text-xs"
+              />
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
                   Team Profile
@@ -603,23 +493,17 @@ export function PostCard({
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
-                {post.linkedPlayer.avatarUrl ? (
-                  <img
-                    src={optimizeThumbnailImageUrl(
-                      resolveApiMediaUrl(post.linkedPlayer.avatarUrl),
-                      128
-                    )}
-                    alt={post.linkedPlayer.name}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <UserCheck className="w-5 h-5 text-slate-600" />
-                )}
-              </div>
+              <AppImage
+                src={post.linkedPlayer.avatarUrl}
+                name={post.linkedPlayer.name}
+                alt={post.linkedPlayer.name}
+                variant="player"
+                fallbackMode="initials"
+                maxWidth={128}
+                showSkeleton={false}
+                className="w-10 h-10 rounded-full bg-white border border-slate-200 shrink-0"
+                fallbackClassName="bg-slate-800 text-white font-bold text-xs"
+              />
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
                   <span>Player Profile</span>
@@ -738,20 +622,16 @@ export function PostCard({
         >
           <div className="w-full max-w-xs bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-center">
             <div className="p-5 space-y-2 border-b border-slate-100">
-              <div className="w-12 h-12 rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden mx-auto">
-                {post.author?.avatarUrl ? (
-                  <img
-                    src={optimizeThumbnailImageUrl(resolveApiMediaUrl(post.author.avatarUrl), 128)}
-                    alt={post.author.name}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  (post.author?.name || 'M').charAt(0).toUpperCase()
-                )}
-              </div>
+              <AppImage
+                src={post.author?.avatarUrl}
+                name={post.author?.name || 'M'}
+                alt={post.author?.name || 'Athlete'}
+                variant="avatar"
+                maxWidth={128}
+                showSkeleton={false}
+                className="w-12 h-12 rounded-full text-base font-bold mx-auto"
+                fallbackClassName="bg-slate-900 text-white"
+              />
               <p className="text-sm font-bold text-slate-900">
                 Unfollow {authorHandle || post.author?.name}?
               </p>

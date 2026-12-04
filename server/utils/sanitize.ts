@@ -10,8 +10,19 @@ export function sanitizeImageUrl(value: unknown): string {
   if (typeof value !== 'string') return '';
   const trimmed = value.trim();
   if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('blob:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('javascript:') ||
+    lower.startsWith('vbscript:')
+  ) {
+    return '';
+  }
   if (
     trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('/assets/') ||
+    /^\/(?:favicon\.ico|apple-touch-icon\.png|icon\.svg|pwa-[a-z0-9-]+\.png)$/i.test(trimmed) ||
     /^\/api\/media\/public\/[a-zA-Z0-9_-]+$/.test(trimmed) ||
     /^\/api\/community\/media\/files\/[a-zA-Z0-9._-]+$/.test(trimmed)
   ) {
@@ -19,6 +30,10 @@ export function sanitizeImageUrl(value: unknown): string {
   }
   try {
     const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' && parsed.hostname.toLowerCase().includes('res.cloudinary.com')) {
+      parsed.protocol = 'https:';
+      return parsed.toString();
+    }
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
       return parsed.toString();
     }

@@ -158,7 +158,7 @@ async function canVerifyPlayers(user: any): Promise<boolean> {
   return Boolean(user.permissions?.managePlayers);
 }
 
-function sendStoredBinary(res: Response, file: any, download = false) {
+function sendStoredBinary(res: Response, file: any, download = false, req?: Request) {
   const mime = file.mimeType || 'application/octet-stream';
   const safeName = String(file.fileName || 'document').replace(/[^a-zA-Z0-9._-]/g, '_');
   const buf = Buffer.from(file.dataBase64 || '', 'base64');
@@ -170,7 +170,13 @@ function sendStoredBinary(res: Response, file: any, download = false) {
   if (file.isRestricted) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   } else {
-    res.setHeader('Cache-Control', 'public, max-age=604800');
+    const etag = `"ml-pub-${String(file._id || '')}-${buf.length}"`;
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('ETag', etag);
+    if (req?.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
   }
   res.send(buf);
 }
@@ -340,7 +346,7 @@ router.get('/media/public/:fileId', async (req: Request, res: Response) => {
       res.status(404).json({ message: 'Image content unavailable.' });
       return;
     }
-    sendStoredBinary(res, file, false);
+    sendStoredBinary(res, file, false, req);
   } catch {
     res.status(500).json({ message: 'Failed to load image.' });
   }

@@ -28,6 +28,7 @@ import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 import {
   getStickyMatchId,
   resolveStickyOrPreferredMatch,
@@ -679,11 +680,13 @@ export function AdminModerationPage() {
                                   className="w-full h-full object-cover"
                                 />
                               ) : (
-                                <img
-                                  src={resolveApiMediaUrl(m.url)}
+                                <AppImage
+                                  src={m.url}
                                   alt="Post attachment"
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
+                                  variant="post"
+                                  maxWidth={160}
+                                  showRetryButton
+                                  className="w-full h-full"
                                 />
                               )}
                             </div>
@@ -758,11 +761,13 @@ export function AdminModerationPage() {
                           className="w-full h-full object-cover"
                         />
                       ) : huddle.mediaType === 'image' && huddle.mediaUrl ? (
-                        <img
-                          src={resolveApiMediaUrl(huddle.mediaUrl)}
+                        <AppImage
+                          src={huddle.mediaUrl}
                           alt="Huddle attachment"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                          variant="post"
+                          maxWidth={160}
+                          showRetryButton
+                          className="w-full h-full"
                         />
                       ) : (
                         <div className="w-full h-full bg-gradient-to-br from-orange-600 to-slate-900 p-1.5 flex items-center justify-center text-center text-[9px] font-bold text-white leading-tight line-clamp-4">

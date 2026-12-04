@@ -42,6 +42,7 @@ import {
 import { ALL_GRANULAR_PERMISSIONS, User } from './server/models/User.ts';
 import { ensureExistingUsernames } from './server/utils/username.ts';
 import { backfillTeamMemberships } from './server/utils/teamMembershipBackfill.ts';
+import { normalizeBrokenMediaUrlsMigration } from './server/services/mediaReferenceService.ts';
 import { Tournament } from './server/models/Tournament.ts';
 import { LiveStream } from './server/models/LiveStream.ts';
 import { LiveScore } from './server/models/LiveScore.ts';
@@ -359,6 +360,17 @@ async function startServer() {
   await ensureEnvSuperAdminIfConfigured();
   await ensureExistingUsernames();
   await backfillTeamMemberships();
+  normalizeBrokenMediaUrlsMigration()
+    .then((res) => {
+      if (res.normalizedCount > 0 || res.clearedInvalidCount > 0) {
+        console.log(
+          `[MediaMigration] Normalized ${res.normalizedCount} URLs (${res.clearedInvalidCount} expired temporary URLs cleared).`
+        );
+      }
+    })
+    .catch((err) => {
+      console.warn('[MediaMigration] Non-fatal media URL sweep warning:', err);
+    });
 
   const app = express();
   app.set('trust proxy', 2);

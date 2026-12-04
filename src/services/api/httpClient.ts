@@ -391,10 +391,26 @@ export function extractApiError(err: unknown, fallback = 'Something went wrong.'
   return fallback;
 }
 
-export function resolveApiMediaUrl(pathOrUrl?: string | null): string {
+export function resolveApiMediaUrl(
+  pathOrUrl?: string | null,
+  options?: { allowTransientBlob?: boolean }
+): string {
   const raw = (pathOrUrl || '').trim();
   if (!raw) return '';
-  if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:') || raw.startsWith('blob:')) {
+  const lower = raw.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('data:text/html')) {
+    return '';
+  }
+  if (lower.startsWith('blob:')) {
+    return options?.allowTransientBlob ? raw : '';
+  }
+  if (lower.startsWith('data:')) {
+    return raw;
+  }
+  if (/^http:\/\/res\.cloudinary\.com\//i.test(raw)) {
+    return raw.replace(/^http:\/\//i, 'https://');
+  }
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
     return raw;
   }
   if (raw.startsWith('/api') && API_ORIGIN) {

@@ -37,7 +37,6 @@ import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx';
 import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
 import { retainFeedRoom, getSocketClient } from '../../services/socket/socketClient.ts';
-import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
@@ -50,6 +49,7 @@ import { GlobalSearchModal } from '../common/GlobalSearchModal.tsx';
 import { MatchStartAlertManager } from '../common/MatchStartAlertManager.tsx';
 import { LiveNotificationToast } from '../common/LiveNotificationToast.tsx';
 import { BrandLogo } from '../common/BrandLogo.tsx';
+import { AppImage } from '../common/AppImage.tsx';
 import { CreatePostModal } from '../community/CreatePostModal.tsx';
 import { CreateHuddleModal } from '../community/CreateHuddleModal.tsx';
 
@@ -518,18 +518,16 @@ export function CustomerLayout() {
                 title={customerUser.name}
                 className="min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-0 inline-flex items-center justify-center gap-2 p-0.5 sm:pl-1.5 sm:pr-3 sm:py-1 text-xs font-semibold text-white bg-slate-900 rounded-full sm:rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 overflow-hidden"
               >
-                {customerUser.avatarUrl ? (
-                  <img
-                    src={resolveApiMediaUrl(customerUser.avatarUrl)}
-                    alt={customerUser.name}
-                    referrerPolicy="no-referrer"
-                    className="w-8 h-8 sm:w-6 sm:h-6 rounded-full object-cover shrink-0 bg-slate-800"
-                  />
-                ) : (
-                  <span className="w-8 h-8 sm:w-6 sm:h-6 rounded-full bg-slate-800 flex items-center justify-center shrink-0">
-                    <User className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-                  </span>
-                )}
+                <AppImage
+                  src={customerUser.avatarUrl}
+                  name={customerUser.name}
+                  alt={customerUser.name}
+                  variant="avatar"
+                  maxWidth={96}
+                  showSkeleton={false}
+                  className="w-8 h-8 sm:w-6 sm:h-6 rounded-full shrink-0 text-xs font-bold"
+                  fallbackClassName="bg-slate-800 text-white"
+                />
                 <span className="hidden sm:inline max-w-[120px] truncate">{customerUser.name}</span>
               </Link>
             ) : (
@@ -726,16 +724,16 @@ export function CustomerLayout() {
                         }`
                       }
                     >
-                      {customerUser.avatarUrl ? (
-                        <img
-                          src={resolveApiMediaUrl(customerUser.avatarUrl)}
-                          alt={customerUser.name}
-                          referrerPolicy="no-referrer"
-                          className="w-6 h-6 rounded-full object-cover shrink-0"
-                        />
-                      ) : (
-                        <User className="w-4 h-4 shrink-0" />
-                      )}
+                      <AppImage
+                        src={customerUser.avatarUrl}
+                        name={customerUser.name}
+                        alt={customerUser.name}
+                        variant="avatar"
+                        maxWidth={96}
+                        showSkeleton={false}
+                        className="w-6 h-6 rounded-full shrink-0 text-[11px] font-bold"
+                        fallbackClassName="bg-slate-900 text-white"
+                      />
                       <span className="truncate">{customerUser.name}</span>
                     </NavLink>
                   ) : (

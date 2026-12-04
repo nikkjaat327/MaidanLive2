@@ -50,6 +50,7 @@ import { CreatePostModal } from '../../components/community/CreatePostModal.tsx'
 import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
 import { EditAccountProfileModal } from '../../components/profile/EditAccountProfileModal.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { usePostsFeedInfiniteQuery } from '../../hooks/queries/useCommunityQueries.ts';
@@ -525,19 +526,30 @@ export function UserProfilePage() {
                 onClick={() => setAvatarLightboxOpen(true)}
                 aria-label="View profile photo"
                 title="View profile photo"
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-900 text-white font-display text-2xl font-extrabold flex items-center justify-center overflow-hidden shrink-0 border-2 border-slate-100 hover:opacity-95"
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden shrink-0 border-2 border-slate-100 hover:opacity-95"
               >
-                <img
-                  src={resolveApiMediaUrl(profile.avatarUrl)}
+                <AppImage
+                  src={profile.avatarUrl}
+                  name={profile.name}
                   alt={profile.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
+                  variant="avatar"
+                  maxWidth={200}
+                  showSkeleton={false}
+                  loading="eager"
+                  className="w-full h-full rounded-full font-display text-2xl font-extrabold"
+                  fallbackClassName="bg-slate-900 text-white"
                 />
               </button>
             ) : (
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-900 text-white font-display text-2xl font-extrabold flex items-center justify-center overflow-hidden shrink-0 border-2 border-slate-100">
-                {profile.name.charAt(0).toUpperCase()}
-              </div>
+              <AppImage
+                src={null}
+                name={profile.name}
+                alt={profile.name}
+                variant="avatar"
+                showSkeleton={false}
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full shrink-0 border-2 border-slate-100 font-display text-2xl font-extrabold"
+                fallbackClassName="bg-slate-900 text-white"
+              />
             )}
 
             <div className="min-w-0 space-y-1">
@@ -932,10 +944,14 @@ export function UserProfilePage() {
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <img
-                          src={resolveApiMediaUrl(firstMedia.url)}
+                        <AppImage
+                          src={firstMedia.url}
                           alt={post.caption || 'Post media'}
-                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                          variant="post"
+                          maxWidth={480}
+                          className="w-full h-full"
+                          imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                          fallbackClassName="bg-slate-900 text-slate-400"
                         />
                       )
                     ) : (
@@ -1043,18 +1059,16 @@ export function UserProfilePage() {
         >
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
             <div className="p-5 text-center space-y-2 border-b border-slate-100">
-              <div className="w-12 h-12 rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden mx-auto">
-                {profile.avatarUrl ? (
-                  <img
-                    src={resolveApiMediaUrl(profile.avatarUrl)}
-                    alt={profile.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  profile.name.charAt(0).toUpperCase()
-                )}
-              </div>
+              <AppImage
+                src={profile.avatarUrl}
+                name={profile.name}
+                alt={profile.name}
+                variant="avatar"
+                maxWidth={128}
+                showSkeleton={false}
+                className="w-12 h-12 rounded-full mx-auto font-bold text-base"
+                fallbackClassName="bg-slate-900 text-white"
+              />
               <p className="text-sm font-bold text-slate-900">
                 {profile.username ? `@${profile.username}` : profile.name}
               </p>
@@ -1131,17 +1145,16 @@ export function UserProfilePage() {
                         onClick={() => setListModal(null)}
                         className="flex items-center gap-3 min-w-0 flex-1"
                       >
-                        <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                          {u.avatarUrl ? (
-                            <img
-                              src={resolveApiMediaUrl(u.avatarUrl)}
-                              alt={u.name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            u.name.charAt(0).toUpperCase()
-                          )}
-                        </div>
+                        <AppImage
+                          src={u.avatarUrl}
+                          name={u.name}
+                          alt={u.name}
+                          variant="avatar"
+                          maxWidth={96}
+                          showSkeleton={false}
+                          className="w-9 h-9 rounded-full shrink-0 text-xs font-bold"
+                          fallbackClassName="bg-slate-900 text-white"
+                        />
                         <div className="min-w-0">
                           <p className="text-sm font-bold text-slate-900 truncate">{u.name}</p>
                           {u.username && (

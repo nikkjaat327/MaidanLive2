@@ -4,6 +4,7 @@ import { CornerDownRight, Loader2, Send, Trash2, X } from 'lucide-react';
 import { communityService, type SocialCommentData } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { AppImage } from '../common/AppImage.tsx';
 
 interface CommentsSheetModalProps {
   open: boolean;
@@ -112,18 +113,16 @@ export function CommentsSheetModal({
     return (
       <div key={c.id} className={isReply ? 'ml-9 mt-2.5 pl-3 border-l-2 border-slate-100' : ''}>
         <div className="flex items-start gap-2.5">
-          <div className="w-8 h-8 rounded-full bg-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-xs font-bold text-slate-600">
-            {c.author?.avatarUrl ? (
-              <img
-                src={c.author.avatarUrl}
-                alt={c.author.name}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              (c.author?.name || 'U').charAt(0).toUpperCase()
-            )}
-          </div>
+          <AppImage
+            src={c.author?.avatarUrl}
+            name={c.author?.name || 'U'}
+            alt={c.author?.name || 'Member'}
+            variant="avatar"
+            maxWidth={96}
+            showSkeleton={false}
+            className="w-8 h-8 rounded-full shrink-0 text-xs font-bold"
+            fallbackClassName="bg-slate-200 text-slate-600"
+          />
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <Link

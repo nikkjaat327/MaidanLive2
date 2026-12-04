@@ -65,6 +65,7 @@ import { MediaLightboxModal } from '../../components/community/MediaLightboxModa
 import { HuddleViewerModal } from '../../components/community/HuddleViewerModal.tsx';
 import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 import {
   ReportContentModal,
   type ReportTargetSpec,
@@ -1404,17 +1405,17 @@ export function MessagesPage() {
                   >
                     <div className="relative shrink-0">
                       <div className="w-11 h-11 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden">
-                        {avatarSrc ? (
-                          <img
-                            src={resolveApiMediaUrl(avatarSrc)}
-                            alt={displayName}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : isGroup ? (
+                        {isGroup && !avatarSrc ? (
                           <Users className="w-5 h-5 text-orange-300" />
                         ) : (
-                          displayName.charAt(0).toUpperCase()
+                          <AppImage
+                            src={avatarSrc}
+                            alt={displayName}
+                            name={displayName}
+                            variant={isGroup ? 'team' : 'avatar'}
+                            maxWidth={120}
+                            className="w-full h-full rounded-full"
+                          />
                         )}
                       </div>
                       {!isGroup && conv.peer?.isOnline && (
@@ -1537,11 +1538,13 @@ export function MessagesPage() {
                     >
                       <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0">
                         {activeConv.group.avatarUrl ? (
-                          <img
-                            src={resolveApiMediaUrl(activeConv.group.avatarUrl)}
+                          <AppImage
+                            src={activeConv.group.avatarUrl}
                             alt={activeConv.group.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
+                            name={activeConv.group.name}
+                            variant="team"
+                            maxWidth={120}
+                            className="w-full h-full rounded-full"
                           />
                         ) : (
                           <Users className="w-5 h-5 text-orange-300" />
@@ -1598,18 +1601,14 @@ export function MessagesPage() {
                         className="flex items-center gap-2.5 min-w-0"
                       >
                         <div className="relative shrink-0">
-                          <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden">
-                            {activeConv.peer.avatarUrl ? (
-                              <img
-                                src={resolveApiMediaUrl(activeConv.peer.avatarUrl)}
-                                alt={activeConv.peer.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              activeConv.peer.name.charAt(0).toUpperCase()
-                            )}
-                          </div>
+                          <AppImage
+                            src={activeConv.peer.avatarUrl}
+                            alt={activeConv.peer.name}
+                            name={activeConv.peer.name}
+                            variant="avatar"
+                            maxWidth={120}
+                            className="w-10 h-10 rounded-full text-sm font-bold"
+                          />
                           {activeConv.peer.isOnline && (
                             <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
                           )}
@@ -2067,11 +2066,13 @@ export function MessagesPage() {
                               ) : huddlePayload.mediaType === 'video' ? (
                                 <>
                                   {huddlePayload.thumbnailUrl ? (
-                                    <img
-                                      src={resolveApiMediaUrl(huddlePayload.thumbnailUrl)}
+                                    <AppImage
+                                      src={huddlePayload.thumbnailUrl}
                                       alt={huddlePayload.authorName || 'Huddle video'}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                                      variant="video"
+                                      maxWidth={480}
+                                      className="w-full h-full"
+                                      imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
                                     />
                                   ) : (
                                     <video
@@ -2089,33 +2090,30 @@ export function MessagesPage() {
                                   </div>
                                 </>
                               ) : (
-                                <img
-                                  src={resolveApiMediaUrl(
-                                    huddlePayload.mediaUrl || huddlePayload.thumbnailUrl
-                                  )}
+                                <AppImage
+                                  src={huddlePayload.mediaUrl || huddlePayload.thumbnailUrl}
                                   alt={huddlePayload.authorName || 'Shared Huddle'}
-                                  referrerPolicy="no-referrer"
-                                  onLoad={() => {
+                                  variant="post"
+                                  maxWidth={540}
+                                  showRetryButton
+                                  onLoadSuccess={() => {
                                     if (stickToBottomRef.current) scrollToLatestMessage(true);
                                   }}
-                                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                                  className="w-full h-full"
+                                  imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
                                 />
                               )}
 
                               {/* Top Author Overlay */}
                               <div className="absolute top-0 inset-x-0 p-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center gap-1.5 text-white">
-                                <div className="w-5 h-5 rounded-full bg-slate-800 border border-white/40 text-[9px] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                                  {huddlePayload.authorAvatarUrl ? (
-                                    <img
-                                      src={resolveApiMediaUrl(huddlePayload.authorAvatarUrl)}
-                                      alt={huddlePayload.authorName}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover"
-                                    />
-                                  ) : (
-                                    (huddlePayload.authorName || 'U').charAt(0).toUpperCase()
-                                  )}
-                                </div>
+                                <AppImage
+                                  src={huddlePayload.authorAvatarUrl}
+                                  alt={huddlePayload.authorName || 'User'}
+                                  name={huddlePayload.authorName || 'User'}
+                                  variant="avatar"
+                                  maxWidth={80}
+                                  className="w-5 h-5 rounded-full border border-white/40 text-[9px] font-bold shrink-0"
+                                />
                                 <span className="text-[10px] font-bold truncate flex-1">
                                   {huddlePayload.authorUsername
                                     ? `@${huddlePayload.authorUsername}`
@@ -2158,18 +2156,14 @@ export function MessagesPage() {
                             >
                               <div className="px-2.5 py-2 flex items-center justify-between gap-2 border-b border-black/10">
                                 <div className="flex items-center gap-2 min-w-0">
-                                  <div className="w-6 h-6 rounded-full bg-slate-900 text-white text-[10px] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                                    {postPayload.authorAvatarUrl ? (
-                                      <img
-                                        src={resolveApiMediaUrl(postPayload.authorAvatarUrl)}
-                                        alt={postPayload.authorName}
-                                        referrerPolicy="no-referrer"
-                                        className="w-full h-full object-cover"
-                                      />
-                                    ) : (
-                                      (postPayload.authorName || 'A').charAt(0).toUpperCase()
-                                    )}
-                                  </div>
+                                  <AppImage
+                                    src={postPayload.authorAvatarUrl}
+                                    alt={postPayload.authorName || 'Athlete'}
+                                    name={postPayload.authorName || 'Athlete'}
+                                    variant="avatar"
+                                    maxWidth={80}
+                                    className="w-6 h-6 rounded-full text-[10px] font-bold shrink-0"
+                                  />
                                   <span className="text-xs font-bold truncate">
                                     {postPayload.authorUsername
                                       ? `@${postPayload.authorUsername}`
@@ -2194,11 +2188,13 @@ export function MessagesPage() {
                                   {postLeadMedia.type === 'video' ? (
                                     <>
                                       {postLeadMedia.thumbnailUrl ? (
-                                        <img
-                                          src={resolveApiMediaUrl(postLeadMedia.thumbnailUrl)}
+                                        <AppImage
+                                          src={postLeadMedia.thumbnailUrl}
                                           alt="Shared post video"
-                                          referrerPolicy="no-referrer"
-                                          className="w-full h-full object-cover"
+                                          variant="video"
+                                          maxWidth={540}
+                                          className="w-full h-full"
+                                          imgClassName="w-full h-full object-cover"
                                         />
                                       ) : (
                                         <video
@@ -2214,14 +2210,17 @@ export function MessagesPage() {
                                       </span>
                                     </>
                                   ) : (
-                                    <img
-                                      src={resolveApiMediaUrl(postLeadMedia.url)}
+                                    <AppImage
+                                      src={postLeadMedia.url}
                                       alt="Shared post"
-                                      referrerPolicy="no-referrer"
-                                      onLoad={() => {
+                                      variant="post"
+                                      maxWidth={540}
+                                      showRetryButton
+                                      onLoadSuccess={() => {
                                         if (stickToBottomRef.current) scrollToLatestMessage(true);
                                       }}
-                                      className="w-full h-full object-cover"
+                                      className="w-full h-full"
+                                      imgClassName="w-full h-full object-cover"
                                     />
                                   )}
                                   {(postPayload.mediaItems?.length || 0) > 1 && (
@@ -2265,11 +2264,13 @@ export function MessagesPage() {
                               <div className="flex items-center gap-2.5">
                                 <div className="w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden shrink-0">
                                   {groupInvitePayload.groupAvatarUrl ? (
-                                    <img
-                                      src={resolveApiMediaUrl(groupInvitePayload.groupAvatarUrl)}
+                                    <AppImage
+                                      src={groupInvitePayload.groupAvatarUrl}
                                       alt={groupInvitePayload.groupName}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover"
+                                      name={groupInvitePayload.groupName}
+                                      variant="team"
+                                      maxWidth={120}
+                                      className="w-full h-full rounded-full"
                                     />
                                   ) : (
                                     <Users className="w-4 h-4 text-orange-300" />
@@ -2324,14 +2325,18 @@ export function MessagesPage() {
                               aria-label="View full photo"
                               className="block w-full bg-black/10"
                             >
-                              <img
-                                src={resolveApiMediaUrl(m.mediaUrl)}
+                              <AppImage
+                                src={m.mediaUrl}
                                 alt="Chat photo"
-                                referrerPolicy="no-referrer"
-                                onLoad={() => {
+                                variant="post"
+                                maxWidth={640}
+                                showRetryButton
+                                fallbackClassName="min-h-[120px] w-full"
+                                onLoadSuccess={() => {
                                   if (stickToBottomRef.current) scrollToLatestMessage(true);
                                 }}
-                                className="max-h-72 w-full object-cover"
+                                className="w-full"
+                                imgClassName="max-h-72 w-full object-cover"
                               />
                             </button>
                           )}
@@ -2661,22 +2666,21 @@ export function MessagesPage() {
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-sm font-semibold safe-pb">
             <div className="px-4 py-3.5 border-b border-slate-100 flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0">
-                {(convActionTarget.conversationType === 'group'
-                  ? convActionTarget.group?.avatarUrl
-                  : convActionTarget.peer?.avatarUrl) ? (
-                  <img
-                    src={resolveApiMediaUrl(
-                      (convActionTarget.conversationType === 'group'
-                        ? convActionTarget.group?.avatarUrl
-                        : convActionTarget.peer?.avatarUrl) || ''
-                    )}
-                    alt={convActionTarget.group?.name || convActionTarget.peer?.name || 'Chat'}
-                    className="w-full h-full object-cover"
-                  />
-                ) : convActionTarget.conversationType === 'group' ? (
+                {convActionTarget.conversationType === 'group' && !convActionTarget.group?.avatarUrl ? (
                   <Users className="w-5 h-5 text-orange-300" />
                 ) : (
-                  (convActionTarget.peer?.name || 'U').charAt(0).toUpperCase()
+                  <AppImage
+                    src={
+                      convActionTarget.conversationType === 'group'
+                        ? convActionTarget.group?.avatarUrl
+                        : convActionTarget.peer?.avatarUrl
+                    }
+                    alt={convActionTarget.group?.name || convActionTarget.peer?.name || 'Chat'}
+                    name={convActionTarget.group?.name || convActionTarget.peer?.name || 'U'}
+                    variant={convActionTarget.conversationType === 'group' ? 'team' : 'avatar'}
+                    maxWidth={120}
+                    className="w-full h-full rounded-full"
+                  />
                 )}
               </div>
               <div className="min-w-0">
@@ -3037,13 +3041,14 @@ export function MessagesPage() {
                     className="w-full text-left flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-slate-50"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                        {u.avatarUrl ? (
-                          <img src={u.avatarUrl} alt={u.name} className="w-full h-full object-cover" />
-                        ) : (
-                          u.name.charAt(0).toUpperCase()
-                        )}
-                      </div>
+                      <AppImage
+                        src={u.avatarUrl}
+                        alt={u.name}
+                        name={u.name}
+                        variant="avatar"
+                        maxWidth={96}
+                        className="w-9 h-9 rounded-full text-xs font-bold shrink-0"
+                      />
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-slate-900 truncate">{u.name}</p>
                         {u.username && (
@@ -3091,10 +3096,13 @@ export function MessagesPage() {
               <div className="flex items-center gap-3">
                 <label className="relative w-16 h-16 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden cursor-pointer shrink-0 border-2 border-orange-200">
                   {groupAvatarUrl ? (
-                    <img
-                      src={resolveApiMediaUrl(groupAvatarUrl)}
+                    <AppImage
+                      src={groupAvatarUrl}
                       alt="Group avatar"
-                      className="w-full h-full object-cover"
+                      name={groupNameInput || 'Group'}
+                      variant="team"
+                      maxWidth={160}
+                      className="w-full h-full rounded-full"
                     />
                   ) : (
                     <Users className="w-6 h-6 text-orange-300" />
@@ -3221,17 +3229,14 @@ export function MessagesPage() {
                           className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                              {u.avatarUrl ? (
-                                <img
-                                  src={resolveApiMediaUrl(u.avatarUrl)}
-                                  alt={u.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                u.name.charAt(0).toUpperCase()
-                              )}
-                            </div>
+                            <AppImage
+                              src={u.avatarUrl}
+                              alt={u.name}
+                              name={u.name}
+                              variant="avatar"
+                              maxWidth={96}
+                              className="w-8 h-8 rounded-full text-xs font-bold shrink-0"
+                            />
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-slate-900 truncate">{u.name}</p>
                               {u.username && (
@@ -3325,10 +3330,13 @@ export function MessagesPage() {
                     }`}
                   >
                     {editGroupAvatarUrl ? (
-                      <img
-                        src={resolveApiMediaUrl(editGroupAvatarUrl)}
+                      <AppImage
+                        src={editGroupAvatarUrl}
                         alt={grp.name}
-                        className="w-full h-full object-cover"
+                        name={grp.name}
+                        variant="team"
+                        maxWidth={160}
+                        className="w-full h-full rounded-full"
                       />
                     ) : (
                       <Users className="w-6 h-6 text-orange-300" />
@@ -3518,17 +3526,14 @@ export function MessagesPage() {
                           className="p-2.5 flex items-center justify-between gap-2"
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                              {reqUser.avatarUrl ? (
-                                <img
-                                  src={resolveApiMediaUrl(reqUser.avatarUrl)}
-                                  alt={reqUser.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                reqUser.name.charAt(0).toUpperCase()
-                              )}
-                            </div>
+                            <AppImage
+                              src={reqUser.avatarUrl}
+                              alt={reqUser.name}
+                              name={reqUser.name}
+                              variant="avatar"
+                              maxWidth={96}
+                              className="w-8 h-8 rounded-full text-xs font-bold shrink-0"
+                            />
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-slate-900 truncate">
                                 {reqUser.name}
@@ -3626,16 +3631,15 @@ export function MessagesPage() {
                             onClick={() => setGroupInfoOpen(false)}
                             className="flex items-center gap-2.5 min-w-0 flex-1"
                           >
-                            <div className="relative w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                              {mem.avatarUrl ? (
-                                <img
-                                  src={resolveApiMediaUrl(mem.avatarUrl)}
-                                  alt={mem.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                mem.name.charAt(0).toUpperCase()
-                              )}
+                            <div className="relative w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                              <AppImage
+                                src={mem.avatarUrl}
+                                alt={mem.name}
+                                name={mem.name}
+                                variant="avatar"
+                                maxWidth={96}
+                                className="w-full h-full rounded-full"
+                              />
                               {mem.isOnline && (
                                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
                               )}
@@ -3726,17 +3730,14 @@ export function MessagesPage() {
                       {grp.invitedUsers!.map((inv) => (
                         <div key={inv.id} className="p-2.5 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-8 h-8 rounded-full bg-slate-800 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                              {inv.avatarUrl ? (
-                                <img
-                                  src={resolveApiMediaUrl(inv.avatarUrl)}
-                                  alt={inv.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                inv.name.charAt(0).toUpperCase()
-                              )}
-                            </div>
+                            <AppImage
+                              src={inv.avatarUrl}
+                              alt={inv.name}
+                              name={inv.name}
+                              variant="avatar"
+                              maxWidth={96}
+                              className="w-8 h-8 rounded-full text-xs font-bold shrink-0"
+                            />
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-slate-900 truncate">{inv.name}</p>
                               <p className="text-[11px] text-slate-500 truncate">
@@ -3940,17 +3941,14 @@ export function MessagesPage() {
                       className="w-full text-left flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-slate-50"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                          {u.avatarUrl ? (
-                            <img
-                              src={resolveApiMediaUrl(u.avatarUrl)}
-                              alt={u.name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            u.name.charAt(0).toUpperCase()
-                          )}
-                        </div>
+                        <AppImage
+                          src={u.avatarUrl}
+                          alt={u.name}
+                          name={u.name}
+                          variant="avatar"
+                          maxWidth={96}
+                          className="w-9 h-9 rounded-full text-xs font-bold shrink-0"
+                        />
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-slate-900 truncate">{u.name}</p>
                           {u.username && (

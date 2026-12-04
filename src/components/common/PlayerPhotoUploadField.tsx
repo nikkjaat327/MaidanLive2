@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Loader2, RefreshCw, Trash2, User } from 'lucide-react';
+import { Camera, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { compressPlayerPhoto } from '../../utils/imageCompression.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { AppImage } from './AppImage.tsx';
 
 interface PlayerPhotoUploadFieldProps {
   playerName?: string;
@@ -98,12 +99,6 @@ export function PlayerPhotoUploadField({
   }
 
   const displayUrl = localPreview || avatarUrl;
-  const initials = playerName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase())
-    .join('');
 
   return (
     <div className="space-y-1">
@@ -116,24 +111,18 @@ export function PlayerPhotoUploadField({
           className="hidden"
         />
 
-        {displayUrl ? (
-          <img
-            src={displayUrl}
-            alt={playerName ? `${playerName} photo` : 'Player photo'}
-            className={`${
-              compact ? 'w-9 h-9' : 'w-11 h-11'
-            } rounded-full object-cover border border-slate-300 bg-white shrink-0`}
-          />
-        ) : (
-          <div
-            aria-hidden="true"
-            className={`${
-              compact ? 'w-9 h-9 text-[11px]' : 'w-11 h-11 text-xs'
-            } rounded-full bg-slate-200 text-slate-600 font-bold flex items-center justify-center shrink-0`}
-          >
-            {initials || <User className="w-4 h-4" />}
-          </div>
-        )}
+        <AppImage
+          src={displayUrl}
+          name={playerName}
+          alt={playerName ? `${playerName} photo` : 'Player photo'}
+          variant="avatar"
+          allowTransientBlob={Boolean(localPreview)}
+          showSkeleton={false}
+          className={`${
+            compact ? 'w-9 h-9 text-[11px]' : 'w-11 h-11 text-xs'
+          } rounded-full border border-slate-300 bg-white shrink-0`}
+          fallbackClassName="bg-slate-200 text-slate-600 font-bold"
+        />
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button

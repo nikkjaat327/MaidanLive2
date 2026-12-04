@@ -68,6 +68,7 @@ import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 import { TournamentBracket } from '../../components/tournaments/TournamentBracket.tsx';
 import { DocumentUploadField } from '../../components/common/DocumentUploadField.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
@@ -1700,10 +1701,14 @@ export function TournamentDetailPage() {
             >
               <div className="flex items-center gap-3 min-w-0">
                 {sp.logoUrl && (
-                  <img
+                  <AppImage
                     src={sp.logoUrl}
                     alt={sp.name}
-                    className="w-10 h-10 rounded-lg object-contain bg-slate-50 border border-slate-200 p-1 shrink-0"
+                    name={sp.name}
+                    variant="team"
+                    maxWidth={120}
+                    className="w-10 h-10 rounded-lg bg-slate-50 border border-slate-200 p-1 shrink-0"
+                    imgClassName="w-full h-full object-contain"
                   />
                 )}
                 <div className="min-w-0">
@@ -2221,10 +2226,13 @@ export function TournamentDetailPage() {
                               className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium"
                             >
                               {rp.avatarUrl && (
-                                <img
+                                <AppImage
                                   src={rp.avatarUrl}
                                   alt={rp.name}
-                                  className="w-4 h-4 rounded-full object-cover shrink-0"
+                                  name={rp.name}
+                                  variant="player"
+                                  maxWidth={64}
+                                  className="w-4 h-4 rounded-full shrink-0"
                                 />
                               )}
                               <span>

@@ -1,11 +1,229 @@
 import type { MatchDetailBundleResponse } from '../services/liveStream/liveStreamService.ts';
+import type {
+  DirectConversationItem,
+  DirectMessageItem,
+  FollowUserItem,
+  HuddleGroup,
+  PublicUserProfile,
+  SocialCommentData,
+  SocialPostData,
+} from '../services/community/communityService.ts';
 import { getSocketClient } from '../services/socket/socketClient.ts';
 import type { LiveScoreData, LiveStreamData } from '../types/index.ts';
+import { invalidateCachedImageUrl } from '../utils/imageCache.ts';
 import { pickFresherScore } from '../utils/viewerCache.ts';
 import { appQueryClient } from './queryClient.ts';
 import { queryKeys } from './queryKeys.ts';
 
 let socketSyncAttached = false;
+
+export interface UserProfileUpdatePayload {
+  userId?: string;
+  name?: string;
+  username?: string;
+  avatarUrl?: string;
+  previousAvatarUrl?: string;
+  updatedAt?: string;
+}
+
+function patchPostAuthor(
+  post: SocialPostData,
+  uid: string,
+  patch: { name?: string; username?: string; avatarUrl?: string }
+): SocialPostData {
+  if (String(post.authorUserId || post.author?.id || '') !== uid || !post.author) {
+    return post;
+  }
+  return {
+    ...post,
+    author: {
+      ...post.author,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.username !== undefined ? { username: patch.username } : {}),
+      ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
+    },
+  };
+}
+
+function patchConversationParticipants(
+  conv: DirectConversationItem,
+  uid: string,
+  patch: { name?: string; username?: string; avatarUrl?: string }
+): DirectConversationItem {
+  let changed = false;
+  let nextPeer = conv.peer;
+  if (conv.peer && String(conv.peer.id) === uid) {
+    changed = true;
+    nextPeer = {
+      ...conv.peer,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.username !== undefined ? { username: patch.username } : {}),
+      ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
+    };
+  }
+
+  let nextGroup = conv.group;
+  if (conv.group) {
+    const patchUserEntry = <T extends { id: string; name: string; username: string; avatarUrl: string }>(
+      entry: T
+    ): T =>
+      String(entry.id) === uid
+        ? {
+            ...entry,
+            ...(patch.name !== undefined ? { name: patch.name } : {}),
+            ...(patch.username !== undefined ? { username: patch.username } : {}),
+            ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
+          }
+        : entry;
+
+    const hasMember = conv.group.members?.some((m) => String(m.id) === uid);
+    const hasInvite = conv.group.invitedUsers?.some((m) => String(m.id) === uid);
+    const hasJoinReq = conv.group.joinRequests?.some((m) => String(m.id) === uid);
+    const hasInvitedBy = conv.group.invitedBy && String(conv.group.invitedBy.id) === uid;
+
+    if (hasMember || hasInvite || hasJoinReq || hasInvitedBy) {
+      changed = true;
+      nextGroup = {
+        ...conv.group,
+        ...(conv.group.members ? { members: conv.group.members.map(patchUserEntry) } : {}),
+        ...(conv.group.invitedUsers ? { invitedUsers: conv.group.invitedUsers.map(patchUserEntry) } : {}),
+        ...(conv.group.joinRequests ? { joinRequests: conv.group.joinRequests.map(patchUserEntry) } : {}),
+        ...(conv.group.invitedBy ? { invitedBy: patchUserEntry(conv.group.invitedBy) } : {}),
+      };
+    }
+  }
+
+  return changed ? { ...conv, peer: nextPeer, group: nextGroup } : conv;
+}
+
+export function syncUserAvatarInQueryCaches(payload: UserProfileUpdatePayload): void {
+  const uid = String(payload?.userId || '').trim();
+  if (!uid) return;
+
+  if (payload.previousAvatarUrl && payload.previousAvatarUrl !== payload.avatarUrl) {
+    invalidateCachedImageUrl(payload.previousAvatarUrl);
+  }
+  if (payload.avatarUrl) {
+    invalidateCachedImageUrl(payload.avatarUrl);
+  }
+
+  const patch = {
+    ...(typeof payload.name === 'string' && payload.name.trim() ? { name: payload.name.trim() } : {}),
+    ...(typeof payload.username === 'string' && payload.username.trim()
+      ? { username: payload.username.trim() }
+      : {}),
+    ...(typeof payload.avatarUrl === 'string' ? { avatarUrl: payload.avatarUrl } : {}),
+  };
+
+  // 1. Posts feeds (supports both useInfiniteQuery pages and single-page objects)
+  appQueryClient.setQueriesData<any>({ queryKey: ['community', 'posts'] }, (old: any) => {
+    if (!old) return old;
+    if (Array.isArray(old.pages)) {
+      return {
+        ...old,
+        pages: old.pages.map((page: any) =>
+          page && Array.isArray(page.posts)
+            ? { ...page, posts: page.posts.map((p: SocialPostData) => patchPostAuthor(p, uid, patch)) }
+            : page
+        ),
+      };
+    }
+    if (Array.isArray(old.posts)) {
+      return {
+        ...old,
+        posts: old.posts.map((p: SocialPostData) => patchPostAuthor(p, uid, patch)),
+      };
+    }
+    if (Array.isArray(old)) {
+      return old.map((p: SocialPostData) => patchPostAuthor(p, uid, patch));
+    }
+    return old;
+  });
+
+  // 2. Single post detail
+  appQueryClient.setQueriesData<SocialPostData>({ queryKey: ['community', 'post'] }, (old) => {
+    if (!old) return old;
+    return patchPostAuthor(old, uid, patch);
+  });
+
+  // 3. Post comments
+  appQueryClient.setQueriesData<SocialCommentData[] | { comments: SocialCommentData[] }>(
+    { queryKey: ['community', 'comments'] },
+    (old) => {
+      if (!old) return old;
+      const mapComment = (c: SocialCommentData): SocialCommentData =>
+        String(c.userId || c.author?.id || '') === uid && c.author
+          ? { ...c, author: { ...c.author, ...patch } }
+          : c;
+      if (Array.isArray(old)) return old.map(mapComment);
+      if (Array.isArray(old.comments)) return { ...old, comments: old.comments.map(mapComment) };
+      return old;
+    }
+  );
+
+  // 4. Huddles strip
+  appQueryClient.setQueriesData<{ groups: HuddleGroup[]; totalHuddles: number }>(
+    { queryKey: ['community', 'huddles'] },
+    (old) => {
+      if (!old || !Array.isArray(old.groups)) return old;
+      return {
+        ...old,
+        groups: old.groups.map((grp) =>
+          grp.author && String(grp.author.id) === uid
+            ? { ...grp, author: { ...grp.author, ...patch } }
+            : grp
+        ),
+      };
+    }
+  );
+
+  // 5. Public user profiles & followers/following lists
+  appQueryClient.setQueriesData<PublicUserProfile | FollowUserItem[]>(
+    { queryKey: ['userProfile'] },
+    (old) => {
+      if (!old) return old;
+      if (Array.isArray(old)) {
+        return old.map((u) => (String(u.id) === uid ? { ...u, ...patch } : u));
+      }
+      if (typeof old === 'object' && 'id' in old && String(old.id) === uid) {
+        return { ...old, ...patch };
+      }
+      return old;
+    }
+  );
+
+  // 6. Direct/Group conversation list
+  appQueryClient.setQueriesData<{ conversations: DirectConversationItem[] }>(
+    { queryKey: ['chat', 'conversations'] },
+    (old) => {
+      if (!old || !Array.isArray(old.conversations)) return old;
+      return {
+        ...old,
+        conversations: old.conversations.map((c) => patchConversationParticipants(c, uid, patch)),
+      };
+    }
+  );
+
+  // 7. Active conversation message threads
+  appQueryClient.setQueriesData<{
+    conversation: DirectConversationItem;
+    messages: DirectMessageItem[];
+  }>({ queryKey: ['chat', 'messages'] }, (old) => {
+    if (!old) return old;
+    return {
+      conversation: old.conversation
+        ? patchConversationParticipants(old.conversation, uid, patch)
+        : old.conversation,
+      messages: Array.isArray(old.messages)
+        ? old.messages.map((m) =>
+            m.sender && String(m.senderUserId || m.sender.id) === uid
+              ? { ...m, sender: { ...m.sender, ...patch } }
+              : m
+          )
+        : old.messages,
+    };
+  });
+}
 
 function extractStreamId(payload: any): string {
   if (!payload || typeof payload !== 'object') return '';
@@ -202,6 +420,11 @@ export function attachSocketQueryCacheSync(): () => void {
     void appQueryClient.invalidateQueries({ queryKey: ['community', 'huddles'] });
   };
 
+  const onUserProfileUpdated = (payload?: UserProfileUpdatePayload) => {
+    if (!payload?.userId) return;
+    syncUserAvatarInQueryCaches(payload);
+  };
+
   socket.on('live:started', onLiveStarted);
   socket.on('live:updated', onLiveUpdated);
   socket.on('stream:created', onLiveStarted);
@@ -233,6 +456,7 @@ export function attachSocketQueryCacheSync(): () => void {
   socket.on('community:post:approved', onCommunityPostChanged);
   socket.on('community:post:deleted', onCommunityPostChanged);
   socket.on('community:huddle:new', onHuddleNew);
+  socket.on('user:profile-updated', onUserProfileUpdated);
 
   return () => {
     socketSyncAttached = false;
@@ -260,5 +484,6 @@ export function attachSocketQueryCacheSync(): () => void {
     socket.off('community:post:approved', onCommunityPostChanged);
     socket.off('community:post:deleted', onCommunityPostChanged);
     socket.off('community:huddle:new', onHuddleNew);
+    socket.off('user:profile-updated', onUserProfileUpdated);
   };
 }

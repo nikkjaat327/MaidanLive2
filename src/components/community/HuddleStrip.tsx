@@ -1,9 +1,7 @@
-import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { HuddleGroup } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
+import { AppImage } from '../common/AppImage.tsx';
 
 interface HuddleStripProps {
   groups: HuddleGroup[];
@@ -19,7 +17,6 @@ export function HuddleStrip({
   onAddHuddle,
 }: HuddleStripProps) {
   const { customerUser } = useAuth();
-  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const ownGroupIndex = groups.findIndex((g) => g.isOwn);
   const ownGroup = ownGroupIndex >= 0 ? groups[ownGroupIndex] : null;
   const peerGroups = groups
@@ -65,26 +62,16 @@ export function HuddleStrip({
                 }`}
               >
                 <div className="w-full h-full rounded-full bg-white p-[2px]">
-                  <div className="w-full h-full rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden">
-                    {customerUser.avatarUrl && !failedAvatars['__own__'] ? (
-                      <img
-                        src={optimizeThumbnailImageUrl(
-                          resolveApiMediaUrl(customerUser.avatarUrl),
-                          144
-                        )}
-                        alt={customerUser.name}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedAvatars((prev) => ({ ...prev, __own__: true }))
-                        }
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      (customerUser.name || 'Y').charAt(0).toUpperCase()
-                    )}
-                  </div>
+                  <AppImage
+                    src={customerUser.avatarUrl}
+                    name={customerUser.name || 'Y'}
+                    alt={customerUser.name}
+                    variant="avatar"
+                    maxWidth={144}
+                    showSkeleton={false}
+                    className="w-full h-full rounded-full font-bold text-base"
+                    fallbackClassName="bg-slate-900 text-white"
+                  />
                 </div>
               </button>
               <button
@@ -146,29 +133,16 @@ export function HuddleStrip({
                 className={`w-15 h-15 rounded-full p-[2.5px] transition group-active:scale-95 ${ringClass}`}
               >
                 <div className="w-full h-full rounded-full bg-white p-[2px]">
-                  <div className="w-full h-full rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden">
-                    {group.author.avatarUrl && !failedAvatars[group.author.id] ? (
-                      <img
-                        src={optimizeThumbnailImageUrl(
-                          resolveApiMediaUrl(group.author.avatarUrl),
-                          144
-                        )}
-                        alt={group.author.name}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedAvatars((prev) => ({
-                            ...prev,
-                            [group.author.id]: true,
-                          }))
-                        }
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      (group.author.name || 'M').charAt(0).toUpperCase()
-                    )}
-                  </div>
+                  <AppImage
+                    src={group.author.avatarUrl}
+                    name={group.author.name || 'M'}
+                    alt={group.author.name}
+                    variant="avatar"
+                    maxWidth={144}
+                    showSkeleton={false}
+                    className="w-full h-full rounded-full font-bold text-base"
+                    fallbackClassName="bg-slate-900 text-white"
+                  />
                 </div>
               </div>
               <span

@@ -17,6 +17,7 @@ import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTeamUrl } from '../../utils/shareUrl.ts';
@@ -405,22 +406,18 @@ export function TeamsPage() {
                               <div
                                 key={m.userId}
                                 title={m.name}
-                                className="relative w-7 h-7 rounded-full ring-2 ring-white bg-[#111827] overflow-hidden flex items-center justify-center text-[10px] font-bold text-white"
+                                className="relative w-7 h-7 rounded-full ring-2 ring-white overflow-hidden shrink-0"
                               >
-                                <span aria-hidden="true">
-                                  {(m.name || 'P').slice(0, 1).toUpperCase()}
-                                </span>
-                                {m.avatarUrl && (
-                                  <img
-                                    src={m.avatarUrl}
-                                    alt={m.name}
-                                    referrerPolicy="no-referrer"
-                                    onError={(e) => {
-                                      e.currentTarget.style.display = 'none';
-                                    }}
-                                    className="absolute inset-0 w-full h-full object-cover"
-                                  />
-                                )}
+                                <AppImage
+                                  src={m.avatarUrl}
+                                  name={m.name || 'P'}
+                                  alt={m.name}
+                                  variant="avatar"
+                                  maxWidth={64}
+                                  showSkeleton={false}
+                                  className="w-full h-full rounded-full text-[10px] font-bold"
+                                  fallbackClassName="bg-[#111827] text-white"
+                                />
                               </div>
                             ))}
                           </div>

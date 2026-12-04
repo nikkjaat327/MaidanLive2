@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Heart, X } from 'lucide-react';
-import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { useEffect, useState } from 'react';
+import { Heart, X } from 'lucide-react';
+import { MediaGalleryCarousel } from './MediaGalleryCarousel.tsx';
 
 export interface LightboxMediaItem {
   url: string;
@@ -30,7 +30,6 @@ export function MediaLightboxModal({
 }: MediaLightboxModalProps) {
   const [index, setIndex] = useState(initialIndex);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
-  const lastTapRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -68,19 +67,9 @@ export function MediaLightboxModal({
   const triggerLikeBurst = () => {
     if (!onToggleLike) return;
     setShowHeartBurst(true);
-    setTimeout(() => setShowHeartBurst(false), 680);
+    window.setTimeout(() => setShowHeartBurst(false), 680);
     if (!isLiked) {
       onToggleLike();
-    }
-  };
-
-  const handleImagePointerUp = () => {
-    const now = Date.now();
-    if (now - lastTapRef.current < 280) {
-      triggerLikeBurst();
-      lastTapRef.current = 0;
-    } else {
-      lastTapRef.current = now;
     }
   };
 
@@ -113,52 +102,26 @@ export function MediaLightboxModal({
         </button>
       </div>
 
-      {/* Main Image Frame */}
+      {/* Swipeable Full-Frame Gallery */}
       <div
         onClick={(e) => e.stopPropagation()}
-        onPointerUp={handleImagePointerUp}
-        onDoubleClick={triggerLikeBurst}
-        className="relative flex-1 flex items-center justify-center my-2 select-none"
+        className="relative flex-1 flex items-center justify-center my-2 min-h-0"
       >
-        <img
-          src={resolveApiMediaUrl(current.url)}
-          alt={current.caption || title || 'Full size media'}
-          referrerPolicy="no-referrer"
-          className="max-w-[95vw] max-h-[76vh] rounded-xl object-contain shadow-2xl"
+        <MediaGalleryCarousel
+          items={items.map((it) => ({ type: 'image', url: it.url, caption: it.caption }))}
+          activeIndex={index}
+          onIndexChange={setIndex}
+          title={title || 'Full size media'}
+          variant="lightbox"
+          imageVariant="post"
+          containerClassName="w-full h-full max-w-5xl"
+          slideClassName="h-[74vh]"
+          imageClassName="max-w-[94vw] max-h-[74vh] rounded-xl object-contain shadow-2xl"
+          imageMaxWidth={1440}
+          showCounterBadge={false}
+          showHeartBurst={showHeartBurst}
+          onImageDoubleTap={onToggleLike ? triggerLikeBurst : undefined}
         />
-
-        {showHeartBurst && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <Heart className="w-24 h-24 text-rose-500 fill-rose-500 animate-ping opacity-90" />
-          </div>
-        )}
-
-        {items.length > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIndex((index - 1 + items.length) % items.length);
-              }}
-              aria-label="Previous image"
-              className="absolute left-1 sm:left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center shadow-lg"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIndex((index + 1) % items.length);
-              }}
-              aria-label="Next image"
-              className="absolute right-1 sm:right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center shadow-lg"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </>
-        )}
       </div>
 
       {/* Footer Like / Caption */}
@@ -167,7 +130,7 @@ export function MediaLightboxModal({
         className="flex flex-wrap items-center justify-between gap-3 text-white z-10 max-w-3xl mx-auto w-full"
       >
         <p className="text-xs text-slate-300 line-clamp-2 flex-1">
-          {current.caption || (onToggleLike ? 'Double-tap photo to like' : '')}
+          {current.caption || (onToggleLike ? 'Double-tap photo to like · Swipe to browse' : 'Swipe left or right to browse photos')}
         </p>
         {onToggleLike && (
           <button

@@ -15,7 +15,8 @@ import {
   type GroupInviteLinkPreview,
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { extractApiError } from '../../services/api/httpClient.ts';
+import { AppImage } from '../../components/common/AppImage.tsx';
 
 export function GroupInvitePreviewPage() {
   const { token = '' } = useParams<{ token: string }>();
@@ -119,18 +120,22 @@ export function GroupInvitePreviewPage() {
       ) : (
         <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
           <div className="flex flex-col items-center text-center space-y-3">
-            <div className="w-20 h-20 rounded-full bg-slate-900 text-white font-display font-extrabold text-2xl flex items-center justify-center overflow-hidden border-2 border-orange-200 shadow-sm">
-              {preview.avatarUrl ? (
-                <img
-                  src={resolveApiMediaUrl(preview.avatarUrl)}
-                  alt={preview.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
+            {preview.avatarUrl ? (
+              <AppImage
+                src={preview.avatarUrl}
+                name={preview.name}
+                alt={preview.name}
+                variant="team"
+                maxWidth={192}
+                showSkeleton={false}
+                className="w-20 h-20 rounded-full border-2 border-orange-200 shadow-sm font-display font-extrabold text-2xl"
+                fallbackClassName="bg-slate-900 text-white"
+              />
+            ) : (
+              <div className="w-20 h-20 rounded-full bg-slate-900 text-white font-display font-extrabold text-2xl flex items-center justify-center overflow-hidden border-2 border-orange-200 shadow-sm">
                 <Users className="w-8 h-8 text-orange-300" />
-              )}
-            </div>
+              </div>
+            )}
 
             <div className="space-y-1">
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 text-[#EA580C] text-[10px] font-bold uppercase tracking-wider">
@@ -169,18 +174,18 @@ export function GroupInvitePreviewPage() {
                   <div
                     key={m.id}
                     title={m.name}
-                    className="w-8 h-8 rounded-full bg-slate-900 text-white text-[10px] font-bold flex items-center justify-center overflow-hidden border-2 border-white"
+                    className="w-8 h-8 rounded-full border-2 border-white overflow-hidden shrink-0"
                   >
-                    {m.avatarUrl ? (
-                      <img
-                        src={resolveApiMediaUrl(m.avatarUrl)}
-                        alt={m.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      m.name.charAt(0).toUpperCase()
-                    )}
+                    <AppImage
+                      src={m.avatarUrl}
+                      name={m.name}
+                      alt={m.name}
+                      variant="avatar"
+                      maxWidth={96}
+                      showSkeleton={false}
+                      className="w-full h-full rounded-full text-[10px] font-bold"
+                      fallbackClassName="bg-slate-900 text-white"
+                    />
                   </div>
                 ))}
               </div>

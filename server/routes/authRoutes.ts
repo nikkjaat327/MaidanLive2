@@ -29,6 +29,7 @@ import {
   validateUsernameFormat,
 } from '../utils/username.ts';
 import { cleanupReplacedMediaUrl } from '../services/communityMediaStorage.ts';
+import { emitCommunityEvent } from '../socket/index.ts';
 import {
   buildOtpAuthUri,
   generateTotpQrDataUrl,
@@ -2470,7 +2471,18 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
     const prevAvatarUrl = String(user.avatarUrl || '');
     if (req.body.avatarUrl !== undefined) {
       const rawAvatar = typeof req.body.avatarUrl === 'string' ? req.body.avatarUrl.trim() : '';
-      user.avatarUrl = rawAvatar ? sanitizeImageUrl(rawAvatar) : '';
+      if (rawAvatar) {
+        const sanitizedAvatar = sanitizeImageUrl(rawAvatar);
+        if (!sanitizedAvatar) {
+          res.status(400).json({
+            message: 'Invalid profile picture URL. Upload the image instead of submitting a temporary URL.',
+          });
+          return;
+        }
+        user.avatarUrl = sanitizedAvatar;
+      } else {
+        user.avatarUrl = '';
+      }
     }
     if (typeof req.body.isPrivateProfile === 'boolean') {
       user.isPrivateProfile = req.body.isPrivateProfile;
@@ -2491,7 +2503,15 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
       });
     }
     invalidateAuthUserCache(user._id.toString());
-    res.json({ user: serializeUser(user) });
+    const serialized = serializeUser(user);
+    emitCommunityEvent('user:profile-updated', {
+      userId: user._id.toString(),
+      name: serialized.name,
+      username: serialized.username || '',
+      avatarUrl: serialized.avatarUrl || '',
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({ user: serialized });
   } catch (err: any) {
     if (err?.code === 11000) {
       const isEmailDup =

@@ -32,6 +32,7 @@ import {
 } from '../../components/academies/SportProgramEditorCard.tsx';
 import { createEmptySportProgram } from '../../utils/sportProgram.ts';
 import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import { AppImage } from '../../components/common/AppImage.tsx';
 
 const DEFAULT_FACILITIES: AcademyFacilities = {
   hostelAvailable: false,
@@ -749,11 +750,13 @@ export function AcademyRegistrationPage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
               {images.map((img, idx) => (
                 <div key={`${img.fileId || img.url}-${idx}`} className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-video group">
-                  <img
-                    src={resolveApiMediaUrl(img.url)}
+                  <AppImage
+                    src={img.url}
                     alt={`Academy upload ${idx + 1}`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                    variant="academy"
+                    maxWidth={360}
+                    showRetryButton
+                    className="w-full h-full"
                   />
                   <div className="absolute inset-x-0 bottom-0 p-1.5 bg-slate-950/75 flex items-center justify-between text-[11px] text-white">
                     <button
@@ -1058,11 +1061,13 @@ export function AcademyRegistrationPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   {c.photoUrl ? (
-                    <img
-                      src={resolveApiMediaUrl(c.photoUrl)}
+                    <AppImage
+                      src={c.photoUrl}
                       alt={c.name || `Coach ${idx + 1}`}
-                      referrerPolicy="no-referrer"
-                      className="w-14 h-14 rounded-xl object-cover border border-slate-300 shrink-0"
+                      name={c.name || `Coach ${idx + 1}`}
+                      variant="player"
+                      maxWidth={160}
+                      className="w-14 h-14 rounded-xl border border-slate-300 shrink-0"
                     />
                   ) : (
                     <div className="w-14 h-14 rounded-xl bg-slate-200 text-slate-600 flex items-center justify-center text-sm font-bold shrink-0">

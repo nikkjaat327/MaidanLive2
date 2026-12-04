@@ -19,7 +19,8 @@ import {
   type SocialPostData,
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { extractApiError } from '../../services/api/httpClient.ts';
+import { AppImage } from '../common/AppImage.tsx';
 
 export type ShareModalPayload =
   | {
@@ -429,18 +430,22 @@ export function ShareContentModal({
                         className="flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-slate-50"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="relative w-10 h-10 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                            {avatar ? (
-                              <img
-                                src={resolveApiMediaUrl(avatar)}
-                                alt={title}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : isGroup ? (
-                              <Users className="w-4 h-4 text-orange-300" />
+                          <div className="relative w-10 h-10 shrink-0">
+                            {isGroup && !avatar ? (
+                              <div className="w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center">
+                                <Users className="w-4 h-4 text-orange-300" />
+                              </div>
                             ) : (
-                              title.charAt(0).toUpperCase()
+                              <AppImage
+                                src={avatar}
+                                name={title}
+                                alt={title}
+                                variant={isGroup ? 'team' : 'avatar'}
+                                maxWidth={96}
+                                showSkeleton={false}
+                                className="w-10 h-10 rounded-full text-xs font-bold"
+                                fallbackClassName="bg-slate-900 text-white"
+                              />
                             )}
                             {!isGroup && conv.peer?.isOnline && (
                               <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
@@ -515,18 +520,16 @@ export function ShareContentModal({
                         className="flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-slate-50"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-10 rounded-full bg-slate-800 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                            {u.avatarUrl ? (
-                              <img
-                                src={resolveApiMediaUrl(u.avatarUrl)}
-                                alt={u.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              u.name.charAt(0).toUpperCase()
-                            )}
-                          </div>
+                          <AppImage
+                            src={u.avatarUrl}
+                            name={u.name}
+                            alt={u.name}
+                            variant="avatar"
+                            maxWidth={96}
+                            showSkeleton={false}
+                            className="w-10 h-10 rounded-full text-xs font-bold shrink-0"
+                            fallbackClassName="bg-slate-800 text-white"
+                          />
                           <div className="min-w-0">
                             <p className="text-xs font-bold text-slate-900 truncate">{u.name}</p>
                             {u.username && (

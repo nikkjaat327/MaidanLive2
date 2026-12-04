@@ -13,12 +13,15 @@ import {
 import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
 import { communityService } from '../../services/community/communityService.ts';
-import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import { invalidateCachedImageUrl } from '../../utils/imageCache.ts';
 import { ImageCropEditModal } from '../community/ImageCropEditModal.tsx';
 import { FeedbackBanner } from '../common/FeedbackBanner.tsx';
+import { AppImage } from '../common/AppImage.tsx';
 import { appQueryClient } from '../../cache/queryClient.ts';
+import { syncUserAvatarInQueryCaches } from '../../cache/socketCacheSync.ts';
 
 interface EditAccountProfileModalProps {
   open: boolean;
@@ -256,6 +259,7 @@ export function EditAccountProfileModal({
     try {
       setSaving(true);
       setError(null);
+      const prevAvatarUrl = customerUser?.avatarUrl || '';
       const updatedUser = await authService.updateCustomerProfile({
         name: name.trim(),
         username: clientCheck.normalized,
@@ -268,9 +272,20 @@ export function EditAccountProfileModal({
         isPrivateProfile,
         chatPrivacy,
       });
+      if (prevAvatarUrl && prevAvatarUrl !== updatedUser.avatarUrl) {
+        invalidateCachedImageUrl(prevAvatarUrl);
+      }
+      syncUserAvatarInQueryCaches({
+        userId: updatedUser.id,
+        name: updatedUser.name,
+        username: updatedUser.username,
+        avatarUrl: updatedUser.avatarUrl || '',
+        previousAvatarUrl: prevAvatarUrl,
+      });
       updateCustomerUser(updatedUser);
       void appQueryClient.invalidateQueries({ queryKey: ['userProfile'] });
       void appQueryClient.invalidateQueries({ queryKey: ['community'] });
+      void appQueryClient.invalidateQueries({ queryKey: ['chat'] });
       await refreshCustomer();
       onSaved?.('Profile & social privacy settings saved.', clientCheck.normalized);
       onClose();
@@ -322,18 +337,16 @@ export function EditAccountProfileModal({
             <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
             <div className="flex flex-wrap items-center gap-3.5">
-              <div className="w-16 h-16 rounded-full bg-slate-900 text-white font-bold text-lg flex items-center justify-center overflow-hidden border border-slate-200 shrink-0">
-                {avatarUrl ? (
-                  <img
-                    src={resolveApiMediaUrl(avatarUrl)}
-                    alt={name || customerUser.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  (name || customerUser.name || 'M').charAt(0).toUpperCase()
-                )}
-              </div>
+              <AppImage
+                src={avatarUrl}
+                name={name || customerUser.name || 'M'}
+                alt={name || customerUser.name}
+                variant="avatar"
+                maxWidth={160}
+                showSkeleton={false}
+                className="w-16 h-16 rounded-full border border-slate-200 font-bold text-lg shrink-0"
+                fallbackClassName="bg-slate-900 text-white"
+              />
               <div className="flex flex-wrap items-center gap-2">
                 <label className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 cursor-pointer">
                   {uploadingAvatar ? (

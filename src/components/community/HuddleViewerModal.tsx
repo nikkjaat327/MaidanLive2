@@ -18,6 +18,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { AppImage } from '../common/AppImage.tsx';
 import { ShareContentModal } from './ShareContentModal.tsx';
 
 interface HuddleViewerModalProps {
@@ -574,19 +575,17 @@ export function HuddleViewerModal({
               }}
               className="flex items-center gap-2.5 min-w-0"
             >
-              <div className="w-9 h-9 rounded-full bg-slate-800 text-white font-bold text-sm flex items-center justify-center overflow-hidden border border-white/25 shrink-0">
-                {currentGroup.author.avatarUrl ? (
-                  <img
-                    src={resolveApiMediaUrl(currentGroup.author.avatarUrl)}
-                    alt={currentGroup.author.name}
-                    draggable={false}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  currentGroup.author.name.charAt(0).toUpperCase()
-                )}
-              </div>
+              <AppImage
+                src={currentGroup.author.avatarUrl}
+                name={currentGroup.author.name}
+                alt={currentGroup.author.name}
+                variant="avatar"
+                maxWidth={128}
+                showSkeleton={false}
+                draggable={false}
+                className="w-9 h-9 rounded-full border border-white/25 shrink-0 font-bold text-sm"
+                fallbackClassName="bg-slate-800 text-white"
+              />
               <div className="min-w-0 text-white">
                 <p className="text-xs font-bold truncate">
                   {currentGroup.author.username
@@ -657,12 +656,18 @@ export function HuddleViewerModal({
               className="w-full h-full object-contain bg-black"
             />
           ) : (
-            <img
-              src={resolveApiMediaUrl(currentItem.mediaUrl)}
+            <AppImage
+              src={currentItem.mediaUrl}
               alt={currentItem.caption || 'Huddle update'}
+              variant="post"
+              maxWidth={1280}
+              loading="eager"
+              fetchPriority="high"
+              showRetryButton
               draggable={false}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-contain bg-black"
+              className="w-full h-full bg-black"
+              imgClassName="w-full h-full object-contain bg-black"
+              fallbackClassName="bg-black text-white/70"
             />
           )}
 
@@ -776,13 +781,16 @@ export function HuddleViewerModal({
                       className="flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-slate-50"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden">
-                          {v.avatarUrl ? (
-                            <img src={v.avatarUrl} alt={v.name} className="w-full h-full object-cover" />
-                          ) : (
-                            v.name.charAt(0).toUpperCase()
-                          )}
-                        </div>
+                        <AppImage
+                          src={v.avatarUrl}
+                          name={v.name}
+                          alt={v.name}
+                          variant="avatar"
+                          maxWidth={96}
+                          showSkeleton={false}
+                          className="w-8 h-8 rounded-full shrink-0 text-xs font-bold"
+                          fallbackClassName="bg-slate-900 text-white"
+                        />
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-slate-900 truncate">{v.name}</p>
                           {v.username && (

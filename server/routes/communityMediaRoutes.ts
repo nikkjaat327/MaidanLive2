@@ -7,7 +7,7 @@ import rateLimit from 'express-rate-limit';
 import { authenticate, type AuthenticatedRequest } from '../middleware/auth.ts';
 import {
   deleteStoredCommunityMedia,
-  resolveCommunityMediaDir,
+  resolveSafeCommunityMediaPath,
   storeCommunityMediaBuffer,
 } from '../services/communityMediaStorage.ts';
 import {
@@ -177,6 +177,7 @@ router.post(
           url: stored.url,
           publicId: stored.publicId,
           resourceType: 'video',
+          skipReferenceCheck: true,
         }).catch(() => {});
         res.status(400).json({
           message: `Short videos cannot exceed ${MAX_SHORT_VIDEO_SECONDS} seconds (detected ${stored.duration.toFixed(1)}s).`,
@@ -199,6 +200,7 @@ router.post(
           durationSeconds: isVideo ? finalDuration : null,
           width: stored.width ?? null,
           height: stored.height ?? null,
+          version: Date.now(),
         },
       });
     } catch (err: any) {
@@ -212,17 +214,16 @@ router.post(
   }
 );
 
-// Range-supporting local media stream endpoint (used only when Cloudinary is not configured)
+// Range-supporting local media stream endpoint with immutable cache headers (used when Cloudinary is not configured)
 router.get('/community/media/files/:fileName', (req: Request, res: Response) => {
   try {
     const fileName = String(req.params.fileName || '').trim();
-    if (!/^[a-zA-Z0-9._-]+$/.test(fileName)) {
+    const fullPath = resolveSafeCommunityMediaPath(fileName);
+    if (!fullPath) {
       res.status(400).json({ message: 'Invalid media filename.' });
       return;
     }
 
-    const dir = resolveCommunityMediaDir();
-    const fullPath = path.join(dir, fileName);
     if (!fs.existsSync(fullPath)) {
       res.status(404).json({ message: 'Media file not found or expired.' });
       return;
@@ -230,15 +231,24 @@ router.get('/community/media/files/:fileName', (req: Request, res: Response) => 
 
     const stat = fs.statSync(fullPath);
     const total = stat.size;
+    const etag = `"ml-${stat.size}-${Math.floor(stat.mtimeMs)}"`;
     const contentType = getContentTypeForFile(fileName);
+
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('ETag', etag);
+    res.setHeader('Last-Modified', stat.mtime.toUTCString());
 
     const range = req.headers.range;
+    if (!range && req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+
     if (range) {
       const parts = range.replace(/bytes=/, '').split('-');
       const start = parseInt(parts[0], 10);

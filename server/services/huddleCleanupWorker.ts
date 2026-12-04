@@ -14,6 +14,7 @@ export async function deleteHuddleWithMedia(huddleId: string): Promise<{
   const doc: any = await Huddle.findById(huddleId);
   if (!doc) return { ok: true, mediaDeleted: true };
 
+  doc.isDeleted = true;
   doc.cleanupStatus = 'cleanup_pending';
   await doc.save();
 

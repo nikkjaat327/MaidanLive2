@@ -16,6 +16,7 @@ import { communityService } from '../services/community/communityService.ts';
 import { getSocketClient } from '../services/socket/socketClient.ts';
 import { clearPortalQueryCaches } from '../cache/queryClient.ts';
 import { clearScrollRestorationCache } from '../hooks/useScrollRestoration.ts';
+import { invalidateCachedImageUrl } from '../utils/imageCache.ts';
 
 interface LoginResult {
   user?: AuthUser;
@@ -398,6 +399,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       markFollowedUpdateUnseen(authorId);
     };
 
+    const onCustomerProfileUpdated = (payload: {
+      userId?: string;
+      name?: string;
+      username?: string;
+      avatarUrl?: string;
+    }) => {
+      if (!payload || String(payload.userId || '') !== String(customerId)) return;
+      const prevAvatar = customerUserRef.current?.avatarUrl;
+      if (prevAvatar && prevAvatar !== payload.avatarUrl) {
+        invalidateCachedImageUrl(prevAvatar);
+      }
+      if (payload.avatarUrl) {
+        invalidateCachedImageUrl(payload.avatarUrl);
+      }
+      setCustomerUser((prev) => {
+        if (!prev) return prev;
+        const next: AuthUser = {
+          ...prev,
+          ...(typeof payload.name === 'string' && payload.name.trim()
+            ? { name: payload.name.trim() }
+            : {}),
+          ...(typeof payload.username === 'string' && payload.username.trim()
+            ? { username: payload.username.trim() }
+            : {}),
+          ...(typeof payload.avatarUrl === 'string' ? { avatarUrl: payload.avatarUrl } : {}),
+        };
+        authService.saveCustomerUserCache(next);
+        return next;
+      });
+    };
+
     const onCelebrationNew = (payload: any) => {
       if (typeof window !== 'undefined' && payload) {
         window.dispatchEvent(
@@ -543,6 +575,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     socket.on('community:follow-changed', onFollowChanged);
     socket.on('community:post:approved', onCommunityPostApproved);
     socket.on('community:huddle:new', onCommunityHuddleNew);
+    socket.on('user:profile-updated', onCustomerProfileUpdated);
     socket.on('celebration:new', onCelebrationNew);
     socket.on('enquiry:message', onEnquiryMessage);
     socket.on('enquiry:read', onEnquiryRead);
@@ -558,6 +591,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       socket.off('community:follow-changed', onFollowChanged);
       socket.off('community:post:approved', onCommunityPostApproved);
       socket.off('community:huddle:new', onCommunityHuddleNew);
+      socket.off('user:profile-updated', onCustomerProfileUpdated);
       socket.off('celebration:new', onCelebrationNew);
       socket.off('enquiry:message', onEnquiryMessage);
       socket.off('enquiry:read', onEnquiryRead);
@@ -610,14 +644,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const onAdminProfileUpdated = (payload: {
+      userId?: string;
+      name?: string;
+      username?: string;
+      avatarUrl?: string;
+    }) => {
+      if (!payload || String(payload.userId || '') !== String(adminId)) return;
+      setAdminUser((prev) => {
+        if (!prev) return prev;
+        const next: AuthUser = {
+          ...prev,
+          ...(typeof payload.name === 'string' && payload.name.trim()
+            ? { name: payload.name.trim() }
+            : {}),
+          ...(typeof payload.username === 'string' && payload.username.trim()
+            ? { username: payload.username.trim() }
+            : {}),
+          ...(typeof payload.avatarUrl === 'string' ? { avatarUrl: payload.avatarUrl } : {}),
+        };
+        authService.saveAdminUserCache(next);
+        return next;
+      });
+    };
+
     socket.on('connect', joinAdminRoom);
     socket.io?.on?.('reconnect', joinAdminRoom);
     socket.on('notification:new', onNewAdminNotification);
+    socket.on('user:profile-updated', onAdminProfileUpdated);
     return () => {
       disposed = true;
       socket.off('connect', joinAdminRoom);
       socket.io?.off?.('reconnect', joinAdminRoom);
       socket.off('notification:new', onNewAdminNotification);
+      socket.off('user:profile-updated', onAdminProfileUpdated);
       if (customerUserRef.current?.id !== adminId) {
         socket.emit('user:leave', { userId: adminId });
       }

@@ -4,8 +4,10 @@ import crypto from 'crypto';
 import {
   deleteFromCloudinary,
   isCloudinaryConfigured,
+  normalizeCloudinaryHttps,
   uploadBufferToCloudinary,
 } from '../services/cloudinaryService.ts';
+import { isMediaUrlStillReferenced } from './mediaReferenceService.ts';
 
 let resolvedMediaDir: string | null = null;
 
@@ -21,10 +23,11 @@ export function resolveCommunityMediaDir(): string {
 
   for (const dir of candidates) {
     try {
-      fs.mkdirSync(dir, { recursive: true });
-      fs.accessSync(dir, fs.constants.W_OK);
-      resolvedMediaDir = dir;
-      return dir;
+      const resolved = path.resolve(dir);
+      fs.mkdirSync(resolved, { recursive: true });
+      fs.accessSync(resolved, fs.constants.W_OK);
+      resolvedMediaDir = resolved;
+      return resolved;
     } catch {
       // Try next fallback directory
     }
@@ -33,6 +36,19 @@ export function resolveCommunityMediaDir(): string {
   fs.mkdirSync(fallback, { recursive: true });
   resolvedMediaDir = fallback;
   return fallback;
+}
+
+export function resolveSafeCommunityMediaPath(fileName: string): string | null {
+  const cleanName = String(fileName || '').trim();
+  if (!cleanName || !/^[a-zA-Z0-9._-]+$/.test(cleanName) || cleanName.includes('..')) {
+    return null;
+  }
+  const dir = path.resolve(resolveCommunityMediaDir());
+  const fullPath = path.resolve(dir, cleanName);
+  if (!fullPath.startsWith(dir + path.sep)) {
+    return null;
+  }
+  return fullPath;
 }
 
 function extForMime(mime: string, fallbackName = ''): string {
@@ -74,21 +90,21 @@ export async function storeCommunityMediaBuffer(params: {
       folder: params.folder,
     });
     return {
-      url: uploaded.optimizedUrl || uploaded.url,
+      url: normalizeCloudinaryHttps(uploaded.optimizedUrl || uploaded.url),
       publicId: uploaded.publicId,
       resourceType: uploaded.resourceType === 'video' ? 'video' : 'image',
-      thumbnailUrl: uploaded.thumbnailUrl || '',
+      thumbnailUrl: normalizeCloudinaryHttps(uploaded.thumbnailUrl || ''),
       duration: uploaded.duration,
       width: uploaded.width,
       height: uploaded.height,
     };
   }
 
-  // Local filesystem fallback (never store video binaries in MongoDB documents)
+  // Local persistent directory fallback (never store large binary/blob strings in entity documents)
   const dir = resolveCommunityMediaDir();
   const ext = extForMime(params.mimeType, params.fileName);
   const safeName = `ml_${Date.now()}_${crypto.randomBytes(6).toString('hex')}${ext}`;
-  const fullPath = path.join(dir, safeName);
+  const fullPath = path.resolve(dir, safeName);
   fs.writeFileSync(fullPath, params.buffer);
 
   return {
@@ -104,7 +120,7 @@ export function extractCloudinaryMetaFromUrl(rawUrl: string): {
   resourceType: 'image' | 'video';
 } | null {
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(normalizeCloudinaryHttps(rawUrl));
     if (!parsed.hostname.includes('res.cloudinary.com')) return null;
     const parts = parsed.pathname.split('/').filter(Boolean);
     const uploadIdx = parts.indexOf('upload');
@@ -119,12 +135,11 @@ export function extractCloudinaryMetaFromUrl(rawUrl: string): {
     if (versionIdx >= 0 && versionIdx + 1 < rest.length) {
       idParts = rest.slice(versionIdx + 1);
     } else {
-      // Skip leading transformation segments (containing comma or known transform prefixes)
       let startIdx = 0;
       while (
         startIdx < rest.length - 1 &&
         (rest[startIdx].includes(',') ||
-          /^(f_|q_|w_|h_|c_|so_|e_|dpr_|ar_)/.test(rest[startIdx]))
+          /^(f_|q_|w_|h_|c_|so_|e_|dpr_|ar_|g_)/.test(rest[startIdx]))
       ) {
         startIdx += 1;
       }
@@ -144,17 +159,29 @@ export async function deleteStoredCommunityMedia(params: {
   url?: string;
   publicId?: string;
   resourceType?: string;
+  skipReferenceCheck?: boolean;
 }): Promise<boolean> {
   const publicId = String(params.publicId || '').trim();
   const url = String(params.url || '').trim();
+
+  if (!params.skipReferenceCheck && (url || publicId)) {
+    try {
+      const stillInUse = await isMediaUrlStillReferenced({ url, publicId });
+      if (stillInUse) {
+        return true;
+      }
+    } catch {
+      // Fail-safe: skip destructive delete if reference lookup throws unexpectedly
+      return false;
+    }
+  }
 
   if (publicId.startsWith('local:') || url.startsWith('/api/community/media/files/')) {
     const fileName = publicId.startsWith('local:')
       ? publicId.slice(6)
       : path.basename(url.split('?')[0]);
-    if (!fileName || !/^[a-zA-Z0-9._-]+$/.test(fileName)) return true;
-    const dir = resolveCommunityMediaDir();
-    const targetPath = path.join(dir, fileName);
+    const targetPath = resolveSafeCommunityMediaPath(fileName);
+    if (!targetPath) return true;
     try {
       if (fs.existsSync(targetPath)) {
         fs.unlinkSync(targetPath);
@@ -177,7 +204,6 @@ export async function deleteStoredCommunityMedia(params: {
     return deleteFromCloudinary(effectivePublicId, rType);
   }
 
-  // Legacy external URL with no deletable publicId -> treat as cleaned
   return true;
 }
 
@@ -192,7 +218,9 @@ export async function cleanupReplacedMediaUrl(params: {
   const nextUrl = String(params.nextUrl || '').trim();
 
   if (!prevUrl && !prevPublicId) return true;
-  if (prevUrl && nextUrl && prevUrl === nextUrl) return true;
+  if (prevUrl && nextUrl && normalizeCloudinaryHttps(prevUrl) === normalizeCloudinaryHttps(nextUrl)) {
+    return true;
+  }
 
   const prevMeta = prevUrl ? extractCloudinaryMetaFromUrl(prevUrl) : null;
   const nextMeta = nextUrl ? extractCloudinaryMetaFromUrl(nextUrl) : null;
@@ -214,7 +242,7 @@ export async function cleanupRemovedOrReplacedMediaItems(
   if (!Array.isArray(prevItems) || prevItems.length === 0) return;
 
   const keepUrls = new Set(
-    nextItems.map((it) => String(it?.url || '').trim()).filter(Boolean)
+    nextItems.map((it) => normalizeCloudinaryHttps(String(it?.url || '').trim())).filter(Boolean)
   );
   const keepPublicIds = new Set(
     nextItems
@@ -236,7 +264,7 @@ export async function cleanupRemovedOrReplacedMediaItems(
     const prevPid = String(prev?.publicId || '').trim();
     const parsedPid = prevUrl ? extractCloudinaryMetaFromUrl(prevUrl)?.publicId || '' : '';
     if (!prevUrl && !prevPid) continue;
-    if (prevUrl && keepUrls.has(prevUrl)) continue;
+    if (prevUrl && keepUrls.has(normalizeCloudinaryHttps(prevUrl))) continue;
     if (prevPid && keepPublicIds.has(prevPid)) continue;
     if (parsedPid && keepPublicIds.has(parsedPid)) continue;
 

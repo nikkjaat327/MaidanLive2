@@ -23,7 +23,6 @@ import {
 import { FieldChangeDiff } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
 import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
@@ -33,6 +32,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 
 export function AdminAcademyVerificationDetailPage() {
   const { id = '' } = useParams();
@@ -221,12 +221,12 @@ export function AdminAcademyVerificationDetailPage() {
                         onClick={() => setLightboxImgUrl(resolveApiMediaUrl(img.url))}
                         className="w-20 h-14 rounded-lg overflow-hidden border border-sky-300 bg-white"
                       >
-                        <img
-                          src={optimizeThumbnailImageUrl(resolveApiMediaUrl(img.url), 240)}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-cover"
+                        <AppImage
+                          src={img.url}
+                          alt={`${academy.name} updated photo ${idx + 1}`}
+                          variant="academy"
+                          maxWidth={240}
+                          className="w-full h-full"
                         />
                       </button>
                     ))}
@@ -302,12 +302,13 @@ export function AdminAcademyVerificationDetailPage() {
                   onClick={() => setLightboxImgUrl(resolveApiMediaUrl(img.url))}
                   className="aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 block cursor-zoom-in"
                 >
-                  <img
-                    src={optimizeThumbnailImageUrl(resolveApiMediaUrl(img.url), 640)}
+                  <AppImage
+                    src={img.url}
                     alt={`${academy.name} ${i + 1}`}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover"
+                    variant="academy"
+                    maxWidth={640}
+                    showRetryButton
+                    className="w-full h-full"
                   />
                 </button>
               ))}
@@ -404,12 +405,13 @@ export function AdminAcademyVerificationDetailPage() {
                         onClick={() => setLightboxImgUrl(resolveApiMediaUrl(c.photoUrl!))}
                         className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 shrink-0 cursor-zoom-in"
                       >
-                        <img
-                          src={optimizeThumbnailImageUrl(resolveApiMediaUrl(c.photoUrl), 160)}
+                        <AppImage
+                          src={c.photoUrl}
                           alt={c.name}
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-cover"
+                          name={c.name}
+                          variant="player"
+                          maxWidth={160}
+                          className="w-full h-full"
                         />
                       </button>
                     ) : (
@@ -667,11 +669,17 @@ export function AdminAcademyVerificationDetailPage() {
           >
             <X className="w-5 h-5" />
           </button>
-          <img
+          <AppImage
             src={lightboxImgUrl}
             alt={academy.name}
+            variant="academy"
+            fallbackMode="icon"
+            loading="eager"
+            maxWidth={1600}
+            showRetryButton
             onClick={(e) => e.stopPropagation()}
-            className="max-w-[94vw] max-h-[86vh] rounded-xl object-contain shadow-2xl"
+            className="flex items-center justify-center rounded-xl"
+            imgClassName="max-w-[94vw] max-h-[86vh] rounded-xl object-contain shadow-2xl"
           />
         </div>
       )}

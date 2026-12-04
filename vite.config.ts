@@ -103,6 +103,33 @@ export default defineConfig(({ mode }) => {
           navigateFallbackDenylist: [/^\/api\//, /^\/socket\.io\//, /^\/broadcast\/overlay\/view\//],
           runtimeCaching: [
             {
+              urlPattern: /^https:\/\/res\.cloudinary\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'cloudinary-images',
+                cacheableResponse: { statuses: [0, 200] },
+                expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 14 },
+              },
+            },
+            {
+              urlPattern: /\/api\/community\/media\/files\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'community-media-files',
+                cacheableResponse: { statuses: [0, 200] },
+                expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              },
+            },
+            {
+              urlPattern: /\/api\/media\/public\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'public-stored-media',
+                cacheableResponse: { statuses: [0, 200] },
+                expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 },
+              },
+            },
+            {
               urlPattern: /\/api\/.*/i,
               handler: 'NetworkOnly',
             },

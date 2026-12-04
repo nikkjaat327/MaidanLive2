@@ -17,10 +17,10 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
-import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 import {
   communityService,
   type FollowRequestItem,
@@ -151,19 +151,26 @@ export function ProfilePage() {
                 title="View profile photo"
                 className="w-14 h-14 rounded-full overflow-hidden border border-slate-200 shrink-0 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
               >
-                <ImagePlaceholder
-                  src={resolveApiMediaUrl(customerUser.avatarUrl)}
+                <AppImage
+                  src={customerUser.avatarUrl}
+                  name={customerUser.name}
                   alt={customerUser.name}
-                  variant="player"
-                  className="w-full h-full"
+                  variant="avatar"
+                  maxWidth={160}
+                  showSkeleton={false}
+                  className="w-full h-full rounded-full font-bold text-lg"
+                  fallbackClassName="bg-slate-900 text-white"
                 />
               </button>
             ) : (
-              <ImagePlaceholder
+              <AppImage
                 src={null}
+                name={customerUser.name}
                 alt={customerUser.name}
-                variant="player"
-                className="w-14 h-14 rounded-full border border-slate-200 shrink-0"
+                variant="avatar"
+                showSkeleton={false}
+                className="w-14 h-14 rounded-full border border-slate-200 shrink-0 font-bold text-lg"
+                fallbackClassName="bg-slate-900 text-white"
               />
             )}
 
@@ -233,13 +240,16 @@ export function ProfilePage() {
                   to={req.username ? `/u/${encodeURIComponent(req.username)}` : `/users/${req.userId}`}
                   className="flex items-center gap-2.5 min-w-0"
                 >
-                  <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                    {req.avatarUrl ? (
-                      <img src={resolveApiMediaUrl(req.avatarUrl)} alt={req.name} className="w-full h-full object-cover" />
-                    ) : (
-                      req.name.charAt(0).toUpperCase()
-                    )}
-                  </div>
+                  <AppImage
+                    src={req.avatarUrl}
+                    name={req.name}
+                    alt={req.name}
+                    variant="avatar"
+                    maxWidth={96}
+                    showSkeleton={false}
+                    className="w-9 h-9 rounded-full shrink-0 text-xs font-bold"
+                    fallbackClassName="bg-slate-900 text-white"
+                  />
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-slate-900 truncate">{req.name}</p>
                     {req.username && (

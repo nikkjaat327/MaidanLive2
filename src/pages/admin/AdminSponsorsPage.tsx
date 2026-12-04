@@ -14,7 +14,6 @@ import {
 } from '../../utils/sponsorAnimation.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
-import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import {
@@ -29,6 +28,7 @@ import { ConfirmDialog } from '../../components/common/ConfirmDialog.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 
 export function AdminSponsorsPage() {
   const { adminId } = useViewerScope();
@@ -392,12 +392,14 @@ export function AdminSponsorsPage() {
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
                         {s.logoUrl && (
-                          <img
-                            src={optimizeThumbnailImageUrl(s.logoUrl, 96)}
+                          <AppImage
+                            src={s.logoUrl}
                             alt={s.name}
-                            loading="lazy"
-                            decoding="async"
-                            className="w-9 h-9 rounded object-contain bg-slate-50 border border-slate-200 p-1"
+                            name={s.name}
+                            variant="team"
+                            maxWidth={96}
+                            className="w-9 h-9 rounded bg-slate-50 border border-slate-200 p-1 shrink-0"
+                            imgClassName="w-full h-full object-contain"
                           />
                         )}
                         <div>
