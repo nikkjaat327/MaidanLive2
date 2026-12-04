@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, Edit3, ExternalLink, Plus, ShieldAlert, Trash2, Users } from 'lucide-react';
 import axios from 'axios';
-import { PlayerData, TeamData, TournamentData } from '../../types/index.ts';
+import { PlayerData, TeamData } from '../../types/index.ts';
 import { SPORT_OPTIONS, SportOption } from '../../constants/sports.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -13,12 +14,25 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
+import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useTeamsListQuery } from '../../hooks/queries/useTeamsQueries.ts';
+import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function AdminTeamsPage() {
-  const [teams, setTeams] = useState<TeamData[]>([]);
-  const [tournaments, setTournaments] = useState<TournamentData[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { scope } = useViewerScope();
+  const queryClient = useQueryClient();
+  const teamsQuery = useTeamsListQuery();
+  const tournamentsQuery = useTournamentsListQuery();
+  const teams = teamsQuery.data ?? [];
+  const tournaments = tournamentsQuery.data ?? [];
+  const loading = teamsQuery.isLoading && !teamsQuery.data;
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (teamsQuery.isError ? extractApiError(teamsQuery.error, 'Failed to load teams.') : null);
+  const setError = useCallback((val: string | null) => setMutationError(val), []);
   const [success, setSuccess] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -40,24 +54,13 @@ export function AdminTeamsPage() {
   const [loadingTeamPlayers, setLoadingTeamPlayers] = useState(false);
 
   const loadData = useCallback(async () => {
-    try {
-      setError(null);
-      const [teamList, tourList] = await Promise.all([
-        entityService.listTeams(),
-        entityService.listTournaments(),
-      ]);
-      setTeams(teamList);
-      setTournaments(tourList);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load teams.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.teamsRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.tournamentsRoot }),
+    ]);
+  }, [queryClient]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  useScrollRestoration('admin-teams', { ready: !loading });
 
   function openCreate() {
     setEditing(null);
@@ -119,14 +122,28 @@ export function AdminTeamsPage() {
 
   async function openTeamPlayers(team: TeamData) {
     setPlayersModalTeam(team);
-    setTeamPlayers([]);
-    setLoadingTeamPlayers(true);
+    const cacheKey = queryKeys.teamDetail(team.id, scope);
+    const cached = queryClient.getQueryData<Awaited<ReturnType<typeof entityService.getTeamProfile>>>(cacheKey);
+    if (cached) {
+      setTeamPlayers(cached.players || []);
+      setLoadingTeamPlayers(false);
+    } else {
+      setTeamPlayers([]);
+      setLoadingTeamPlayers(true);
+    }
     try {
-      const profile = await entityService.getTeamProfile(team.id);
+      const profile = await queryClient.fetchQuery({
+        queryKey: cacheKey,
+        queryFn: () => entityService.getTeamProfile(team.id),
+        staleTime: CACHE_POLICIES.teams.staleTime,
+        gcTime: CACHE_POLICIES.teams.gcTime,
+      });
       setTeamPlayers(profile.players || []);
     } catch (err) {
-      setPlayersModalTeam(null);
-      setError(extractApiError(err, 'Failed to load team players.'));
+      if (!cached) {
+        setPlayersModalTeam(null);
+        setError(extractApiError(err, 'Failed to load team players.'));
+      }
     } finally {
       setLoadingTeamPlayers(false);
     }

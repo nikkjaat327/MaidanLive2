@@ -1,9 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, MapPin, Search, ShieldCheck, UserCheck, UserPlus, Users } from 'lucide-react';
-import { PlayerData, PublicPlayerProfileData } from '../../types/index.ts';
-import { entityService } from '../../services/entities/entityService.ts';
-import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
@@ -14,77 +11,66 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import {
+  useMyPlayerSummaryQuery,
+  usePlayersListQuery,
+  useVerifiedPlayersListQuery,
+} from '../../hooks/queries/usePlayersQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function PlayersPage() {
   const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
   const [activeTab, setActiveTab] = useState<'verified' | 'rosters'>('verified');
 
-  // Verified MaidanLive Players state
-  const [verifiedPlayers, setVerifiedPlayers] = useState<PublicPlayerProfileData[]>([]);
-  const [verifiedTotal, setVerifiedTotal] = useState(0);
-  const [verifiedLoading, setVerifiedLoading] = useState(true);
   const [verifiedSearch, setVerifiedSearch] = useState('');
   const [verifiedSport, setVerifiedSport] = useState('');
   const [verifiedCity, setVerifiedCity] = useState('');
-  const [mySummary, setMySummary] = useState<{
-    hasProfile: boolean;
-    isApproved: boolean;
-    uniquePlayerId: string | null;
-  } | null>(null);
 
-  // Legacy/Match Team Rosters state (preserved)
-  const [players, setPlayers] = useState<PlayerData[]>([]);
   const [search, setSearch] = useState('');
   const [sportFilter, setSportFilter] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [dismissedError, setDismissedError] = useState(false);
 
-  useEffect(() => {
-    if (!customerUser) {
-      setMySummary(null);
-      return;
-    }
-    playerProfileService
-      .getMySummary()
-      .then((res) =>
-        setMySummary({
-          hasProfile: res.hasProfile,
-          isApproved: res.isApproved,
-          uniquePlayerId: res.uniquePlayerId,
-        })
-      )
-      .catch(() => {});
-  }, [customerUser]);
+  const summaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const mySummary =
+    customerUser && summaryQuery.data
+      ? {
+          hasProfile: summaryQuery.data.hasProfile,
+          isApproved: summaryQuery.data.isApproved,
+          uniquePlayerId: summaryQuery.data.uniquePlayerId,
+        }
+      : null;
 
-  useEffect(() => {
-    setVerifiedLoading(true);
-    playerProfileService
-      .listPublicVerifiedPlayers({
-        ...(verifiedSearch.trim() ? { search: verifiedSearch.trim() } : {}),
-        ...(verifiedSport ? { sport: verifiedSport } : {}),
-        ...(verifiedCity.trim() ? { city: verifiedCity.trim() } : {}),
-        limit: 36,
-      })
-      .then((res) => {
-        setVerifiedPlayers(res.players || []);
-        setVerifiedTotal(res.total || 0);
-      })
-      .catch((err) => setError(extractApiError(err, 'Unable to load verified players.')))
-      .finally(() => setVerifiedLoading(false));
-  }, [verifiedSearch, verifiedSport, verifiedCity]);
+  const verifiedQuery = useVerifiedPlayersListQuery({
+    ...(verifiedSearch.trim() ? { search: verifiedSearch.trim() } : {}),
+    ...(verifiedSport ? { sport: verifiedSport } : {}),
+    ...(verifiedCity.trim() ? { city: verifiedCity.trim() } : {}),
+    limit: 36,
+  });
 
-  useEffect(() => {
-    setLoading(true);
-    entityService
-      .listPlayers({
-        ...(sportFilter ? { sportType: sportFilter } : {}),
-        ...(search.trim() ? { search: search.trim() } : {}),
-      })
-      .then((list) => setPlayers(list))
-      .catch((err) => setError(extractApiError(err, 'Unable to load players.')))
-      .finally(() => setLoading(false));
-  }, [sportFilter, search]);
+  const rosterQuery = usePlayersListQuery({
+    ...(sportFilter ? { sportType: sportFilter } : {}),
+    ...(search.trim() ? { search: search.trim() } : {}),
+  });
+
+  const verifiedPlayers = verifiedQuery.data?.players || [];
+  const verifiedTotal = verifiedQuery.data?.total || 0;
+  const verifiedLoading = verifiedQuery.isPending && !verifiedQuery.data;
+  const players = rosterQuery.data || [];
+  const loading = rosterQuery.isPending && !rosterQuery.data;
+
+  const error = dismissedError
+    ? null
+    : verifiedQuery.isError
+      ? extractApiError(verifiedQuery.error, 'Unable to load verified players.')
+      : rosterQuery.isError
+        ? extractApiError(rosterQuery.error, 'Unable to load players.')
+        : null;
+  const setError = (val: string | null) => setDismissedError(val === null);
+
+  useScrollRestoration(`players:${activeTab}:${verifiedSport}:${sportFilter}`, {
+    ready: activeTab === 'verified' ? !verifiedLoading : !loading,
+  });
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">

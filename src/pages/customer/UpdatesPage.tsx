@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
   Check,
   Loader2,
@@ -32,13 +33,23 @@ import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { ListSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import {
+  useHuddlesQuery,
+  usePostsFeedInfiniteQuery,
+} from '../../hooks/queries/useCommunityQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 type FeedTab = 'all' | 'following' | 'tournaments' | 'academies' | 'teams' | 'saved';
+type PostsFeedPage = Awaited<ReturnType<typeof communityService.listPosts>>;
+type HuddlesResponse = Awaited<ReturnType<typeof communityService.listHuddles>>;
 
 export function UpdatesPage() {
   const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
-  const navigate = useNavigate();
+  const { customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const isLoggedIn = Boolean(customerUser);
 
@@ -46,21 +57,65 @@ export function UpdatesPage() {
   const [sportFilter, setSportFilter] = useState('');
   const [sort, setSort] = useState<'recent' | 'popular'>('recent');
 
-  const [huddleGroups, setHuddleGroups] = useState<HuddleGroup[]>([]);
-  const [loadingHuddles, setLoadingHuddles] = useState(true);
+  const category =
+    tab === 'tournaments'
+      ? 'TOURNAMENT_ANNOUNCEMENT'
+      : tab === 'academies'
+        ? 'ACADEMY_ANNOUNCEMENT'
+        : tab === 'teams'
+          ? 'TEAM_UPDATE'
+          : undefined;
+
+  const feedFilters = useMemo(
+    () => ({
+      category,
+      sportType: sportFilter || undefined,
+      followingOnly: tab === 'following',
+      savedOnly: tab === 'saved',
+      sort,
+      limit: 15,
+    }),
+    [category, sportFilter, tab, sort]
+  );
+
+  const huddlesQuery = useHuddlesQuery(true);
+  const postsQuery = usePostsFeedInfiniteQuery(feedFilters, true);
+
+  const huddleGroups = huddlesQuery.data?.groups ?? [];
+  const loadingHuddles = huddlesQuery.isLoading && !huddlesQuery.data;
+
+  const posts = useMemo(() => {
+    const pages = postsQuery.data?.pages ?? [];
+    const seen = new Set<string>();
+    const list: SocialPostData[] = [];
+    for (const pg of pages) {
+      for (const p of pg.posts || []) {
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+        list.push(p);
+      }
+    }
+    return list;
+  }, [postsQuery.data]);
+
+  const loadingPosts = postsQuery.isLoading && !postsQuery.data;
+  const loadingMore = postsQuery.isFetchingNextPage;
+  const hasMore = Boolean(postsQuery.hasNextPage);
+  const error =
+    postsQuery.isError && posts.length === 0
+      ? extractApiError(postsQuery.error, 'Unable to load community updates.')
+      : null;
+
+  useScrollRestoration(`updates-${tab}-${sportFilter}-${sort}`, {
+    ready: !loadingPosts,
+  });
+
   const [createHuddleOpen, setCreateHuddleOpen] = useState(false);
   const [viewerGroupIdx, setViewerGroupIdx] = useState<number | null>(null);
   const [viewerItemId, setViewerItemId] = useState<string | null>(null);
   const viewerOpenRef = useRef(false);
   const pendingHuddleRefreshRef = useRef(false);
   viewerOpenRef.current = viewerGroupIdx !== null;
-
-  const [posts, setPosts] = useState<SocialPostData[]>([]);
-  const [loadingPosts, setLoadingPosts] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const [createPostOpen, setCreatePostOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<SocialPostData | null>(null);
@@ -134,58 +189,84 @@ export function UpdatesPage() {
     createHuddleOpen,
   ]);
 
-  const loadHuddles = useCallback(async () => {
-    setLoadingHuddles(true);
-    try {
-      const res = await communityService.listHuddles(isLoggedIn);
-      setHuddleGroups(res.groups || []);
-    } catch {
-      setHuddleGroups([]);
-    } finally {
-      setLoadingHuddles(false);
-    }
-  }, [isLoggedIn]);
-
-  const loadPosts = useCallback(
-    async (targetPage: number, append: boolean) => {
-      if (append) setLoadingMore(true);
-      else setLoadingPosts(true);
-      setError(null);
-
-      try {
-        let category: string | undefined;
-        if (tab === 'tournaments') category = 'TOURNAMENT_ANNOUNCEMENT';
-        else if (tab === 'academies') category = 'ACADEMY_ANNOUNCEMENT';
-        else if (tab === 'teams') category = 'TEAM_UPDATE';
-
-        const res = await communityService.listPosts(
-          {
-            category,
-            sportType: sportFilter || undefined,
-            followingOnly: tab === 'following',
-            savedOnly: tab === 'saved',
-            sort,
-            page: targetPage,
-            limit: 15,
-          },
-          isLoggedIn
-        );
-        setPosts((prev) => (append ? [...prev, ...res.posts] : res.posts));
-        setPage(res.page);
-        setHasMore(res.hasMore);
-      } catch (err) {
-        setError(extractApiError(err, 'Unable to load community updates.'));
-      } finally {
-        setLoadingPosts(false);
-        setLoadingMore(false);
-      }
+  const setHuddleGroups = useCallback(
+    (updater: (prev: HuddleGroup[]) => HuddleGroup[]) => {
+      queryClient.setQueryData<HuddlesResponse>(
+        queryKeys.huddles(customerScope),
+        (curr) => {
+          const prevGroups = curr?.groups ?? [];
+          return { groups: updater(prevGroups) };
+        }
+      );
     },
-    [tab, sportFilter, sort, isLoggedIn]
+    [queryClient, customerScope]
   );
 
-  useEffect(() => {
-    loadHuddles();
-  }, [loadHuddles]);
+  const updatePostsInCache = useCallback(
+    (updater: (prev: SocialPostData[]) => SocialPostData[], activeOnly = false) => {
+      const targetKey = activeOnly
+        ? queryKeys.postsFeed(customerScope, feedFilters)
+        : (['community', 'posts', customerScope] as const);
+      queryClient.setQueriesData<InfiniteData<PostsFeedPage>>(
+        { queryKey: targetKey },
+        (curr) => {
+          if (!curr?.pages) return curr;
+          return {
+            ...curr,
+            pages: curr.pages.map((pg) => ({
+              ...pg,
+              posts: updater(pg.posts || []),
+            })),
+          };
+        }
+      );
+    },
+    [queryClient, customerScope, feedFilters]
+  );
+
+  const prependPostToActiveFeed = useCallback(
+    (incoming: SocialPostData) => {
+      const activeKey = queryKeys.postsFeed(customerScope, feedFilters);
+      queryClient.setQueryData<InfiniteData<PostsFeedPage>>(activeKey, (curr) => {
+        if (!curr?.pages || curr.pages.length === 0) return curr;
+        const alreadyExists = curr.pages.some((pg) =>
+          (pg.posts || []).some((p) => p.id === incoming.id)
+        );
+        if (alreadyExists) {
+          return {
+            ...curr,
+            pages: curr.pages.map((pg) => ({
+              ...pg,
+              posts: (pg.posts || []).map((p) =>
+                p.id === incoming.id
+                  ? { ...p, ...incoming, approvalStatus: 'APPROVED' }
+                  : p
+              ),
+            })),
+          };
+        }
+        const [firstPage, ...rest] = curr.pages;
+        return {
+          ...curr,
+          pages: [
+            { ...firstPage, posts: [incoming, ...(firstPage.posts || [])] },
+            ...rest,
+          ],
+        };
+      });
+    },
+    [queryClient, customerScope, feedFilters]
+  );
+
+  const loadHuddles = useCallback(() => {
+    return queryClient.invalidateQueries({ queryKey: queryKeys.huddles(customerScope) });
+  }, [queryClient, customerScope]);
+
+  const reloadPosts = useCallback(() => {
+    return queryClient.invalidateQueries({
+      queryKey: queryKeys.postsFeed(customerScope, feedFilters),
+    });
+  }, [queryClient, customerScope, feedFilters]);
 
   const deepLinkHuddleId = searchParams.get('huddle');
   useEffect(() => {
@@ -221,10 +302,6 @@ export function UpdatesPage() {
       cancelled = true;
     };
   }, [deepLinkHuddleId, loadingHuddles, huddleGroups, isLoggedIn, searchParams, setSearchParams]);
-
-  useEffect(() => {
-    loadPosts(1, false);
-  }, [loadPosts]);
 
   // Listen for + composer chooser events from mobile bottom bar
   useEffect(() => {
@@ -275,35 +352,26 @@ export function UpdatesPage() {
       if (tab === 'teams' && incoming.category !== 'TEAM_UPDATE') return;
       if (tab === 'saved') return;
 
-      setPosts((prev) => {
-        const existsIdx = prev.findIndex((p) => p.id === incoming.id);
-        if (existsIdx >= 0) {
-          const next = [...prev];
-          next[existsIdx] = {
-            ...next[existsIdx],
-            ...incoming,
-            approvalStatus: 'APPROVED',
-          };
-          return next;
+      if (tab === 'following') {
+        const exists = posts.some((p) => p.id === incoming.id);
+        if (!exists) {
+          void reloadPosts();
+          return;
         }
-        if (tab === 'following') {
-          loadPosts(1, false);
-          return prev;
-        }
-        return [incoming, ...prev];
-      });
+      }
+      prependPostToActiveFeed(incoming);
     };
 
     const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
       if (!payload?.postId || typeof payload.likesCount !== 'number') return;
-      setPosts((prev) =>
+      updatePostsInCache((prev) =>
         prev.map((p) => (p.id === payload.postId ? { ...p, likesCount: payload.likesCount! } : p))
       );
     };
 
     const onPostCommented = (payload: { postId?: string; commentsCount?: number }) => {
       if (!payload?.postId || typeof payload.commentsCount !== 'number') return;
-      setPosts((prev) =>
+      updatePostsInCache((prev) =>
         prev.map((p) =>
           p.id === payload.postId ? { ...p, commentsCount: payload.commentsCount! } : p
         )
@@ -312,7 +380,7 @@ export function UpdatesPage() {
 
     const onPostShared = (payload: { postId?: string; sharesCount?: number }) => {
       if (!payload?.postId || typeof payload.sharesCount !== 'number') return;
-      setPosts((prev) =>
+      updatePostsInCache((prev) =>
         prev.map((p) => (p.id === payload.postId ? { ...p, sharesCount: payload.sharesCount! } : p))
       );
     };
@@ -355,7 +423,7 @@ export function UpdatesPage() {
       const isFollowing =
         payload.followStatus ? payload.followStatus === 'ACCEPTED' : Boolean(payload.following);
       if (payload.followerUserId === customerUser.id) {
-        setPosts((prev) =>
+        updatePostsInCache((prev) =>
           prev.map((p) =>
             p.authorUserId === targetId && p.author
               ? { ...p, author: { ...p.author, isFollowedByMe: isFollowing } }
@@ -363,7 +431,7 @@ export function UpdatesPage() {
           )
         );
         if (!viewerOpenRef.current) {
-          loadHuddles();
+          void loadHuddles();
         } else {
           pendingHuddleRefreshRef.current = true;
         }
@@ -372,7 +440,7 @@ export function UpdatesPage() {
 
     const onPostDeleted = (payload: { postId?: string }) => {
       if (!payload?.postId) return;
-      setPosts((prev) => prev.filter((p) => p.id !== payload.postId));
+      updatePostsInCache((prev) => prev.filter((p) => p.id !== payload.postId));
     };
 
     socket.on('community:post:approved', onPostApproved);
@@ -396,7 +464,16 @@ export function UpdatesPage() {
       socket.off('community:huddle:viewed', onHuddleViewedSocket);
       socket.off('community:follow-changed', onFollowChanged);
     };
-  }, [customerUser, sportFilter, tab, loadHuddles, loadPosts]);
+  }, [
+    customerUser,
+    sportFilter,
+    tab,
+    posts,
+    loadHuddles,
+    reloadPosts,
+    prependPostToActiveFeed,
+    updatePostsInCache,
+  ]);
 
   async function handleFollowAuthor(authorUserId: string) {
     if (!customerUser) {
@@ -406,14 +483,15 @@ export function UpdatesPage() {
     try {
       const res = await communityService.toggleFollowUser(authorUserId);
       const isNowFollowing = res.followStatus === 'ACCEPTED';
-      setPosts((prev) =>
+      updatePostsInCache((prev) =>
         prev.map((p) =>
           p.authorUserId === authorUserId && p.author
             ? { ...p, author: { ...p.author, isFollowedByMe: isNowFollowing } }
             : p
         )
       );
-      loadHuddles();
+      void loadHuddles();
+      void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
       showToast(
         res.followStatus === 'ACCEPTED'
           ? 'Following athlete.'
@@ -431,7 +509,7 @@ export function UpdatesPage() {
       showToast('Please sign in to like updates.');
       return;
     }
-    setPosts((prev) =>
+    updatePostsInCache((prev) =>
       prev.map((p) =>
         p.id === postId
           ? {
@@ -444,13 +522,16 @@ export function UpdatesPage() {
     );
     try {
       const res = await communityService.toggleLike(postId);
-      setPosts((prev) =>
+      updatePostsInCache((prev) =>
         prev.map((p) =>
           p.id === postId ? { ...p, likedByMe: res.liked, likesCount: res.likesCount } : p
         )
       );
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.postDetail(postId, customerScope),
+      });
     } catch {
-      loadPosts(1, false);
+      void reloadPosts();
     }
   }
 
@@ -459,7 +540,7 @@ export function UpdatesPage() {
       showToast('Please sign in to save updates.');
       return;
     }
-    setPosts((prev) =>
+    updatePostsInCache((prev) =>
       prev.map((p) =>
         p.id === postId
           ? {
@@ -472,16 +553,17 @@ export function UpdatesPage() {
     );
     try {
       const res = await communityService.toggleBookmark(postId);
-      setPosts((prev) =>
+      updatePostsInCache((prev) =>
         prev.map((p) =>
           p.id === postId
             ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount }
             : p
         )
       );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       showToast(res.bookmarked ? 'Saved to bookmarks.' : 'Removed from bookmarks.');
     } catch {
-      loadPosts(1, false);
+      void reloadPosts();
     }
   }
 
@@ -494,7 +576,9 @@ export function UpdatesPage() {
     setDeletingBusy(true);
     try {
       await communityService.deletePost(deletingPost.id);
-      setPosts((prev) => prev.filter((p) => p.id !== deletingPost.id));
+      const deletedId = deletingPost.id;
+      updatePostsInCache((prev) => prev.filter((p) => p.id !== deletedId));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       setDeletingPost(null);
       showToast('Post deleted.');
     } catch (err) {
@@ -505,7 +589,7 @@ export function UpdatesPage() {
   }
 
   function handleHuddleCreated(_created: HuddleItem) {
-    loadHuddles();
+    void loadHuddles();
     showToast('24h Huddle published!');
   }
 
@@ -651,12 +735,12 @@ export function UpdatesPage() {
       {/* Feed Error */}
       {error && !loadingPosts && (
         !isOnline ? (
-          <OfflineState onRetry={() => loadPosts(1, false)} />
+          <OfflineState onRetry={() => void reloadPosts()} />
         ) : (
           <ErrorState
             title="Unable to load updates"
             message={error}
-            onRetry={() => loadPosts(1, false)}
+            onRetry={() => void reloadPosts()}
           />
         )
       )}
@@ -726,7 +810,7 @@ export function UpdatesPage() {
               <button
                 type="button"
                 disabled={loadingMore}
-                onClick={() => loadPosts(page + 1, true)}
+                onClick={() => void postsQuery.fetchNextPage()}
                 className="min-h-[42px] px-5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2"
               >
                 {loadingMore && <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />}
@@ -747,12 +831,14 @@ export function UpdatesPage() {
         }}
         onSaved={(savedPost, mode) => {
           if (mode === 'edit') {
-            setPosts((prev) => prev.map((p) => (p.id === savedPost.id ? savedPost : p)));
+            updatePostsInCache((prev) =>
+              prev.map((p) => (p.id === savedPost.id ? savedPost : p))
+            );
+            void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
             showToast('Update saved.');
           } else {
-            setPosts((prev) =>
-              prev.some((p) => p.id === savedPost.id) ? prev : [savedPost, ...prev]
-            );
+            prependPostToActiveFeed(savedPost);
+            void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
             showToast('Post published live!');
           }
         }}
@@ -765,7 +851,7 @@ export function UpdatesPage() {
         onClose={() => setCommentsPost(null)}
         onCommentsCountChange={(count) => {
           if (!commentsPost) return;
-          setPosts((prev) =>
+          updatePostsInCache((prev) =>
             prev.map((p) => (p.id === commentsPost.id ? { ...p, commentsCount: count } : p))
           );
         }}
@@ -788,7 +874,7 @@ export function UpdatesPage() {
           setStandaloneHuddleGroup(null);
           if (pendingHuddleRefreshRef.current) {
             pendingHuddleRefreshRef.current = false;
-            loadHuddles();
+            void loadHuddles();
           }
         }}
         onHuddleViewed={handleHuddleViewed}
@@ -802,8 +888,10 @@ export function UpdatesPage() {
         onClose={() => setSharingPost(null)}
         onShared={(info) => {
           if (typeof info?.sharesCount === 'number' && sharingPost) {
-            setPosts((prev) =>
-              prev.map((p) => (p.id === sharingPost.id ? { ...p, sharesCount: info.sharesCount! } : p))
+            updatePostsInCache((prev) =>
+              prev.map((p) =>
+                p.id === sharingPost.id ? { ...p, sharesCount: info.sharesCount! } : p
+              )
             );
           }
         }}

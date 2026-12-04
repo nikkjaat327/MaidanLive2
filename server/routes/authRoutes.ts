@@ -1328,7 +1328,45 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
         user.usernameNormalized = usernameCheck.normalized;
       }
     }
-    if (req.body.phone !== undefined) user.phone = sanitizeText(req.body.phone, 30);
+    if (req.body.email !== undefined) {
+      const rawEmail = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      if (
+        !rawEmail ||
+        rawEmail.length > 160 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail)
+      ) {
+        res.status(400).json({ message: 'Please enter a valid email address.' });
+        return;
+      }
+      if (rawEmail !== String(user.email || '').toLowerCase()) {
+        const emailTaken = await User.findOne({
+          _id: { $ne: user._id },
+          email: rawEmail,
+        })
+          .select('_id')
+          .lean();
+        if (emailTaken) {
+          res.status(409).json({
+            message: 'This email address is already registered to another account.',
+          });
+          return;
+        }
+        user.email = rawEmail;
+      }
+    }
+    if (req.body.phone !== undefined) {
+      const cleanPhone = sanitizeText(req.body.phone, 30);
+      if (cleanPhone) {
+        const digitsCount = cleanPhone.replace(/\D/g, '').length;
+        if (!/^[0-9+\-\s().]{6,30}$/.test(cleanPhone) || digitsCount < 7 || digitsCount > 15) {
+          res.status(400).json({
+            message: 'Please enter a valid mobile number (7–15 digits).',
+          });
+          return;
+        }
+      }
+      user.phone = cleanPhone;
+    }
     if (req.body.favoriteSport !== undefined) {
       user.favoriteSport = sanitizeText(req.body.favoriteSport, 40);
     }
@@ -1365,7 +1403,14 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
     res.json({ user: serializeUser(user) });
   } catch (err: any) {
     if (err?.code === 11000) {
-      res.status(409).json({ message: 'This username is already taken.' });
+      const isEmailDup =
+        Boolean(err?.keyPattern?.email) ||
+        String(err?.message || '').toLowerCase().includes('email');
+      res.status(409).json({
+        message: isEmailDup
+          ? 'This email address is already registered to another account.'
+          : 'This username is already taken.',
+      });
       return;
     }
     console.error('[Auth] Update profile error:', err);

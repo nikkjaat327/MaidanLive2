@@ -18,6 +18,7 @@ import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
 import { ImageCropEditModal } from '../community/ImageCropEditModal.tsx';
 import { FeedbackBanner } from '../common/FeedbackBanner.tsx';
+import { appQueryClient } from '../../cache/queryClient.ts';
 
 interface EditAccountProfileModalProps {
   open: boolean;
@@ -61,10 +62,11 @@ export function EditAccountProfileModal({
   onClose,
   onSaved,
 }: EditAccountProfileModalProps) {
-  const { customerUser, refreshCustomer } = useAuth();
+  const { customerUser, refreshCustomer, updateCustomerUser } = useAuth();
 
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [favoriteSport, setFavoriteSport] = useState('');
   const [bio, setBio] = useState('');
@@ -89,6 +91,7 @@ export function EditAccountProfileModal({
     if (!open || !customerUser) return;
     setName(customerUser.name || '');
     setUsername(customerUser.username || '');
+    setEmail(customerUser.email || '');
     setPhone(customerUser.phone || '');
     setFavoriteSport(customerUser.favoriteSport || '');
     setBio(customerUser.bio || '');
@@ -231,13 +234,33 @@ export function EditAccountProfileModal({
       return;
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
+    if (
+      !normalizedEmail ||
+      normalizedEmail.length > 160 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail)
+    ) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    const trimmedPhone = phone.trim();
+    if (trimmedPhone) {
+      const digitsCount = trimmedPhone.replace(/\D/g, '').length;
+      if (!/^[0-9+\-\s().]{6,30}$/.test(trimmedPhone) || digitsCount < 7 || digitsCount > 15) {
+        setError('Please enter a valid mobile number (7–15 digits).');
+        return;
+      }
+    }
+
     try {
       setSaving(true);
       setError(null);
-      await authService.updateCustomerProfile({
-        name,
+      const updatedUser = await authService.updateCustomerProfile({
+        name: name.trim(),
         username: clientCheck.normalized,
-        phone,
+        email: normalizedEmail,
+        phone: trimmedPhone,
         favoriteSport,
         bio,
         city,
@@ -245,6 +268,9 @@ export function EditAccountProfileModal({
         isPrivateProfile,
         chatPrivacy,
       });
+      updateCustomerUser(updatedUser);
+      void appQueryClient.invalidateQueries({ queryKey: ['userProfile'] });
+      void appQueryClient.invalidateQueries({ queryKey: ['community'] });
       await refreshCustomer();
       onSaved?.('Profile & social privacy settings saved.', clientCheck.normalized);
       onClose();
@@ -421,25 +447,43 @@ export function EditAccountProfileModal({
               </div>
 
               <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  maxLength={160}
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Mobile Number (Optional)
+                </label>
+                <input
+                  type="tel"
+                  maxLength={30}
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                />
+              </div>
+
+              <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">City</label>
                 <input
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   placeholder="e.g. Jaipur, Pune"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Phone (Optional)
-                </label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 98..."
                   className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>

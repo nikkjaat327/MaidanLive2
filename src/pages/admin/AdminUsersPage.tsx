@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Edit3,
   KeyRound,
@@ -10,25 +11,42 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
-import { AuthUser, LiveStreamData, UserPermissions } from '../../types/index.ts';
+import { AuthUser, UserPermissions } from '../../types/index.ts';
 import { ROLE_LABELS, UserRole } from '../../constants/roles.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { entityService } from '../../services/entities/entityService.ts';
-import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { Modal } from '../../components/common/Modal.tsx';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useAdminUsersQuery } from '../../hooks/queries/useAdminQueries.ts';
+import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function AdminUsersPage() {
   const { adminUser } = useAuth();
-  const [users, setUsers] = useState<AuthUser[]>([]);
-  const [streams, setStreams] = useState<LiveStreamData[]>([]);
+  const { adminId } = useViewerScope();
+  const queryClient = useQueryClient();
+  const isSuperOrAdmin = adminUser?.role === 'SUPER_ADMIN' || adminUser?.role === 'ADMIN';
+  const isSuperAdmin = adminUser?.role === 'SUPER_ADMIN';
+
+  const usersQuery = useAdminUsersQuery(adminId, isSuperOrAdmin);
+  const streamsQuery = useStreamsListQuery(undefined, isSuperOrAdmin);
+  const users = usersQuery.data ?? [];
+  const streams = streamsQuery.data ?? [];
   const [roleFilter, setRoleFilter] = useState<string>('');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const loading = isSuperOrAdmin && usersQuery.isLoading && !usersQuery.data;
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (usersQuery.isError
+      ? extractApiError(usersQuery.error, 'Failed to load users.')
+      : null);
+  const setError = useCallback((val: string | null) => setMutationError(val), []);
   const [success, setSuccess] = useState<string | null>(null);
 
   // Create modal
@@ -72,32 +90,15 @@ export function AdminUsersPage() {
   const [deleteTarget, setDeleteTarget] = useState<AuthUser | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const isSuperOrAdmin = adminUser?.role === 'SUPER_ADMIN' || adminUser?.role === 'ADMIN';
-  const isSuperAdmin = adminUser?.role === 'SUPER_ADMIN';
-
   const loadUsers = useCallback(async () => {
-    if (!isSuperOrAdmin) {
-      setLoading(false);
-      return;
-    }
-    try {
-      setError(null);
-      const [data, streamList] = await Promise.all([
-        entityService.listUsers(),
-        liveStreamService.listStreams().catch(() => [] as LiveStreamData[]),
-      ]);
-      setUsers(data);
-      setStreams(streamList);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load users.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [isSuperOrAdmin]);
+    if (!isSuperOrAdmin || !adminId) return;
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminUsers(adminId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.matchesRoot }),
+    ]);
+  }, [isSuperOrAdmin, adminId, queryClient]);
 
-  useEffect(() => {
-    loadUsers();
-  }, [loadUsers]);
+  useScrollRestoration('admin-users', { ready: !loading });
 
   if (!isSuperOrAdmin) {
     return (

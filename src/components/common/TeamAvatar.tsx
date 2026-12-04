@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PLACEHOLDER_ASSETS } from '../../constants/branding.ts';
 import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
+import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
 
 interface TeamAvatarProps {
   name: string;
@@ -46,11 +47,16 @@ export function TeamAvatar({
     .map((w) => w[0]?.toUpperCase())
     .join('');
 
-  if (logoUrl && logoUrl.trim() && !imgError) {
+  const targetWidth = size === 'sm' ? 96 : size === 'lg' ? 192 : 128;
+  const optimizedLogoUrl = optimizeThumbnailImageUrl(logoUrl, targetWidth);
+
+  if (optimizedLogoUrl && !imgError) {
     return (
       <img
-        src={logoUrl}
+        src={optimizedLogoUrl}
         alt={`${name} ${variant === 'player' ? 'avatar' : 'logo'}`}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setImgError(true)}
         className={`${dims} rounded-lg object-cover border border-slate-200 bg-white shrink-0`}
@@ -64,6 +70,8 @@ export function TeamAvatar({
       <img
         src={fallbackSrc}
         alt={`${name} placeholder`}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => {
           if (fallbackSrc !== bundledPlaceholder) setEnvFallbackFailed(true);

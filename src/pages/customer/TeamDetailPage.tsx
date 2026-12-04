@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
@@ -45,22 +46,44 @@ import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTeamUrl } from '../../utils/shareUrl.ts';
+import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useTeamDetailQuery } from '../../hooks/queries/useTeamsQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { pickFresherScore } from '../../utils/viewerCache.ts';
 
 export function TeamDetailPage() {
   const { id } = useParams<{ id: string }>();
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
-  const [team, setTeam] = useState<TeamData | null>(null);
-  const [players, setPlayers] = useState<PlayerData[]>([]);
-  const [streams, setStreams] = useState<LiveStreamData[]>([]);
-  const [fixtures, setFixtures] = useState<FixtureData[]>([]);
-  const [record, setRecord] = useState<{ played: number; won: number; lost: number; drawn: number }>({
-    played: 0,
-    won: 0,
-    lost: 0,
-    drawn: 0,
+  const { scope, customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
+
+  const teamDetailQuery = useTeamDetailQuery(id);
+  const rosterQuery = useQuery({
+    queryKey: queryKeys.teamRoster(id || '', customerScope),
+    queryFn: () => communityService.getTeamRosterManagement(id!, Boolean(customerUser)),
+    enabled: Boolean(id),
+    staleTime: CACHE_POLICIES.teams.staleTime,
+    gcTime: CACHE_POLICIES.teams.gcTime,
   });
-  const [rosterMgmt, setRosterMgmt] = useState<TeamRosterManagementPayload | null>(null);
+
+  const [team, setTeam] = useState<TeamData | null>(() => teamDetailQuery.data?.team ?? null);
+  const [players, setPlayers] = useState<PlayerData[]>(
+    () => teamDetailQuery.data?.players ?? []
+  );
+  const [streams, setStreams] = useState<LiveStreamData[]>(
+    () => teamDetailQuery.data?.streams ?? []
+  );
+  const [fixtures, setFixtures] = useState<FixtureData[]>(
+    () => teamDetailQuery.data?.fixtures ?? []
+  );
+  const [record, setRecord] = useState<{ played: number; won: number; lost: number; drawn: number }>(
+    () => teamDetailQuery.data?.record ?? { played: 0, won: 0, lost: 0, drawn: 0 }
+  );
+  const [rosterMgmt, setRosterMgmt] = useState<TeamRosterManagementPayload | null>(
+    () => rosterQuery.data ?? null
+  );
 
   // Captain Invite / Search / QR states
   const [candidateQuery, setCandidateQuery] = useState('');
@@ -86,57 +109,79 @@ export function TeamDetailPage() {
   const [joinBusy, setJoinBusy] = useState(false);
 
   const [followBusy, setFollowBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !teamDetailQuery.data?.team);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  useScrollRestoration(`team-detail-${id || ''}`, { ready: !loading });
+
+  useEffect(() => {
+    const res = teamDetailQuery.data;
+    if (!res) return;
+    setTeam(res.team);
+    setPlayers(res.players || []);
+    setStreams((prev) => {
+      if (!prev.length) return res.streams || [];
+      const prevMap = new Map(prev.map((s) => [s.id || s._id, s]));
+      return (res.streams || []).map((nextStream) => {
+        const existing = prevMap.get(nextStream.id || nextStream._id);
+        if (!existing) return nextStream;
+        return {
+          ...nextStream,
+          score: pickFresherScore(existing.score || null, nextStream.score || null) ?? nextStream.score,
+        };
+      });
+    });
+    setFixtures(res.fixtures || []);
+    setRecord(res.record || { played: 0, won: 0, lost: 0, drawn: 0 });
+    setLoading(false);
+    if (res.team) {
+      recentlyWatchedStore.recordTeam({
+        id: res.team.id,
+        name: res.team.name,
+        sportType: res.team.sportType,
+        logoUrl: res.team.logoUrl,
+      });
+    }
+  }, [teamDetailQuery.data, teamDetailQuery.dataUpdatedAt]);
+
+  useEffect(() => {
+    if (rosterQuery.data) {
+      setRosterMgmt(rosterQuery.data);
+    }
+  }, [rosterQuery.data]);
+
+  useEffect(() => {
+    if (teamDetailQuery.isError && !teamDetailQuery.data) {
+      setError(extractApiError(teamDetailQuery.error, 'Unable to load team profile.'));
+      setLoading(false);
+    } else if (!teamDetailQuery.isLoading) {
+      setLoading(false);
+    }
+  }, [
+    teamDetailQuery.isError,
+    teamDetailQuery.isLoading,
+    teamDetailQuery.error,
+    teamDetailQuery.data,
+  ]);
+
   const loadRosterMgmt = useCallback(async () => {
     if (!id) return;
-    try {
-      const mgmt = await communityService.getTeamRosterManagement(id, Boolean(customerUser));
-      setRosterMgmt(mgmt);
-    } catch {
-      // Non-blocking fallback
-    }
-  }, [id, customerUser]);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.teamRoster(id, customerScope) });
+  }, [id, queryClient, customerScope]);
 
   const loadTeamProfile = useCallback(
-    async (quiet = false) => {
+    async (_quiet = false) => {
       if (!id) return;
-      if (!quiet) setLoading(true);
-      try {
-        const [res, mgmt] = await Promise.all([
-          entityService.getTeamProfile(id),
-          communityService.getTeamRosterManagement(id, Boolean(customerUser)).catch(() => null),
-        ]);
-        setTeam(res.team);
-        setPlayers(res.players || []);
-        setStreams(res.streams || []);
-        setFixtures(res.fixtures || []);
-        setRecord(res.record || { played: 0, won: 0, lost: 0, drawn: 0 });
-        if (mgmt) setRosterMgmt(mgmt);
-        if (res.team) {
-          recentlyWatchedStore.recordTeam({
-            id: res.team.id,
-            name: res.team.name,
-            sportType: res.team.sportType,
-            logoUrl: res.team.logoUrl,
-          });
-        }
-      } catch (err) {
-        setError(extractApiError(err, 'Unable to load team profile.'));
-      } finally {
-        setLoading(false);
-      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.teamDetail(id, scope) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.teamRoster(id, customerScope) }),
+      ]);
     },
-    [id, customerUser]
+    [id, queryClient, scope, customerScope]
   );
 
   usePullToRefresh(() => loadTeamProfile(true));
-
-  useEffect(() => {
-    void loadTeamProfile(false);
-  }, [loadTeamProfile]);
 
   useEffect(() => {
     if (!id || !rosterMgmt?.isCaptainOrManager) return;
@@ -248,6 +293,7 @@ export function TeamDetailPage() {
         : await engagementService.followTeam(team.id);
       updateCustomerUser({ ...customerUser, followedTeamIds: res.followedTeamIds });
       setTeam((prev) => (prev ? { ...prev, followersCount: res.followersCount } : prev));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.followingFeed(customerScope) });
     } catch (err) {
       setError(extractApiError(err, 'Failed to update follow status.'));
     } finally {
@@ -473,6 +519,7 @@ export function TeamDetailPage() {
       await communityService.leaveTeam(id);
       setConfirmLeaveOpen(false);
       setNotice('You left this team. Your historical match records remain preserved.');
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
       await loadTeamProfile(true);
     } catch (err) {
       setError(extractApiError(err, 'Unable to leave team.'));

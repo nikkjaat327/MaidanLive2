@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   ArchiveRestore,
@@ -68,6 +69,17 @@ import {
   ReportContentModal,
   type ReportTargetSpec,
 } from '../../components/community/ReportContentModal.tsx';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import {
+  useConversationMessagesQuery,
+  useConversationsListQuery,
+} from '../../hooks/queries/useCommunityQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+
+type ConversationMessagesCache = Awaited<
+  ReturnType<typeof communityService.getConversationMessages>
+>;
 
 const HUDDLE_CARD_BG_MAP: Record<string, string> = {
   ember: 'bg-gradient-to-br from-[#EA580C] via-orange-600 to-amber-500',
@@ -129,20 +141,53 @@ export function MessagesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { customerUser, customerLoading } = useAuth();
+  const { customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<'inbox' | 'groups' | 'requests' | 'archived'>('inbox');
   const [searchTerm, setSearchTerm] = useState('');
-  const [conversations, setConversations] = useState<DirectConversationItem[]>([]);
-  const [groupCount, setGroupCount] = useState(0);
-  const [requestCount, setRequestCount] = useState(0);
-  const [archivedCount, setArchivedCount] = useState(0);
-  const [loadingConvs, setLoadingConvs] = useState(true);
 
-  const [activeConv, setActiveConv] = useState<DirectConversationItem | null>(null);
-  const [messages, setMessages] = useState<DirectMessageItem[]>([]);
-  const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const conversationsQuery = useConversationsListQuery(
+    tab,
+    searchTerm,
+    Boolean(customerUser)
+  );
+  const threadQuery = useConversationMessagesQuery(
+    conversationId,
+    Boolean(customerUser && conversationId)
+  );
+
+  const [conversations, setConversations] = useState<DirectConversationItem[]>(
+    () => conversationsQuery.data?.conversations ?? []
+  );
+  const [groupCount, setGroupCount] = useState(
+    () => conversationsQuery.data?.groupCount ?? 0
+  );
+  const [requestCount, setRequestCount] = useState(
+    () => conversationsQuery.data?.requestCount ?? 0
+  );
+  const [archivedCount, setArchivedCount] = useState(
+    () => conversationsQuery.data?.archivedCount ?? 0
+  );
+  const [loadingConvs, setLoadingConvs] = useState(
+    () => Boolean(customerUser) && !conversationsQuery.data
+  );
+
+  const [activeConv, setActiveConv] = useState<DirectConversationItem | null>(
+    () => threadQuery.data?.conversation ?? null
+  );
+  const [messages, setMessages] = useState<DirectMessageItem[]>(
+    () => threadQuery.data?.messages ?? []
+  );
+  const [loadingMsgs, setLoadingMsgs] = useState(
+    () => Boolean(conversationId && customerUser && !threadQuery.data)
+  );
   const [peerTyping, setPeerTyping] = useState(false);
   const [typingUserName, setTypingUserName] = useState<string | null>(null);
+
+  useScrollRestoration(`messages-list-${tab}`, {
+    ready: !conversationId && !loadingConvs,
+  });
 
   const [textInput, setTextInput] = useState('');
   const [replyingTo, setReplyingTo] = useState<DirectMessageItem | null>(null);
@@ -365,24 +410,29 @@ export function MessagesPage() {
     };
   }, [conversationId]);
 
-  const loadConversations = useCallback(async () => {
-    if (!customerUser) return;
-    try {
-      const res = await communityService.listConversations(tab, searchTerm);
-      setConversations(res.conversations || []);
-      setGroupCount(res.groupCount ?? 0);
-      setRequestCount(res.requestCount || 0);
-      setArchivedCount(res.archivedCount || 0);
-    } catch {
-      // keep existing list
-    } finally {
+  useEffect(() => {
+    if (conversationsQuery.data) {
+      setConversations(conversationsQuery.data.conversations || []);
+      setGroupCount(conversationsQuery.data.groupCount ?? 0);
+      setRequestCount(conversationsQuery.data.requestCount || 0);
+      setArchivedCount(conversationsQuery.data.archivedCount || 0);
+      setLoadingConvs(false);
+    } else if (!conversationsQuery.isLoading) {
       setLoadingConvs(false);
     }
-  }, [customerUser?.id, tab, searchTerm]);
+  }, [conversationsQuery.data, conversationsQuery.isLoading]);
 
-  useEffect(() => {
-    loadConversations();
-  }, [loadConversations]);
+  const loadConversations = useCallback(async () => {
+    if (!customerUser) return;
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ['chat', 'conversations', customerScope],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.unreadDmCount(customerScope),
+      }),
+    ]);
+  }, [customerUser?.id, customerScope, queryClient]);
 
   // Support deep link /messages?userId=... to start/open conversation directly
   useEffect(() => {
@@ -401,32 +451,27 @@ export function MessagesPage() {
 
   const refreshActiveConversation = useCallback(async () => {
     if (!conversationId || !customerUser) return;
-    try {
-      const res = await communityService.getConversationMessages(conversationId);
-      setActiveConv(res.conversation);
-      setMessages(res.messages || []);
-    } catch {
-      // Ignore transient refresh failure
-    }
-  }, [conversationId, customerUser?.id]);
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.conversationMessages(conversationId, customerScope),
+    });
+  }, [conversationId, customerUser?.id, customerScope, queryClient]);
 
-  // Load selected conversation messages
+  // Seed & sync selected conversation messages from React Query cache
   useEffect(() => {
     if (!conversationId || !customerUser) {
       initialThreadScrollPendingRef.current = false;
       stickToBottomRef.current = true;
       setActiveConv(null);
       setMessages([]);
+      setLoadingMsgs(false);
       setReplyingTo(null);
       setHeaderMenuOpen(false);
       setGroupInfoOpen(false);
       setTypingUserName(null);
       return;
     }
-    let cancelled = false;
     initialThreadScrollPendingRef.current = true;
     stickToBottomRef.current = true;
-    setLoadingMsgs(true);
     setError(null);
     setPeerTyping(false);
     setTypingUserName(null);
@@ -434,30 +479,48 @@ export function MessagesPage() {
     setHeaderMenuOpen(false);
     setGroupInfoOpen(false);
 
-    communityService
-      .getConversationMessages(conversationId)
-      .then((res) => {
-        if (cancelled) return;
-        setActiveConv(res.conversation);
-        setMessages(res.messages || []);
-        communityService.markConversationSeen(conversationId).catch(() => {});
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === conversationId ? { ...c, unreadCount: 0, isMarkedUnread: false } : c
-          )
-        );
-      })
-      .catch((err) => {
-        if (!cancelled) setError(extractApiError(err, 'Unable to load conversation.'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingMsgs(false);
-      });
+    const cached = queryClient.getQueryData<ConversationMessagesCache>(
+      queryKeys.conversationMessages(conversationId, customerScope)
+    );
+    if (cached) {
+      setActiveConv(cached.conversation);
+      setMessages(cached.messages || []);
+      setLoadingMsgs(false);
+    } else {
+      setActiveConv(null);
+      setMessages([]);
+      setLoadingMsgs(true);
+    }
+  }, [conversationId, customerUser?.id, customerScope, queryClient]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [conversationId, customerUser?.id]);
+  useEffect(() => {
+    if (!conversationId || !customerUser) return;
+    if (threadQuery.data) {
+      setActiveConv(threadQuery.data.conversation);
+      setMessages(threadQuery.data.messages || []);
+      setLoadingMsgs(false);
+      communityService.markConversationSeen(conversationId).catch(() => {});
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === conversationId ? { ...c, unreadCount: 0, isMarkedUnread: false } : c
+        )
+      );
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.unreadDmCount(customerScope),
+      });
+    } else if (threadQuery.isError) {
+      setError(extractApiError(threadQuery.error, 'Unable to load conversation.'));
+      setLoadingMsgs(false);
+    }
+  }, [
+    conversationId,
+    customerUser?.id,
+    customerScope,
+    queryClient,
+    threadQuery.data,
+    threadQuery.isError,
+    threadQuery.error,
+  ]);
 
   useEffect(() => {
     if (groupInfoOpen && activeConv?.group) {

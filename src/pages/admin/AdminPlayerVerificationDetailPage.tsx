@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowLeft,
@@ -16,12 +17,13 @@ import {
 import {
   AchievementVerificationStatus,
   PlayerAchievementEntry,
-  PlayerProfileData,
-  PlayerSportEntry,
-  VerificationAuditLogEntry,
 } from '../../types/index.ts';
 import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useAdminPlayerProfileDetailQuery } from '../../hooks/queries/useAdminQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
@@ -30,16 +32,27 @@ import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDif
 
 export function AdminPlayerVerificationDetailPage() {
   const { id = '' } = useParams();
-  const [loading, setLoading] = useState(true);
-  const [profile, setProfile] = useState<PlayerProfileData | null>(null);
-  const [sports, setSports] = useState<PlayerSportEntry[]>([]);
-  const [achievements, setAchievements] = useState<PlayerAchievementEntry[]>([]);
-  const [auditLogs, setAuditLogs] = useState<VerificationAuditLogEntry[]>([]);
+  const { adminId } = useViewerScope();
+  const queryClient = useQueryClient();
+  const detailQuery = useAdminPlayerProfileDetailQuery(adminId, id);
+
+  const profile = detailQuery.data?.profile ?? null;
+  const sports = detailQuery.data?.sports ?? [];
+  const achievements = detailQuery.data?.achievements ?? [];
+  const auditLogs = detailQuery.data?.auditLogs ?? [];
+  const loading = detailQuery.isLoading && !detailQuery.data;
 
   const [remarks, setRemarks] = useState('');
+  const remarksDirtyRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [achRemarks, setAchRemarks] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (detailQuery.isError
+      ? extractApiError(detailQuery.error, 'Unable to load player verification details.')
+      : null);
+  const setError = useCallback((val: string | null) => setMutationError(val), []);
   const [success, setSuccess] = useState<string | null>(null);
 
   const [docPreview, setDocPreview] = useState<{
@@ -48,27 +61,32 @@ export function AdminPlayerVerificationDetailPage() {
     mimeType: string;
   } | null>(null);
 
-  const loadDetail = useCallback(async () => {
-    if (!id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await playerProfileService.adminGetPlayerProfileDetail(id);
-      setProfile(data.profile);
-      setSports(data.sports || []);
-      setAchievements(data.achievements || []);
-      setAuditLogs(data.auditLogs || []);
-      setRemarks(data.profile?.adminRemarks || '');
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load player verification details.'));
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    remarksDirtyRef.current = false;
   }, [id]);
 
   useEffect(() => {
-    loadDetail();
-  }, [loadDetail]);
+    if (profile && !remarksDirtyRef.current) {
+      setRemarks(profile.adminRemarks || '');
+    }
+  }, [profile]);
+
+  const loadDetail = useCallback(async () => {
+    if (!id) return;
+    await Promise.all([
+      ...(adminId
+        ? [
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.adminPlayerProfileDetail(adminId, id),
+            }),
+          ]
+        : []),
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.playersRoot }),
+    ]);
+  }, [adminId, id, queryClient]);
+
+  useScrollRestoration(`admin-player-detail-${id}`, { ready: !loading });
 
   const handleOpenIdentityDoc = async () => {
     if (!profile) return;
@@ -117,6 +135,7 @@ export function AdminPlayerVerificationDetailPage() {
         decision,
         remarks.trim()
       );
+      remarksDirtyRef.current = false;
       setSuccess(
         decision === 'APPROVE'
           ? `Player Approved! Official Player ID: ${res.profile?.uniquePlayerId || ''}`
@@ -318,7 +337,10 @@ export function AdminPlayerVerificationDetailPage() {
             <textarea
               rows={4}
               value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
+              onChange={(e) => {
+                remarksDirtyRef.current = true;
+                setRemarks(e.target.value);
+              }}
               placeholder="Add verification notes or reason for player..."
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />

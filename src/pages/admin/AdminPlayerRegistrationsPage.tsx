@@ -1,65 +1,40 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, Eye, Search, Shield, ShieldCheck } from 'lucide-react';
-import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useAdminPlayerProfilesQuery } from '../../hooks/queries/useAdminQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 
 export function AdminPlayerRegistrationsPage() {
+  const { adminId } = useViewerScope();
   const [statusTab, setStatusTab] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'INFO_REQUIRED'>('PENDING');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const profilesQuery = useAdminPlayerProfilesQuery(adminId, statusTab, search);
+  const profiles = profilesQuery.data?.profiles ?? [];
+  const counts = profilesQuery.data?.counts ?? {
+    all: 0,
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    infoRequired: 0,
+  };
+  const loading = profilesQuery.isLoading && !profilesQuery.data;
   const [error, setError] = useState<string | null>(null);
-  const [profiles, setProfiles] = useState<
-    Array<{
-      id: string;
-      userId: string;
-      uniquePlayerId: string | null;
-      fullName: string;
-      profilePhotoUrl: string;
-      gender: string;
-      isMinor: boolean;
-      mobileNumber: string;
-      email: string;
-      city: string;
-      state: string;
-      country: string;
-      approvalStatus: string;
-      submittedAt: string;
-      approvedAt: string | null;
-      aadhaarMasked: string;
-      verificationMethod: string;
-      sports: string[];
-      achievementsSummary: { total: number; pending: number; verified: number };
-      hasUnverifiedUpdates?: boolean;
-      lastUpdatedFieldsCount?: number;
-    }>
-  >([]);
-  const [counts, setCounts] = useState({ all: 0, pending: 0, approved: 0, rejected: 0, infoRequired: 0 });
-
-  const loadList = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await playerProfileService.adminListPlayerProfiles({
-        status: statusTab,
-        ...(search.trim() ? { search: search.trim() } : {}),
-      });
-      setProfiles(res.profiles || []);
-      setCounts(res.counts || { all: 0, pending: 0, approved: 0, rejected: 0, infoRequired: 0 });
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load player registrations.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [statusTab, search]);
 
   useEffect(() => {
-    loadList();
-  }, [loadList]);
+    if (profilesQuery.isError) {
+      setError(extractApiError(profilesQuery.error, 'Unable to load player registrations.'));
+    } else if (profilesQuery.data) {
+      setError(null);
+    }
+  }, [profilesQuery.isError, profilesQuery.error, profilesQuery.data]);
+
+  useScrollRestoration(`admin-player-regs-${statusTab}`, { ready: !loading });
 
   return (
     <div className="space-y-6">

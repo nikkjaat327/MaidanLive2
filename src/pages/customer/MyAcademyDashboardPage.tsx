@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
   Clock,
@@ -24,6 +25,10 @@ import { authService } from '../../services/auth/authService.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useMyAcademiesQuery, useMyEnquiriesQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 function sortThreadsByLatest(list: AcademyEnquiryThread[]): AcademyEnquiryThread[] {
   return [...list].sort(
@@ -41,19 +46,31 @@ function upsertSortedThread(
 
 export function MyAcademyDashboardPage() {
   const { customerUser } = useAuth();
+  const { customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTabParam = searchParams.get('tab');
   const threadParam = searchParams.get('thread');
 
+  const myAcademiesQuery = useMyAcademiesQuery(Boolean(customerUser));
+  const myEnquiriesQuery = useMyEnquiriesQuery(Boolean(customerUser));
+
   const [tab, setTab] = useState<'academies' | 'enquiries'>(
     initialTabParam === 'enquiries' || Boolean(threadParam) ? 'enquiries' : 'academies'
   );
-  const [academies, setAcademies] = useState<AcademyData[]>([]);
-  const [receivedThreads, setReceivedThreads] = useState<AcademyEnquiryThread[]>([]);
-  const [sentThreads, setSentThreads] = useState<AcademyEnquiryThread[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [academies, setAcademies] = useState<AcademyData[]>(() => myAcademiesQuery.data || []);
+  const [receivedThreads, setReceivedThreads] = useState<AcademyEnquiryThread[]>(() =>
+    sortThreadsByLatest(myEnquiriesQuery.data?.receivedThreads || [])
+  );
+  const [sentThreads, setSentThreads] = useState<AcademyEnquiryThread[]>(() =>
+    sortThreadsByLatest(myEnquiriesQuery.data?.sentThreads || [])
+  );
+  const hasCachedInitial = Boolean(myAcademiesQuery.data && myEnquiriesQuery.data);
+  const [loading, setLoading] = useState(Boolean(customerUser) && !hasCachedInitial);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  useScrollRestoration('my-academy-dashboard', { ready: !loading });
 
   // Selected Chat Thread
   const [activeThread, setActiveThread] = useState<AcademyEnquiryThread | null>(null);
@@ -91,30 +108,63 @@ export function MyAcademyDashboardPage() {
     }
   }, []);
 
+  useEffect(() => {
+    if (myAcademiesQuery.data) {
+      setAcademies(myAcademiesQuery.data);
+    }
+  }, [myAcademiesQuery.data]);
+
+  useEffect(() => {
+    if (myEnquiriesQuery.data) {
+      setReceivedThreads(sortThreadsByLatest(myEnquiriesQuery.data.receivedThreads || []));
+      setSentThreads(sortThreadsByLatest(myEnquiriesQuery.data.sentThreads || []));
+    }
+  }, [myEnquiriesQuery.data]);
+
   const loadAll = useCallback(async () => {
-    setLoading(true);
+    if (!customerUser) {
+      setLoading(false);
+      return;
+    }
+    if (!myAcademiesQuery.data || !myEnquiriesQuery.data) {
+      setLoading(true);
+    }
     try {
-      const [acList, enq] = await Promise.all([
-        academyService.getMyAcademies(),
-        academyService.listMyEnquiries(),
+      const [acRes, enqRes] = await Promise.all([
+        myAcademiesQuery.refetch(),
+        myEnquiriesQuery.refetch(),
       ]);
-      setAcademies(acList);
-      setReceivedThreads(sortThreadsByLatest(enq.receivedThreads || []));
-      setSentThreads(sortThreadsByLatest(enq.sentThreads || []));
+      if (acRes.data) setAcademies(acRes.data);
+      if (enqRes.data) {
+        setReceivedThreads(sortThreadsByLatest(enqRes.data.receivedThreads || []));
+        setSentThreads(sortThreadsByLatest(enqRes.data.sentThreads || []));
+      }
     } catch (err) {
       setError(extractApiError(err, 'Unable to load My Academy dashboard.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [customerUser, myAcademiesQuery, myEnquiriesQuery]);
 
   useEffect(() => {
     if (!customerUser) {
       setLoading(false);
       return;
     }
-    loadAll();
-  }, [customerUser?.id, loadAll]);
+    if (myAcademiesQuery.data && myEnquiriesQuery.data) {
+      setLoading(false);
+      return;
+    }
+    if (!myAcademiesQuery.isLoading && !myEnquiriesQuery.isLoading) {
+      setLoading(false);
+    }
+  }, [
+    customerUser,
+    myAcademiesQuery.data,
+    myEnquiriesQuery.data,
+    myAcademiesQuery.isLoading,
+    myEnquiriesQuery.isLoading,
+  ]);
 
   // Sync URL query params (?tab=enquiries&thread=...)
   useEffect(() => {
@@ -306,6 +356,8 @@ export function MyAcademyDashboardPage() {
       setAcademies((prev) =>
         prev.map((item) => (item.id === ac.id ? { ...item, admissionOpen: res.admissionOpen } : item))
       );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myAcademies(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.academiesRoot });
       setSuccess(`${ac.name} admissions marked ${res.admissionOpen ? 'OPEN' : 'CLOSED'}.`);
     } catch (err) {
       setError(extractApiError(err, 'Unable to toggle admission status.'));
@@ -335,6 +387,7 @@ export function MyAcademyDashboardPage() {
         }
       }
       setReplyInput('');
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myEnquiries(customerScope) });
     } catch (err) {
       setError(extractApiError(err, 'Unable to send reply.'));
     } finally {

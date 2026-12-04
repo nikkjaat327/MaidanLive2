@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, Edit3, Plus, Search, ShieldAlert, Trash2, UserCheck, Users } from 'lucide-react';
 import axios from 'axios';
-import { PlayerData, TeamData } from '../../types/index.ts';
+import { PlayerData } from '../../types/index.ts';
 import { SPORT_OPTIONS, SportOption } from '../../constants/sports.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
@@ -15,6 +16,10 @@ import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { PlayerPhotoUploadField } from '../../components/common/PlayerPhotoUploadField.tsx';
 import { getEntityId, resolveTeamId } from '../../utils/dedupe.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { usePlayersListQuery } from '../../hooks/queries/usePlayersQueries.ts';
+import { useTeamsListQuery } from '../../hooks/queries/useTeamsQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 function computeIsMinor(dob: string): boolean {
   if (!dob) return false;
@@ -25,10 +30,17 @@ function computeIsMinor(dob: string): boolean {
 }
 
 export function AdminPlayersPage() {
-  const [players, setPlayers] = useState<PlayerData[]>([]);
-  const [teams, setTeams] = useState<TeamData[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const playersQuery = usePlayersListQuery();
+  const teamsQuery = useTeamsListQuery();
+  const players = playersQuery.data ?? [];
+  const teams = teamsQuery.data ?? [];
+  const loading = playersQuery.isLoading && !playersQuery.data;
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (playersQuery.isError ? extractApiError(playersQuery.error, 'Failed to load players.') : null);
+  const setError = useCallback((val: string | null) => setMutationError(val), []);
   const [success, setSuccess] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -50,24 +62,13 @@ export function AdminPlayersPage() {
   const [teamFilter, setTeamFilter] = useState('');
 
   const loadData = useCallback(async () => {
-    try {
-      setError(null);
-      const [pList, tList] = await Promise.all([
-        entityService.listPlayers(),
-        entityService.listTeams(),
-      ]);
-      setPlayers(pList);
-      setTeams(tList);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load players.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.playersRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.teamsRoot }),
+    ]);
+  }, [queryClient]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  useScrollRestoration('admin-players', { ready: !loading });
 
   function openCreate() {
     setEditing(null);

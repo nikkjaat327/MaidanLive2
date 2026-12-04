@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -15,10 +15,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { HERO_BANNER_IMAGE, SPORT_OPTIONS } from '../../constants/sports.ts';
-import { LiveStreamData, SponsorData, TournamentData } from '../../types/index.ts';
-import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
-import { entityService } from '../../services/entities/entityService.ts';
-import { engagementService } from '../../services/engagement/engagementService.ts';
+import { LiveStreamData } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
@@ -38,11 +35,11 @@ import { RecentMatchEntry, recentlyWatchedStore } from '../../utils/recentlyWatc
 import { MatchStatusBadge } from '../../components/common/MatchStatusBadge.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
-import {
-  getCachedViewerData,
-  pickFresherScore,
-  setCachedViewerData,
-} from '../../utils/viewerCache.ts';
+import { getCachedViewerData, setCachedViewerData } from '../../utils/viewerCache.ts';
+import { useReplaysListQuery, useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
+import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
+import { useFollowingFeedQuery, useSponsorsQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function HomePage() {
   const { t } = useLanguage();
@@ -57,211 +54,97 @@ export function HomePage() {
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
 
-  const initialStreams = getCachedViewerData<LiveStreamData[]>('home_streams_v1');
-  const [streams, setStreams] = useState<LiveStreamData[]>(() => initialStreams || []);
-  const [replays, setReplays] = useState<LiveStreamData[]>([]);
-  const [tournaments, setTournaments] = useState<TournamentData[]>(
-    () => getCachedViewerData<TournamentData[]>('home_tournaments_v1') || []
-  );
-  const [homeSponsors, setHomeSponsors] = useState<SponsorData[]>(
-    () => getCachedViewerData<SponsorData[]>('home_sponsors_v1') || []
-  );
+  const initialStreams = useMemo(() => getCachedViewerData<LiveStreamData[]>('home_streams_v1'), []);
+  const initialTournaments = useMemo(() => getCachedViewerData<any[]>('home_tournaments_v1') || [], []);
+  const initialSponsors = useMemo(() => getCachedViewerData<any[]>('home_sponsors_v1') || [], []);
+
   const [selectedSport, setSelectedSport] = useState<string>('ALL');
   const [locationFilter, setLocationFilter] = useState<string>('ALL');
-  const [recentMatches, setRecentMatches] = useState<RecentMatchEntry[]>(() =>
+  const [recentMatches] = useState<RecentMatchEntry[]>(() =>
     recentlyWatchedStore.getMatches()
   );
   const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
-  const [followedMatches, setFollowedMatches] = useState<LiveStreamData[]>([]);
-  const [loading, setLoading] = useState(() => !initialStreams);
-  const [error, setError] = useState<string | null>(null);
-  const lastSyncAtRef = useRef<number>(0);
+  const trackedSponsorsRef = useRef<Set<string>>(new Set());
 
-  const loadData = useCallback(async () => {
-    try {
-      setError(null);
-      const [allStreams, publishedReplays, allTournaments, sponsors, followingFeed] =
-        await Promise.all([
-          liveStreamService.listStreams(),
-          isAuthenticated
-            ? liveStreamService.listReplays(false).catch(() => [])
-            : Promise.resolve([]),
-          entityService.listTournaments().catch(() => []),
-          platformOpsService.listPublicSponsors({ placement: 'home_feed' }).catch(() => []),
-          customerUser ? engagementService.getFollowingFeed().catch(() => null) : Promise.resolve(null),
-        ]);
-      lastSyncAtRef.current = Date.now();
-      setStreams((prev) => {
-        if (prev.length === 0) return allStreams;
-        const prevMap = new Map(prev.map((s) => [s.id || s._id, s]));
-        return allStreams.map((incoming) => {
-          const existing = prevMap.get(incoming.id || incoming._id);
-          if (!existing?.score || !incoming.score) return incoming;
-          return {
-            ...incoming,
-            score: pickFresherScore(existing.score, incoming.score) || incoming.score,
-          };
-        });
-      });
-      if (followingFeed) {
-        setFollowedMatches([
-          ...(followingFeed.liveMatches || []),
-          ...(followingFeed.upcomingMatches || []).slice(0, 6),
-        ]);
-      } else {
-        setFollowedMatches([]);
-      }
-      setReplays(publishedReplays);
-      setTournaments(allTournaments);
-      setHomeSponsors(sponsors);
-      setCachedViewerData('home_streams_v1', allStreams);
-      setCachedViewerData('home_tournaments_v1', allTournaments);
-      setCachedViewerData('home_sponsors_v1', sponsors);
-      sponsors.forEach((sp) => platformOpsService.trackSponsorImpression(sp.id));
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load broadcasts from server.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [isAuthenticated, customerUser]);
+  const streamsQuery = useStreamsListQuery();
+  const replaysQuery = useReplaysListQuery(false, '', isAuthenticated);
+  const tournamentsQuery = useTournamentsListQuery();
+  const sponsorsQuery = useSponsorsQuery({ placement: 'home_feed' });
+  const followingQuery = useFollowingFeedQuery(Boolean(customerUser));
 
-  usePullToRefresh(loadData);
+  const streams = streamsQuery.data || initialStreams || [];
+  const replays = isAuthenticated ? replaysQuery.data || [] : [];
+  const tournaments = tournamentsQuery.data || initialTournaments;
+  const homeSponsors = sponsorsQuery.data || initialSponsors;
+  const followedMatches = useMemo(() => {
+    if (!customerUser || !followingQuery.data) return [];
+    return [
+      ...(followingQuery.data.liveMatches || []),
+      ...(followingQuery.data.upcomingMatches || []).slice(0, 6),
+    ];
+  }, [customerUser, followingQuery.data]);
+
+  const loading = streamsQuery.isPending && streams.length === 0;
+  const error =
+    streamsQuery.isError && streams.length === 0
+      ? extractApiError(streamsQuery.error, 'Unable to load broadcasts from server.')
+      : null;
 
   useEffect(() => {
-    loadData();
+    if (streamsQuery.data) {
+      setCachedViewerData('home_streams_v1', streamsQuery.data);
+    }
+  }, [streamsQuery.data]);
+
+  useEffect(() => {
+    if (tournamentsQuery.data) {
+      setCachedViewerData('home_tournaments_v1', tournamentsQuery.data);
+    }
+  }, [tournamentsQuery.data]);
+
+  useEffect(() => {
+    if (sponsorsQuery.data) {
+      setCachedViewerData('home_sponsors_v1', sponsorsQuery.data);
+      sponsorsQuery.data.forEach((sp) => {
+        if (!trackedSponsorsRef.current.has(sp.id)) {
+          trackedSponsorsRef.current.add(sp.id);
+          void platformOpsService.trackSponsorImpression(sp.id);
+        }
+      });
+    }
+  }, [sponsorsQuery.data]);
+
+  const loadData = useCallback(async () => {
+    await Promise.all([
+      streamsQuery.refetch(),
+      isAuthenticated ? replaysQuery.refetch() : Promise.resolve(),
+      tournamentsQuery.refetch(),
+      sponsorsQuery.refetch(),
+      customerUser ? followingQuery.refetch() : Promise.resolve(),
+    ]);
+  }, [streamsQuery, replaysQuery, tournamentsQuery, sponsorsQuery, followingQuery, isAuthenticated, customerUser]);
+
+  usePullToRefresh(loadData);
+  useScrollRestoration('home_page', { ready: !loading });
+
+  useEffect(() => {
     const socket = getSocketClient();
     const releaseFeed = retainFeedRoom();
-
-    const matchStreamId = (s: LiveStreamData, targetId?: string) =>
-      Boolean(targetId && (s.id === targetId || s._id === targetId));
-
-    const handleStreamStarted = (started: LiveStreamData & { streamId?: string }) => {
-      const targetId = started?.id || started?._id || started?.streamId;
-      if (!targetId) {
-        void loadData();
-        return;
-      }
-      setStreams((prev) => {
-        const exists = prev.some((s) => matchStreamId(s, targetId));
-        if (!exists) {
-          void loadData();
-          return started.broadcastPublished === false ? prev : [{ ...started, id: targetId }, ...prev];
-        }
-        return prev.map((s) =>
-          matchStreamId(s, targetId)
-            ? { ...s, ...started, score: started.score ?? s.score }
-            : s
-        );
-      });
-      setFollowedMatches((prev) =>
-        prev.map((m) =>
-          matchStreamId(m, targetId)
-            ? { ...m, ...started, score: started.score ?? m.score }
-            : m
-        )
-      );
-    };
-
-    const handleStreamUpdated = (updated: LiveStreamData & { streamId?: string }) => {
-      const targetId = updated?.id || updated?._id || updated?.streamId;
-      if (!targetId) return;
-      const patch = (s: LiveStreamData) =>
-        matchStreamId(s, targetId) ? { ...s, ...updated, score: updated.score ?? s.score } : s;
-      setStreams((prev) => prev.map(patch));
-      setFollowedMatches((prev) => prev.map(patch));
-    };
-
-    const handleStreamEnded = (ended: LiveStreamData & { streamId?: string }) => {
-      const targetId = ended?.id || ended?._id || ended?.streamId;
-      if (!targetId) return;
-      const patchEnded = (s: LiveStreamData): LiveStreamData =>
-        matchStreamId(s, targetId)
-          ? {
-              ...s,
-              ...ended,
-              status: 'ENDED',
-              broadcastPublished: false,
-              broadcastPhase: 'BROADCAST_ENDED',
-              score:
-                ended.score ??
-                (s.score && s.score.matchStatus === 'Live'
-                  ? { ...s.score, matchStatus: 'Completed' }
-                  : s.score),
-            }
-          : s;
-      setStreams((prev) => prev.map(patchEnded));
-      setFollowedMatches((prev) => prev.map(patchEnded));
-    };
-
-    const handleStreamDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
-      const targetId = deleted?.id || deleted?._id || deleted?.streamId;
-      if (!targetId) return;
-      setStreams((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
-      setFollowedMatches((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
-      setReplays((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
-    };
-
-    const updateScore = (payload: { streamId: string; score: any }) => {
-      if (!payload?.streamId || !payload?.score) return;
-      const patchScore = (s: LiveStreamData) =>
-        matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s;
-      setStreams((prev) => prev.map(patchScore));
-      setFollowedMatches((prev) => prev.map(patchScore));
-    };
-
     let hasConnectedOnce = socket.connected;
+
     const handleConnect = () => {
       if (hasConnectedOnce) {
-        void loadData();
+        void streamsQuery.refetch();
       }
       hasConnectedOnce = true;
     };
 
-    const handleVisibility = () => {
-      if (
-        typeof document !== 'undefined' &&
-        document.visibilityState === 'visible' &&
-        Date.now() - lastSyncAtRef.current > 2000
-      ) {
-        void loadData();
-      }
-    };
-
     socket.on('connect', handleConnect);
-    socket.on('live:started', handleStreamStarted);
-    socket.on('live:updated', handleStreamUpdated);
-    socket.on('live:ended', handleStreamEnded);
-    socket.on('live:deleted', handleStreamDeleted);
-    socket.on('score:updated', updateScore);
-    socket.on('score:event:created', updateScore);
-    socket.on('kabaddi:state', updateScore);
-    socket.on('score:undo', updateScore);
-    socket.on('score:reset', updateScore);
-    socket.on('match:result:declared', updateScore);
-    socket.on('match:result:updated', updateScore);
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibility);
-    }
-
     return () => {
       releaseFeed();
       socket.off('connect', handleConnect);
-      socket.off('live:started', handleStreamStarted);
-      socket.off('live:updated', handleStreamUpdated);
-      socket.off('live:ended', handleStreamEnded);
-      socket.off('live:deleted', handleStreamDeleted);
-      socket.off('score:updated', updateScore);
-      socket.off('score:event:created', updateScore);
-      socket.off('kabaddi:state', updateScore);
-      socket.off('score:undo', updateScore);
-      socket.off('score:reset', updateScore);
-      socket.off('match:result:declared', updateScore);
-      socket.off('match:result:updated', updateScore);
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibility);
-      }
     };
-  }, [loadData]);
+  }, [streamsQuery]);
 
   const availableLocations = Array.from(
     new Set(

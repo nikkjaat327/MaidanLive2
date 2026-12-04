@@ -454,7 +454,7 @@ export type VolleyballEventType =
   | 'CUSTOM_EVENT';
 
 export type VolleyballActionPayload =
-  | { type: 'POINT'; team: 'A' | 'B'; delta: number }
+  | { type: 'POINT'; team: 'A' | 'B'; delta: number; playerName?: string }
   | {
       type: 'STRUCTURED_POINT';
       team: 'A' | 'B';
@@ -674,9 +674,10 @@ export function applyVolleyballAction(
       next.setScores[activeIdx].teamB = teamBScore;
       if (action.delta > 0) next.servingTeam = 'B';
     }
+    const pName = action.playerName?.trim() || '';
     label = `Set ${next.currentSet}: Team ${action.team} ${
       action.delta >= 0 ? `+${action.delta}` : action.delta
-    } (${teamAScore}-${teamBScore})`;
+    }${pName ? ` (${pName})` : ''} (${teamAScore}-${teamBScore})`;
     evaluateAfterPoint(action.team, action.delta > 0);
   } else if (action.type === 'STRUCTURED_POINT') {
     if (next.setScores[activeIdx].winner) {

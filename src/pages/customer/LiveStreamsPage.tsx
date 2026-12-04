@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Heart, Lock, Radio, Search } from 'lucide-react';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { LiveStreamData } from '../../types/index.ts';
-import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
-import { engagementService } from '../../services/engagement/engagementService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
@@ -17,198 +15,74 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { MatchStatusBadge } from '../../components/common/MatchStatusBadge.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
-import {
-  getCachedViewerData,
-  pickFresherScore,
-  setCachedViewerData,
-} from '../../utils/viewerCache.ts';
+import { getCachedViewerData, setCachedViewerData } from '../../utils/viewerCache.ts';
+import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
+import { useFollowingFeedQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function LiveStreamsPage() {
   const isOnline = useOnlineStatus();
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
-  const [followedMatches, setFollowedMatches] = useState<LiveStreamData[]>([]);
 
-  const cachedStreams = getCachedViewerData<LiveStreamData[]>('live_streams_list_v1');
-  const [streams, setStreams] = useState<LiveStreamData[]>(() => cachedStreams || []);
-  const [loading, setLoading] = useState(() => !cachedStreams);
-  const [error, setError] = useState<string | null>(null);
+  const cachedStreams = useMemo(() => getCachedViewerData<LiveStreamData[]>('live_streams_list_v1'), []);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'LIVE' | 'UPCOMING' | 'ENDED'>('ALL');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
-  const lastSyncAtRef = useRef<number>(0);
 
-  const fetchStreams = useCallback(async () => {
-    try {
-      const [data, followingFeed] = await Promise.all([
-        liveStreamService.listStreams(),
-        customerUser ? engagementService.getFollowingFeed().catch(() => null) : Promise.resolve(null),
-      ]);
-      lastSyncAtRef.current = Date.now();
-      setStreams((prev) => {
-        if (prev.length === 0) return data;
-        const prevMap = new Map(prev.map((s) => [s.id || s._id, s]));
-        return data.map((incoming) => {
-          const existing = prevMap.get(incoming.id || incoming._id);
-          if (!existing?.score || !incoming.score) return incoming;
-          return {
-            ...incoming,
-            score: pickFresherScore(existing.score, incoming.score) || incoming.score,
-          };
-        });
-      });
-      if (followingFeed) {
-        setFollowedMatches([
-          ...(followingFeed.liveMatches || []),
-          ...(followingFeed.upcomingMatches || []).slice(0, 4),
-        ]);
-      } else {
-        setFollowedMatches([]);
-      }
-      setCachedViewerData('live_streams_list_v1', data);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load live streams.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [isAuthenticated, customerUser]);
+  const streamsQuery = useStreamsListQuery();
+  const followingQuery = useFollowingFeedQuery(Boolean(customerUser));
 
-  usePullToRefresh(fetchStreams);
+  const streams = streamsQuery.data || cachedStreams || [];
+  const followedMatches = useMemo(() => {
+    if (!customerUser || !followingQuery.data) return [];
+    return [
+      ...(followingQuery.data.liveMatches || []),
+      ...(followingQuery.data.upcomingMatches || []).slice(0, 4),
+    ];
+  }, [customerUser, followingQuery.data]);
+
+  const loading = streamsQuery.isPending && streams.length === 0;
+  const error =
+    streamsQuery.isError && streams.length === 0
+      ? extractApiError(streamsQuery.error, 'Failed to load live streams.')
+      : null;
 
   useEffect(() => {
-    fetchStreams();
+    if (streamsQuery.data) {
+      setCachedViewerData('live_streams_list_v1', streamsQuery.data);
+    }
+  }, [streamsQuery.data]);
+
+  const fetchStreams = useCallback(async () => {
+    await Promise.all([
+      streamsQuery.refetch(),
+      customerUser ? followingQuery.refetch() : Promise.resolve(),
+    ]);
+  }, [streamsQuery, followingQuery, customerUser]);
+
+  usePullToRefresh(fetchStreams);
+  useScrollRestoration(`live_streams:${statusFilter}:${sportFilter}`, { ready: !loading });
+
+  useEffect(() => {
     const socket = getSocketClient();
     const releaseFeed = retainFeedRoom();
-
-    const matchStreamId = (s: LiveStreamData, targetId?: string) =>
-      Boolean(targetId && (s.id === targetId || s._id === targetId));
-
-    const handleStreamStarted = (started: LiveStreamData & { streamId?: string }) => {
-      const targetId = started?.id || started?._id || started?.streamId;
-      if (!targetId) {
-        void fetchStreams();
-        return;
-      }
-      setStreams((prev) => {
-        const exists = prev.some((s) => matchStreamId(s, targetId));
-        if (!exists) {
-          void fetchStreams();
-          return started.broadcastPublished === false ? prev : [{ ...started, id: targetId }, ...prev];
-        }
-        return prev.map((s) =>
-          matchStreamId(s, targetId)
-            ? { ...s, ...started, score: started.score ?? s.score }
-            : s
-        );
-      });
-      setFollowedMatches((prev) =>
-        prev.map((m) =>
-          matchStreamId(m, targetId)
-            ? { ...m, ...started, score: started.score ?? m.score }
-            : m
-        )
-      );
-    };
-
-    const handleStreamUpdated = (updated: LiveStreamData & { streamId?: string }) => {
-      const targetId = updated?.id || updated?._id || updated?.streamId;
-      if (!targetId) return;
-      const patch = (s: LiveStreamData) =>
-        matchStreamId(s, targetId) ? { ...s, ...updated, score: updated.score ?? s.score } : s;
-      setStreams((prev) => prev.map(patch));
-      setFollowedMatches((prev) => prev.map(patch));
-    };
-
-    const handleStreamEnded = (ended: LiveStreamData & { streamId?: string }) => {
-      const targetId = ended?.id || ended?._id || ended?.streamId;
-      if (!targetId) return;
-      const patchEnded = (s: LiveStreamData): LiveStreamData =>
-        matchStreamId(s, targetId)
-          ? {
-              ...s,
-              ...ended,
-              status: 'ENDED',
-              broadcastPublished: false,
-              broadcastPhase: 'BROADCAST_ENDED',
-              score:
-                ended.score ??
-                (s.score && s.score.matchStatus === 'Live'
-                  ? { ...s.score, matchStatus: 'Completed' }
-                  : s.score),
-            }
-          : s;
-      setStreams((prev) => prev.map(patchEnded));
-      setFollowedMatches((prev) => prev.map(patchEnded));
-    };
-
-    const handleStreamDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
-      const targetId = deleted?.id || deleted?._id || deleted?.streamId;
-      if (!targetId) return;
-      setStreams((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
-      setFollowedMatches((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
-    };
-
-    const updateScore = (payload: { streamId: string; score: any }) => {
-      if (!payload?.streamId || !payload?.score) return;
-      const patchScore = (s: LiveStreamData) =>
-        matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s;
-      setStreams((prev) => prev.map(patchScore));
-      setFollowedMatches((prev) => prev.map(patchScore));
-    };
-
     let hasConnectedOnce = socket.connected;
+
     const handleConnect = () => {
       if (hasConnectedOnce) {
-        void fetchStreams();
+        void streamsQuery.refetch();
       }
       hasConnectedOnce = true;
     };
 
-    const handleVisibility = () => {
-      if (
-        typeof document !== 'undefined' &&
-        document.visibilityState === 'visible' &&
-        Date.now() - lastSyncAtRef.current > 2000
-      ) {
-        void fetchStreams();
-      }
-    };
-
     socket.on('connect', handleConnect);
-    socket.on('live:started', handleStreamStarted);
-    socket.on('live:updated', handleStreamUpdated);
-    socket.on('live:ended', handleStreamEnded);
-    socket.on('live:deleted', handleStreamDeleted);
-    socket.on('score:updated', updateScore);
-    socket.on('score:event:created', updateScore);
-    socket.on('kabaddi:state', updateScore);
-    socket.on('score:undo', updateScore);
-    socket.on('score:reset', updateScore);
-    socket.on('match:result:declared', updateScore);
-    socket.on('match:result:updated', updateScore);
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibility);
-    }
     return () => {
       releaseFeed();
       socket.off('connect', handleConnect);
-      socket.off('live:started', handleStreamStarted);
-      socket.off('live:updated', handleStreamUpdated);
-      socket.off('live:ended', handleStreamEnded);
-      socket.off('live:deleted', handleStreamDeleted);
-      socket.off('score:updated', updateScore);
-      socket.off('score:event:created', updateScore);
-      socket.off('kabaddi:state', updateScore);
-      socket.off('score:undo', updateScore);
-      socket.off('score:reset', updateScore);
-      socket.off('match:result:declared', updateScore);
-      socket.off('match:result:updated', updateScore);
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibility);
-      }
     };
-  }, [fetchStreams]);
+  }, [streamsQuery]);
 
   const filtered = streams.filter((s) => {
     if (statusFilter !== 'ALL' && s.status !== statusFilter) return false;

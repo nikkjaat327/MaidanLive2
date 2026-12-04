@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Bell, Calendar, Heart, MapPin, Radio, Trophy, UserCheck, Users, X } from 'lucide-react';
 import { LiveStreamData, PlayerData, TeamData, TournamentData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
@@ -16,53 +17,57 @@ import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useFollowingFeedQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import type { FollowingFeedPayload } from '../../services/engagement/engagementService.ts';
 
 export function FollowingPage() {
   const isOnline = useOnlineStatus();
   const { customerUser, customerLoading, updateCustomerUser } = useAuth();
-  const [teams, setTeams] = useState<TeamData[]>([]);
-  const [players, setPlayers] = useState<PlayerData[]>([]);
-  const [tournaments, setTournaments] = useState<TournamentData[]>([]);
-  const [liveMatches, setLiveMatches] = useState<LiveStreamData[]>([]);
-  const [upcomingMatches, setUpcomingMatches] = useState<LiveStreamData[]>([]);
-  const [recentResults, setRecentResults] = useState<LiveStreamData[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
+  const feedQuery = useFollowingFeedQuery(Boolean(customerUser));
+  const feedData = feedQuery.data;
+  const teams = feedData?.teams || [];
+  const players = feedData?.players || [];
+  const tournaments = feedData?.tournaments || [];
+  const liveMatches = feedData?.liveMatches || [];
+  const upcomingMatches = feedData?.upcomingMatches || [];
+  const recentResults = feedData?.recentResults || [];
+  const loading = Boolean(customerUser) && feedQuery.isLoading && !feedData;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastSyncAtRef = useRef<number>(0);
 
-  const loadFeed = useCallback(async (quiet = false) => {
-    if (!customerUser) {
-      setLoading(false);
-      return;
-    }
-    if (!quiet) setLoading(true);
-    try {
-      const res = await engagementService.getFollowingFeed();
-      lastSyncAtRef.current = Date.now();
-      setTeams(res.teams || []);
-      setPlayers(res.players || []);
-      setTournaments(res.tournaments || []);
-      setLiveMatches(res.liveMatches || []);
-      setUpcomingMatches(res.upcomingMatches || []);
-      setRecentResults(res.recentResults || []);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load your favorites feed.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [customerUser]);
+  const queryError =
+    error ||
+    (feedQuery.isError
+      ? extractApiError(feedQuery.error, 'Failed to load your favorites feed.')
+      : null);
+
+  useScrollRestoration('following', { ready: !customerLoading && !loading });
+
+  const loadFeed = useCallback(async (_quiet = false) => {
+    if (!customerUser) return;
+    lastSyncAtRef.current = Date.now();
+    await feedQuery.refetch();
+  }, [customerUser, feedQuery]);
 
   usePullToRefresh(() => loadFeed(true));
 
   useEffect(() => {
-    void loadFeed(false);
-  }, [loadFeed]);
+    if (feedData) {
+      lastSyncAtRef.current = Date.now();
+    }
+  }, [feedData]);
 
   useEffect(() => {
     if (!customerUser) return;
     const socket = getSocketClient();
     const releaseFeed = retainFeedRoom();
+    const feedKey = queryKeys.followingFeed(customerScope);
 
     const matchStreamId = (s: LiveStreamData, targetId?: string) =>
       Boolean(targetId && (s.id === targetId || s._id === targetId));
@@ -70,19 +75,23 @@ export function FollowingPage() {
     const handleEnded = (ended: LiveStreamData & { streamId?: string }) => {
       const targetId = ended?.id || ended?._id || ended?.streamId;
       if (!targetId) return;
-      let capturedItem: LiveStreamData | null = null;
-      setLiveMatches((prev) => {
-        const hit = prev.find((s) => matchStreamId(s, targetId));
-        if (hit) capturedItem = hit;
-        return prev.filter((s) => !matchStreamId(s, targetId));
-      });
-      setUpcomingMatches((prev) => {
-        const hit = prev.find((s) => matchStreamId(s, targetId));
-        if (hit && !capturedItem) capturedItem = hit;
-        return prev.filter((s) => !matchStreamId(s, targetId));
-      });
-      setRecentResults((prev) => {
-        const already = prev.some((s) => matchStreamId(s, targetId));
+      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev) => {
+        if (!prev) return prev;
+        let capturedItem: LiveStreamData | null = null;
+        const nextLive = (prev.liveMatches || []).filter((s) => {
+          if (matchStreamId(s, targetId)) {
+            capturedItem = s;
+            return false;
+          }
+          return true;
+        });
+        const nextUpcoming = (prev.upcomingMatches || []).filter((s) => {
+          if (matchStreamId(s, targetId)) {
+            if (!capturedItem) capturedItem = s;
+            return false;
+          }
+          return true;
+        });
         const applyPatch = (base: LiveStreamData): LiveStreamData => ({
           ...base,
           ...ended,
@@ -95,13 +104,19 @@ export function FollowingPage() {
               ? { ...base.score, matchStatus: 'Completed' }
               : base.score),
         });
-        if (already) {
-          return prev.map((s) => (matchStreamId(s, targetId) ? applyPatch(s) : s));
-        }
-        if (capturedItem) {
-          return [applyPatch(capturedItem), ...prev];
-        }
-        return prev;
+        const prevRecent = prev.recentResults || [];
+        const already = prevRecent.some((s) => matchStreamId(s, targetId));
+        const nextRecent = already
+          ? prevRecent.map((s) => (matchStreamId(s, targetId) ? applyPatch(s) : s))
+          : capturedItem
+            ? [applyPatch(capturedItem), ...prevRecent]
+            : prevRecent;
+        return {
+          ...prev,
+          liveMatches: nextLive,
+          upcomingMatches: nextUpcoming,
+          recentResults: nextRecent,
+        };
       });
     };
 
@@ -110,36 +125,68 @@ export function FollowingPage() {
       if (!targetId) return;
       const patch = (s: LiveStreamData) =>
         matchStreamId(s, targetId) ? { ...s, ...updated, score: updated.score ?? s.score } : s;
-      setLiveMatches((prev) => prev.map(patch));
-      setUpcomingMatches((prev) => prev.map(patch));
-      setRecentResults((prev) => prev.map(patch));
+      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev) =>
+        prev
+          ? {
+              ...prev,
+              liveMatches: (prev.liveMatches || []).map(patch),
+              upcomingMatches: (prev.upcomingMatches || []).map(patch),
+              recentResults: (prev.recentResults || []).map(patch),
+            }
+          : prev
+      );
     };
 
     const handleStarted = (started: LiveStreamData & { streamId?: string }) => {
       const targetId = started?.id || started?._id || started?.streamId;
       if (!targetId) {
-        void loadFeed(true);
+        void queryClient.invalidateQueries({ queryKey: feedKey });
         return;
       }
-      setUpcomingMatches((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
-      void loadFeed(true);
+      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev) =>
+        prev
+          ? {
+              ...prev,
+              upcomingMatches: (prev.upcomingMatches || []).filter(
+                (s) => !matchStreamId(s, targetId)
+              ),
+            }
+          : prev
+      );
+      void queryClient.invalidateQueries({ queryKey: feedKey });
     };
 
     const handleDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
       const targetId = deleted?.id || deleted?._id || deleted?.streamId;
       if (!targetId) return;
-      setLiveMatches((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
-      setUpcomingMatches((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
-      setRecentResults((prev) => prev.filter((s) => !matchStreamId(s, targetId)));
+      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev) =>
+        prev
+          ? {
+              ...prev,
+              liveMatches: (prev.liveMatches || []).filter((s) => !matchStreamId(s, targetId)),
+              upcomingMatches: (prev.upcomingMatches || []).filter(
+                (s) => !matchStreamId(s, targetId)
+              ),
+              recentResults: (prev.recentResults || []).filter((s) => !matchStreamId(s, targetId)),
+            }
+          : prev
+      );
     };
 
     const updateScore = (payload: { streamId?: string; score?: any }) => {
       if (!payload?.streamId || !payload?.score) return;
       const patch = (s: LiveStreamData) =>
         matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s;
-      setLiveMatches((prev) => prev.map(patch));
-      setUpcomingMatches((prev) => prev.map(patch));
-      setRecentResults((prev) => prev.map(patch));
+      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev) =>
+        prev
+          ? {
+              ...prev,
+              liveMatches: (prev.liveMatches || []).map(patch),
+              upcomingMatches: (prev.upcomingMatches || []).map(patch),
+              recentResults: (prev.recentResults || []).map(patch),
+            }
+          : prev
+      );
     };
 
     let hasConnectedOnce = socket.connected;
@@ -186,7 +233,7 @@ export function FollowingPage() {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
     };
-  }, [customerUser, loadFeed]);
+  }, [customerUser, customerScope, queryClient, loadFeed]);
 
   async function handleUnfollowTeam(teamId: string) {
     if (!customerUser) return;
@@ -194,7 +241,11 @@ export function FollowingPage() {
       setBusyId(teamId);
       const res = await engagementService.unfollowTeam(teamId);
       updateCustomerUser({ ...customerUser, followedTeamIds: res.followedTeamIds });
-      setTeams((prev) => prev.filter((t) => t.id !== teamId));
+      queryClient.setQueryData<FollowingFeedPayload>(
+        queryKeys.followingFeed(customerScope),
+        (prev) => (prev ? { ...prev, teams: prev.teams.filter((t) => t.id !== teamId) } : prev)
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.followingFeed(customerScope) });
     } catch (err) {
       setError(extractApiError(err, 'Unable to unfollow team.'));
     } finally {
@@ -208,7 +259,11 @@ export function FollowingPage() {
       setBusyId(playerId);
       const res = await engagementService.unfollowPlayer(playerId);
       updateCustomerUser({ ...customerUser, followedPlayerIds: res.followedPlayerIds });
-      setPlayers((prev) => prev.filter((p) => p.id !== playerId));
+      queryClient.setQueryData<FollowingFeedPayload>(
+        queryKeys.followingFeed(customerScope),
+        (prev) => (prev ? { ...prev, players: prev.players.filter((p) => p.id !== playerId) } : prev)
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.followingFeed(customerScope) });
     } catch (err) {
       setError(extractApiError(err, 'Unable to unfollow player.'));
     } finally {
@@ -222,7 +277,14 @@ export function FollowingPage() {
       setBusyId(tournamentId);
       const res = await engagementService.unfollowTournament(tournamentId);
       updateCustomerUser({ ...customerUser, followedTournamentIds: res.followedTournamentIds });
-      setTournaments((prev) => prev.filter((t) => t.id !== tournamentId));
+      queryClient.setQueryData<FollowingFeedPayload>(
+        queryKeys.followingFeed(customerScope),
+        (prev) =>
+          prev
+            ? { ...prev, tournaments: prev.tournaments.filter((t) => t.id !== tournamentId) }
+            : prev
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.followingFeed(customerScope) });
     } catch (err) {
       setError(extractApiError(err, 'Unable to unfollow tournament.'));
     } finally {
@@ -297,12 +359,12 @@ export function FollowingPage() {
         </div>
       </div>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="error" message={queryError} onDismiss={() => setError(null)} />
 
       {!isOnline && !hasAnyFollowed ? (
         <OfflineState onRetry={() => void loadFeed(false)} />
-      ) : error && !hasAnyFollowed ? (
-        <ErrorState message={error} onRetry={() => void loadFeed(false)} />
+      ) : queryError && !hasAnyFollowed ? (
+        <ErrorState message={queryError} onRetry={() => void loadFeed(false)} />
       ) : !hasAnyFollowed ? (
         <EmptyState
           variant="teams"

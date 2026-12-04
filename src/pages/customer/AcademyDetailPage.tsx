@@ -28,8 +28,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
-  AcademyData,
   AcademyEnquiryMessage,
   AcademyEnquiryThread,
 } from '../../types/index.ts';
@@ -40,6 +40,13 @@ import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { buildAcademyUrl } from '../../utils/shareUrl.ts';
 import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import {
+  useAcademyBookmarksQuery,
+  useAcademyDetailQuery,
+} from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
@@ -54,10 +61,22 @@ export function AcademyDetailPage() {
   const [searchParams] = useSearchParams();
   const enquiryParam = searchParams.get('enquiry');
   const { customerUser } = useAuth();
+  const { customerScope } = useViewerScope();
+  const qc = useQueryClient();
 
-  const [academy, setAcademy] = useState<AcademyData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const academyQuery = useAcademyDetailQuery(id);
+  const bookmarksQuery = useAcademyBookmarksQuery(Boolean(customerUser));
+
+  const academy = academyQuery.data || null;
+  const loading = academyQuery.isPending && !academyQuery.data;
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (academyQuery.isError
+      ? extractApiError(academyQuery.error, 'Sports academy not found.')
+      : null);
+  const setError = setMutationError;
+
   const [success, setSuccess] = useState<string | null>(null);
   const [activeImgIdx, setActiveImgIdx] = useState(0);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
@@ -68,7 +87,7 @@ export function AcademyDetailPage() {
   const galleryTrackRef = useRef<HTMLDivElement | null>(null);
   const activeImgIdxRef = useRef<number>(0);
   activeImgIdxRef.current = activeImgIdx;
-  const [bookmarked, setBookmarked] = useState(false);
+  const bookmarked = Boolean(customerUser && id && (bookmarksQuery.data || []).includes(id));
 
   // Share + QR Modal
   const [shareOpen, setShareOpen] = useState(false);
@@ -98,36 +117,17 @@ export function AcademyDetailPage() {
   const customerIdRef = useRef<string | undefined>(customerUser?.id);
   customerIdRef.current = customerUser?.id;
 
-  useEffect(() => {
-    if (!id) return;
-    setLoading(true);
-    setError(null);
-    academyService
-      .getAcademyDetail(id)
-      .then((ac) => {
-        setAcademy(ac);
-        setActiveImgIdx(0);
-        setFailedSlideIds({});
-        setFailedThumbIds({});
-        setFailedCoachIds({});
-        if (ac.sports?.length) {
-          setSportInterest(ac.sports[0].sportName);
-        }
-      })
-      .catch((err) => setError(extractApiError(err, 'Sports academy not found.')))
-      .finally(() => setLoading(false));
-  }, [id]);
+  useScrollRestoration(id ? `academy_detail:${id}` : undefined, { ready: !loading });
 
   useEffect(() => {
-    if (!customerUser || !id) {
-      setBookmarked(false);
-      return;
+    setActiveImgIdx(0);
+    setFailedSlideIds({});
+    setFailedThumbIds({});
+    setFailedCoachIds({});
+    if (academy?.sports?.length) {
+      setSportInterest((prev) => prev || academy.sports[0].sportName);
     }
-    academyService
-      .getMyBookmarks()
-      .then((ids) => setBookmarked(ids.includes(id)))
-      .catch(() => {});
-  }, [customerUser, id]);
+  }, [id, academy]);
 
   useEffect(() => {
     if (!shareOpen || !academy) return;
@@ -359,14 +359,18 @@ export function AcademyDetailPage() {
 
   const handleBookmark = async () => {
     if (!customerUser || !academy) {
-      setError('Sign in to bookmark academies.');
+      setMutationError('Sign in to bookmark academies.');
       return;
     }
     try {
       const res = await academyService.toggleBookmark(academy.id);
-      setBookmarked(res.bookmarked);
+      qc.setQueryData<string[]>(queryKeys.academyBookmarks(customerScope), (prev = []) =>
+        res.bookmarked
+          ? Array.from(new Set([...prev, academy.id]))
+          : prev.filter((item) => item !== academy.id)
+      );
     } catch (err) {
-      setError(extractApiError(err, 'Unable to update bookmark.'));
+      setMutationError(extractApiError(err, 'Unable to update bookmark.'));
     }
   };
 

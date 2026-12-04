@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Award,
@@ -37,10 +38,11 @@ import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx
 import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
 import { retainFeedRoom, getSocketClient } from '../../services/socket/socketClient.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { playerProfileService } from '../../services/players/playerProfileService.ts';
-import { academyService } from '../../services/academies/academyService.ts';
-import { communityService } from '../../services/community/communityService.ts';
-import type { PlayerProfileSummary } from '../../types/index.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
+import { useMyAcademySummaryQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useUnreadDmCountQuery } from '../../hooks/queries/useCommunityQueries.ts';
 import { PWAInstallButton } from '../common/PWAInstallButton.tsx';
 import { OfflineIndicator } from '../common/OfflineIndicator.tsx';
 import { ServerWakeupBanner } from '../common/ServerWakeupBanner.tsx';
@@ -77,12 +79,20 @@ export function CustomerLayout() {
   const [globalCreateHuddleOpen, setGlobalCreateHuddleOpen] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
-  const [playerSummary, setPlayerSummary] = useState<PlayerProfileSummary | null>(null);
-  const [academySummary, setAcademySummary] = useState<{
-    ownedCount: number;
-    unreadEnquiries: number;
-  } | null>(null);
-  const [unreadDmCount, setUnreadDmCount] = useState(0);
+  const queryClient = useQueryClient();
+  const { customerScope } = useViewerScope();
+  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const academySummaryQuery = useMyAcademySummaryQuery(Boolean(customerUser));
+  const unreadDmQuery = useUnreadDmCountQuery(Boolean(customerUser));
+  const playerSummary = customerUser ? playerSummaryQuery.data ?? null : null;
+  const academySummary =
+    customerUser && academySummaryQuery.data
+      ? {
+          ownedCount: academySummaryQuery.data.ownedCount,
+          unreadEnquiries: academySummaryQuery.data.unreadEnquiries,
+        }
+      : null;
+  const unreadDmCount = customerUser ? unreadDmQuery.data ?? 0 : 0;
   const headerInnerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const requiredWidthRef = useRef<number>(0);
@@ -100,28 +110,11 @@ export function CustomerLayout() {
 
   useEffect(() => {
     if (!customerUser) {
-      setPlayerSummary(null);
-      setAcademySummary(null);
-      setUnreadDmCount(0);
       return;
     }
-    let cancelled = false;
-    const loadSummaries = async () => {
-      const [pSum, aSum, dmUnread] = await Promise.all([
-        playerProfileService.getMySummary().catch(() => null),
-        academyService.getMySummary().catch(() => null),
-        communityService.getUnreadDmCount().catch(() => 0),
-      ]);
-      if (!cancelled) {
-        if (pSum) setPlayerSummary(pSum);
-        if (aSum) setAcademySummary({ ownedCount: aSum.ownedCount, unreadEnquiries: aSum.unreadEnquiries });
-        setUnreadDmCount(dmUnread);
-      }
-    };
-    loadSummaries();
     const socket = getSocketClient();
     const refreshDmCount = () => {
-      communityService.getUnreadDmCount().then(setUnreadDmCount).catch(() => {});
+      void queryClient.invalidateQueries({ queryKey: queryKeys.unreadDmCount(customerScope) });
     };
     const onUnreadUpdate = (payload: {
       userId?: string;
@@ -129,7 +122,8 @@ export function CustomerLayout() {
       unreadUsersCount?: number;
     }) => {
       if (payload?.userId && payload.userId !== customerUser.id) return;
-      setUnreadDmCount(Number(payload?.unreadUsersCount ?? payload?.unreadCount ?? 0));
+      const nextCount = Number(payload?.unreadUsersCount ?? payload?.unreadCount ?? 0);
+      queryClient.setQueryData(queryKeys.unreadDmCount(customerScope), nextCount);
     };
     socket.on('dm:unread-update', onUnreadUpdate);
     socket.on('dm:message', refreshDmCount);
@@ -137,11 +131,12 @@ export function CustomerLayout() {
     socket.on('dm:group-invite', refreshDmCount);
     socket.on('dm:group-removed', refreshDmCount);
     const onChanged = () => {
-      loadSummaries();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerSummary(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myAcademySummary(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.unreadDmCount(customerScope) });
     };
     window.addEventListener('maidanlive:profile-summary-changed', onChanged);
     return () => {
-      cancelled = true;
       socket.off('dm:unread-update', onUnreadUpdate);
       socket.off('dm:message', refreshDmCount);
       socket.off('dm:seen', refreshDmCount);
@@ -149,7 +144,7 @@ export function CustomerLayout() {
       socket.off('dm:group-removed', refreshDmCount);
       window.removeEventListener('maidanlive:profile-summary-changed', onChanged);
     };
-  }, [customerUser?.id]);
+  }, [customerUser?.id, customerScope, queryClient]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;

@@ -89,6 +89,7 @@ export const authService = {
   async updateCustomerProfile(payload: {
     name?: string;
     username?: string;
+    email?: string;
     phone?: string;
     favoriteSport?: string;
     bio?: string;

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   ArrowLeftRight,
@@ -22,21 +23,13 @@ import {
   Video,
   Youtube,
 } from 'lucide-react';
-import {
-  LiveStreamData,
-  StreamingProvider,
-  TeamData,
-  TournamentData,
-  VenueData,
-} from '../../types/index.ts';
+import { LiveStreamData, StreamingProvider } from '../../types/index.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import {
   AdminStreamConfigResponse,
   YouTubeVerification,
   liveStreamService,
 } from '../../services/liveStream/liveStreamService.ts';
-import { entityService } from '../../services/entities/entityService.ts';
-import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { extractYouTubeVideoId } from '../../utils/youtube.ts';
 import {
@@ -57,20 +50,41 @@ import { getStickyMatchId, setStickyMatchId } from '../../utils/activeMatchSelec
 import { dispatchTabChangedEvent } from '../../context/BroadcastPreviewContext.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
+import { useTeamsListQuery } from '../../hooks/queries/useTeamsQueries.ts';
+import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
+import { useVenuesListQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 type AdminStreamTab = 'ACTIVE' | 'UPCOMING' | 'HISTORY' | 'REPLAYS';
 
 export function AdminLiveStreamsPage() {
   const navigate = useNavigate();
   const { adminUser } = useAuth();
+  const { adminId } = useViewerScope();
+  const queryClient = useQueryClient();
   const canDeleteMatch = adminUser?.role === 'SUPER_ADMIN' || adminUser?.role === 'ADMIN';
   const { isOpen: monitorOpen, selectedStreamId, toggleMonitor, refreshStreams } = useLiveMonitor();
-  const [streams, setStreams] = useState<LiveStreamData[]>([]);
-  const [teams, setTeams] = useState<TeamData[]>([]);
-  const [tournaments, setTournaments] = useState<TournamentData[]>([]);
-  const [venues, setVenues] = useState<VenueData[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+
+  const streamsQuery = useStreamsListQuery();
+  const teamsQuery = useTeamsListQuery();
+  const tournamentsQuery = useTournamentsListQuery();
+  const venuesQuery = useVenuesListQuery();
+
+  const [streams, setStreams] = useState<LiveStreamData[]>(() => streamsQuery.data ?? []);
+  const teams = teamsQuery.data ?? [];
+  const tournaments = tournamentsQuery.data ?? [];
+  const venues = venuesQuery.data ?? [];
+  const loading = streamsQuery.isLoading && streams.length === 0 && !streamsQuery.data;
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (streamsQuery.isError
+      ? extractApiError(streamsQuery.error, 'Failed to load streams.')
+      : null);
+  const setError = useCallback((val: string | null) => setMutationError(val), []);
   const [success, setSuccess] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AdminStreamTab>('ACTIVE');
   const [searchQuery, setSearchQuery] = useState('');
@@ -117,29 +131,25 @@ export function AdminLiveStreamsPage() {
   const [verifyingReplay, setVerifyingReplay] = useState(false);
   const [savingReplay, setSavingReplay] = useState(false);
 
-  const loadAll = useCallback(async () => {
-    try {
-      setError(null);
-      const [allStreams, allTeams, allTours, allVenues] = await Promise.all([
-        liveStreamService.listStreams(),
-        entityService.listTeams(),
-        entityService.listTournaments(),
-        platformOpsService.listVenues().catch(() => [] as VenueData[]),
-      ]);
-      setStreams(allStreams);
-      setTeams(allTeams);
-      setTournaments(allTours);
-      setVenues(allVenues);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load streams.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    if (streamsQuery.data) {
+      setStreams(streamsQuery.data);
+    }
+  }, [streamsQuery.data]);
+
+  const loadAll = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.matchesRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.teamsRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.tournamentsRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.venues() }),
+      ...(adminId
+        ? [queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard(adminId) })]
+        : []),
+    ]);
+  }, [adminId, queryClient]);
+
+  useScrollRestoration(`admin-live-streams-${activeTab}`, { ready: !loading });
 
   const refreshStreamsPage = useCallback(async () => {
     await Promise.all([loadAll(), refreshStreams()]);
@@ -151,11 +161,21 @@ export function AdminLiveStreamsPage() {
     const releaseFeed = retainFeedRoom();
     const socket = getSocketClient();
 
+    const applyListPatch = (
+      updater: (prev: LiveStreamData[]) => LiveStreamData[]
+    ) => {
+      setStreams(updater);
+      queryClient.setQueriesData<unknown>(
+        { queryKey: queryKeys.matchesRoot },
+        (old) => (Array.isArray(old) ? updater(old as LiveStreamData[]) : old)
+      );
+    };
+
     const handleStreamPatch = (payload: any) => {
       const updated = payload?.stream || payload;
       const targetId = updated?.id || payload?.streamId;
       if (!targetId) return;
-      setStreams((prev) => {
+      applyListPatch((prev) => {
         const idx = prev.findIndex((item) => item.id === targetId);
         if (idx === -1) {
           return updated?.matchTitle ? [updated as LiveStreamData, ...prev] : prev;
@@ -171,7 +191,7 @@ export function AdminLiveStreamsPage() {
     const handleStreamEnded = (payload: any) => {
       const targetId = payload?.streamId || payload?.stream?.id || payload?.id;
       if (!targetId) return;
-      setStreams((prev) =>
+      applyListPatch((prev) =>
         prev.map((item) =>
           item.id === targetId
             ? {
@@ -190,7 +210,7 @@ export function AdminLiveStreamsPage() {
     const handleStreamDeleted = (payload: { streamId?: string; id?: string }) => {
       const targetId = payload?.streamId || payload?.id;
       if (!targetId) return;
-      setStreams((prev) => prev.filter((item) => item.id !== targetId));
+      applyListPatch((prev) => prev.filter((item) => item.id !== targetId));
     };
 
     socket.on('live:started', handleStreamPatch);
@@ -204,7 +224,7 @@ export function AdminLiveStreamsPage() {
       socket.off('live:deleted', handleStreamDeleted);
       releaseFeed();
     };
-  }, []);
+  }, [queryClient]);
 
   function openNewStreamModal() {
     setEditingStream(null);

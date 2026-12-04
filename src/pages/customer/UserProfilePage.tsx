@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Ban,
@@ -49,18 +50,59 @@ import { CreatePostModal } from '../../components/community/CreatePostModal.tsx'
 import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
 import { EditAccountProfileModal } from '../../components/profile/EditAccountProfileModal.tsx';
+import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { usePostsFeedInfiniteQuery } from '../../hooks/queries/useCommunityQueries.ts';
+import { useUserProfileQuery } from '../../hooks/queries/useUserQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+
+type PostsFeedPage = Awaited<ReturnType<typeof communityService.listPosts>>;
 
 export function UserProfilePage() {
   const { username, id } = useParams<{ username?: string; id?: string }>();
   const identifier = username || id || '';
   const navigate = useNavigate();
   const { customerUser, refreshCustomer } = useAuth();
+  const { customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
   const isLoggedIn = Boolean(customerUser);
 
-  const [profile, setProfile] = useState<PublicUserProfile | null>(null);
-  const [posts, setPosts] = useState<SocialPostData[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const profileQuery = useUserProfileQuery(identifier, Boolean(identifier));
+  const profile = profileQuery.data ?? null;
+
+  const userPostsFilters = useMemo(
+    () => ({ authorId: profile?.id, limit: 36 }),
+    [profile?.id]
+  );
+  const postsQuery = usePostsFeedInfiniteQuery(
+    userPostsFilters,
+    Boolean(profile?.canViewContent && profile?.id)
+  );
+
+  const posts = useMemo(() => {
+    if (!profile?.canViewContent) return [];
+    const pages = postsQuery.data?.pages ?? [];
+    const seen = new Set<string>();
+    const list: SocialPostData[] = [];
+    for (const pg of pages) {
+      for (const p of pg.posts || []) {
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+        list.push(p);
+      }
+    }
+    return list;
+  }, [profile?.canViewContent, postsQuery.data]);
+
+  const loading =
+    (profileQuery.isLoading && !profile) ||
+    (Boolean(profile?.canViewContent && profile?.id) &&
+      postsQuery.isLoading &&
+      !postsQuery.data);
+  const error = profileQuery.isError
+    ? extractApiError(profileQuery.error, 'Profile could not be found.')
+    : null;
+
   const [followBusy, setFollowBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [unfollowSheetOpen, setUnfollowSheetOpen] = useState(false);
@@ -87,37 +129,55 @@ export function UserProfilePage() {
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
+  useScrollRestoration(`user-profile-${identifier}-${viewMode}`, { ready: !loading });
+
   function showToast(msg: string) {
     setToastMsg(msg);
     window.setTimeout(() => setToastMsg((c) => (c === msg ? null : c)), 2500);
   }
 
+  const setProfile = useCallback(
+    (updater: (prev: PublicUserProfile | null) => PublicUserProfile | null) => {
+      if (!identifier) return;
+      queryClient.setQueryData<PublicUserProfile | undefined>(
+        queryKeys.userProfile(identifier, customerScope),
+        (curr) => updater(curr ?? null) ?? undefined
+      );
+    },
+    [queryClient, identifier, customerScope]
+  );
+
+  const setPosts = useCallback(
+    (updater: (prev: SocialPostData[]) => SocialPostData[]) => {
+      if (!profile?.id) return;
+      const key = queryKeys.postsFeed(customerScope, userPostsFilters);
+      queryClient.setQueryData<InfiniteData<PostsFeedPage>>(key, (curr) => {
+        if (!curr?.pages || curr.pages.length === 0) return curr;
+        const nextPosts = updater(curr.pages.flatMap((pg) => pg.posts || []));
+        const [first, ...rest] = curr.pages;
+        return {
+          ...curr,
+          pages: [
+            { ...first, posts: nextPosts },
+            ...rest.map((pg) => ({ ...pg, posts: [] })),
+          ],
+        };
+      });
+    },
+    [queryClient, customerScope, userPostsFilters, profile?.id]
+  );
+
   const loadProfile = useCallback(async () => {
     if (!identifier) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const prof = await communityService.getPublicProfile(identifier, isLoggedIn);
-      setProfile(prof);
-      if (prof.canViewContent) {
-        const feedRes = await communityService.listPosts(
-          { authorId: prof.id, page: 1, limit: 36 },
-          isLoggedIn
-        );
-        setPosts(feedRes.posts || []);
-      } else {
-        setPosts([]);
-      }
-    } catch (err) {
-      setError(extractApiError(err, 'Profile could not be found.'));
-    } finally {
-      setLoading(false);
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.userProfile(identifier, customerScope),
+    });
+    if (profile?.id) {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.postsFeed(customerScope, { authorId: profile.id, limit: 36 }),
+      });
     }
-  }, [identifier, isLoggedIn]);
-
-  useEffect(() => {
-    loadProfile();
-  }, [loadProfile]);
+  }, [identifier, customerScope, queryClient, profile?.id]);
 
   useEffect(() => {
     const socket = getSocketClient();
@@ -203,7 +263,7 @@ export function UserProfilePage() {
     return () => {
       socket.off('community:follow-changed', onFollowChanged);
     };
-  }, [customerUser?.id, profile?.id, profile?.canViewContent, loadProfile]);
+  }, [customerUser?.id, profile?.id, profile?.canViewContent, loadProfile, setProfile, setPosts]);
 
   async function handleFollowToggle(skipConfirm = false) {
     if (!profile) return;
@@ -307,15 +367,25 @@ export function UserProfilePage() {
   async function openFollowList(kind: 'followers' | 'following') {
     if (!profile || !profile.canViewContent) return;
     setListModal(kind);
-    setLoadingList(true);
+    const cacheKey = queryKeys.followList(kind, profile.id, customerScope);
+    const cached = queryClient.getQueryData<FollowUserItem[]>(cacheKey);
+    if (cached) {
+      setListUsers(cached);
+    }
+    setLoadingList(!cached);
     try {
-      const list =
-        kind === 'followers'
-          ? await communityService.listFollowers(profile.id, isLoggedIn)
-          : await communityService.listFollowing(profile.id, isLoggedIn);
+      const list = await queryClient.fetchQuery({
+        queryKey: cacheKey,
+        queryFn: () =>
+          kind === 'followers'
+            ? communityService.listFollowers(profile.id, isLoggedIn)
+            : communityService.listFollowing(profile.id, isLoggedIn),
+        staleTime: CACHE_POLICIES.userProfile.staleTime,
+        gcTime: CACHE_POLICIES.userProfile.gcTime,
+      });
       setListUsers(list);
     } catch {
-      setListUsers([]);
+      if (!cached) setListUsers([]);
     } finally {
       setLoadingList(false);
     }
@@ -367,6 +437,7 @@ export function UserProfilePage() {
       setProfile((prev) =>
         prev ? { ...prev, postsCount: Math.max(0, prev.postsCount - 1) } : prev
       );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       if (viewingPostId === deletedId) setViewingPostId(null);
       setDeleteConfirmPost(null);
       showToast('Post deleted.');

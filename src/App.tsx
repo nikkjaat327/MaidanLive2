@@ -9,6 +9,9 @@ import {
 } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { appQueryClient, startQueryPersistence } from "./cache/queryClient.ts";
+import { attachSocketQueryCacheSync } from "./cache/socketCacheSync.ts";
 
 import { AuthProvider } from "./context/AuthContext.tsx";
 import { LanguageProvider } from "./context/LanguageContext.tsx";
@@ -307,10 +310,17 @@ function EnvHeadIconsSync() {
 export default function App() {
   useEffect(() => {
     offlineScoreService.ensureLifecycleListeners();
+    const stopPersistence = startQueryPersistence();
+    const stopSocketSync = attachSocketQueryCacheSync();
+    return () => {
+      stopPersistence();
+      stopSocketSync();
+    };
   }, []);
 
   return (
-    <LanguageProvider>
+    <QueryClientProvider client={appQueryClient}>
+      <LanguageProvider>
       <AdminThemeProvider>
         <CustomerThemeProvider>
           <AuthProvider>
@@ -579,5 +589,6 @@ export default function App() {
       </CustomerThemeProvider>
       </AdminThemeProvider>
     </LanguageProvider>
+    </QueryClientProvider>
   );
 }

@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, EyeOff, Lock, PlaySquare, Search } from 'lucide-react';
-import { LiveStreamData } from '../../types/index.ts';
-import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
@@ -15,6 +13,8 @@ import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { useReplaysListQuery } from '../../hooks/queries/useMatchesQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function ReplaysPage() {
   const isOnline = useOnlineStatus();
@@ -23,39 +23,29 @@ export function ReplaysPage() {
   const authLoading = customerLoading || adminLoading;
   const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
 
-  const [replays, setReplays] = useState<LiveStreamData[]>([]);
   const [sportFilter, setSportFilter] = useState('');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
-  const loadReplays = useCallback(
-    async (quiet = false) => {
-      if (authLoading) return;
-      if (!isAuthenticated) {
-        setReplays([]);
-        setLoading(false);
-        return;
-      }
-      if (!quiet) setLoading(true);
-      setError(null);
-      try {
-        const list = await liveStreamService.listReplays(false, sportFilter || undefined);
-        setReplays(list);
-      } catch (err) {
-        setError(extractApiError(err, 'Unable to load replays.'));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [sportFilter, isAuthenticated, authLoading]
+  const replaysQuery = useReplaysListQuery(
+    false,
+    sportFilter,
+    !authLoading && isAuthenticated
   );
 
-  usePullToRefresh(() => loadReplays(true));
+  const replays = isAuthenticated ? replaysQuery.data || [] : [];
+  const loading = authLoading || (isAuthenticated && replaysQuery.isPending && !replaysQuery.data);
+  const error =
+    isAuthenticated && replaysQuery.isError
+      ? extractApiError(replaysQuery.error, 'Unable to load replays.')
+      : null;
 
-  useEffect(() => {
-    void loadReplays(false);
-  }, [loadReplays]);
+  const loadReplays = useCallback(async () => {
+    if (!isAuthenticated) return;
+    await replaysQuery.refetch();
+  }, [isAuthenticated, replaysQuery]);
+
+  usePullToRefresh(loadReplays);
+  useScrollRestoration(`replays:${sportFilter}`, { ready: !loading });
 
   const filtered = replays.filter((r) => {
     if (!search.trim()) return true;

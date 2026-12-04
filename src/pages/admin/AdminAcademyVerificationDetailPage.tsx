@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowLeft,
@@ -19,10 +20,15 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { AcademyData, FieldChangeDiff, VerificationAuditLogEntry } from '../../types/index.ts';
+import { FieldChangeDiff } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
 import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useAdminAcademyDetailQuery } from '../../hooks/queries/useAdminQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
@@ -30,35 +36,54 @@ import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDif
 
 export function AdminAcademyVerificationDetailPage() {
   const { id = '' } = useParams();
-  const [loading, setLoading] = useState(true);
-  const [academy, setAcademy] = useState<AcademyData | null>(null);
-  const [auditLogs, setAuditLogs] = useState<VerificationAuditLogEntry[]>([]);
+  const { adminId } = useViewerScope();
+  const queryClient = useQueryClient();
+  const detailQuery = useAdminAcademyDetailQuery(adminId, id);
+
+  const academy = detailQuery.data?.academy ?? null;
+  const auditLogs = detailQuery.data?.auditLogs ?? [];
+  const loading = detailQuery.isLoading && !detailQuery.data;
+
   const [remarks, setRemarks] = useState('');
+  const remarksDirtyRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (detailQuery.isError
+      ? extractApiError(detailQuery.error, 'Unable to load academy details.')
+      : null);
+  const setError = useCallback((val: string | null) => setMutationError(val), []);
   const [success, setSuccess] = useState<string | null>(null);
   const [docPreviewUrl, setDocPreviewUrl] = useState<string | null>(null);
   const [lightboxImgUrl, setLightboxImgUrl] = useState<string | null>(null);
 
-  const loadDetail = useCallback(async () => {
-    if (!id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await academyService.adminGetAcademyDetail(id);
-      setAcademy(data.academy);
-      setAuditLogs(data.auditLogs || []);
-      setRemarks(data.academy?.adminRemarks || '');
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load academy details.'));
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    remarksDirtyRef.current = false;
   }, [id]);
 
   useEffect(() => {
-    loadDetail();
-  }, [loadDetail]);
+    if (academy && !remarksDirtyRef.current) {
+      setRemarks(academy.adminRemarks || '');
+    }
+  }, [academy]);
+
+  const loadDetail = useCallback(async () => {
+    if (!id) return;
+    await Promise.all([
+      ...(adminId
+        ? [
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.adminAcademyDetail(adminId, id),
+            }),
+          ]
+        : []),
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.academiesRoot }),
+    ]);
+  }, [adminId, id, queryClient]);
+
+  useScrollRestoration(`admin-academy-detail-${id}`, { ready: !loading });
 
   const handleOpenOwnerDoc = async () => {
     if (!academy) return;
@@ -97,6 +122,7 @@ export function AdminAcademyVerificationDetailPage() {
     setError(null);
     try {
       await academyService.adminReviewAcademy(academy.id, decision, remarks.trim());
+      remarksDirtyRef.current = false;
       setSuccess(`Academy decision applied (${decision.replace(/_/g, ' ')}).`);
       await loadDetail();
     } catch (err) {
@@ -195,7 +221,13 @@ export function AdminAcademyVerificationDetailPage() {
                         onClick={() => setLightboxImgUrl(resolveApiMediaUrl(img.url))}
                         className="w-20 h-14 rounded-lg overflow-hidden border border-sky-300 bg-white"
                       >
-                        <img src={resolveApiMediaUrl(img.url)} alt="" className="w-full h-full object-cover" />
+                        <img
+                          src={optimizeThumbnailImageUrl(resolveApiMediaUrl(img.url), 240)}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
                       </button>
                     ))}
                   </div>
@@ -271,8 +303,10 @@ export function AdminAcademyVerificationDetailPage() {
                   className="aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100 block cursor-zoom-in"
                 >
                   <img
-                    src={resolveApiMediaUrl(img.url)}
+                    src={optimizeThumbnailImageUrl(resolveApiMediaUrl(img.url), 640)}
                     alt={`${academy.name} ${i + 1}`}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 </button>
@@ -371,8 +405,10 @@ export function AdminAcademyVerificationDetailPage() {
                         className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 shrink-0 cursor-zoom-in"
                       >
                         <img
-                          src={resolveApiMediaUrl(c.photoUrl)}
+                          src={optimizeThumbnailImageUrl(resolveApiMediaUrl(c.photoUrl), 160)}
                           alt={c.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                       </button>
@@ -461,7 +497,10 @@ export function AdminAcademyVerificationDetailPage() {
             <textarea
               rows={4}
               value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
+              onChange={(e) => {
+                remarksDirtyRef.current = true;
+                setRemarks(e.target.value);
+              }}
               placeholder="Enter approval notes, required changes, or suspension reason..."
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />

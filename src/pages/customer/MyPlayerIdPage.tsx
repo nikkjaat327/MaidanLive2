@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Award,
   Building2,
@@ -26,54 +27,58 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import {
+  useMyPlayerProfileQuery,
+  useVerifiedPlayerDetailQuery,
+} from '../../hooks/queries/usePlayersQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function MyPlayerIdPage() {
   const { customerUser } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [profile, setProfile] = useState<PlayerProfileData | null>(null);
-  const [sports, setSports] = useState<PlayerSportEntry[]>([]);
-  const [achievements, setAchievements] = useState<PlayerAchievementEntry[]>([]);
-  const [linkedAcademies, setLinkedAcademies] = useState<
-    Array<{ id: string; name: string; city: string; state: string; logoUrl?: string }>
-  >([]);
-  const [publicView, setPublicView] = useState<PublicPlayerProfileData | null>(null);
+  const { customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
+  const myProfileQuery = useMyPlayerProfileQuery(Boolean(customerUser));
+  const data = myProfileQuery.data;
+  const profile: PlayerProfileData | null = data?.profile ?? null;
+  const sports: PlayerSportEntry[] = data?.sports || [];
+  const achievements: PlayerAchievementEntry[] = data?.achievements || [];
+  const linkedAcademies: Array<{
+    id: string;
+    name: string;
+    city: string;
+    state: string;
+    logoUrl?: string;
+  }> = data?.linkedAcademies || [];
+  const publicIdentifier =
+    profile?.approvalStatus === 'APPROVED' ? profile.uniquePlayerId || profile.id : '';
+  const publicQuery = useVerifiedPlayerDetailQuery(publicIdentifier, Boolean(publicIdentifier));
+  const publicView: PublicPlayerProfileData | null = publicQuery.data ?? null;
+
+  const loading = Boolean(customerUser) && myProfileQuery.isLoading && !data;
   const [shareOpen, setShareOpen] = useState(false);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [requestingDeletion, setRequestingDeletion] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const data = await playerProfileService.getMyProfile();
-      setProfile(data.profile);
-      setSports(data.sports || []);
-      setAchievements(data.achievements || []);
-      setLinkedAcademies(data.linkedAcademies || []);
+  const queryError =
+    error ||
+    (myProfileQuery.isError
+      ? extractApiError(myProfileQuery.error, 'Unable to load My Player ID.')
+      : null);
 
-      if (data.profile?.approvalStatus === 'APPROVED') {
-        const pub = await playerProfileService
-          .getPublicVerifiedPlayer(data.profile.uniquePlayerId || data.profile.id)
-          .catch(() => null);
-        setPublicView(pub);
-      } else {
-        setPublicView(null);
-      }
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load My Player ID.'));
-    } finally {
-      setLoading(false);
+  useScrollRestoration('my-player-id', { ready: !loading });
+
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerProfile(customerScope) });
+    if (publicIdentifier) {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.verifiedPlayerDetail(publicIdentifier),
+      });
     }
   };
-
-  useEffect(() => {
-    if (!customerUser) {
-      setLoading(false);
-      return;
-    }
-    loadData();
-  }, [customerUser]);
 
   if (!customerUser) {
     return (
@@ -129,12 +134,18 @@ export function MyPlayerIdPage() {
     setError(null);
     try {
       const updated = await playerProfileService.updatePrivacy({ [key]: value });
-      setProfile((prev) => (prev ? { ...prev, privacySettings: updated.privacySettings } : prev));
-      if (profile.approvalStatus === 'APPROVED') {
-        const pub = await playerProfileService
-          .getPublicVerifiedPlayer(profile.uniquePlayerId || profile.id)
-          .catch(() => null);
-        setPublicView(pub);
+      queryClient.setQueryData(queryKeys.myPlayerProfile(customerScope), (prev: any) =>
+        prev?.profile
+          ? {
+              ...prev,
+              profile: { ...prev.profile, privacySettings: updated.privacySettings },
+            }
+          : prev
+      );
+      if (publicIdentifier) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.verifiedPlayerDetail(publicIdentifier),
+        });
       }
       setSuccess('Privacy visibility settings updated.');
     } catch (err) {
@@ -193,7 +204,7 @@ export function MyPlayerIdPage() {
         </div>
       </div>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="error" message={queryError} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {/* Official ID Badge Card */}

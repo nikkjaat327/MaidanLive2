@@ -1,9 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Award } from 'lucide-react';
-import { LeaderboardEntry, TournamentData } from '../../types/index.ts';
-import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
-import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
@@ -13,53 +10,48 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
+import { useLeaderboardsQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function LeaderboardsPage() {
   const isOnline = useOnlineStatus();
   const [sportType, setSportType] = useState<string>('Cricket');
   const [tournamentId, setTournamentId] = useState<string>('');
-  const [tournaments, setTournaments] = useState<TournamentData[]>([]);
-  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
-  const [insufficientData, setInsufficientData] = useState(false);
-  const [infoMessage, setInfoMessage] = useState<string | undefined>();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    entityService
-      .listTournaments()
-      .then(setTournaments)
-      .catch(() => {});
-  }, []);
+  const tournamentsQuery = useTournamentsListQuery();
+  const tournaments = tournamentsQuery.data || [];
+
+  const leaderboardsQuery = useLeaderboardsQuery({
+    sportType,
+    ...(tournamentId ? { tournamentId } : {}),
+  });
+
+  const entries = leaderboardsQuery.data?.entries || [];
+  const insufficientData = Boolean(leaderboardsQuery.data?.insufficientData);
+  const infoMessage = leaderboardsQuery.data?.message;
+  const loading = leaderboardsQuery.isPending && !leaderboardsQuery.data;
+  const error = leaderboardsQuery.isError
+    ? extractApiError(leaderboardsQuery.error, 'Failed to load leaderboards.')
+    : null;
+
+  useScrollRestoration(`leaderboards:${sportType}:${tournamentId}`, { ready: !loading });
 
   const loadLeaderboards = () => {
-    setLoading(true);
-    setError(null);
-    platformOpsService
-      .getLeaderboards({
-        sportType,
-        ...(tournamentId ? { tournamentId } : {}),
-      })
-      .then((res) => {
-        setEntries(res.entries || []);
-        setInsufficientData(Boolean(res.insufficientData));
-        setInfoMessage(res.message);
-      })
-      .catch((err) => setError(extractApiError(err, 'Failed to load leaderboards.')))
-      .finally(() => setLoading(false));
+    void leaderboardsQuery.refetch();
   };
 
-  useEffect(() => {
-    loadLeaderboards();
-  }, [sportType, tournamentId]);
-
-  const sortedEntries = [...entries].sort((a, b) => {
-    if (sportType === 'Cricket') return (b.runs || 0) - (a.runs || 0);
-    if (sportType === 'Kabaddi') return (b.totalKabaddiPoints || 0) - (a.totalKabaddiPoints || 0);
-    if (sportType === 'Football') return (b.goals || 0) - (a.goals || 0);
-    if (sportType === 'Volleyball') return (b.attackPoints || 0) - (a.attackPoints || 0);
-    return (b.mvpAwards || 0) - (a.mvpAwards || 0);
-  });
+  const sortedEntries = useMemo(
+    () =>
+      [...entries].sort((a, b) => {
+        if (sportType === 'Cricket') return (b.runs || 0) - (a.runs || 0);
+        if (sportType === 'Kabaddi') return (b.totalKabaddiPoints || 0) - (a.totalKabaddiPoints || 0);
+        if (sportType === 'Football') return (b.goals || 0) - (a.goals || 0);
+        if (sportType === 'Volleyball') return (b.attackPoints || 0) - (a.attackPoints || 0);
+        return (b.mvpAwards || 0) - (a.mvpAwards || 0);
+      }),
+    [entries, sportType]
+  );
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">

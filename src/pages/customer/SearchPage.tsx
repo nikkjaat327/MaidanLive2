@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Briefcase,
   Building2,
@@ -29,6 +30,10 @@ import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useGlobalSearchQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 type SearchTab =
   | 'all'
@@ -70,41 +75,34 @@ function saveRecentSearch(term: string): string[] {
 export function SearchPage() {
   const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
+  const { scope } = useViewerScope();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQ = searchParams.get('q') || '';
   const [queryInput, setQueryInput] = useState(initialQ);
-  const [activeQuery, setActiveQuery] = useState(initialQ);
+  const [activeQuery, setActiveQuery] = useState(initialQ.trim());
   const [activeTab, setActiveTab] = useState<SearchTab>('all');
   const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches());
-  const [results, setResults] = useState<SearchResultsPayload | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const lastSyncedQueryRef = useRef<string>(initialQ.trim());
 
   const debouncedInput = useDebounce(queryInput, 300);
 
-  const runSearch = useCallback(async (q: string, tab: SearchTab, signal?: AbortSignal) => {
-    const trimmed = q.trim();
-    if (!trimmed) {
-      setResults(null);
-      return;
+  const searchQuery = useGlobalSearchQuery(activeQuery, activeTab, activeQuery.trim().length >= 1);
+  const results: SearchResultsPayload | null = activeQuery.trim()
+    ? searchQuery.data ?? null
+    : null;
+  const loading = Boolean(activeQuery.trim()) && searchQuery.isLoading && !results;
+  const error = searchQuery.isError
+    ? extractApiError(searchQuery.error, 'Search failed. Please try again.')
+    : null;
+
+  useScrollRestoration('search', { ready: !loading });
+
+  useEffect(() => {
+    if (searchQuery.data && activeQuery.trim()) {
+      setRecentSearches(saveRecentSearch(activeQuery.trim()));
     }
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await entityService.globalSearch(trimmed, tab, signal);
-      if (signal?.aborted) return;
-      setResults(data);
-      setRecentSearches(saveRecentSearch(trimmed));
-    } catch (err) {
-      if (axios.isCancel(err) || signal?.aborted) return;
-      setError(extractApiError(err, 'Search failed. Please try again.'));
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
-  }, []);
+  }, [searchQuery.data, activeQuery]);
 
   // Sync input only when URL ?q= changes externally (e.g. navigating from GlobalSearchModal or Back/Forward)
   useEffect(() => {
@@ -115,7 +113,7 @@ export function SearchPage() {
     }
   }, [searchParams]);
 
-  // Trigger debounced search whenever debounced input or active tab changes
+  // Trigger debounced query update whenever debounced input changes
   useEffect(() => {
     const trimmed = debouncedInput.trim();
     setActiveQuery(trimmed);
@@ -128,34 +126,25 @@ export function SearchPage() {
         setSearchParams({}, { replace: true });
       }
     }
-
-    if (!trimmed) {
-      setResults(null);
-      setLoading(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    runSearch(trimmed, activeTab, controller.signal);
-    return () => controller.abort();
-  }, [debouncedInput, activeTab, runSearch, setSearchParams]);
+  }, [debouncedInput, setSearchParams]);
 
   const refreshSearch = useCallback(async () => {
     if (!activeQuery.trim()) return;
-    await runSearch(activeQuery, activeTab);
-  }, [activeQuery, activeTab, runSearch]);
+    await searchQuery.refetch();
+  }, [activeQuery, searchQuery]);
 
   usePullToRefresh(refreshSearch);
 
   useEffect(() => {
     const releaseFeed = retainFeedRoom();
     const socket = getSocketClient();
+    const currentSearchKey = queryKeys.search(activeQuery.trim(), activeTab, scope);
 
     const handleStreamUpdated = (payload: any) => {
       const updated = payload?.stream || payload;
       const targetId = updated?.id || payload?.streamId;
       if (!targetId) return;
-      setResults((prev) => {
+      queryClient.setQueryData<SearchResultsPayload>(currentSearchKey, (prev) => {
         if (!prev) return prev;
         return {
           ...prev,
@@ -171,7 +160,7 @@ export function SearchPage() {
     const handleStreamEnded = (payload: any) => {
       const targetId = payload?.streamId || payload?.stream?.id || payload?.id;
       if (!targetId) return;
-      setResults((prev) => {
+      queryClient.setQueryData<SearchResultsPayload>(currentSearchKey, (prev) => {
         if (!prev) return prev;
         return {
           ...prev,
@@ -199,14 +188,14 @@ export function SearchPage() {
     const handleStreamDeleted = (payload: { streamId?: string; id?: string }) => {
       const targetId = payload?.streamId || payload?.id;
       if (!targetId) return;
-      setResults((prev) =>
+      queryClient.setQueryData<SearchResultsPayload>(currentSearchKey, (prev) =>
         prev ? { ...prev, matches: prev.matches.filter((m) => m.id !== targetId) } : prev
       );
     };
 
     const handleScoreUpdated = (payload: { streamId?: string; score?: any }) => {
       if (!payload?.streamId || !payload.score) return;
-      setResults((prev) => {
+      queryClient.setQueryData<SearchResultsPayload>(currentSearchKey, (prev) => {
         if (!prev) return prev;
         return {
           ...prev,
@@ -231,7 +220,7 @@ export function SearchPage() {
       const nextStatus: 'NONE' | 'PENDING' | 'ACCEPTED' =
         payload.followStatus || (payload.following ? 'ACCEPTED' : 'NONE');
 
-      setResults((prev) => {
+      queryClient.setQueryData<SearchResultsPayload>(currentSearchKey, (prev) => {
         if (!prev?.users?.length) return prev;
         return {
           ...prev,
@@ -274,7 +263,7 @@ export function SearchPage() {
       socket.off('community:follow-changed', handleFollowChanged);
       releaseFeed();
     };
-  }, [customerUser?.id]);
+  }, [customerUser?.id, activeQuery, activeTab, scope, queryClient]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -283,12 +272,10 @@ export function SearchPage() {
     if (!trimmed) {
       setSearchParams({});
       setActiveQuery('');
-      setResults(null);
       return;
     }
     setActiveQuery(trimmed);
     setSearchParams({ q: trimmed });
-    runSearch(trimmed, activeTab);
   }
 
   function handleSelectQuick(term: string) {
@@ -297,7 +284,6 @@ export function SearchPage() {
     setQueryInput(trimmed);
     setActiveQuery(trimmed);
     setSearchParams({ q: trimmed });
-    runSearch(trimmed, activeTab);
   }
 
   function handleClearRecent() {
@@ -379,7 +365,7 @@ export function SearchPage() {
         )}
       </div>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="error" message={error} />
 
       {/* Category Filter Tabs */}
       {activeQuery && (
@@ -423,9 +409,9 @@ export function SearchPage() {
       ) : loading ? (
         <ListSkeleton count={5} />
       ) : !isOnline && !results ? (
-        <OfflineState onRetry={() => void runSearch(activeQuery, activeTab)} />
+        <OfflineState onRetry={() => void refreshSearch()} />
       ) : error && !results ? (
-        <ErrorState message={error} onRetry={() => void runSearch(activeQuery, activeTab)} />
+        <ErrorState message={error} onRetry={() => void refreshSearch()} />
       ) : results && totalCount === 0 ? (
         <EmptyState
           variant="matches"

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Award,
   Building2,
@@ -14,49 +15,47 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import {
-  ActivityLogItem,
-  DashboardStats,
-  RecentPlayerRegistrationSummary,
-} from '../../types/index.ts';
-import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { ListSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { AdminQuickStatsWidget } from '../../components/admin/AdminQuickStatsWidget.tsx';
 import { AdminRecentPlayerRegistrationsTable } from '../../components/admin/AdminRecentPlayerRegistrationsTable.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useAdminDashboardQuery } from '../../hooks/queries/useAdminQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function AdminDashboardPage() {
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [activity, setActivity] = useState<ActivityLogItem[]>([]);
-  const [recentPlayerRegistrations, setRecentPlayerRegistrations] = useState<
-    RecentPlayerRegistrationSummary[]
-  >([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadStats = useCallback(async () => {
-    try {
-      setError(null);
-      const data = await entityService.getDashboardStats();
-      setStats(data.stats);
-      setActivity(data.recentActivity);
-      setRecentPlayerRegistrations(
-        data.recentPlayerRegistrations ?? data.stats?.recentPlayerRegistrations ?? []
-      );
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load dashboard statistics.'));
-    } finally {
-      setLoading(false);
-    }
+  const { adminId } = useViewerScope();
+  const queryClient = useQueryClient();
+  const dashboardQuery = useAdminDashboardQuery(adminId, Boolean(adminId));
+  const stats = dashboardQuery.data?.stats ?? null;
+  const activity = dashboardQuery.data?.recentActivity ?? [];
+  const recentPlayerRegistrations =
+    dashboardQuery.data?.recentPlayerRegistrations ??
+    dashboardQuery.data?.stats?.recentPlayerRegistrations ??
+    [];
+  const loading = dashboardQuery.isLoading && !dashboardQuery.data;
+  const [dismissedError, setDismissedError] = useState(false);
+  const error =
+    !dismissedError && dashboardQuery.isError
+      ? extractApiError(dashboardQuery.error, 'Failed to load dashboard statistics.')
+      : null;
+  const setError = useCallback((val: string | null) => {
+    if (val === null) setDismissedError(true);
   }, []);
 
-  useEffect(() => {
-    loadStats();
-  }, [loadStats]);
+  const loadStats = useCallback(async () => {
+    if (!adminId) return;
+    setDismissedError(false);
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.adminDashboard(adminId),
+    });
+  }, [adminId, queryClient]);
 
   usePullToRefresh(loadStats);
+  useScrollRestoration('admin-dashboard', { ready: !loading });
 
   const cards = [
     { label: 'Total Streams', value: stats?.totalStreams ?? 0, icon: Radio, accent: 'text-slate-900' },

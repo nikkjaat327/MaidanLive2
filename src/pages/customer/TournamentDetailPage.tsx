@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -74,6 +75,12 @@ import { PlayerPhotoUploadField } from '../../components/common/PlayerPhotoUploa
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTournamentUrl } from '../../utils/shareUrl.ts';
+import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useTournamentDetailQuery } from '../../hooks/queries/useTournamentsQueries.ts';
+import { useLeaderboardsQuery, useSponsorsQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { pickFresherScore } from '../../utils/viewerCache.ts';
 
 type TournamentTab = 'matches' | 'bracket' | 'standings' | 'teams' | 'leaderboards' | 'register';
 
@@ -185,29 +192,74 @@ export function TournamentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { customerUser, updateCustomerUser } = useAuth();
+  const { scope, customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
   const { t } = useLanguage();
   const [followBusy, setFollowBusy] = useState(false);
 
-  const [tournament, setTournament] = useState<TournamentData | null>(null);
-  const [streams, setStreams] = useState<LiveStreamData[]>([]);
-  const [teams, setTeams] = useState<TeamData[]>([]);
-  const [fixtures, setFixtures] = useState<FixtureData[]>([]);
-  const [pointsTable, setPointsTable] = useState<PointsTableRow[]>([]);
-  const [venue, setVenue] = useState<VenueData | null>(null);
-  const [bannerSponsors, setBannerSponsors] = useState<SponsorData[]>([]);
-  const [publicRegistrations, setPublicRegistrations] = useState<TournamentRegistrationData[]>([]);
-  const [myRegistration, setMyRegistration] = useState<TournamentRegistrationData | null>(null);
-  const [leaderboards, setLeaderboards] = useState<{
+  const detailQuery = useTournamentDetailQuery(id);
+  const sponsorsQuery = useSponsorsQuery(
+    { placement: 'tournament_banner', tournamentId: id },
+    Boolean(id)
+  );
+  const pubRegsQuery = useQuery({
+    queryKey: ['tournaments', 'publicRegistrations', id || ''] as const,
+    queryFn: () => platformOpsService.listPublicTournamentRegistrations(id!),
+    enabled: Boolean(id),
+    staleTime: CACHE_POLICIES.tournaments.staleTime,
+    gcTime: CACHE_POLICIES.tournaments.gcTime,
+  });
+  const myRegQuery = useQuery({
+    queryKey: ['userPrivate', 'myTournamentRegistration', id || '', customerScope] as const,
+    queryFn: () => platformOpsService.getMyTournamentRegistration(id!),
+    enabled: Boolean(id) && Boolean(customerUser),
+    staleTime: CACHE_POLICIES.tournaments.staleTime,
+    gcTime: CACHE_POLICIES.tournaments.gcTime,
+  });
+
+  const [tournament, setTournament] = useState<TournamentData | null>(
+    () => detailQuery.data?.tournament ?? null
+  );
+  const [streams, setStreams] = useState<LiveStreamData[]>(
+    () => detailQuery.data?.streams ?? []
+  );
+  const [teams, setTeams] = useState<TeamData[]>(() => detailQuery.data?.teams ?? []);
+  const [fixtures, setFixtures] = useState<FixtureData[]>(
+    () => detailQuery.data?.fixtures ?? []
+  );
+  const [pointsTable, setPointsTable] = useState<PointsTableRow[]>(
+    () => detailQuery.data?.pointsTable ?? []
+  );
+  const [venue, setVenue] = useState<VenueData | null>(() => detailQuery.data?.venue ?? null);
+  const bannerSponsors: SponsorData[] = sponsorsQuery.data || [];
+  const publicRegistrations: TournamentRegistrationData[] = pubRegsQuery.data || [];
+  const [myRegistration, setMyRegistration] = useState<TournamentRegistrationData | null>(
+    () => myRegQuery.data ?? null
+  );
+
+  const leaderboardsQuery = useLeaderboardsQuery(
+    {
+      tournamentId: id,
+      sportType: tournament?.sportType || detailQuery.data?.tournament?.sportType,
+    },
+    Boolean(id) && Boolean(tournament?.sportType || detailQuery.data?.tournament?.sportType)
+  );
+  const leaderboards: {
     entries: LeaderboardEntry[];
     insufficientData: boolean;
     message?: string;
-  }>({ entries: [], insufficientData: true });
-  const [myRegLoaded, setMyRegLoaded] = useState(false);
+  } = leaderboardsQuery.data || { entries: [], insufficientData: true };
+
+  const [myRegLoaded, setMyRegLoaded] = useState<boolean>(
+    () => !customerUser || myRegQuery.isFetched
+  );
   const [activeTab, setActiveTab] = useState<TournamentTab>(
     () => normalizeTabParam(searchParams.get('tab')) || 'matches'
   );
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => !detailQuery.data?.tournament);
   const [error, setError] = useState<string | null>(null);
+
+  useScrollRestoration(`tournament-detail-${id || ''}`, { ready: !loading });
 
   // Running Tournament Match Center & Organizer Status Modal state
   const [socketConnected, setSocketConnected] = useState(() => getSocketClient().connected);
@@ -320,44 +372,65 @@ export function TournamentDetailPage() {
     return () => cancelAnimationFrame(rafId);
   }, [activeTab, loading, scrollToRegistrationTarget]);
 
-  const loadTournament = useCallback(async () => {
-    if (!id) return;
-    try {
-      const [res, sponsors, pubRegs] = await Promise.all([
-        entityService.getTournamentDetail(id),
-        platformOpsService
-          .listPublicSponsors({ placement: 'tournament_banner', tournamentId: id })
-          .catch(() => []),
-        platformOpsService.listPublicTournamentRegistrations(id).catch(() => []),
-      ]);
-      setTournament(res.tournament);
-      if (res.tournament) {
-        recentlyWatchedStore.recordTournament({
-          id: res.tournament.id,
-          name: res.tournament.name,
-          sportType: res.tournament.sportType,
-          location: res.tournament.location,
-        });
-      }
-      setStreams(res.streams || []);
-      setTeams(res.teams || []);
-      setFixtures(res.fixtures || []);
-      setPointsTable(res.pointsTable || []);
-      setVenue(res.venue || null);
-      setBannerSponsors(sponsors);
-      setPublicRegistrations(pubRegs || []);
-      sponsors.forEach((sp) => platformOpsService.trackSponsorImpression(sp.id));
+  const trackedSponsorsRef = useRef(new Set<string>());
 
-      platformOpsService
-        .getLeaderboards({ tournamentId: id, sportType: res.tournament.sportType })
-        .then(setLeaderboards)
-        .catch(() => {});
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load tournament details.'));
-    } finally {
+  useEffect(() => {
+    const res = detailQuery.data;
+    if (!res) return;
+    setTournament(res.tournament);
+    if (res.tournament) {
+      recentlyWatchedStore.recordTournament({
+        id: res.tournament.id,
+        name: res.tournament.name,
+        sportType: res.tournament.sportType,
+        location: res.tournament.location,
+      });
+    }
+    setStreams((prev) => {
+      if (!prev.length) return res.streams || [];
+      const prevMap = new Map(prev.map((s) => [s.id || s._id, s]));
+      return (res.streams || []).map((nextStream) => {
+        const existing = prevMap.get(nextStream.id || nextStream._id);
+        if (!existing) return nextStream;
+        return {
+          ...nextStream,
+          score: pickFresherScore(existing.score || null, nextStream.score || null) ?? nextStream.score,
+        };
+      });
+    });
+    setTeams(res.teams || []);
+    setFixtures(res.fixtures || []);
+    setPointsTable(res.pointsTable || []);
+    setVenue(res.venue || null);
+    setLoading(false);
+  }, [detailQuery.data, detailQuery.dataUpdatedAt]);
+
+  useEffect(() => {
+    bannerSponsors.forEach((sp) => {
+      if (!trackedSponsorsRef.current.has(sp.id)) {
+        trackedSponsorsRef.current.add(sp.id);
+        platformOpsService.trackSponsorImpression(sp.id);
+      }
+    });
+  }, [bannerSponsors]);
+
+  useEffect(() => {
+    if (detailQuery.isError && !detailQuery.data) {
+      setError(extractApiError(detailQuery.error, 'Unable to load tournament details.'));
+      setLoading(false);
+    } else if (!detailQuery.isLoading) {
       setLoading(false);
     }
-  }, [id]);
+  }, [detailQuery.isError, detailQuery.isLoading, detailQuery.error, detailQuery.data]);
+
+  const loadTournament = useCallback(async () => {
+    if (!id) return;
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.tournamentDetail(id, scope) }),
+      queryClient.invalidateQueries({ queryKey: ['tournaments', 'publicRegistrations', id] }),
+      queryClient.invalidateQueries({ queryKey: ['leaderboards'] }),
+    ]);
+  }, [id, queryClient, scope]);
 
   const hydrateFormFromRegistration = useCallback(
     (reg: TournamentRegistrationData | null) => {
@@ -404,32 +477,27 @@ export function TournamentDetailPage() {
     [customerUser]
   );
 
-  const loadMyRegistration = useCallback(async () => {
+  useEffect(() => {
     if (!id || !customerUser) {
       setMyRegistration(null);
+      hydrateFormFromRegistration(null);
       setMyRegLoaded(true);
       return;
     }
-    setMyRegLoaded(false);
-    try {
-      const reg = await platformOpsService.getMyTournamentRegistration(id);
+    if (myRegQuery.isFetched) {
+      const reg = myRegQuery.data ?? null;
       setMyRegistration(reg);
       hydrateFormFromRegistration(reg);
-    } catch {
-      // Non-blocking
-    } finally {
       setMyRegLoaded(true);
     }
-  }, [id, customerUser, hydrateFormFromRegistration]);
+  }, [id, customerUser, myRegQuery.isFetched, myRegQuery.data, hydrateFormFromRegistration]);
 
-  useEffect(() => {
-    setLoading(true);
-    loadTournament();
-  }, [loadTournament]);
-
-  useEffect(() => {
-    loadMyRegistration();
-  }, [loadMyRegistration]);
+  const loadMyRegistration = useCallback(async () => {
+    if (!id || !customerUser) return;
+    await queryClient.invalidateQueries({
+      queryKey: ['userPrivate', 'myTournamentRegistration', id, customerScope],
+    });
+  }, [id, customerUser, queryClient, customerScope]);
 
   // Resolve default tab once tournament & registration state are loaded
   useEffect(() => {
@@ -768,6 +836,9 @@ export function TournamentDetailPage() {
         setRegMessage({ type: 'success', text: res.message || 'Registration submitted!' });
       }
       loadTournament();
+      void queryClient.invalidateQueries({
+        queryKey: ['userPrivate', 'myTournamentRegistration', id, customerScope],
+      });
     } catch (err) {
       setRegMessage({
         type: 'error',
@@ -786,6 +857,9 @@ export function TournamentDetailPage() {
       setMyRegistration(updated);
       setIsEditingApproved(false);
       setRegMessage({ type: 'success', text: 'Registration withdrawn.' });
+      void queryClient.invalidateQueries({
+        queryKey: ['userPrivate', 'myTournamentRegistration', id, customerScope],
+      });
     } catch (err) {
       setRegMessage({
         type: 'error',
@@ -819,6 +893,9 @@ export function TournamentDetailPage() {
         text: res.message || 'Payment proof uploaded and submitted for verification.',
       });
       loadTournament();
+      void queryClient.invalidateQueries({
+        queryKey: ['userPrivate', 'myTournamentRegistration', id, customerScope],
+      });
     } catch (err) {
       setPaymentMessage({
         type: 'error',
@@ -843,6 +920,7 @@ export function TournamentDetailPage() {
         : await engagementService.followTournament(tournament.id);
       updateCustomerUser({ ...customerUser, followedTournamentIds: res.followedTournamentIds });
       setTournament((prev) => (prev ? { ...prev, followersCount: res.followersCount } : prev));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.followingFeed(customerScope) });
     } catch (err) {
       setError(extractApiError(err, 'Failed to update tournament follow status.'));
     } finally {
@@ -908,6 +986,7 @@ export function TournamentDetailPage() {
       );
       setTournament(updated);
       setStatusModalOpen(false);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tournamentsRoot });
       setStatusFeedback({
         type: 'success',
         text: `Tournament status updated to ${updated.status} (${updated.statusOverrideMode || statusMode}).`,

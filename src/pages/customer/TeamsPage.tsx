@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BellPlus, Check, Clock, MailCheck, Search, Shield, Users } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { TeamData } from '../../types/index.ts';
-import { entityService } from '../../services/entities/entityService.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
-import {
-  communityService,
-  type MyTeamItem,
-  type PendingTeamInviteItem,
-  type PendingTeamRequestItem,
-} from '../../services/community/communityService.ts';
+import { communityService } from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useMyTeamsQuery, useTeamsListQuery } from '../../hooks/queries/useTeamsQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
@@ -27,22 +25,17 @@ import { getSportSquadLimits } from '../../utils/sportPositions.ts';
 export function TeamsPage() {
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
+  const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab =
     searchParams.get('tab') === 'my-teams' && customerUser ? 'my-teams' : 'all';
 
   const [activeTab, setActiveTab] = useState<'all' | 'my-teams'>(initialTab);
-  const [teams, setTeams] = useState<TeamData[]>([]);
-  const [myTeams, setMyTeams] = useState<MyTeamItem[]>([]);
-  const [pendingInvites, setPendingInvites] = useState<PendingTeamInviteItem[]>([]);
-  const [pendingRequests, setPendingRequests] = useState<PendingTeamRequestItem[]>([]);
   const [search, setSearch] = useState('');
   const [sportFilter, setSportFilter] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [inviteBusyToken, setInviteBusyToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [myTeamsLoading, setMyTeamsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -53,46 +46,39 @@ export function TeamsPage() {
     }
   }, [searchParams, customerUser]);
 
-  const loadTeams = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    entityService
-      .listTeams({
-        ...(sportFilter ? { sportType: sportFilter } : {}),
-        ...(search.trim() ? { search: search.trim() } : {}),
-      })
-      .then((list) => setTeams(list))
-      .catch((err) => setError(extractApiError(err, 'Unable to load teams.')))
-      .finally(() => setLoading(false));
-  }, [sportFilter, search]);
+  const teamParams = {
+    ...(sportFilter ? { sportType: sportFilter } : {}),
+    ...(search.trim() ? { search: search.trim() } : {}),
+  };
 
-  useEffect(() => {
-    loadTeams();
-  }, [loadTeams]);
+  const teamsQuery = useTeamsListQuery(teamParams);
+  const myTeamsQuery = useMyTeamsQuery(Boolean(customerUser));
+
+  const teams = teamsQuery.data || [];
+  const loading = teamsQuery.isPending && !teamsQuery.data;
+  const myTeams = customerUser ? myTeamsQuery.data?.teams || [] : [];
+  const pendingInvites = customerUser ? myTeamsQuery.data?.pendingInvites || [] : [];
+  const pendingRequests = customerUser ? myTeamsQuery.data?.pendingRequests || [] : [];
+  const myTeamsLoading = Boolean(customerUser) && myTeamsQuery.isPending && !myTeamsQuery.data;
+
+  const error =
+    mutationError ||
+    (teamsQuery.isError
+      ? extractApiError(teamsQuery.error, 'Unable to load teams.')
+      : myTeamsQuery.isError
+        ? extractApiError(myTeamsQuery.error, 'Unable to load your teams.')
+        : null);
+
+  const loadTeams = useCallback(() => {
+    setMutationError(null);
+    void teamsQuery.refetch();
+  }, [teamsQuery]);
 
   const loadMyTeams = useCallback(async () => {
-    if (!customerUser) {
-      setMyTeams([]);
-      setPendingInvites([]);
-      setPendingRequests([]);
-      return;
-    }
-    setMyTeamsLoading(true);
-    try {
-      const data = await communityService.getMyTeams();
-      setMyTeams(data.teams || []);
-      setPendingInvites(data.pendingInvites || []);
-      setPendingRequests(data.pendingRequests || []);
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load your teams.'));
-    } finally {
-      setMyTeamsLoading(false);
-    }
-  }, [customerUser]);
+    await myTeamsQuery.refetch();
+  }, [myTeamsQuery]);
 
-  useEffect(() => {
-    void loadMyTeams();
-  }, [loadMyTeams]);
+  useScrollRestoration(`teams:${activeTab}:${sportFilter}`, { ready: !loading });
 
   function switchTab(next: 'all' | 'my-teams') {
     setActiveTab(next);
@@ -106,6 +92,7 @@ export function TeamsPage() {
   async function handleQuickInviteAction(token: string, action: 'JOIN' | 'DECLINE') {
     try {
       setInviteBusyToken(token);
+      setMutationError(null);
       const res = await communityService.respondToTeamInvite(token, action);
       setSuccessMsg(
         action === 'JOIN'
@@ -114,9 +101,9 @@ export function TeamsPage() {
             : 'Joined team! It now appears in My Teams.'
           : 'Team invitation declined.'
       );
-      await loadMyTeams();
+      await qc.invalidateQueries({ queryKey: queryKeys.teamsRoot });
     } catch (err) {
-      setError(extractApiError(err, 'Unable to respond to team invitation.'));
+      setMutationError(extractApiError(err, 'Unable to respond to team invitation.'));
     } finally {
       setInviteBusyToken(null);
     }
@@ -126,28 +113,33 @@ export function TeamsPage() {
     e.preventDefault();
     e.stopPropagation();
     if (!customerUser) {
-      setError('Sign in to follow teams and get live match alerts.');
+      setMutationError('Sign in to follow teams and get live match alerts.');
       return;
     }
     const followed = new Set(customerUser.followedTeamIds || []);
     const isFollowing = followed.has(team.id);
     try {
       setBusyId(team.id);
+      setMutationError(null);
       const res = isFollowing
         ? await engagementService.unfollowTeam(team.id)
         : await engagementService.followTeam(team.id);
       updateCustomerUser({ ...customerUser, followedTeamIds: res.followedTeamIds });
-      setTeams((prev) =>
-        prev.map((t) => (t.id === team.id ? { ...t, followersCount: res.followersCount } : t))
+      qc.setQueriesData<TeamData[]>({ queryKey: ['teams', 'list'] }, (old) =>
+        Array.isArray(old)
+          ? old.map((t) => (t.id === team.id ? { ...t, followersCount: res.followersCount } : t))
+          : old
       );
+      void qc.invalidateQueries({ queryKey: ['following'] });
     } catch (err) {
-      setError(extractApiError(err, 'Unable to update follow status.'));
+      setMutationError(extractApiError(err, 'Unable to update follow status.'));
     } finally {
       setBusyId(null);
     }
   }
 
   const followedIds = new Set(customerUser?.followedTeamIds || []);
+  const setError = setMutationError;
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">

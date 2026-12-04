@@ -1,12 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Award, Edit3, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import {
-  LiveStreamData,
   ScoreboardPosition,
   SponsorData,
   SponsorOverlayData,
   SponsorPlacement,
-  TournamentData,
 } from '../../types/index.ts';
 import type { SponsorAdAnimation, SponsorAdTransition } from '../../utils/overlayConfig.ts';
 import {
@@ -14,9 +13,17 @@ import {
   SPONSOR_TRANSITION_OPTIONS,
 } from '../../utils/sponsorAnimation.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
-import { entityService } from '../../services/entities/entityService.ts';
-import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import {
+  useAdminSponsorOverlaysQuery,
+  useAdminSponsorsListQuery,
+} from '../../hooks/queries/useAdminQueries.ts';
+import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
+import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { Modal } from '../../components/common/Modal.tsx';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
@@ -24,12 +31,29 @@ import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 
 export function AdminSponsorsPage() {
-  const [sponsors, setSponsors] = useState<SponsorData[]>([]);
-  const [overlays, setOverlays] = useState<SponsorOverlayData[]>([]);
-  const [tournaments, setTournaments] = useState<TournamentData[]>([]);
-  const [streams, setStreams] = useState<LiveStreamData[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { adminId } = useViewerScope();
+  const queryClient = useQueryClient();
+  const sponsorsQuery = useAdminSponsorsListQuery(adminId);
+  const overlaysQuery = useAdminSponsorOverlaysQuery(adminId);
+  const tournamentsQuery = useTournamentsListQuery();
+  const streamsQuery = useStreamsListQuery();
+
+  const sponsors = sponsorsQuery.data ?? [];
+  const overlays = overlaysQuery.data ?? [];
+  const tournaments = tournamentsQuery.data ?? [];
+  const streams = streamsQuery.data ?? [];
+  const loading =
+    (sponsorsQuery.isLoading && !sponsorsQuery.data) ||
+    (overlaysQuery.isLoading && !overlaysQuery.data);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const firstQueryError =
+    sponsorsQuery.error || overlaysQuery.error || tournamentsQuery.error || streamsQuery.error;
+  const error =
+    mutationError ||
+    (firstQueryError
+      ? extractApiError(firstQueryError, 'Failed to load sponsors & overlays.')
+      : null);
+  const setError = useCallback((val: string | null) => setMutationError(val), []);
   const [success, setSuccess] = useState<string | null>(null);
   const [tab, setTab] = useState<'SPONSORS' | 'OVERLAYS'>('SPONSORS');
 
@@ -75,28 +99,15 @@ export function AdminSponsorsPage() {
   const [deleting, setDeleting] = useState(false);
 
   const loadAll = useCallback(async () => {
-    try {
-      setError(null);
-      const [allSponsors, allOverlays, allTours, allStreams] = await Promise.all([
-        platformOpsService.listSponsors(false),
-        platformOpsService.listAdminSponsorOverlays(),
-        entityService.listTournaments(),
-        liveStreamService.listStreams(),
-      ]);
-      setSponsors(allSponsors);
-      setOverlays(allOverlays);
-      setTournaments(allTours);
-      setStreams(allStreams);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load sponsors & overlays.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminRoot }),
+      queryClient.invalidateQueries({ queryKey: ['sponsors'] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.tournamentsRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.matchesRoot }),
+    ]);
+  }, [queryClient]);
 
-  useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+  useScrollRestoration(`admin-sponsors-${tab}`, { ready: !loading });
 
   function openNewSponsor() {
     setEditingSponsor(null);
@@ -382,8 +393,10 @@ export function AdminSponsorsPage() {
                       <div className="flex items-center gap-3">
                         {s.logoUrl && (
                           <img
-                            src={s.logoUrl}
+                            src={optimizeThumbnailImageUrl(s.logoUrl, 96)}
                             alt={s.name}
+                            loading="lazy"
+                            decoding="async"
                             className="w-9 h-9 rounded object-contain bg-slate-50 border border-slate-200 p-1"
                           />
                         )}

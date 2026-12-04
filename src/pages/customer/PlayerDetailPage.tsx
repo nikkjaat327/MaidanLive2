@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Award, BarChart3, BellPlus, Check } from 'lucide-react';
-import { PlayerData, PlayerMatchStatRecord } from '../../types/index.ts';
-import { entityService } from '../../services/entities/entityService.ts';
+import { useQueryClient } from '@tanstack/react-query';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { usePlayerDetailQuery } from '../../hooks/queries/usePlayersQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
@@ -20,53 +22,54 @@ export function PlayerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
-  const [player, setPlayer] = useState<PlayerData | null>(null);
-  const [totals, setTotals] = useState<Record<string, number>>({});
-  const [matchStats, setMatchStats] = useState<PlayerMatchStatRecord[]>([]);
+  const qc = useQueryClient();
+  const playerQuery = usePlayerDetailQuery(id);
+
+  const player = playerQuery.data?.player || null;
+  const totals = playerQuery.data?.totals || {};
+  const matchStats = playerQuery.data?.matchStats || [];
+  const loading = playerQuery.isPending && !playerQuery.data;
+
   const [followBusy, setFollowBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (playerQuery.isError
+      ? extractApiError(playerQuery.error, 'Unable to load player profile.')
+      : null);
 
-  const loadPlayerProfile = useCallback(
-    async (quiet = false) => {
-      if (!id) return;
-      if (!quiet) setLoading(true);
-      try {
-        const res = await entityService.getPlayerProfile(id);
-        setPlayer(res.player);
-        setTotals(res.totals || {});
-        setMatchStats(res.matchStats || []);
-      } catch (err) {
-        setError(extractApiError(err, 'Unable to load player profile.'));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [id]
-  );
+  const loadPlayerProfile = useCallback(async () => {
+    await playerQuery.refetch();
+  }, [playerQuery]);
 
-  usePullToRefresh(() => loadPlayerProfile(true));
-
-  useEffect(() => {
-    void loadPlayerProfile(false);
-  }, [loadPlayerProfile]);
+  usePullToRefresh(loadPlayerProfile);
+  useScrollRestoration(id ? `player_detail:${id}` : undefined, { ready: !loading });
 
   async function handleToggleFollow() {
     if (!player) return;
     if (!customerUser) {
-      setError('Sign in to follow this player and receive match alerts.');
+      setMutationError('Sign in to follow this player and receive match alerts.');
       return;
     }
     const isFollowing = (customerUser.followedPlayerIds || []).includes(player.id);
     try {
       setFollowBusy(true);
+      setMutationError(null);
       const res = isFollowing
         ? await engagementService.unfollowPlayer(player.id)
         : await engagementService.followPlayer(player.id);
       updateCustomerUser({ ...customerUser, followedPlayerIds: res.followedPlayerIds });
-      setPlayer((prev) => (prev ? { ...prev, followersCount: res.followersCount } : prev));
+      if (id) {
+        qc.setQueryData(queryKeys.playerDetail(id), (old: any) =>
+          old?.player
+            ? { ...old, player: { ...old.player, followersCount: res.followersCount } }
+            : old
+        );
+      }
+      void qc.invalidateQueries({ queryKey: queryKeys.playersRoot });
+      void qc.invalidateQueries({ queryKey: ['following'] });
     } catch (err) {
-      setError(extractApiError(err, 'Failed to update player follow status.'));
+      setMutationError(extractApiError(err, 'Failed to update player follow status.'));
     } finally {
       setFollowBusy(false);
     }

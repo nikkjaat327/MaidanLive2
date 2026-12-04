@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import {
   Award,
@@ -32,12 +33,21 @@ import {
   TournamentPrizesConfig,
   TournamentStatusOverrideMode,
   TournamentTemplateData,
-  VenueData,
 } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
+import { useTeamsListQuery } from '../../hooks/queries/useTeamsQueries.ts';
+import { useVenuesListQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import {
+  useAdminTournamentApplicationsQuery,
+  useAdminTournamentTemplatesQuery,
+} from '../../hooks/queries/useAdminQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { safeExternalUrl } from '../../utils/safeUrl.ts';
 import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
 import { Modal } from '../../components/common/Modal.tsx';
@@ -93,6 +103,8 @@ function createInitialWizardForm(): TournamentWizardFormState {
 
 export function AdminTournamentsPage() {
   const { adminUser } = useAuth();
+  const { adminId, scope } = useViewerScope();
+  const queryClient = useQueryClient();
   const isPublisherUser = useCallback(
     (t?: TournamentData | null) => {
       if (!t || !adminUser?.id) return false;
@@ -113,15 +125,27 @@ export function AdminTournamentsPage() {
     [adminUser?.id]
   );
   const [searchParams, setSearchParams] = useSearchParams();
-  const [tournaments, setTournaments] = useState<TournamentData[]>([]);
-  const [venues, setVenues] = useState<VenueData[]>([]);
-  const [teams, setTeams] = useState<TeamData[]>([]);
-  const [templates, setTemplates] = useState<TournamentTemplateData[]>([]);
+  const tournamentsQuery = useTournamentsListQuery({ adminView: true });
+  const venuesQuery = useVenuesListQuery();
+  const teamsQuery = useTeamsListQuery();
+  const templatesQuery = useAdminTournamentTemplatesQuery(adminId);
+  const applicationsQuery = useAdminTournamentApplicationsQuery(adminId);
+
+  const tournaments = tournamentsQuery.data ?? [];
+  const venues = venuesQuery.data ?? [];
+  const teams = teamsQuery.data ?? [];
+  const templates = templatesQuery.data ?? [];
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [templateName, setTemplateName] = useState('');
   const [savingTemplate, setSavingTemplate] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const loading = tournamentsQuery.isLoading && !tournamentsQuery.data;
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (tournamentsQuery.isError
+      ? extractApiError(tournamentsQuery.error, 'Failed to load tournaments.')
+      : null);
+  const setError = useCallback((val: string | null) => setMutationError(val), []);
   const [success, setSuccess] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -149,7 +173,7 @@ export function AdminTournamentsPage() {
   const [customAwardFields, setCustomAwardFields] = useState<TournamentCustomAwardField[]>([]);
   const [savingAwards, setSavingAwards] = useState(false);
 
-  const [applications, setApplications] = useState<TournamentData[]>([]);
+  const applications = applicationsQuery.data ?? [];
   const [adminTab, setAdminTab] = useState<'directory' | 'applications'>(() =>
     searchParams.get('tab') === 'applications' ? 'applications' : 'directory'
   );
@@ -180,30 +204,25 @@ export function AdminTournamentsPage() {
   const highlightAppId = searchParams.get('highlight') || '';
 
   const loadTournaments = useCallback(async () => {
-    try {
-      setError(null);
-      const [data, allVenues, allTeams, allTemplates, allApplications] = await Promise.all([
-        entityService.listTournaments({ adminView: true }),
-        platformOpsService.listVenues().catch(() => [] as VenueData[]),
-        entityService.listTeams().catch(() => [] as TeamData[]),
-        entityService.listTournamentTemplates().catch(() => [] as TournamentTemplateData[]),
-        platformOpsService.listAdminTournamentApplications().catch(() => [] as TournamentData[]),
-      ]);
-      setTournaments(data);
-      setVenues(allVenues);
-      setTeams(allTeams);
-      setTemplates(allTemplates);
-      setApplications(allApplications);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load tournaments.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.tournamentsRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.venues() }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.teamsRoot }),
+      ...(adminId
+        ? [
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.adminTournamentTemplates(adminId),
+            }),
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.adminTournamentApplications(adminId),
+            }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard(adminId) }),
+          ]
+        : []),
+    ]);
+  }, [adminId, queryClient]);
 
-  useEffect(() => {
-    loadTournaments();
-  }, [loadTournaments]);
+  useScrollRestoration(`admin-tournaments-${adminTab}`, { ready: !loading });
 
   useEffect(() => {
     const onRealtimeAdminNotif = (ev: Event) => {
@@ -331,7 +350,11 @@ export function AdminTournamentsPage() {
     setCustomAwardFields(Array.isArray(t.customAwardFields) ? t.customAwardFields : []);
 
     try {
-      const detail = await entityService.getTournamentDetail(t.id);
+      const detail = await queryClient.fetchQuery({
+        queryKey: queryKeys.tournamentDetail(t.id, scope),
+        queryFn: () => entityService.getTournamentDetail(t.id),
+        staleTime: CACHE_POLICIES.tournaments.staleTime,
+      });
       setAwardsTeams(detail.teams || []);
       setAwardsPlayers(detail.players || []);
     } catch {
@@ -447,7 +470,12 @@ export function AdminTournamentsPage() {
         qualificationRules: wizardForm.qualificationRules.trim(),
         description: wizardForm.description.trim(),
       });
-      setTemplates((prev) => [created, ...prev]);
+      if (adminId) {
+        queryClient.setQueryData<TournamentTemplateData[]>(
+          queryKeys.adminTournamentTemplates(adminId),
+          (prev) => [created, ...(prev || [])]
+        );
+      }
       setSelectedTemplateId(created.id);
       setTemplateName('');
       setSuccess(`Template "${created.name}" saved.`);
@@ -461,7 +489,12 @@ export function AdminTournamentsPage() {
   async function handleDeleteTemplate(tplId: string) {
     try {
       await entityService.deleteTournamentTemplate(tplId);
-      setTemplates((prev) => prev.filter((item) => item.id !== tplId));
+      if (adminId) {
+        queryClient.setQueryData<TournamentTemplateData[]>(
+          queryKeys.adminTournamentTemplates(adminId),
+          (prev) => (prev || []).filter((item) => item.id !== tplId)
+        );
+      }
       if (selectedTemplateId === tplId) setSelectedTemplateId('');
     } catch (err) {
       setError(extractApiError(err, 'Unable to delete template.'));

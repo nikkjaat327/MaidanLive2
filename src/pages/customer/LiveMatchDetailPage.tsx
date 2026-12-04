@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import {
   FixtureData,
@@ -15,10 +16,7 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
-import {
-  liveStreamService,
-  type MatchDetailBundleResponse,
-} from '../../services/liveStream/liveStreamService.ts';
+import { type MatchDetailBundleResponse } from '../../services/liveStream/liveStreamService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { LiveBroadcastView } from '../../components/broadcast/LiveBroadcastView.tsx';
@@ -33,6 +31,10 @@ import {
   pickFresherScore,
   setCachedViewerData,
 } from '../../utils/viewerCache.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useMatchDetailQuery } from '../../hooks/queries/useMatchesQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function LiveMatchDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -41,6 +43,8 @@ export function LiveMatchDetailPage() {
   const urlStartParam = Number(searchParams.get('start'));
 
   const isOnline = useOnlineStatus();
+  const queryClient = useQueryClient();
+  const { scope } = useViewerScope();
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
@@ -71,17 +75,44 @@ export function LiveMatchDetailPage() {
     },
   });
 
-  const [detailLoading, setDetailLoading] = useState<boolean>(Boolean(id));
+  const matchDetailQuery = useMatchDetailQuery(id);
+  const detailCacheKey = id ? `match_detail_${id}_${isAuthenticated ? 'auth' : 'pub'}` : '';
+  const initialLocalCachedRef = useRef<MatchDetailBundleResponse | null>(null);
+  if (
+    initialLocalCachedRef.current === null &&
+    !matchDetailQuery.data &&
+    detailCacheKey
+  ) {
+    initialLocalCachedRef.current = getCachedViewerData<MatchDetailBundleResponse>(
+      detailCacheKey,
+      3 * 60 * 1000
+    );
+  }
+
+  const effectiveInitialBundle = matchDetailQuery.data || initialLocalCachedRef.current;
+
+  const [detailLoading, setDetailLoading] = useState<boolean>(
+    Boolean(id) && !effectiveInitialBundle?.stream
+  );
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [highlights, setHighlights] = useState<MatchHighlightData[]>([]);
-  const [sponsorOverlays, setSponsorOverlays] = useState<SponsorOverlayData[]>([]);
-  const [publicSponsors, setPublicSponsors] = useState<SponsorData[]>([]);
-  const [matchStats, setMatchStats] = useState<PlayerMatchStatRecord[]>([]);
-  const [lineupPlayers, setLineupPlayers] = useState<{ teamA: PlayerData[]; teamB: PlayerData[] }>({
-    teamA: [],
-    teamB: [],
-  });
-  const [upcomingFixtures, setUpcomingFixtures] = useState<FixtureData[]>([]);
+  const [highlights, setHighlights] = useState<MatchHighlightData[]>(
+    () => effectiveInitialBundle?.highlights || []
+  );
+  const [sponsorOverlays, setSponsorOverlays] = useState<SponsorOverlayData[]>(
+    () => effectiveInitialBundle?.sponsorOverlays || []
+  );
+  const [publicSponsors, setPublicSponsors] = useState<SponsorData[]>(
+    () => effectiveInitialBundle?.publicSponsors || []
+  );
+  const [matchStats, setMatchStats] = useState<PlayerMatchStatRecord[]>(
+    () => effectiveInitialBundle?.playerStats || []
+  );
+  const [lineupPlayers, setLineupPlayers] = useState<{ teamA: PlayerData[]; teamB: PlayerData[] }>(
+    () => effectiveInitialBundle?.lineupPlayers || { teamA: [], teamB: [] }
+  );
+  const [upcomingFixtures, setUpcomingFixtures] = useState<FixtureData[]>(
+    () => effectiveInitialBundle?.upcomingFixtures || []
+  );
   const [startSeconds, setStartSeconds] = useState<number | null>(
     Number.isFinite(urlStartParam) && urlStartParam > 0 ? Math.floor(urlStartParam) : null
   );
@@ -89,7 +120,10 @@ export function LiveMatchDetailPage() {
   const [reportOpen, setReportOpen] = useState(false);
 
   const sessionKeyRef = useRef<string>('');
-  const detailCacheKey = id ? `match_detail_${id}_${isAuthenticated ? 'auth' : 'pub'}` : '';
+  const seededStreamRef = useRef(false);
+  const trackedSponsorsRef = useRef(new Set<string>());
+
+  useScrollRestoration(`live-match-${id || ''}`, { ready: !detailLoading });
 
   const applyBundle = useCallback(
     (bundle: MatchDetailBundleResponse, fromCache = false) => {
@@ -110,60 +144,69 @@ export function LiveMatchDetailPage() {
     [setStream, setScore, setHistory, setScoreLoading]
   );
 
+  // Seed from localStorage fallback on first render if React Query has no entry yet
+  useEffect(() => {
+    if (!id || seededStreamRef.current) return;
+    if (effectiveInitialBundle?.stream) {
+      seededStreamRef.current = true;
+      applyBundle(effectiveInitialBundle, true);
+      setDetailLoading(false);
+    }
+  }, [id, effectiveInitialBundle, applyBundle]);
+
+  // Apply fresh React Query payload whenever fetched or revalidated
+  useEffect(() => {
+    if (!id || !matchDetailQuery.data?.stream) return;
+    const bundle = matchDetailQuery.data;
+    applyBundle(bundle, false);
+    setDetailError(null);
+    setDetailLoading(false);
+    if (detailCacheKey) {
+      setCachedViewerData(detailCacheKey, bundle);
+    }
+    (bundle.publicSponsors || []).forEach((sp) => {
+      if (!trackedSponsorsRef.current.has(sp.id)) {
+        trackedSponsorsRef.current.add(sp.id);
+        platformOpsService.trackSponsorImpression(sp.id);
+      }
+    });
+  }, [id, matchDetailQuery.data, matchDetailQuery.dataUpdatedAt, detailCacheKey, applyBundle]);
+
   useEffect(() => {
     if (!id) {
       setDetailLoading(false);
       return;
     }
-    let cancelled = false;
-    setDetailError(null);
-
-    const cached = detailCacheKey
-      ? getCachedViewerData<MatchDetailBundleResponse>(detailCacheKey, 3 * 60 * 1000)
-      : null;
-    if (cached && cached.stream) {
-      applyBundle(cached, true);
+    if (matchDetailQuery.isError && !stream && !effectiveInitialBundle?.stream) {
+      setDetailError(extractApiError(matchDetailQuery.error, 'Unable to load match stream details.'));
       setDetailLoading(false);
-    } else {
-      setDetailLoading(true);
+    } else if (!matchDetailQuery.isLoading && !matchDetailQuery.data && !effectiveInitialBundle) {
+      setDetailLoading(false);
     }
-
-    liveStreamService
-      .getMatchDetail(id)
-      .then((bundle) => {
-        if (cancelled) return;
-        applyBundle(bundle, false);
-        setDetailLoading(false);
-        if (detailCacheKey) {
-          setCachedViewerData(detailCacheKey, bundle);
-        }
-        (bundle.publicSponsors || []).forEach((sp) => platformOpsService.trackSponsorImpression(sp.id));
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        if (!cached) {
-          setDetailError(extractApiError(err, 'Unable to load match stream details.'));
-        }
-        setDetailLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id, authKey, detailCacheKey, applyBundle]);
+  }, [
+    id,
+    matchDetailQuery.isError,
+    matchDetailQuery.isLoading,
+    matchDetailQuery.error,
+    matchDetailQuery.data,
+    stream,
+    effectiveInitialBundle,
+  ]);
 
   const refreshMatchDetail = useCallback(async () => {
     if (!id) return;
     try {
-      const bundle = await liveStreamService.getMatchDetail(id);
-      applyBundle(bundle, false);
-      if (detailCacheKey) {
-        setCachedViewerData(detailCacheKey, bundle);
+      const res = await matchDetailQuery.refetch();
+      if (res.data) {
+        applyBundle(res.data, false);
+        if (detailCacheKey) {
+          setCachedViewerData(detailCacheKey, res.data);
+        }
       }
     } catch {
       // Keep active broadcast view on transient refresh failure
     }
-  }, [id, detailCacheKey, applyBundle]);
+  }, [id, matchDetailQuery, detailCacheKey, applyBundle]);
 
   usePullToRefresh(refreshMatchDetail);
 
@@ -173,12 +216,30 @@ export function LiveMatchDetailPage() {
 
     const refreshHighlights = (payload: { streamId?: string }) => {
       if (payload?.streamId === id && isAuthenticated) {
-        engagementService.listHighlights(id).then(setHighlights).catch(() => {});
+        engagementService
+          .listHighlights(id)
+          .then((list) => {
+            setHighlights(list);
+            queryClient.setQueryData<MatchDetailBundleResponse>(
+              queryKeys.matchDetail(id, scope),
+              (prev) => (prev ? { ...prev, highlights: list } : prev)
+            );
+          })
+          .catch(() => {});
       }
     };
     const refreshSponsors = (payload: { streamId?: string }) => {
       if (payload?.streamId === id) {
-        platformOpsService.listLiveSponsorOverlays(id).then(setSponsorOverlays).catch(() => {});
+        platformOpsService
+          .listLiveSponsorOverlays(id)
+          .then((overlays) => {
+            setSponsorOverlays(overlays);
+            queryClient.setQueryData<MatchDetailBundleResponse>(
+              queryKeys.matchDetail(id, scope),
+              (prev) => (prev ? { ...prev, sponsorOverlays: overlays } : prev)
+            );
+          })
+          .catch(() => {});
       }
     };
 
@@ -193,7 +254,7 @@ export function LiveMatchDetailPage() {
       socket.off('highlight:deleted', refreshHighlights);
       socket.off('sponsor:updated', refreshSponsors);
     };
-  }, [id, isAuthenticated]);
+  }, [id, isAuthenticated, queryClient, scope]);
 
   useEffect(() => {
     if (!stream?.id) return;

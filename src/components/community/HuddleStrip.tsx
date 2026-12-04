@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import type { HuddleGroup } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
 
 interface HuddleStripProps {
   groups: HuddleGroup[];
@@ -67,8 +68,13 @@ export function HuddleStrip({
                   <div className="w-full h-full rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden">
                     {customerUser.avatarUrl && !failedAvatars['__own__'] ? (
                       <img
-                        src={resolveApiMediaUrl(customerUser.avatarUrl)}
+                        src={optimizeThumbnailImageUrl(
+                          resolveApiMediaUrl(customerUser.avatarUrl),
+                          144
+                        )}
                         alt={customerUser.name}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={() =>
                           setFailedAvatars((prev) => ({ ...prev, __own__: true }))
@@ -143,8 +149,13 @@ export function HuddleStrip({
                   <div className="w-full h-full rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden">
                     {group.author.avatarUrl && !failedAvatars[group.author.id] ? (
                       <img
-                        src={resolveApiMediaUrl(group.author.avatarUrl)}
+                        src={optimizeThumbnailImageUrl(
+                          resolveApiMediaUrl(group.author.avatarUrl),
+                          144
+                        )}
                         alt={group.author.name}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={() =>
                           setFailedAvatars((prev) => ({

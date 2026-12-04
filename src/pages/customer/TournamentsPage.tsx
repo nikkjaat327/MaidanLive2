@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   Calendar,
@@ -42,10 +43,16 @@ import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import { ApplyTournamentModal } from '../../components/tournaments/ApplyTournamentModal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function TournamentsPage() {
   const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
+  const { customerScope, isCustomer } = useViewerScope();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -53,12 +60,31 @@ export function TournamentsPage() {
     searchParams.get('tab') === 'my-applications' && customerUser ? 'my-applications' : 'public';
   const [activeTab, setActiveTab] = useState<'public' | 'my-applications'>(initialTab);
 
-  const [tournaments, setTournaments] = useState<TournamentData[]>([]);
-  const [myApplications, setMyApplications] = useState<TournamentData[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [appsLoading, setAppsLoading] = useState(false);
+  const tournamentsQuery = useTournamentsListQuery();
+  const myApplicationsQuery = useQuery({
+    queryKey: ['userPrivate', 'tournamentApplications', customerScope] as const,
+    queryFn: () => platformOpsService.listMyTournamentApplications(),
+    enabled: isCustomer,
+    staleTime: CACHE_POLICIES.tournaments.staleTime,
+    gcTime: CACHE_POLICIES.tournaments.gcTime,
+  });
+
+  const tournaments = tournamentsQuery.data || [];
+  const myApplications = isCustomer ? myApplicationsQuery.data || [] : [];
+  const loading = tournamentsQuery.isLoading && tournaments.length === 0;
+  const appsLoading = myApplicationsQuery.isLoading && myApplications.length === 0;
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const queryError =
+    error ||
+    (tournamentsQuery.isError
+      ? extractApiError(tournamentsQuery.error, 'Unable to load tournaments.')
+      : null) ||
+    (myApplicationsQuery.isError
+      ? extractApiError(myApplicationsQuery.error, 'Unable to load your tournament applications.')
+      : null);
+
+  useScrollRestoration('tournaments', { ready: !loading && !appsLoading });
 
   const [searchTerm, setSearchTerm] = useState('');
   const [sportFilter, setSportFilter] = useState('');
@@ -83,39 +109,13 @@ export function TournamentsPage() {
   const highlightId = searchParams.get('highlight') || '';
 
   const loadPublicTournaments = useCallback(async () => {
-    try {
-      const data = await entityService.listTournaments();
-      setTournaments(data);
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load tournaments.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    await tournamentsQuery.refetch();
+  }, [tournamentsQuery]);
 
   const loadMyApplications = useCallback(async () => {
-    if (!customerUser) {
-      setMyApplications([]);
-      return;
-    }
-    try {
-      setAppsLoading(true);
-      const apps = await platformOpsService.listMyTournamentApplications();
-      setMyApplications(apps);
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load your tournament applications.'));
-    } finally {
-      setAppsLoading(false);
-    }
-  }, [customerUser]);
-
-  useEffect(() => {
-    loadPublicTournaments();
-  }, [loadPublicTournaments]);
-
-  useEffect(() => {
-    loadMyApplications();
-  }, [loadMyApplications]);
+    if (!isCustomer) return;
+    await myApplicationsQuery.refetch();
+  }, [isCustomer, myApplicationsQuery]);
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
@@ -136,11 +136,15 @@ export function TournamentsPage() {
   // Real-time refresh when Admin approves, marks under review, rejects, or updates tournament status
   useEffect(() => {
     const socket = getSocketClient();
-    const onTournamentUpdated = () => {
-      loadPublicTournaments();
-      if (customerUser) loadMyApplications();
+    const invalidateTournaments = () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tournamentsRoot });
+      if (customerUser) {
+        void queryClient.invalidateQueries({
+          queryKey: ['userPrivate', 'tournamentApplications', customerScope],
+        });
+      }
     };
-    socket.on('tournament:updated', onTournamentUpdated);
+    socket.on('tournament:updated', invalidateTournaments);
 
     const onNotif = (ev: Event) => {
       if (!customerUser) return;
@@ -156,16 +160,15 @@ export function TournamentsPage() {
         t === 'TOURNAMENT_FEE_REFUNDED' ||
         t === 'TOURNAMENT_PUBLISHED'
       ) {
-        loadPublicTournaments();
-        loadMyApplications();
+        invalidateTournaments();
       }
     };
     window.addEventListener('maidanlive:notification', onNotif);
     return () => {
-      socket.off('tournament:updated', onTournamentUpdated);
+      socket.off('tournament:updated', invalidateTournaments);
       window.removeEventListener('maidanlive:notification', onNotif);
     };
-  }, [customerUser, loadPublicTournaments, loadMyApplications]);
+  }, [customerUser, customerScope, queryClient]);
 
   const isOrganizerOfTournament = useCallback(
     (t?: TournamentData | null) => {
@@ -218,7 +221,12 @@ export function TournamentsPage() {
       );
       setStatusModalTarget(null);
       setSuccess(`Updated "${updated.name}" status to ${updated.status} (${updated.statusOverrideMode || statusMode}).`);
-      await Promise.all([loadMyApplications(), loadPublicTournaments()]);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.tournamentsRoot }),
+        queryClient.invalidateQueries({
+          queryKey: ['userPrivate', 'tournamentApplications', customerScope],
+        }),
+      ]);
     } catch (err) {
       setError(extractApiError(err, 'Failed to update tournament status.'));
     } finally {
@@ -354,7 +362,7 @@ export function TournamentsPage() {
         </div>
       )}
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="error" message={queryError} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {activeTab === 'my-applications' && customerUser ? (
@@ -661,8 +669,8 @@ export function TournamentsPage() {
             <CardGridSkeleton count={6} />
           ) : !isOnline && tournaments.length === 0 ? (
             <OfflineState onRetry={() => void loadPublicTournaments()} />
-          ) : error && tournaments.length === 0 ? (
-            <ErrorState message={error} onRetry={() => void loadPublicTournaments()} />
+          ) : queryError && tournaments.length === 0 ? (
+            <ErrorState message={queryError} onRetry={() => void loadPublicTournaments()} />
           ) : filtered.length === 0 ? (
             <EmptyState
               variant="tournaments"
@@ -810,7 +818,9 @@ export function TournamentsPage() {
         defaultApplicantPhone={customerUser?.phone || ''}
         onSuccess={(_created, msg) => {
           setSuccess(msg);
-          loadMyApplications();
+          void queryClient.invalidateQueries({
+            queryKey: ['userPrivate', 'tournamentApplications', customerScope],
+          });
           switchTab('my-applications');
         }}
       />

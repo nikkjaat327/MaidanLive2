@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -12,8 +12,6 @@ import {
   Shield,
   ShieldCheck,
 } from 'lucide-react';
-import { PublicPlayerProfileData } from '../../types/index.ts';
-import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
@@ -21,25 +19,21 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { useVerifiedPlayerDetailQuery } from '../../hooks/queries/usePlayersQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function VerifiedPlayerProfilePage() {
   const { identifier = '' } = useParams();
   const isOnline = useOnlineStatus();
-  const [player, setPlayer] = useState<PublicPlayerProfileData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const playerQuery = useVerifiedPlayerDetailQuery(identifier);
+  const player = playerQuery.data || null;
+  const loading = playerQuery.isLoading && !player;
+  const error = playerQuery.isError
+    ? extractApiError(playerQuery.error, 'Verified player profile not found.')
+    : null;
   const [shareOpen, setShareOpen] = useState(false);
 
-  useEffect(() => {
-    if (!identifier) return;
-    setLoading(true);
-    setError(null);
-    playerProfileService
-      .getPublicVerifiedPlayer(identifier)
-      .then((res) => setPlayer(res))
-      .catch((err) => setError(extractApiError(err, 'Verified player profile not found.')))
-      .finally(() => setLoading(false));
-  }, [identifier]);
+  useScrollRestoration(`verified-player-${identifier}`, { ready: !loading });
 
   if (loading) {
     return (
@@ -60,12 +54,12 @@ export function VerifiedPlayerProfilePage() {
           Back to Players Directory
         </Link>
         {!isOnline && !player ? (
-          <OfflineState onRetry={() => window.location.reload()} />
+          <OfflineState onRetry={() => void playerQuery.refetch()} />
         ) : (
           <ErrorState
             title="Verified profile unavailable"
             message={error || 'Player profile not found.'}
-            onRetry={() => window.location.reload()}
+            onRetry={() => void playerQuery.refetch()}
           />
         )}
       </div>

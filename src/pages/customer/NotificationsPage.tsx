@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck, ExternalLink, Settings, Trash2 } from 'lucide-react';
 import { NotificationData, NotificationPreferences } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
@@ -8,6 +9,10 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { resolveNotificationTarget } from '../../utils/notificationNav.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useNotificationsQuery } from '../../hooks/queries/useUserQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 const DEFAULT_PREFS: NotificationPreferences = {
   matchStart: true,
@@ -33,17 +38,31 @@ type FilterTab = 'all' | 'unread' | 'read';
 
 export function NotificationsPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { customerScope } = useViewerScope();
   const { customerUser, customerLoading, refreshNotifications, updateCustomerUser } = useAuth();
-  const [notifications, setNotifications] = useState<NotificationData[]>([]);
+  const notifQuery = useNotificationsQuery('customer', Boolean(customerUser));
+  const notifications = useMemo(
+    () => (notifQuery.data?.notifications || []).filter((n) => n.type !== 'DIRECT_MESSAGE'),
+    [notifQuery.data?.notifications]
+  );
+  const loading = Boolean(customerUser) && notifQuery.isLoading && !notifQuery.data;
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [prefs, setPrefs] = useState<NotificationPreferences>({
     ...DEFAULT_PREFS,
     ...(customerUser?.notificationPreferences || {}),
   });
-  const [loading, setLoading] = useState(true);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  const queryError =
+    error ||
+    (notifQuery.isError
+      ? extractApiError(notifQuery.error, 'Failed to load notifications.')
+      : null);
+
+  useScrollRestoration('notifications', { ready: !customerLoading && !loading });
 
   useEffect(() => {
     if (customerUser?.notificationPreferences) {
@@ -51,25 +70,23 @@ export function NotificationsPage() {
     }
   }, [customerUser?.notificationPreferences]);
 
-  useEffect(() => {
-    if (!customerUser) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    platformOpsService
-      .listNotifications('customer')
-      .then((res) =>
-        setNotifications((res.notifications || []).filter((n) => n.type !== 'DIRECT_MESSAGE'))
-      )
-      .catch((err) => setError(extractApiError(err, 'Failed to load notifications.')))
-      .finally(() => setLoading(false));
-  }, [customerUser]);
+  const notifKey = queryKeys.notifications('customer', customerScope);
 
   async function handleMarkRead(id: string) {
     try {
       await platformOpsService.markNotificationRead(id, 'customer');
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+      queryClient.setQueryData<{ notifications: NotificationData[]; unreadCount?: number }>(
+        notifKey,
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                notifications: (prev.notifications || []).map((n) =>
+                  n.id === id ? { ...n, isRead: true } : n
+                ),
+              }
+            : prev
+      );
       refreshNotifications();
     } catch (err) {
       setError(extractApiError(err, 'Unable to mark notification as read.'));
@@ -78,7 +95,18 @@ export function NotificationsPage() {
 
   async function handleNotificationClick(n: NotificationData) {
     if (!n.isRead) {
-      setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, isRead: true } : item)));
+      queryClient.setQueryData<{ notifications: NotificationData[]; unreadCount?: number }>(
+        notifKey,
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                notifications: (prev.notifications || []).map((item) =>
+                  item.id === n.id ? { ...item, isRead: true } : item
+                ),
+              }
+            : prev
+      );
       platformOpsService
         .markNotificationRead(n.id, 'customer')
         .then(() => refreshNotifications())
@@ -91,7 +119,17 @@ export function NotificationsPage() {
   async function handleMarkAllRead() {
     try {
       await platformOpsService.markAllNotificationsRead('customer');
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      queryClient.setQueryData<{ notifications: NotificationData[]; unreadCount?: number }>(
+        notifKey,
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                unreadCount: 0,
+                notifications: (prev.notifications || []).map((n) => ({ ...n, isRead: true })),
+              }
+            : prev
+      );
       refreshNotifications();
     } catch (err) {
       setError(extractApiError(err, 'Unable to mark notifications as read.'));
@@ -101,7 +139,16 @@ export function NotificationsPage() {
   async function handleDeleteNotification(id: string) {
     try {
       await platformOpsService.deleteNotification(id, 'customer');
-      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      queryClient.setQueryData<{ notifications: NotificationData[]; unreadCount?: number }>(
+        notifKey,
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                notifications: (prev.notifications || []).filter((n) => n.id !== id),
+              }
+            : prev
+      );
       refreshNotifications();
     } catch (err) {
       setError(extractApiError(err, 'Unable to remove notification.'));
@@ -201,7 +248,7 @@ export function NotificationsPage() {
         )}
       </div>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="error" message={queryError} onDismiss={() => setError(null)} />
       {success && <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

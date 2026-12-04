@@ -89,10 +89,10 @@ export type FootballEventType =
   | 'CUSTOM_EVENT';
 
 export type FootballActionPayload =
-  | { type: 'GOAL'; team: 'A' | 'B'; delta: number }
-  | { type: 'FOUL'; team: 'A' | 'B'; delta: number }
-  | { type: 'CARD'; team: 'A' | 'B'; card: 'yellow' | 'red'; delta: number }
-  | { type: 'PENALTY'; team: 'A' | 'B'; delta: number }
+  | { type: 'GOAL'; team: 'A' | 'B'; delta: number; playerName?: string }
+  | { type: 'FOUL'; team: 'A' | 'B'; delta: number; playerName?: string }
+  | { type: 'CARD'; team: 'A' | 'B'; card: 'yellow' | 'red'; delta: number; playerName?: string }
+  | { type: 'PENALTY'; team: 'A' | 'B'; delta: number; playerName?: string }
   | {
       type: 'STRUCTURED_EVENT';
       team: 'A' | 'B';
@@ -151,7 +151,11 @@ export function applyFootballAction(
       pointsAwarded = action.delta;
       if (action.team === 'A') teamAScore = Math.max(0, teamAScore + action.delta);
       else teamBScore = Math.max(0, teamBScore + action.delta);
-      label = action.delta > 0 ? `Goal for Team ${action.team}!` : `Adjusted Team ${action.team} goals`;
+      const pName = action.playerName?.trim() || '';
+      label =
+        action.delta > 0
+          ? `Goal for Team ${action.team}${pName ? ` (${pName})` : ''}!`
+          : `Adjusted Team ${action.team} goals`;
       break;
     }
     case 'FOUL': {
@@ -161,7 +165,8 @@ export function applyFootballAction(
       } else {
         next.teamBFouls = Math.max(0, (next.teamBFouls || 0) + action.delta);
       }
-      label = `Foul · Team ${action.team}`;
+      const pName = action.playerName?.trim() || '';
+      label = `Foul · Team ${action.team}${pName ? ` (${pName})` : ''}`;
       break;
     }
     case 'CARD': {
@@ -173,14 +178,16 @@ export function applyFootballAction(
         if (action.card === 'yellow') next.teamBYellowCards = Math.max(0, next.teamBYellowCards + action.delta);
         else next.teamBRedCards = Math.max(0, next.teamBRedCards + action.delta);
       }
-      label = `Team ${action.team} ${action.card === 'yellow' ? 'Yellow' : 'Red'} Card`;
+      const pName = action.playerName?.trim() || '';
+      label = `Team ${action.team} ${action.card === 'yellow' ? 'Yellow' : 'Red'} Card${pName ? ` (${pName})` : ''}`;
       break;
     }
     case 'PENALTY': {
       eventCategory = 'SHOOTOUT';
       if (action.team === 'A') next.teamAPenalties = Math.max(0, next.teamAPenalties + action.delta);
       else next.teamBPenalties = Math.max(0, next.teamBPenalties + action.delta);
-      label = `Team ${action.team} Penalty shootout (${next.teamAPenalties}-${next.teamBPenalties})`;
+      const pName = action.playerName?.trim() || '';
+      label = `Team ${action.team} Penalty shootout${pName ? ` (${pName})` : ''} (${next.teamAPenalties}-${next.teamBPenalties})`;
       break;
     }
     case 'STRUCTURED_EVENT': {

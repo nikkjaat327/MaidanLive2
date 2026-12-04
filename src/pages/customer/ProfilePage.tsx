@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   Ban,
@@ -20,8 +21,6 @@ import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClie
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
-import { playerProfileService } from '../../services/players/playerProfileService.ts';
-import { academyService } from '../../services/academies/academyService.ts';
 import {
   communityService,
   type FollowRequestItem,
@@ -29,10 +28,17 @@ import {
 } from '../../services/community/communityService.ts';
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
 import { EditAccountProfileModal } from '../../components/profile/EditAccountProfileModal.tsx';
-import type { PlayerProfileSummary } from '../../types/index.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
+import { useMyAcademySummaryQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useBlockedUsersQuery, useFollowRequestsQuery } from '../../hooks/queries/useUserQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function ProfilePage() {
   const { customerUser, customerLoading, refreshCustomer, logoutCustomer } = useAuth();
+  const { customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -40,25 +46,22 @@ export function ProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const [playerSummary, setPlayerSummary] = useState<PlayerProfileSummary | null>(null);
-  const [academySummary, setAcademySummary] = useState<{
-    ownedCount: number;
-    unreadEnquiries: number;
-  } | null>(null);
-  const [followRequests, setFollowRequests] = useState<FollowRequestItem[]>([]);
-  const [blockedUsers, setBlockedUsers] = useState<FollowUserItem[]>([]);
+  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const academySummaryQuery = useMyAcademySummaryQuery(Boolean(customerUser));
+  const followRequestsQuery = useFollowRequestsQuery(Boolean(customerUser));
+  const blockedUsersQuery = useBlockedUsersQuery(Boolean(customerUser));
 
-  useEffect(() => {
-    if (customerUser) {
-      playerProfileService.getMySummary().then(setPlayerSummary).catch(() => {});
-      academyService
-        .getMySummary()
-        .then((s) => setAcademySummary({ ownedCount: s.ownedCount, unreadEnquiries: s.unreadEnquiries }))
-        .catch(() => {});
-      communityService.listFollowRequests().then(setFollowRequests).catch(() => {});
-      communityService.listBlockedUsers().then(setBlockedUsers).catch(() => {});
-    }
-  }, [customerUser]);
+  const playerSummary = playerSummaryQuery.data ?? null;
+  const academySummary = academySummaryQuery.data
+    ? {
+        ownedCount: academySummaryQuery.data.ownedCount,
+        unreadEnquiries: academySummaryQuery.data.unreadEnquiries,
+      }
+    : null;
+  const followRequests: FollowRequestItem[] = followRequestsQuery.data || [];
+  const blockedUsers: FollowUserItem[] = blockedUsersQuery.data || [];
+
+  useScrollRestoration('profile', { ready: !customerLoading });
 
   useEffect(() => {
     if (searchParams.get('edit') === '1' && customerUser) {
@@ -106,7 +109,11 @@ export function ProfilePage() {
   async function handleRespondFollowReq(followerUserId: string, action: 'ACCEPT' | 'REJECT') {
     try {
       await communityService.respondFollowRequest(followerUserId, action);
-      setFollowRequests((prev) => prev.filter((r) => r.userId !== followerUserId));
+      queryClient.setQueryData<FollowRequestItem[]>(
+        queryKeys.followRequests(customerScope),
+        (prev) => (prev ? prev.filter((r) => r.userId !== followerUserId) : prev)
+      );
+      void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
       refreshCustomer();
     } catch (err) {
       setError(extractApiError(err, 'Unable to update follow request.'));
@@ -116,7 +123,11 @@ export function ProfilePage() {
   async function handleUnblock(userId: string) {
     try {
       await communityService.toggleBlockUser(userId);
-      setBlockedUsers((prev) => prev.filter((u) => u.id !== userId));
+      queryClient.setQueryData<FollowUserItem[]>(
+        queryKeys.blockedUsers(customerScope),
+        (prev) => (prev ? prev.filter((u) => u.id !== userId) : prev)
+      );
+      void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
     } catch (err) {
       setError(extractApiError(err, 'Unable to unblock user.'));
     }
@@ -433,7 +444,11 @@ export function ProfilePage() {
       <EditAccountProfileModal
         open={editModalOpen}
         onClose={() => setEditModalOpen(false)}
-        onSaved={(msg) => setSuccess(msg)}
+        onSaved={(msg) => {
+          setSuccess(msg);
+          void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
+        }}
       />
 
       <MediaLightboxModal

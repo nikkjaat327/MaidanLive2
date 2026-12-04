@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { AcademyData } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
@@ -24,6 +25,14 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { buildAcademyUrl } from '../../utils/shareUrl.ts';
 import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import {
+  useAcademiesListQuery,
+  useAcademyBookmarksQuery,
+  useMyAcademySummaryQuery,
+} from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
@@ -82,18 +91,10 @@ function formatAcademyFeeSummary(ac: AcademyData): string {
 export function AcademyDirectoryPage() {
   const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
-  const [academies, setAcademies] = useState<AcademyData[]>([]);
-  const [total, setTotal] = useState(0);
+  const { customerScope } = useViewerScope();
+  const qc = useQueryClient();
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const [ownedSummary, setOwnedSummary] = useState<{ ownedCount: number; unreadEnquiries: number }>({
-    ownedCount: 0,
-    unreadEnquiries: 0,
-  });
-  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
+  const [mutationError, setMutationError] = useState<string | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
 
   // Filters
@@ -118,68 +119,43 @@ export function AcademyDirectoryPage() {
   const [shareQrUrl, setShareQrUrl] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
 
-  useEffect(() => {
-    if (!customerUser) {
-      setOwnedSummary({ ownedCount: 0, unreadEnquiries: 0 });
-      setBookmarkedIds([]);
-      return;
-    }
-    academyService
-      .getMySummary()
-      .then((res) =>
-        setOwnedSummary({
-          ownedCount: res.ownedCount || 0,
-          unreadEnquiries: res.unreadEnquiries || 0,
-        })
-      )
-      .catch(() => {});
-    academyService
-      .getMyBookmarks()
-      .then((ids) => setBookmarkedIds(ids))
-      .catch(() => {});
-  }, [customerUser]);
-
-  useEffect(() => {
-    setLoading(true);
-    academyService
-      .listPublicAcademies({
-        ...(search.trim() ? { search: search.trim() } : {}),
-        ...(sport ? { sport } : {}),
-        ...(city.trim() ? { city: city.trim() } : {}),
-        ...(stateFilter.trim() ? { state: stateFilter.trim() } : {}),
-        ...(hostelOnly ? { hostel: true } : {}),
-        ...(admissionOpenOnly ? { admissionOpen: true } : {}),
-        ...(genderBatch ? { genderBatch } : {}),
-        ...(ageGroup.trim() ? { ageGroup: ageGroup.trim() } : {}),
-        ...(level ? { level } : {}),
-        ...(maxFee.trim() && Number(maxFee) > 0 ? { maxFee: Number(maxFee) } : {}),
-        ...(selectedFacilities.length ? { facilities: selectedFacilities } : {}),
-        sort,
-        page,
-        limit: 18,
-      })
-      .then((res) => {
-        setAcademies(res.academies || []);
-        setTotal(res.total || 0);
-        setTotalPages(res.totalPages || 1);
-      })
-      .catch((err) => setError(extractApiError(err, 'Unable to load sports academies.')))
-      .finally(() => setLoading(false));
-  }, [
-    search,
-    sport,
-    city,
-    stateFilter,
-    hostelOnly,
-    admissionOpenOnly,
-    genderBatch,
-    ageGroup,
-    level,
-    maxFee,
-    selectedFacilities,
+  const summaryQuery = useMyAcademySummaryQuery(Boolean(customerUser));
+  const bookmarksQuery = useAcademyBookmarksQuery(Boolean(customerUser));
+  const academiesQuery = useAcademiesListQuery({
+    ...(search.trim() ? { search: search.trim() } : {}),
+    ...(sport ? { sport } : {}),
+    ...(city.trim() ? { city: city.trim() } : {}),
+    ...(stateFilter.trim() ? { state: stateFilter.trim() } : {}),
+    ...(hostelOnly ? { hostel: true } : {}),
+    ...(admissionOpenOnly ? { admissionOpen: true } : {}),
+    ...(genderBatch ? { genderBatch } : {}),
+    ...(ageGroup.trim() ? { ageGroup: ageGroup.trim() } : {}),
+    ...(level ? { level } : {}),
+    ...(maxFee.trim() && Number(maxFee) > 0 ? { maxFee: Number(maxFee) } : {}),
+    ...(selectedFacilities.length ? { facilities: selectedFacilities } : {}),
     sort,
     page,
-  ]);
+    limit: 18,
+  });
+
+  const academies = academiesQuery.data?.academies || [];
+  const total = academiesQuery.data?.total || 0;
+  const totalPages = academiesQuery.data?.totalPages || 1;
+  const loading = academiesQuery.isPending && !academiesQuery.data;
+  const error =
+    mutationError ||
+    (academiesQuery.isError
+      ? extractApiError(academiesQuery.error, 'Unable to load sports academies.')
+      : null);
+  const setError = setMutationError;
+
+  const ownedSummary = {
+    ownedCount: customerUser ? summaryQuery.data?.ownedCount || 0 : 0,
+    unreadEnquiries: customerUser ? summaryQuery.data?.unreadEnquiries || 0 : 0,
+  };
+  const bookmarkedIds = customerUser ? bookmarksQuery.data || [] : [];
+
+  useScrollRestoration(`academies:${sort}:${sport}:${page}`, { ready: !loading });
 
   useEffect(() => {
     if (!shareAcademy) {
@@ -204,16 +180,19 @@ export function AcademyDirectoryPage() {
 
   const handleToggleBookmark = async (academyId: string) => {
     if (!customerUser) {
-      setError('Please sign in to bookmark academies.');
+      setMutationError('Please sign in to bookmark academies.');
       return;
     }
     try {
+      setMutationError(null);
       const res = await academyService.toggleBookmark(academyId);
-      setBookmarkedIds((prev) =>
-        res.bookmarked ? Array.from(new Set([...prev, academyId])) : prev.filter((id) => id !== academyId)
+      qc.setQueryData<string[]>(queryKeys.academyBookmarks(customerScope), (prev = []) =>
+        res.bookmarked
+          ? Array.from(new Set([...prev, academyId]))
+          : prev.filter((id) => id !== academyId)
       );
     } catch (err) {
-      setError(extractApiError(err, 'Unable to update bookmark.'));
+      setMutationError(extractApiError(err, 'Unable to update bookmark.'));
     }
   };
 

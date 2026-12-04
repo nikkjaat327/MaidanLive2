@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Edit3, ExternalLink, MapPin, Plus, Trash2 } from 'lucide-react';
 import { VenueData } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
@@ -8,6 +9,9 @@ import { ConfirmDialog } from '../../components/common/ConfirmDialog.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useVenuesListQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 function buildDirectionsUrl(v: VenueData): string {
   if (v.latitude !== null && v.latitude !== undefined && v.longitude !== null && v.longitude !== undefined) {
@@ -18,9 +22,15 @@ function buildDirectionsUrl(v: VenueData): string {
 }
 
 export function AdminVenuesPage() {
-  const [venues, setVenues] = useState<VenueData[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const venuesQuery = useVenuesListQuery();
+  const venues = venuesQuery.data ?? [];
+  const loading = venuesQuery.isLoading && !venuesQuery.data;
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ||
+    (venuesQuery.isError ? extractApiError(venuesQuery.error, 'Failed to load venues.') : null);
+  const setError = useCallback((val: string | null) => setMutationError(val), []);
   const [success, setSuccess] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -38,20 +48,10 @@ export function AdminVenuesPage() {
   const [deleting, setDeleting] = useState(false);
 
   const loadVenues = useCallback(async () => {
-    try {
-      setError(null);
-      const data = await platformOpsService.listVenues();
-      setVenues(data);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to load venues.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.venues() });
+  }, [queryClient]);
 
-  useEffect(() => {
-    loadVenues();
-  }, [loadVenues]);
+  useScrollRestoration('admin-venues', { ready: !loading });
 
   function openCreate() {
     setEditing(null);

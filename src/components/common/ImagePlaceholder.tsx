@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PLACEHOLDER_ASSETS, type PlaceholderVariant } from '../../constants/branding.ts';
 import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
+import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
 
 interface ImagePlaceholderProps {
   src?: string | null;
@@ -10,6 +11,7 @@ interface ImagePlaceholderProps {
   imgClassName?: string;
   placeholderClassName?: string;
   loading?: 'lazy' | 'eager';
+  maxWidth?: number;
 }
 
 export function ImagePlaceholder({
@@ -20,6 +22,7 @@ export function ImagePlaceholder({
   imgClassName = 'w-full h-full object-cover',
   placeholderClassName = 'w-full h-full object-contain',
   loading = 'lazy',
+  maxWidth = 720,
 }: ImagePlaceholderProps) {
   const { placeholderAssets } = useEnvAssets();
   const [failed, setFailed] = useState(false);
@@ -37,6 +40,7 @@ export function ImagePlaceholder({
   }, [envFallbackSrc]);
 
   const cleanSrc = typeof src === 'string' ? src.trim() : '';
+  const optimizedSrc = optimizeThumbnailImageUrl(cleanSrc, maxWidth);
   const showFallback = !cleanSrc || failed;
   const fallbackSrc = !envFallbackFailed ? envFallbackSrc : bundledFallbackSrc;
 
@@ -51,6 +55,7 @@ export function ImagePlaceholder({
           src={fallbackSrc}
           alt={alt}
           loading={loading}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => {
             if (fallbackSrc !== bundledFallbackSrc) {
@@ -61,9 +66,10 @@ export function ImagePlaceholder({
         />
       ) : (
         <img
-          src={cleanSrc}
+          src={optimizedSrc || cleanSrc}
           alt={alt}
           loading={loading}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
           className={imgClassName}

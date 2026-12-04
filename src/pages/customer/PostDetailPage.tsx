@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import {
   communityService,
@@ -16,15 +17,46 @@ import {
   ReportContentModal,
   type ReportTargetSpec,
 } from '../../components/community/ReportContentModal.tsx';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { usePostDetailQuery } from '../../hooks/queries/useCommunityQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 
 export function PostDetailPage() {
   const { postId = '' } = useParams<{ postId: string }>();
   const navigate = useNavigate();
   const { customerUser } = useAuth();
+  const { customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
 
-  const [post, setPost] = useState<SocialPostData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const postQuery = usePostDetailQuery(postId);
+  const post = postQuery.data ?? null;
+  const loading = postQuery.isLoading && !post;
+  const [deletedError, setDeletedError] = useState<string | null>(null);
+  const error =
+    deletedError ||
+    (postQuery.isError
+      ? extractApiError(postQuery.error, 'Post not found or unavailable.')
+      : null);
+
+  const setPost = (
+    updater:
+      | SocialPostData
+      | null
+      | ((curr: SocialPostData | null) => SocialPostData | null)
+  ) => {
+    queryClient.setQueryData<SocialPostData | null>(
+      queryKeys.postDetail(postId, customerScope),
+      (curr) => {
+        const nextVal =
+          typeof updater === 'function' ? updater(curr ?? null) : updater;
+        return nextVal ?? undefined;
+      }
+    );
+  };
+
+  useScrollRestoration(`post-detail-${postId}`, { ready: !loading });
+
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [sharingPost, setSharingPost] = useState<SocialPostData | null>(null);
@@ -37,29 +69,13 @@ export function PostDetailPage() {
   }
 
   useEffect(() => {
-    if (!postId) return;
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    communityService
-      .getPost(postId, Boolean(customerUser))
-      .then((data) => {
-        if (!cancelled) setPost(data);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(extractApiError(err, 'Post not found or unavailable.'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [postId, customerUser?.id]);
+    setDeletedError(null);
+  }, [postId]);
 
   useEffect(() => {
     if (!postId) return;
     const socket = getSocketClient();
+    const postKey = queryKeys.postDetail(postId, customerScope);
     const onFollowChanged = (payload: {
       followerUserId?: string;
       followingUserId?: string;
@@ -72,7 +88,7 @@ export function PostDetailPage() {
       if (!targetId || payload.followerUserId !== customerUser.id) return;
       const isFollowing =
         payload.followStatus ? payload.followStatus === 'ACCEPTED' : Boolean(payload.following);
-      setPost((curr) =>
+      queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
         curr && curr.authorUserId === targetId && curr.author
           ? { ...curr, author: { ...curr.author, isFollowedByMe: isFollowing } }
           : curr
@@ -80,23 +96,29 @@ export function PostDetailPage() {
     };
     const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
       if (payload?.postId === postId && typeof payload.likesCount === 'number') {
-        setPost((curr) => (curr ? { ...curr, likesCount: payload.likesCount! } : curr));
+        queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
+          curr ? { ...curr, likesCount: payload.likesCount! } : curr
+        );
       }
     };
     const onPostCommented = (payload: { postId?: string; commentsCount?: number }) => {
       if (payload?.postId === postId && typeof payload.commentsCount === 'number') {
-        setPost((curr) => (curr ? { ...curr, commentsCount: payload.commentsCount! } : curr));
+        queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
+          curr ? { ...curr, commentsCount: payload.commentsCount! } : curr
+        );
       }
     };
     const onPostShared = (payload: { postId?: string; sharesCount?: number }) => {
       if (payload?.postId === postId && typeof payload.sharesCount === 'number') {
-        setPost((curr) => (curr ? { ...curr, sharesCount: payload.sharesCount! } : curr));
+        queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
+          curr ? { ...curr, sharesCount: payload.sharesCount! } : curr
+        );
       }
     };
     const onPostDeleted = (payload: { postId?: string }) => {
       if (payload?.postId === postId) {
-        setError('This update was deleted.');
-        setPost(null);
+        setDeletedError('This update was deleted.');
+        queryClient.removeQueries({ queryKey: postKey, exact: true });
       }
     };
     socket.on('community:follow-changed', onFollowChanged);
@@ -111,7 +133,7 @@ export function PostDetailPage() {
       socket.off('community:post:shared', onPostShared);
       socket.off('community:post:deleted', onPostDeleted);
     };
-  }, [postId, customerUser?.id]);
+  }, [postId, customerUser?.id, customerScope, queryClient]);
 
   async function handleToggleLike(id: string) {
     if (!customerUser || !post) {
@@ -121,6 +143,7 @@ export function PostDetailPage() {
     const res = await communityService.toggleLike(id).catch(() => null);
     if (res) {
       setPost((p) => (p ? { ...p, likedByMe: res.liked, likesCount: res.likesCount } : p));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
     }
   }
 
@@ -134,6 +157,7 @@ export function PostDetailPage() {
       setPost((p) =>
         p ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount } : p
       );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       showToast(res.bookmarked ? 'Saved to bookmarks.' : 'Removed from bookmarks.');
     }
   }
@@ -155,6 +179,7 @@ export function PostDetailPage() {
           ? { ...curr, author: { ...curr.author, isFollowedByMe: isNowFollowing } }
           : curr
       );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       showToast(
         res.followStatus === 'ACCEPTED'
           ? 'Following athlete.'
@@ -170,6 +195,7 @@ export function PostDetailPage() {
   async function handleDelete(p: SocialPostData) {
     try {
       await communityService.deletePost(p.id);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       navigate('/updates', { replace: true });
     } catch (err) {
       showToast(extractApiError(err, 'Unable to delete post.'));

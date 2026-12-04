@@ -27,6 +27,7 @@ import type { SocialPostCategory, SocialPostData } from '../../services/communit
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { optimizeThumbnailImageUrl } from '../../utils/imageOptimize.ts';
 import { ShortVideoPlayer } from './ShortVideoPlayer.tsx';
 import { MediaLightboxModal } from './MediaLightboxModal.tsx';
 
@@ -184,8 +185,10 @@ export function PostCard({
           >
             {post.author?.avatarUrl ? (
               <img
-                src={post.author.avatarUrl}
+                src={optimizeThumbnailImageUrl(resolveApiMediaUrl(post.author.avatarUrl), 96)}
                 alt={post.author.name}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
@@ -370,9 +373,10 @@ export function PostCard({
               className="relative w-full max-h-[540px] flex items-center justify-center bg-slate-950 cursor-pointer select-none"
             >
               <img
-                src={resolveApiMediaUrl(currentMedia.url)}
+                src={optimizeThumbnailImageUrl(resolveApiMediaUrl(currentMedia.url), 960)}
                 alt={post.caption || 'Sports update'}
                 loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-full max-h-[540px] object-contain"
               />
@@ -443,8 +447,13 @@ export function PostCard({
               <div className="w-11 h-11 rounded-xl bg-white border border-orange-200 flex items-center justify-center overflow-hidden shrink-0">
                 {post.linkedTournament.logoUrl ? (
                   <img
-                    src={post.linkedTournament.logoUrl}
+                    src={optimizeThumbnailImageUrl(
+                      resolveApiMediaUrl(post.linkedTournament.logoUrl),
+                      128
+                    )}
                     alt={post.linkedTournament.name}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -503,8 +512,13 @@ export function PostCard({
               <div className="w-10 h-10 rounded-xl bg-white border border-sky-200 flex items-center justify-center overflow-hidden shrink-0">
                 {post.linkedAcademy.logoUrl ? (
                   <img
-                    src={post.linkedAcademy.logoUrl}
+                    src={optimizeThumbnailImageUrl(
+                      resolveApiMediaUrl(post.linkedAcademy.logoUrl),
+                      128
+                    )}
                     alt={post.linkedAcademy.name}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -542,8 +556,13 @@ export function PostCard({
               <div className="w-10 h-10 rounded-xl bg-white border border-emerald-200 flex items-center justify-center overflow-hidden shrink-0">
                 {post.linkedTeam.logoUrl ? (
                   <img
-                    src={post.linkedTeam.logoUrl}
+                    src={optimizeThumbnailImageUrl(
+                      resolveApiMediaUrl(post.linkedTeam.logoUrl),
+                      128
+                    )}
                     alt={post.linkedTeam.name}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -587,8 +606,13 @@ export function PostCard({
               <div className="w-10 h-10 rounded-full bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
                 {post.linkedPlayer.avatarUrl ? (
                   <img
-                    src={post.linkedPlayer.avatarUrl}
+                    src={optimizeThumbnailImageUrl(
+                      resolveApiMediaUrl(post.linkedPlayer.avatarUrl),
+                      128
+                    )}
                     alt={post.linkedPlayer.name}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -717,8 +741,10 @@ export function PostCard({
               <div className="w-12 h-12 rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden mx-auto">
                 {post.author?.avatarUrl ? (
                   <img
-                    src={post.author.avatarUrl}
+                    src={optimizeThumbnailImageUrl(resolveApiMediaUrl(post.author.avatarUrl), 128)}
                     alt={post.author.name}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />

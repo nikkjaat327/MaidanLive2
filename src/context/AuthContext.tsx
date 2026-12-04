@@ -14,6 +14,8 @@ import {
 import { platformOpsService } from '../services/platformOps/platformOpsService.ts';
 import { communityService } from '../services/community/communityService.ts';
 import { getSocketClient } from '../services/socket/socketClient.ts';
+import { clearPortalQueryCaches } from '../cache/queryClient.ts';
+import { clearScrollRestorationCache } from '../hooks/useScrollRestoration.ts';
 
 interface LoginResult {
   user?: AuthUser;
@@ -138,6 +140,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const token = await authService.ensureFreshCustomerToken();
       const refreshToken = authService.getCustomerRefreshToken();
       if (!token && !refreshToken) {
+        clearPortalQueryCaches('customer', customerUserRef.current?.id);
         setCustomerUser(null);
         setUnreadNotifications(0);
         setCustomerLoading(false);
@@ -152,6 +155,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const status = axios.isAxiosError(err) ? err.response?.status : undefined;
         if (!stillHasRefresh || status === 401 || status === 403) {
           if (!stillHasRefresh) {
+            clearPortalQueryCaches('customer', customerUserRef.current?.id);
             authService.clearCustomerToken();
             setCustomerUser(null);
             setUnreadNotifications(0);
@@ -174,6 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const token = await authService.ensureFreshAdminToken();
       const refreshToken = authService.getAdminRefreshToken();
       if (!token && !refreshToken) {
+        clearPortalQueryCaches('admin', adminUserRef.current?.id);
         setAdminUser(null);
         setAdminUnreadNotifications(0);
         setAdminLoading(false);
@@ -188,6 +193,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const status = axios.isAxiosError(err) ? err.response?.status : undefined;
         const invalidPortal = err instanceof Error && err.message === 'Invalid portal session.';
         if (invalidPortal || !stillHasRefresh || (status === 401 && !stillHasRefresh) || status === 403) {
+          clearPortalQueryCaches('admin', adminUserRef.current?.id);
           authService.clearAdminToken();
           setAdminUser(null);
           setAdminUnreadNotifications(0);
@@ -209,10 +215,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const onAuthExpired = (ev: Event) => {
       const portal = (ev as CustomEvent<{ portal?: 'admin' | 'customer' }>)?.detail?.portal;
       if (portal === 'admin') {
+        clearPortalQueryCaches('admin', adminUserRef.current?.id);
+        clearScrollRestorationCache('/admin');
         authService.clearAdminToken();
         setAdminUser(null);
         setAdminUnreadNotifications(0);
       } else if (portal === 'customer') {
+        clearPortalQueryCaches('customer', customerUserRef.current?.id);
+        clearScrollRestorationCache('/');
         authService.clearCustomerToken();
         setCustomerUser(null);
         setUnreadNotifications(0);
@@ -241,6 +251,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const onStorageSync = (e: StorageEvent) => {
       if (e.key === CUSTOMER_REFRESH_KEY && !e.newValue) {
+        clearPortalQueryCaches('customer', customerUserRef.current?.id);
+        clearScrollRestorationCache();
         setCustomerUser(null);
         setUnreadNotifications(0);
       } else if (e.key === CUSTOMER_USER_CACHE_KEY) {
@@ -250,6 +262,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (e.key === ADMIN_REFRESH_KEY && !e.newValue) {
+        clearPortalQueryCaches('admin', adminUserRef.current?.id);
+        clearScrollRestorationCache('/admin');
         setAdminUser(null);
         setAdminUnreadNotifications(0);
       } else if (e.key === ADMIN_USER_CACHE_KEY) {
@@ -620,6 +634,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (res.requires2FA) {
         return { requires2FA: true, message: res.message };
       }
+      const prevId = customerUserRef.current?.id;
+      if (prevId && prevId !== res.user.id) {
+        clearPortalQueryCaches('customer', prevId);
+      }
       authService.saveCustomerToken(res.token);
       authService.saveCustomerUserCache(res.user);
       setAuthNotice(null);
@@ -641,6 +659,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       city?: string;
     }) => {
       const res = await authService.registerCustomer(payload);
+      clearPortalQueryCaches('customer', customerUserRef.current?.id);
       authService.saveCustomerToken(res.token);
       authService.saveCustomerUserCache(res.user);
       setAuthNotice(null);
@@ -658,6 +677,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     followingIdsRef.current.clear();
     setHasUnseenUpdates(false);
+    clearPortalQueryCaches('customer', leavingId);
+    clearScrollRestorationCache();
     authService.logoutSession('customer').catch(() => {});
     authService.clearCustomerToken();
     setAuthNotice(null);
@@ -671,6 +692,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (res.requires2FA) {
         return { requires2FA: true, message: res.message };
       }
+      const prevAdminId = adminUserRef.current?.id;
+      if (prevAdminId && prevAdminId !== res.user.id) {
+        clearPortalQueryCaches('admin', prevAdminId);
+      }
       authService.saveAdminToken(res.token);
       authService.saveAdminUserCache(res.user);
       setAdminUser(res.user);
@@ -683,6 +708,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const bootstrapSuperAdmin = useCallback(
     async (payload: { name: string; email: string; password: string; setupKey?: string }) => {
       const res = await authService.bootstrapSuperAdmin(payload);
+      clearPortalQueryCaches('admin', adminUserRef.current?.id);
       authService.saveAdminToken(res.token);
       authService.saveAdminUserCache(res.user);
       setAdminUser(res.user);
@@ -697,6 +723,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (leavingId && customerUserRef.current?.id !== leavingId) {
       getSocketClient().emit('user:leave', { userId: leavingId });
     }
+    clearPortalQueryCaches('admin', leavingId);
+    clearScrollRestorationCache('/admin');
     authService.logoutSession('admin').catch(() => {});
     authService.clearAdminToken();
     setAdminUser(null);

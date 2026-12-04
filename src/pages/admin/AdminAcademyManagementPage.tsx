@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Building2, Clock, Eye, History, MapPin, Search, ShieldCheck } from 'lucide-react';
-import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useAdminAcademiesQuery } from '../../hooks/queries/useAdminQueries.ts';
+import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
@@ -56,37 +58,13 @@ function statusBadgeClass(status: string): string {
 }
 
 export function AdminAcademyManagementPage() {
+  const { adminId } = useViewerScope();
   const [searchParams, setSearchParams] = useSearchParams();
   const statusTab = normalizeStatusParam(searchParams.get('status'));
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [academies, setAcademies] = useState<
-    Array<{
-      id: string;
-      name: string;
-      logoUrl: string;
-      coverImageUrl: string;
-      ownerManagerName: string;
-      contactMobile: string;
-      contactEmail?: string;
-      city: string;
-      state: string;
-      country: string;
-      approvalStatus: string;
-      admissionOpen: boolean;
-      hasPendingReverification: boolean;
-      imagesCount: number;
-      sports: string[];
-      aadhaarMasked: string;
-      verificationMethod?: string;
-      alternativeIdMasked?: string;
-      viewsCount?: number;
-      lastUpdatedFieldsCount?: number;
-      submittedAt: string;
-    }>
-  >([]);
-  const [counts, setCounts] = useState({
+  const academiesQuery = useAdminAcademiesQuery(adminId, statusTab, search);
+  const academies = academiesQuery.data?.academies ?? [];
+  const counts = academiesQuery.data?.counts ?? {
     all: 0,
     pending: 0,
     pendingApproval: 0,
@@ -96,7 +74,17 @@ export function AdminAcademyManagementPage() {
     rejected: 0,
     suspended: 0,
     pendingUpdates: 0,
-  });
+  };
+  const loading = academiesQuery.isLoading && !academiesQuery.data;
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (academiesQuery.isError) {
+      setError(extractApiError(academiesQuery.error, 'Unable to load academy registrations.'));
+    } else if (academiesQuery.data) {
+      setError(null);
+    }
+  }, [academiesQuery.isError, academiesQuery.error, academiesQuery.data]);
 
   const handleSelectStatus = (nextStatus: AcademyStatusFilter) => {
     const next = new URLSearchParams(searchParams);
@@ -108,38 +96,7 @@ export function AdminAcademyManagementPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const loadList = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await academyService.adminListAcademies({
-        status: statusTab,
-        ...(search.trim() ? { search: search.trim() } : {}),
-      });
-      setAcademies(res.academies || []);
-      setCounts(
-        res.counts || {
-          all: 0,
-          pending: 0,
-          pendingApproval: 0,
-          underReview: 0,
-          infoRequired: 0,
-          approved: 0,
-          rejected: 0,
-          suspended: 0,
-          pendingUpdates: 0,
-        }
-      );
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to load academy registrations.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [statusTab, search]);
-
-  useEffect(() => {
-    loadList();
-  }, [loadList]);
+  useScrollRestoration(`admin-academies-${statusTab}`, { ready: !loading });
 
   const filterTabs: Array<{ id: AcademyStatusFilter; label: string; count: number }> = [
     { id: 'PENDING', label: 'Pending Queue', count: counts.pending },
