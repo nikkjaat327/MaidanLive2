@@ -25,6 +25,7 @@ export function ReplaysPage() {
 
   const [sportFilter, setSportFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [errorDismissed, setErrorDismissed] = useState(false);
 
   const replaysQuery = useReplaysListQuery(
     false,
@@ -35,12 +36,13 @@ export function ReplaysPage() {
   const replays = isAuthenticated ? replaysQuery.data || [] : [];
   const loading = authLoading || (isAuthenticated && replaysQuery.isPending && !replaysQuery.data);
   const error =
-    isAuthenticated && replaysQuery.isError
+    !errorDismissed && isAuthenticated && replaysQuery.isError
       ? extractApiError(replaysQuery.error, 'Unable to load replays.')
       : null;
 
   const loadReplays = useCallback(async () => {
     if (!isAuthenticated) return;
+    setErrorDismissed(false);
     await replaysQuery.refetch();
   }, [isAuthenticated, replaysQuery]);
 
@@ -136,7 +138,7 @@ export function ReplaysPage() {
         </div>
       )}
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="error" message={error} onDismiss={() => setErrorDismissed(true)} />
 
       {authLoading || loading ? (
         <CardGridSkeleton count={6} />
@@ -163,9 +165,9 @@ export function ReplaysPage() {
           }
         />
       ) : !isOnline && replays.length === 0 ? (
-        <OfflineState onRetry={() => void loadReplays(false)} />
+        <OfflineState onRetry={() => void loadReplays()} />
       ) : error && replays.length === 0 ? (
-        <ErrorState message={error} onRetry={() => void loadReplays(false)} />
+        <ErrorState message={error} onRetry={() => void loadReplays()} />
       ) : filtered.length === 0 ? (
         <EmptyState
           variant="matches"

@@ -60,9 +60,10 @@ export function HomePage() {
 
   const [selectedSport, setSelectedSport] = useState<string>('ALL');
   const [locationFilter, setLocationFilter] = useState<string>('ALL');
-  const [recentMatches] = useState<RecentMatchEntry[]>(() =>
+  const [recentMatches, setRecentMatches] = useState<RecentMatchEntry[]>(() =>
     recentlyWatchedStore.getMatches()
   );
+  const [errorDismissed, setErrorDismissed] = useState(false);
   const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
   const trackedSponsorsRef = useRef<Set<string>>(new Set());
 
@@ -86,7 +87,7 @@ export function HomePage() {
 
   const loading = streamsQuery.isPending && streams.length === 0;
   const error =
-    streamsQuery.isError && streams.length === 0
+    !errorDismissed && streamsQuery.isError && streams.length === 0
       ? extractApiError(streamsQuery.error, 'Unable to load broadcasts from server.')
       : null;
 
@@ -115,6 +116,7 @@ export function HomePage() {
   }, [sponsorsQuery.data]);
 
   const loadData = useCallback(async () => {
+    setErrorDismissed(false);
     await Promise.all([
       streamsQuery.refetch(),
       isAuthenticated ? replaysQuery.refetch() : Promise.resolve(),
@@ -247,7 +249,7 @@ export function HomePage() {
       </section>
 
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] space-y-10">
-        <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+        <FeedbackBanner type="error" message={error} onDismiss={() => setErrorDismissed(true)} />
 
         {/* Sport + Optional Location Filter Strip */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

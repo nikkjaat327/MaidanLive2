@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CornerDownRight, Loader2, Send, Trash2, X } from 'lucide-react';
 import { communityService, type SocialCommentData } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { hapticLight } from '../../utils/haptics.ts';
 import { AppImage } from '../common/AppImage.tsx';
 
 interface CommentsSheetModalProps {
@@ -34,10 +35,26 @@ export function CommentsSheetModal({
   const { customerUser } = useAuth();
   const [comments, setComments] = useState<SocialCommentData[]>([]);
   const [loading, setLoading] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<{ id: string; label: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dragY, setDragY] = useState(0);
+  const [draggingSheet, setDraggingSheet] = useState(false);
+  const sheetDragRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    startY: number;
+    startTime: number;
+    lastDy: number;
+  }>({ active: false, pointerId: null, startY: 0, startTime: 0, lastDy: 0 });
+
+  useEffect(() => {
+    if (!open) {
+      setDragY(0);
+      setDraggingSheet(false);
+      sheetDragRef.current.active = false;
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open || !postId) return;
@@ -65,21 +82,49 @@ export function CommentsSheetModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!customerUser || !text.trim()) return;
+    const trimmed = text.trim();
+    const replySnapshot = replyTo;
+    const tempId = `tmp_comment_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const prevCount = comments.length;
+    const optimisticComment: SocialCommentData = {
+      id: tempId,
+      postId,
+      userId: customerUser.id,
+      author: {
+        id: customerUser.id,
+        name: customerUser.name,
+        username: customerUser.username || '',
+        avatarUrl: customerUser.avatarUrl || '',
+      },
+      parentCommentId: replySnapshot?.id || null,
+      text: trimmed,
+      createdAt: new Date().toISOString(),
+    };
+
+    setError(null);
+    setText('');
+    setReplyTo(null);
+    hapticLight();
+    setComments((prev) => [...prev, optimisticComment]);
+    onCommentsCountChange?.(prevCount + 1);
+
     try {
-      setSubmitting(true);
-      setError(null);
       const res = await communityService.addComment(postId, {
-        text: text.trim(),
-        parentCommentId: replyTo?.id || null,
+        text: trimmed,
+        parentCommentId: replySnapshot?.id || null,
       });
-      setComments((prev) => [...prev, res.comment]);
-      setText('');
-      setReplyTo(null);
+      setComments((prev) =>
+        prev.some((c) => c.id === res.comment.id)
+          ? prev.filter((c) => c.id !== tempId)
+          : prev.map((c) => (c.id === tempId ? res.comment : c))
+      );
       onCommentsCountChange?.(res.commentsCount);
     } catch (err) {
+      setComments((prev) => prev.filter((c) => c.id !== tempId));
+      onCommentsCountChange?.(prevCount);
+      setText(trimmed);
+      setReplyTo(replySnapshot);
       setError(extractApiError(err, 'Failed to post comment.'));
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -169,6 +214,53 @@ export function CommentsSheetModal({
     );
   };
 
+  function handleHeaderPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement | null)?.closest('button')) return;
+    sheetDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startTime: performance.now(),
+      lastDy: 0,
+    };
+    setDraggingSheet(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+  }
+
+  function handleHeaderPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const st = sheetDragRef.current;
+    if (!st.active || st.pointerId !== e.pointerId) return;
+    const dy = Math.max(0, e.clientY - st.startY);
+    st.lastDy = dy;
+    setDragY(dy);
+  }
+
+  function handleHeaderPointerEnd(e: React.PointerEvent<HTMLDivElement>, cancelled = false) {
+    const st = sheetDragRef.current;
+    if (!st.active || st.pointerId !== e.pointerId) return;
+    st.active = false;
+    st.pointerId = null;
+    setDraggingSheet(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    const elapsed = Math.max(16, performance.now() - st.startTime);
+    const velocity = st.lastDy / elapsed;
+    setDragY(0);
+    if (!cancelled && (st.lastDy >= 90 || (st.lastDy >= 36 && velocity >= 0.48))) {
+      onClose();
+    }
+  }
+
   return (
     <div
       onClick={(e) => {
@@ -176,19 +268,37 @@ export function CommentsSheetModal({
       }}
       className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
     >
-      <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[85vh]">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="font-display font-bold text-slate-900 text-base">
-            Comments ({comments.length})
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close comments"
-            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
-          >
-            <X className="w-5 h-5" />
-          </button>
+      <div
+        style={{
+          transform: dragY > 0 ? `translate3d(0, ${dragY}px, 0)` : undefined,
+          transition: draggingSheet ? 'none' : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+        className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[85vh] will-change-transform"
+      >
+        <div
+          onPointerDown={handleHeaderPointerDown}
+          onPointerMove={handleHeaderPointerMove}
+          onPointerUp={(e) => handleHeaderPointerEnd(e, false)}
+          onPointerCancel={(e) => handleHeaderPointerEnd(e, true)}
+          style={{ touchAction: 'none' }}
+          className="border-b border-slate-200 select-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="sm:hidden flex justify-center pt-2">
+            <span className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+          </div>
+          <div className="px-4 py-3 flex items-center justify-between">
+            <h3 className="font-display font-bold text-slate-900 text-base">
+              Comments ({comments.length})
+            </h3>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close comments"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -239,10 +349,11 @@ export function CommentsSheetModal({
               />
               <button
                 type="submit"
-                disabled={submitting || !text.trim()}
-                className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-semibold text-sm inline-flex items-center justify-center hover:bg-orange-700 disabled:opacity-50"
+                disabled={!text.trim()}
+                aria-label="Send comment"
+                className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-semibold text-sm inline-flex items-center justify-center hover:bg-orange-700 active:scale-95 transition disabled:opacity-50"
               >
-                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                <Send className="w-4 h-4" />
               </button>
             </form>
           ) : (

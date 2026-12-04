@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Loader2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 
 interface ShortVideoPlayerProps {
   src: string;
@@ -20,6 +20,8 @@ export function ShortVideoPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [inView, setInView] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
   const [muted, setMuted] = useState(true);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState<number>(durationSeconds || 0);
@@ -43,6 +45,7 @@ export function ShortVideoPlayer({
           video.play().catch(() => {});
         } else if (!visible && !video.paused) {
           video.pause();
+          setBuffering(false);
         }
       },
       { threshold: [0.1, 0.45, 0.75] }
@@ -85,9 +88,32 @@ export function ShortVideoPlayer({
         muted={muted}
         playsInline
         loop
-        preload="metadata"
+        preload={inView ? 'auto' : 'metadata'}
+        onLoadStart={() => {
+          if (inView) setBuffering(true);
+        }}
+        onWaiting={() => {
+          if (inView) setBuffering(true);
+        }}
+        onCanPlay={() => {
+          setBuffering(false);
+          setVideoReady(true);
+        }}
+        onLoadedData={() => {
+          setBuffering(false);
+          setVideoReady(true);
+        }}
+        onPlaying={() => {
+          setBuffering(false);
+          setVideoReady(true);
+          setPlaying(true);
+        }}
         onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPause={() => {
+          setPlaying(false);
+          setBuffering(false);
+        }}
+        onError={() => setBuffering(false)}
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) setDuration(d);
@@ -98,7 +124,9 @@ export function ShortVideoPlayer({
             setProgress((v.currentTime / v.duration) * 100);
           }
         }}
-        className="w-full h-full max-h-[540px] object-contain mx-auto bg-black"
+        className={`w-full h-full max-h-[540px] object-contain mx-auto bg-black transition-opacity duration-200 ${
+          poster && !videoReady && !playing ? 'opacity-90' : 'opacity-100'
+        }`}
       />
 
       {/* Top right duration indicator & audio toggle */}
@@ -118,8 +146,17 @@ export function ShortVideoPlayer({
         </button>
       </div>
 
+      {/* Subtle buffering spinner when video stalls in view */}
+      {inView && buffering && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+          <div className="w-11 h-11 rounded-full bg-black/65 text-white flex items-center justify-center shadow-lg">
+            <Loader2 className="w-5 h-5 animate-spin text-white" />
+          </div>
+        </div>
+      )}
+
       {/* Center play/pause indicator */}
-      {!playing && (
+      {!playing && !buffering && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/20">
           <div className="w-12 h-12 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg">
             <Play className="w-5 h-5 fill-white ml-0.5" />

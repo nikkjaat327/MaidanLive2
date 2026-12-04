@@ -19,6 +19,7 @@ import { UserCheck, UserMinus, UserPlus } from 'lucide-react';
 import type { SocialPostCategory, SocialPostData } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
+import { hapticLight } from '../../utils/haptics.ts';
 import { AppImage } from '../common/AppImage.tsx';
 import { MediaGalleryCarousel } from './MediaGalleryCarousel.tsx';
 import { MediaLightboxModal } from './MediaLightboxModal.tsx';
@@ -130,6 +131,7 @@ export function PostCard({
 
   function triggerHeartLike() {
     if (isPreview) return;
+    hapticLight();
     setShowHeartBurst(true);
     window.setTimeout(() => setShowHeartBurst(false), 680);
     if (!post.likedByMe) {
@@ -138,7 +140,11 @@ export function PostCard({
   }
 
   return (
-    <article className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+    <article
+      className={`${
+        isPreview ? '' : 'cv-auto '
+      }bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs`}
+    >
       {/* Header */}
       <div className="px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -536,7 +542,10 @@ export function PostCard({
           <button
             type="button"
             disabled={isPreview}
-            onClick={() => onToggleLike(post.id)}
+            onClick={() => {
+              hapticLight();
+              onToggleLike(post.id);
+            }}
             className={`min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold transition ${
               post.likedByMe ? 'text-red-600' : 'text-slate-700 hover:text-red-600'
             }`}
@@ -569,7 +578,10 @@ export function PostCard({
         <button
           type="button"
           disabled={isPreview}
-          onClick={() => onToggleBookmark(post.id)}
+          onClick={() => {
+            hapticLight();
+            onToggleBookmark(post.id);
+          }}
           aria-label={post.bookmarkedByMe ? 'Remove bookmark' : 'Save post'}
           className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg transition ${
             post.bookmarkedByMe ? 'text-[#EA580C]' : 'text-slate-600 hover:text-slate-900'

@@ -2331,6 +2331,12 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       : 'text';
 
     const text = sanitizeText(req.body.text, 2000);
+    const rawClientTempId =
+      typeof req.body.clientTempId === 'string' ? req.body.clientTempId.trim() : '';
+    const clientTempId =
+      rawClientTempId && /^[a-zA-Z0-9._:-]{1,80}$/.test(rawClientTempId)
+        ? rawClientTempId
+        : undefined;
     const isMediaType = messageType === 'image' || messageType === 'video';
     const isSharedType =
       messageType === 'shared_huddle' ||
@@ -2461,6 +2467,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
 
     const senderMap = new Map<string, any>([[meId, me]]);
     const serialized = serializeMessage(msg, senderMap);
+    const messagePayload = clientTempId ? { ...serialized, clientTempId } : serialized;
     User.updateOne({ _id: meId }, { $set: { lastSeenAt: now } }).catch(() => {});
 
     const singlePeerMuted = singlePeerId ? mutedUserIds.includes(singlePeerId) : false;
@@ -2474,7 +2481,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
         conversationId: convId,
         conversationType: isGroup ? 'group' : 'direct',
         groupName: isGroup ? conv.groupName || 'Sports Group' : '',
-        message: serialized,
+        message: messagePayload,
         senderName: me?.name || 'MaidanLive User',
         senderUsername: me?.username || '',
         conversationStatus: conv.status || 'ACTIVE',
@@ -2492,7 +2499,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
     );
 
     await emitUnreadUpdates(recipientIds);
-    res.status(201).json({ message: serialized });
+    res.status(201).json({ message: messagePayload });
   } catch (err) {
     console.error('[DirectChat] Send message error:', err);
     res.status(500).json({ message: 'Failed to send message.' });

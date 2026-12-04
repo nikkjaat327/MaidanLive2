@@ -9,6 +9,15 @@ import {
 } from '../../types/index.ts';
 import { adminApi, customerApi, getViewerApi, publicApi } from '../api/httpClient.ts';
 
+export interface FollowingFeedPayload {
+  teams: TeamData[];
+  players: PlayerData[];
+  tournaments: TournamentData[];
+  liveMatches: LiveStreamData[];
+  upcomingMatches: LiveStreamData[];
+  recentResults: LiveStreamData[];
+}
+
 export const engagementService = {
   // Highlights
   async listHighlights(streamId: string): Promise<MatchHighlightData[]> {
@@ -175,15 +184,8 @@ export const engagementService = {
     return data;
   },
 
-  async getFollowingFeed(): Promise<{
-    teams: TeamData[];
-    players: PlayerData[];
-    tournaments: TournamentData[];
-    liveMatches: LiveStreamData[];
-    upcomingMatches: LiveStreamData[];
-    recentResults: LiveStreamData[];
-  }> {
-    const { data } = await customerApi.get('/customer/following');
+  async getFollowingFeed(): Promise<FollowingFeedPayload> {
+    const { data } = await customerApi.get<FollowingFeedPayload>('/customer/following');
     return data;
   },
 };

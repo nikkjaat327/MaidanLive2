@@ -167,7 +167,7 @@ export function AdminLiveStreamsPage() {
       setStreams(updater);
       queryClient.setQueriesData<unknown>(
         { queryKey: queryKeys.matchesRoot },
-        (old) => (Array.isArray(old) ? updater(old as LiveStreamData[]) : old)
+        (old: unknown) => (Array.isArray(old) ? updater(old as LiveStreamData[]) : old)
       );
     };
 

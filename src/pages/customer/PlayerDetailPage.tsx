@@ -32,13 +32,15 @@ export function PlayerDetailPage() {
 
   const [followBusy, setFollowBusy] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
   const error =
     mutationError ||
-    (playerQuery.isError
+    (!errorDismissed && playerQuery.isError
       ? extractApiError(playerQuery.error, 'Unable to load player profile.')
       : null);
 
   const loadPlayerProfile = useCallback(async () => {
+    setErrorDismissed(false);
     await playerQuery.refetch();
   }, [playerQuery]);
 
@@ -91,12 +93,12 @@ export function PlayerDetailPage() {
           <span>Back to Players</span>
         </Link>
         {!isOnline ? (
-          <OfflineState onRetry={() => void loadPlayerProfile(false)} />
+          <OfflineState onRetry={() => void loadPlayerProfile()} />
         ) : (
           <ErrorState
             title="Player unavailable"
             message={error || 'Player not found.'}
-            onRetry={() => void loadPlayerProfile(false)}
+            onRetry={() => void loadPlayerProfile()}
           />
         )}
       </div>
@@ -147,7 +149,14 @@ export function PlayerDetailPage() {
         <span>All Players</span>
       </Link>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner
+        type="error"
+        message={error}
+        onDismiss={() => {
+          setMutationError(null);
+          setErrorDismissed(true);
+        }}
+      />
 
       {/* Player Header */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

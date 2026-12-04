@@ -60,8 +60,35 @@ function lazyNamed<T extends Record<string, any>>(
 
 function RouteLoadingFallback() {
   return (
-    <div className="min-h-[45vh] flex items-center justify-center p-8">
-      <div className="h-7 w-7 rounded-full border-2 border-slate-300 border-t-[#EA580C] animate-spin" />
+    <div className="max-w-3xl mx-auto w-full px-4 py-6 space-y-5 animate-pulse" aria-busy="true" aria-label="Loading view">
+      <div className="flex items-center justify-between gap-3">
+        <div className="h-6 w-40 rounded-lg bg-slate-200" />
+        <div className="h-8 w-24 rounded-xl bg-slate-200" />
+      </div>
+      <div className="flex items-center gap-3 overflow-hidden py-1">
+        {Array.from({ length: 5 }).map((_, idx) => (
+          <div key={idx} className="flex flex-col items-center gap-1.5 shrink-0">
+            <div className="w-14 h-14 rounded-full bg-slate-200" />
+            <div className="h-2.5 w-11 rounded bg-slate-200" />
+          </div>
+        ))}
+      </div>
+      {Array.from({ length: 2 }).map((_, idx) => (
+        <div key={idx} className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="p-4 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-slate-200 shrink-0" />
+            <div className="flex-1 space-y-2">
+              <div className="h-3.5 w-32 rounded bg-slate-200" />
+              <div className="h-3 w-24 rounded bg-slate-200" />
+            </div>
+          </div>
+          <div className="aspect-[4/3] sm:aspect-video w-full bg-slate-200" />
+          <div className="p-4 space-y-2">
+            <div className="h-3.5 w-3/4 rounded bg-slate-200" />
+            <div className="h-3 w-1/2 rounded bg-slate-200" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

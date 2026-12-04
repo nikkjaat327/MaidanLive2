@@ -195,6 +195,13 @@ export interface MatchDraftPlayerData {
   jerseyNumber?: number | null;
 }
 
+export interface MatchSquadPlayer {
+  id: string;
+  name: string;
+  position?: string;
+  jerseyNumber?: string;
+}
+
 export interface LiveStreamData {
   id: string;
   _id?: string;
@@ -646,7 +653,7 @@ export interface PlayerData {
   id: string;
   _id?: string;
   name: string;
-  teamId?: { _id: string; name: string; shortName?: string } | string | null;
+  teamId?: { _id: string; id?: string; name: string; shortName?: string } | string | null;
   sportType: SportOption;
   role: string;
   position?: string;

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
@@ -42,16 +42,24 @@ import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { useMyAcademySummaryQuery } from '../../hooks/queries/useEngagementQueries.ts';
 import { useUnreadDmCountQuery } from '../../hooks/queries/useCommunityQueries.ts';
+import { prefetchRouteChunks, scheduleIdleRoutePrefetch } from '../../utils/routePrefetch.ts';
 import { PWAInstallButton } from '../common/PWAInstallButton.tsx';
 import { OfflineIndicator } from '../common/OfflineIndicator.tsx';
 import { ServerWakeupBanner } from '../common/ServerWakeupBanner.tsx';
-import { GlobalSearchModal } from '../common/GlobalSearchModal.tsx';
 import { MatchStartAlertManager } from '../common/MatchStartAlertManager.tsx';
 import { LiveNotificationToast } from '../common/LiveNotificationToast.tsx';
 import { BrandLogo } from '../common/BrandLogo.tsx';
 import { AppImage } from '../common/AppImage.tsx';
-import { CreatePostModal } from '../community/CreatePostModal.tsx';
-import { CreateHuddleModal } from '../community/CreateHuddleModal.tsx';
+
+const LazyGlobalSearchModal = lazy(() =>
+  import('../common/GlobalSearchModal.tsx').then((m) => ({ default: m.GlobalSearchModal }))
+);
+const LazyCreatePostModal = lazy(() =>
+  import('../community/CreatePostModal.tsx').then((m) => ({ default: m.CreatePostModal }))
+);
+const LazyCreateHuddleModal = lazy(() =>
+  import('../community/CreateHuddleModal.tsx').then((m) => ({ default: m.CreateHuddleModal }))
+);
 
 export function CustomerLayout() {
   const {
@@ -80,7 +88,23 @@ export function CustomerLayout() {
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
   const queryClient = useQueryClient();
-  const { customerScope } = useViewerScope();
+  const { customerScope, scope, isCustomer } = useViewerScope();
+  const prefetchRoute = useCallback(
+    (path: string) => {
+      prefetchRouteChunks(path, { isCustomer, customerScope, scope });
+    },
+    [isCustomer, customerScope, scope]
+  );
+
+  useEffect(() => {
+    return scheduleIdleRoutePrefetch({ isCustomer, customerScope, scope });
+  }, [isCustomer, customerScope, scope]);
+
+  useEffect(() => {
+    if (!composerChooserOpen) return;
+    void import('../community/CreatePostModal.tsx');
+    void import('../community/CreateHuddleModal.tsx');
+  }, [composerChooserOpen]);
   const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
   const academySummaryQuery = useMyAcademySummaryQuery(Boolean(customerUser));
   const unreadDmQuery = useUnreadDmCountQuery(Boolean(customerUser));
@@ -443,6 +467,8 @@ export function CustomerLayout() {
               <NavLink
                 key={item.to}
                 to={item.to}
+                onPointerEnter={() => prefetchRoute(item.to)}
+                onTouchStart={() => prefetchRoute(item.to)}
                 className={({ isActive }) =>
                   `relative whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 ${
                     isActive
@@ -484,6 +510,8 @@ export function CustomerLayout() {
                   <Link
                     to="/messages"
                     aria-label="Direct Messages"
+                    onPointerEnter={() => prefetchRoute('/messages')}
+                    onTouchStart={() => prefetchRoute('/messages')}
                     className={`relative min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] ${
                       isUpdatesRoute ? 'hidden md:inline-flex' : 'inline-flex'
                     } items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors`}
@@ -499,6 +527,8 @@ export function CustomerLayout() {
                 <Link
                   to="/notifications"
                   aria-label="Notifications"
+                  onPointerEnter={() => prefetchRoute('/notifications')}
+                  onTouchStart={() => prefetchRoute('/notifications')}
                   className="relative min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
                 >
                   <Bell className="w-4 h-4" />
@@ -516,6 +546,8 @@ export function CustomerLayout() {
                 to="/profile"
                 aria-label={`Profile (${customerUser.name})`}
                 title={customerUser.name}
+                onPointerEnter={() => prefetchRoute('/profile')}
+                onTouchStart={() => prefetchRoute('/profile')}
                 className="min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-0 inline-flex items-center justify-center gap-2 p-0.5 sm:pl-1.5 sm:pr-3 sm:py-1 text-xs font-semibold text-white bg-slate-900 rounded-full sm:rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 overflow-hidden"
               >
                 <AppImage
@@ -591,6 +623,8 @@ export function CustomerLayout() {
                       key={item.to}
                       to={item.to}
                       end={item.end}
+                      onPointerEnter={() => prefetchRoute(item.to)}
+                      onTouchStart={() => prefetchRoute(item.to)}
                       onClick={() => setMobileMenuOpen(false)}
                       className={({ isActive }) =>
                         `min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
@@ -616,6 +650,8 @@ export function CustomerLayout() {
 
                 <NavLink
                   to="/search"
+                  onPointerEnter={() => prefetchRoute('/search')}
+                  onTouchStart={() => prefetchRoute('/search')}
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
                     `min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
@@ -875,6 +911,8 @@ export function CustomerLayout() {
 
           <NavLink
             to="/updates"
+            onPointerEnter={() => prefetchRoute('/updates')}
+            onTouchStart={() => prefetchRoute('/updates')}
             onClick={() => markInitialDefaultTabHandled()}
             className={({ isActive }) =>
               `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
@@ -914,6 +952,8 @@ export function CustomerLayout() {
           {isUpdatesOrChatTab ? (
             <NavLink
               to={customerUser ? '/messages' : '/login?next=/messages'}
+              onPointerEnter={() => customerUser && prefetchRoute('/messages')}
+              onTouchStart={() => customerUser && prefetchRoute('/messages')}
               className={({ isActive }) =>
                 `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
                   isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
@@ -933,6 +973,8 @@ export function CustomerLayout() {
           ) : (
             <NavLink
               to="/live"
+              onPointerEnter={() => prefetchRoute('/live')}
+              onTouchStart={() => prefetchRoute('/live')}
               onClick={() => markInitialDefaultTabHandled()}
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
@@ -947,6 +989,8 @@ export function CustomerLayout() {
 
           <NavLink
             to="/search"
+            onPointerEnter={() => prefetchRoute('/search')}
+            onTouchStart={() => prefetchRoute('/search')}
             onClick={() => markInitialDefaultTabHandled()}
             className={({ isActive }) =>
               `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
@@ -1027,39 +1071,51 @@ export function CustomerLayout() {
         )}
       </AnimatePresence>
 
-      <CreatePostModal
-        open={globalCreatePostOpen}
-        onClose={() => setGlobalCreatePostOpen(false)}
-        onSaved={() => {
-          setGlobalCreatePostOpen(false);
-          try {
-            sessionStorage.setItem(
-              'maidanlive_pending_toast',
-              'Post published live!'
-            );
-          } catch {
-            // ignore
-          }
-          navigate('/updates');
-        }}
-      />
+      {globalCreatePostOpen && (
+        <Suspense fallback={null}>
+          <LazyCreatePostModal
+            open={globalCreatePostOpen}
+            onClose={() => setGlobalCreatePostOpen(false)}
+            onSaved={() => {
+              setGlobalCreatePostOpen(false);
+              try {
+                sessionStorage.setItem(
+                  'maidanlive_pending_toast',
+                  'Post published live!'
+                );
+              } catch {
+                // ignore
+              }
+              navigate('/updates');
+            }}
+          />
+        </Suspense>
+      )}
 
-      <CreateHuddleModal
-        open={globalCreateHuddleOpen}
-        onClose={() => setGlobalCreateHuddleOpen(false)}
-        onCreated={() => {
-          setGlobalCreateHuddleOpen(false);
-          try {
-            sessionStorage.setItem('maidanlive_pending_toast', '24h Huddle published!');
-          } catch {
-            // ignore
-          }
-          navigate('/updates');
-        }}
-      />
+      {globalCreateHuddleOpen && (
+        <Suspense fallback={null}>
+          <LazyCreateHuddleModal
+            open={globalCreateHuddleOpen}
+            onClose={() => setGlobalCreateHuddleOpen(false)}
+            onCreated={() => {
+              setGlobalCreateHuddleOpen(false);
+              try {
+                sessionStorage.setItem('maidanlive_pending_toast', '24h Huddle published!');
+              } catch {
+                // ignore
+              }
+              navigate('/updates');
+            }}
+          />
+        </Suspense>
+      )}
 
       <MatchStartAlertManager />
-      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      {searchOpen && (
+        <Suspense fallback={null}>
+          <LazyGlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+        </Suspense>
+      )}
       <LiveNotificationToast portal="customer" />
     </div>
   );

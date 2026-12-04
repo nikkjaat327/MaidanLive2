@@ -40,6 +40,7 @@ import {
   usePostsFeedInfiniteQuery,
 } from '../../hooks/queries/useCommunityQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { hapticLight } from '../../utils/haptics.ts';
 
 type FeedTab = 'all' | 'following' | 'tournaments' | 'academies' | 'teams' | 'saved';
 type PostsFeedPage = Awaited<ReturnType<typeof communityService.listPosts>>;
@@ -115,6 +116,7 @@ export function UpdatesPage() {
   const [viewerItemId, setViewerItemId] = useState<string | null>(null);
   const viewerOpenRef = useRef(false);
   const pendingHuddleRefreshRef = useRef(false);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   viewerOpenRef.current = viewerGroupIdx !== null;
 
   const [createPostOpen, setCreatePostOpen] = useState(false);
@@ -133,6 +135,24 @@ export function UpdatesPage() {
       setToastMsg((curr) => (curr === msg ? null : curr));
     }, 2600);
   }
+
+  useEffect(() => {
+    const el = loadMoreSentinelRef.current;
+    if (!el || !hasMore || loadingMore || loadingPosts || !isOnline) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry?.isIntersecting && hasMore && !loadingMore) {
+          void postsQuery.fetchNextPage();
+        }
+      },
+      { rootMargin: '320px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loadingPosts, isOnline, postsQuery.fetchNextPage]);
 
   useEffect(() => {
     try {
@@ -195,7 +215,11 @@ export function UpdatesPage() {
         queryKeys.huddles(customerScope),
         (curr) => {
           const prevGroups = curr?.groups ?? [];
-          return { groups: updater(prevGroups) };
+          const nextGroups = updater(prevGroups);
+          return {
+            groups: nextGroups,
+            totalHuddles: nextGroups.reduce((acc, g) => acc + g.items.length, 0),
+          };
         }
       );
     },
@@ -481,6 +505,7 @@ export function UpdatesPage() {
       return;
     }
     try {
+      hapticLight();
       const res = await communityService.toggleFollowUser(authorUserId);
       const isNowFollowing = res.followStatus === 'ACCEPTED';
       updatePostsInCache((prev) =>
@@ -806,17 +831,20 @@ export function UpdatesPage() {
           ))}
 
           {hasMore && (
-            <div className="flex justify-center pt-2">
-              <button
-                type="button"
-                disabled={loadingMore}
-                onClick={() => void postsQuery.fetchNextPage()}
-                className="min-h-[42px] px-5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2"
-              >
-                {loadingMore && <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />}
-                <span>Load More Updates</span>
-              </button>
-            </div>
+            <>
+              <div ref={loadMoreSentinelRef} className="h-2" aria-hidden="true" />
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void postsQuery.fetchNextPage()}
+                  className="min-h-[42px] px-5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2"
+                >
+                  {loadingMore && <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />}
+                  <span>{loadingMore ? 'Loading more...' : 'Load More Updates'}</span>
+                </button>
+              </div>
+            </>
           )}
         </div>
       )}

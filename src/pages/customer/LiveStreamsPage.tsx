@@ -31,6 +31,8 @@ export function LiveStreamsPage() {
   const [sportFilter, setSportFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
 
+  const [errorDismissed, setErrorDismissed] = useState(false);
+
   const streamsQuery = useStreamsListQuery();
   const followingQuery = useFollowingFeedQuery(Boolean(customerUser));
 
@@ -45,7 +47,7 @@ export function LiveStreamsPage() {
 
   const loading = streamsQuery.isPending && streams.length === 0;
   const error =
-    streamsQuery.isError && streams.length === 0
+    !errorDismissed && streamsQuery.isError && streams.length === 0
       ? extractApiError(streamsQuery.error, 'Failed to load live streams.')
       : null;
 
@@ -56,6 +58,7 @@ export function LiveStreamsPage() {
   }, [streamsQuery.data]);
 
   const fetchStreams = useCallback(async () => {
+    setErrorDismissed(false);
     await Promise.all([
       streamsQuery.refetch(),
       customerUser ? followingQuery.refetch() : Promise.resolve(),
@@ -228,7 +231,7 @@ export function LiveStreamsPage() {
         </div>
       )}
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="error" message={error} onDismiss={() => setErrorDismissed(true)} />
 
       {loading ? (
         <CardGridSkeleton count={6} />

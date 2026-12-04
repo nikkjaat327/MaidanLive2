@@ -488,6 +488,7 @@ export const communityService = {
         | { inviteToken: string }
         | Record<string, any>;
       replyToMessageId?: string | null;
+      clientTempId?: string;
     }
   ): Promise<DirectMessageItem> {
     const { data } = await customerApi.post<{ message: DirectMessageItem }>(
@@ -1123,6 +1124,9 @@ export interface DirectMessageItem {
   deliveredAt: string | null;
   seenAt: string | null;
   createdAt: string;
+  clientTempId?: string;
+  _optimisticStatus?: 'sending' | 'failed';
+  _optimisticError?: string;
 }
 
 export interface PublicUserProfile {

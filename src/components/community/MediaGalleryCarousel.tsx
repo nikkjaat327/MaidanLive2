@@ -32,6 +32,7 @@ interface MediaGalleryCarouselProps {
   onImageTap?: (index: number) => void;
   onImageDoubleTap?: (index: number) => void;
   allowWrapChevrons?: boolean;
+  disableSwipe?: boolean;
 }
 
 export function MediaGalleryCarousel({
@@ -53,6 +54,7 @@ export function MediaGalleryCarousel({
   onImageTap,
   onImageDoubleTap,
   allowWrapChevrons = true,
+  disableSwipe = false,
 }: MediaGalleryCarouselProps) {
   const [internalIndex, setInternalIndex] = useState(0);
   const currentIdx = Math.max(
@@ -132,7 +134,7 @@ export function MediaGalleryCarousel({
   if (!items || items.length === 0) return null;
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (items.length <= 1) return;
+    if (disableSwipe || items.length <= 1) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a, video, input')) return;
@@ -287,7 +289,7 @@ export function MediaGalleryCarousel({
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointerDrag}
       onPointerCancel={finishPointerDrag}
-      style={{ touchAction: items.length > 1 ? 'pan-y' : 'auto' }}
+      style={{ touchAction: disableSwipe ? 'none' : items.length > 1 ? 'pan-y' : 'auto' }}
       className={`relative overflow-hidden select-none ${containerClassName}`}
     >
       <div
@@ -342,7 +344,7 @@ export function MediaGalleryCarousel({
 
       {showHeartBurst && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
-          <Heart className="w-20 h-20 text-rose-500 fill-rose-500 animate-ping opacity-90" />
+          <Heart className="w-20 h-20 text-rose-500 fill-rose-500 drop-shadow-2xl ml-heart-burst" />
         </div>
       )}
 

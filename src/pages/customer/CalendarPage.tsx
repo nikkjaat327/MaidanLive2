@@ -34,17 +34,21 @@ export function CalendarPage() {
   const [tournamentFilter, setTournamentFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<StandardMatchStatus | ''>('');
 
+  const [errorDismissed, setErrorDismissed] = useState(false);
+
   const streamsQuery = useStreamsListQuery({ limit: 100 });
   const tournamentsQuery = useTournamentsListQuery();
 
   const streams = streamsQuery.data || [];
   const tournaments = tournamentsQuery.data || [];
   const loading = streamsQuery.isPending && !streamsQuery.data;
-  const error = streamsQuery.isError
-    ? extractApiError(streamsQuery.error, 'Unable to load match schedule.')
-    : null;
+  const error =
+    !errorDismissed && streamsQuery.isError
+      ? extractApiError(streamsQuery.error, 'Unable to load match schedule.')
+      : null;
 
   const loadCalendar = useCallback(async () => {
+    setErrorDismissed(false);
     await Promise.all([streamsQuery.refetch(), tournamentsQuery.refetch()]);
   }, [streamsQuery, tournamentsQuery]);
 
@@ -127,7 +131,7 @@ export function CalendarPage() {
         </p>
       </div>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="error" message={error} onDismiss={() => setErrorDismissed(true)} />
 
       {/* Date Range Quick Tabs */}
       <div className="flex flex-wrap items-center gap-2">

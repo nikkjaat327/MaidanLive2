@@ -785,7 +785,8 @@ html[data-obs-overlay-view="true"] #root {
   .obs-score-pop,
   .ml-score-pulse,
   .ml-player-change,
-  .ml-cheer-float {
+  .ml-cheer-float,
+  .ml-heart-burst {
     animation: none !important;
   }
 }
@@ -1018,4 +1019,41 @@ html[data-customer-theme="dark"] .border-blue-200 {
 }
 html[data-customer-theme="dark"] .text-blue-900 {
   color: #dbeafe;
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 460px;
+}
+
+.cv-chat-msg {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+
+@keyframes mlHeartBurst {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(0.95);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.32);
+  }
+}
+
+.ml-heart-burst {
+  animation: mlHeartBurst 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

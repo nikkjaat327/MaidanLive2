@@ -19,6 +19,8 @@ export function LeaderboardsPage() {
   const [sportType, setSportType] = useState<string>('Cricket');
   const [tournamentId, setTournamentId] = useState<string>('');
 
+  const [errorDismissed, setErrorDismissed] = useState(false);
+
   const tournamentsQuery = useTournamentsListQuery();
   const tournaments = tournamentsQuery.data || [];
 
@@ -31,13 +33,15 @@ export function LeaderboardsPage() {
   const insufficientData = Boolean(leaderboardsQuery.data?.insufficientData);
   const infoMessage = leaderboardsQuery.data?.message;
   const loading = leaderboardsQuery.isPending && !leaderboardsQuery.data;
-  const error = leaderboardsQuery.isError
-    ? extractApiError(leaderboardsQuery.error, 'Failed to load leaderboards.')
-    : null;
+  const error =
+    !errorDismissed && leaderboardsQuery.isError
+      ? extractApiError(leaderboardsQuery.error, 'Failed to load leaderboards.')
+      : null;
 
   useScrollRestoration(`leaderboards:${sportType}:${tournamentId}`, { ready: !loading });
 
   const loadLeaderboards = () => {
+    setErrorDismissed(false);
     void leaderboardsQuery.refetch();
   };
 
@@ -95,7 +99,7 @@ export function LeaderboardsPage() {
         </div>
       </div>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="error" message={error} onDismiss={() => setErrorDismissed(true)} />
 
       {loading ? (
         <TableSkeleton rows={6} />

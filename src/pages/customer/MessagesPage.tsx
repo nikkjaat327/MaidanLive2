@@ -11,6 +11,7 @@ import {
   Camera,
   Check,
   CheckCheck,
+  Clock,
   Copy,
   Crown,
   Eraser,
@@ -31,6 +32,7 @@ import {
   Plus,
   RefreshCw,
   Reply,
+  RotateCcw,
   Search,
   Send,
   Share2,
@@ -77,6 +79,45 @@ import {
   useConversationsListQuery,
 } from '../../hooks/queries/useCommunityQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { hapticLight } from '../../utils/haptics.ts';
+
+function reconcileIncomingMessage(
+  prev: DirectMessageItem[],
+  incoming: DirectMessageItem
+): DirectMessageItem[] {
+  const existingRealIdx = prev.findIndex((m) => m.id === incoming.id);
+  if (existingRealIdx !== -1) {
+    const updated = [...prev];
+    updated[existingRealIdx] = {
+      ...prev[existingRealIdx],
+      ...incoming,
+      _optimisticStatus: undefined,
+      _optimisticError: undefined,
+    };
+    return updated;
+  }
+
+  if (incoming.clientTempId) {
+    const tempIdx = prev.findIndex(
+      (m) => m.clientTempId === incoming.clientTempId || m.id === incoming.clientTempId
+    );
+    if (tempIdx !== -1) {
+      const updated = [...prev];
+      updated[tempIdx] = {
+        ...incoming,
+        _optimisticStatus: undefined,
+        _optimisticError: undefined,
+      };
+      return updated;
+    }
+  }
+
+  return [...prev, incoming];
+}
+
+function makeClientTempId(): string {
+  return `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
 
 type ConversationMessagesCache = Awaited<
   ReturnType<typeof communityService.getConversationMessages>
@@ -192,10 +233,12 @@ export function MessagesPage() {
 
   const [textInput, setTextInput] = useState('');
   const [replyingTo, setReplyingTo] = useState<DirectMessageItem | null>(null);
-  const [sending, setSending] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const pendingSendPayloadsRef = useRef<
+    Map<string, Parameters<typeof communityService.sendDirectMessage>[1]>
+  >(new Map());
 
   const [pendingImageFile, setPendingImageFile] = useState<File | null>(null);
   const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null);
@@ -498,7 +541,18 @@ export function MessagesPage() {
     if (!conversationId || !customerUser) return;
     if (threadQuery.data) {
       setActiveConv(threadQuery.data.conversation);
-      setMessages(threadQuery.data.messages || []);
+      setMessages((prev) => {
+        const serverList = threadQuery.data?.messages || [];
+        const pendingLocal = prev.filter(
+          (m) =>
+            m._optimisticStatus &&
+            !serverList.some(
+              (srv) =>
+                srv.id === m.id || (m.clientTempId && srv.clientTempId === m.clientTempId)
+            )
+        );
+        return pendingLocal.length > 0 ? [...serverList, ...pendingLocal] : serverList;
+      });
       setLoadingMsgs(false);
       communityService.markConversationSeen(conversationId).catch(() => {});
       setConversations((prev) =>
@@ -574,7 +628,7 @@ export function MessagesPage() {
       if (!payload?.message || !payload.conversationId) return;
       const msg = payload.message;
       if (msg.conversationId === conversationId) {
-        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        setMessages((prev) => reconcileIncomingMessage(prev, msg));
         if (msg.senderUserId !== customerUser.id) {
           communityService.markConversationSeen(conversationId).catch(() => {});
         }
@@ -833,54 +887,261 @@ export function MessagesPage() {
     getSocketClient().emit('dm:typing', { conversationId, isTyping });
   }
 
-  async function handleSendText(e: React.FormEvent) {
-    e.preventDefault();
-    if (!conversationId || !textInput.trim() || sending) return;
-    const textToSend = textInput.trim();
-    const replyTarget = replyingTo;
-    setTextInput('');
-    setReplyingTo(null);
-    emitTyping(false);
-    setSending(true);
-    setError(null);
+  function applyOptimisticConversationPreview(
+    targetConvId: string,
+    summaryText: string,
+    messageType: DirectMessageItem['messageType'],
+    createdAt: string
+  ) {
+    if (!customerUser) return;
+    setConversations((prev) => {
+      const idx = prev.findIndex((c) => c.id === targetConvId);
+      if (idx === -1) return prev;
+      const updatedConv: DirectConversationItem = {
+        ...prev[idx],
+        lastMessageText: summaryText.slice(0, 280),
+        lastMessageType: messageType,
+        lastMessageSenderId: customerUser.id,
+        lastMessageAt: createdAt,
+      };
+      const rest = prev.filter((_, i) => i !== idx);
+      if (updatedConv.isPinned) {
+        return [updatedConv, ...rest];
+      }
+      const firstUnpinned = rest.findIndex((c) => !c.isPinned);
+      if (firstUnpinned === -1) {
+        return [...rest, updatedConv];
+      }
+      return [...rest.slice(0, firstUnpinned), updatedConv, ...rest.slice(firstUnpinned)];
+    });
+  }
+
+  async function dispatchOptimisticText(
+    targetConvId: string,
+    clientTempId: string,
+    payload: Parameters<typeof communityService.sendDirectMessage>[1]
+  ) {
     try {
-      const msg = await communityService.sendDirectMessage(conversationId, {
-        messageType: 'text',
-        text: textToSend,
-        replyToMessageId: replyTarget?.id || null,
-      });
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      const msg = await communityService.sendDirectMessage(targetConvId, payload);
+      pendingSendPayloadsRef.current.delete(clientTempId);
+      setMessages((prev) => reconcileIncomingMessage(prev, msg));
+      queryClient.setQueryData<ConversationMessagesCache>(
+        queryKeys.conversationMessages(targetConvId, customerScope),
+        (curr) =>
+          curr
+            ? {
+                ...curr,
+                messages: reconcileIncomingMessage(curr.messages || [], msg),
+              }
+            : curr
+      );
       loadConversations();
     } catch (err) {
-      setError(extractApiError(err, 'Failed to send message.'));
-      setTextInput(textToSend);
-      setReplyingTo(replyTarget);
-    } finally {
-      setSending(false);
+      const errMsg = extractApiError(err, 'Failed to send message.');
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === clientTempId || m.clientTempId === clientTempId
+            ? { ...m, _optimisticStatus: 'failed', _optimisticError: errMsg }
+            : m
+        )
+      );
     }
   }
 
-  async function uploadAndSendChatMedia(file: File, expected: 'image' | 'video', duration?: number) {
+  function handleSendText(e: React.FormEvent) {
+    e.preventDefault();
+    if (!conversationId || !customerUser || !textInput.trim()) return;
+    const textToSend = textInput.trim();
+    const replyTarget = replyingTo;
+    const clientTempId = makeClientTempId();
+    const nowIso = new Date().toISOString();
+
+    const optimisticMsg: DirectMessageItem = {
+      id: clientTempId,
+      clientTempId,
+      conversationId,
+      senderUserId: customerUser.id,
+      sender: {
+        id: customerUser.id,
+        name: customerUser.name,
+        username: customerUser.username || '',
+        avatarUrl: customerUser.avatarUrl || '',
+      },
+      recipientUserId: activeConv?.peer?.id || null,
+      messageType: 'text',
+      text: textToSend,
+      mediaUrl: '',
+      thumbnailUrl: '',
+      durationSeconds: null,
+      replyTo: replyTarget
+        ? {
+            id: replyTarget.id,
+            senderUserId: replyTarget.senderUserId,
+            senderName:
+              replyTarget.senderUserId === customerUser.id
+                ? customerUser.name
+                : replyTarget.sender?.name || activeConv?.peer?.name || 'Member',
+            messageType: replyTarget.messageType,
+            text: replyTarget.text || replyTarget.messageType,
+          }
+        : null,
+      reactions: [],
+      deliveredAt: null,
+      seenAt: null,
+      createdAt: nowIso,
+      _optimisticStatus: 'sending',
+    };
+
+    const payload: Parameters<typeof communityService.sendDirectMessage>[1] = {
+      messageType: 'text',
+      text: textToSend,
+      replyToMessageId: replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
+      clientTempId,
+    };
+    pendingSendPayloadsRef.current.set(clientTempId, payload);
+
+    setTextInput('');
+    setReplyingTo(null);
+    emitTyping(false);
+    setError(null);
+    stickToBottomRef.current = true;
+    hapticLight();
+    setMessages((prev) => [...prev, optimisticMsg]);
+    applyOptimisticConversationPreview(conversationId, textToSend, 'text', nowIso);
+
+    void dispatchOptimisticText(conversationId, clientTempId, payload);
+  }
+
+  function handleRetryOptimisticMessage(m: DirectMessageItem) {
     if (!conversationId) return;
+    const key = m.clientTempId || m.id;
+    const savedPayload = pendingSendPayloadsRef.current.get(key);
+    if (!savedPayload) {
+      setMessages((prev) => prev.filter((item) => item.id !== m.id));
+      if (m.messageType === 'text' && m.text) {
+        setTextInput(m.text);
+      }
+      return;
+    }
+    hapticLight();
+    setMessages((prev) =>
+      prev.map((item) =>
+        item.id === m.id
+          ? { ...item, _optimisticStatus: 'sending', _optimisticError: undefined }
+          : item
+      )
+    );
+    void dispatchOptimisticText(conversationId, key, savedPayload);
+  }
+
+  function handleRemoveFailedMessage(m: DirectMessageItem) {
+    const key = m.clientTempId || m.id;
+    pendingSendPayloadsRef.current.delete(key);
+    if (m.mediaUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(m.mediaUrl);
+    }
+    setMessages((prev) => prev.filter((item) => item.id !== m.id));
+  }
+
+  async function uploadAndSendChatMedia(file: File, expected: 'image' | 'video', duration?: number) {
+    if (!conversationId || !customerUser) return;
     setError(null);
     setUploadingMedia(true);
+
+    const targetConvId = conversationId;
+    const replyTarget = replyingTo;
+    setReplyingTo(null);
+    const clientTempId = makeClientTempId();
+    const nowIso = new Date().toISOString();
+    const localBlobUrl = URL.createObjectURL(file);
+
+    const optimisticMediaMsg: DirectMessageItem = {
+      id: clientTempId,
+      clientTempId,
+      conversationId: targetConvId,
+      senderUserId: customerUser.id,
+      sender: {
+        id: customerUser.id,
+        name: customerUser.name,
+        username: customerUser.username || '',
+        avatarUrl: customerUser.avatarUrl || '',
+      },
+      recipientUserId: activeConv?.peer?.id || null,
+      messageType: expected,
+      text: '',
+      mediaUrl: localBlobUrl,
+      thumbnailUrl: expected === 'image' ? localBlobUrl : '',
+      durationSeconds: expected === 'video' ? (duration ?? null) : null,
+      replyTo: replyTarget
+        ? {
+            id: replyTarget.id,
+            senderUserId: replyTarget.senderUserId,
+            senderName:
+              replyTarget.senderUserId === customerUser.id
+                ? customerUser.name
+                : replyTarget.sender?.name || activeConv?.peer?.name || 'Member',
+            messageType: replyTarget.messageType,
+            text: replyTarget.text || replyTarget.messageType,
+          }
+        : null,
+      reactions: [],
+      deliveredAt: null,
+      seenAt: null,
+      createdAt: nowIso,
+      _optimisticStatus: 'sending',
+    };
+
+    stickToBottomRef.current = true;
+    hapticLight();
+    setMessages((prev) => [...prev, optimisticMediaMsg]);
+    applyOptimisticConversationPreview(
+      targetConvId,
+      expected === 'image' ? 'Sent a photo' : 'Sent a short video',
+      expected,
+      nowIso
+    );
+
     try {
       const finalFile =
         expected === 'image' ? await normalizeImageFileForUpload(file, 1440, 0.86) : file;
       const uploaded = await communityService.uploadMedia(finalFile, 'chat', duration);
-      const msg = await communityService.sendDirectMessage(conversationId, {
+      const sendPayload: Parameters<typeof communityService.sendDirectMessage>[1] = {
         messageType: expected,
         mediaUrl: uploaded.url,
         mediaPublicId: uploaded.publicId || '',
         thumbnailUrl: uploaded.thumbnailUrl || '',
         durationSeconds: expected === 'video' ? (uploaded.durationSeconds ?? duration ?? null) : null,
-        replyToMessageId: replyingTo?.id || null,
-      });
-      setReplyingTo(null);
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        replyToMessageId: replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
+        clientTempId,
+      };
+      pendingSendPayloadsRef.current.set(clientTempId, sendPayload);
+      const msg = await communityService.sendDirectMessage(targetConvId, sendPayload);
+      pendingSendPayloadsRef.current.delete(clientTempId);
+      setMessages((prev) => reconcileIncomingMessage(prev, msg));
+      queryClient.setQueryData<ConversationMessagesCache>(
+        queryKeys.conversationMessages(targetConvId, customerScope),
+        (curr) =>
+          curr
+            ? {
+                ...curr,
+                messages: reconcileIncomingMessage(curr.messages || [], msg),
+              }
+            : curr
+      );
+      window.setTimeout(() => {
+        URL.revokeObjectURL(localBlobUrl);
+      }, 2000);
       loadConversations();
     } catch (err) {
-      setError(extractApiError(err, 'Failed to send media.'));
+      const errMsg = extractApiError(err, 'Failed to send media.');
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === clientTempId || m.clientTempId === clientTempId
+            ? { ...m, _optimisticStatus: 'failed', _optimisticError: errMsg }
+            : m
+        )
+      );
+      setError(errMsg);
     } finally {
       setUploadingMedia(false);
     }
@@ -1998,14 +2259,16 @@ export function MessagesPage() {
                     return (
                       <div
                         key={m.id}
-                        className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                        className={`cv-chat-msg flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                       >
                         <div
                           onContextMenu={(e) => {
                             e.preventDefault();
+                            if (m._optimisticStatus) return;
                             setMsgActionTarget(m);
                           }}
                           onTouchStart={(e) => {
+                            if (m._optimisticStatus) return;
                             if (e.touches.length === 1) {
                               const t = e.touches[0];
                               startLongPress(t.clientX, t.clientY, () => setMsgActionTarget(m));
@@ -2022,7 +2285,7 @@ export function MessagesPage() {
                             isMine
                               ? 'bg-slate-900 text-white rounded-br-sm'
                               : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'
-                          }`}
+                          } ${m._optimisticStatus === 'failed' ? 'ring-1 ring-red-400' : ''}`}
                         >
                           {isGroupMsg && !isMine && m.sender?.name && (
                             <p className="px-3 pt-2 text-[11px] font-bold text-[#EA580C] truncate">
@@ -2323,14 +2586,15 @@ export function MessagesPage() {
                                 setLightboxUrl(m.mediaUrl || null);
                               }}
                               aria-label="View full photo"
-                              className="block w-full bg-black/10"
+                              className="relative block w-full bg-black/10"
                             >
                               <AppImage
                                 src={m.mediaUrl}
                                 alt="Chat photo"
                                 variant="post"
                                 maxWidth={640}
-                                showRetryButton
+                                allowTransientBlob={Boolean(m._optimisticStatus)}
+                                showRetryButton={!m._optimisticStatus}
                                 fallbackClassName="min-h-[120px] w-full"
                                 onLoadSuccess={() => {
                                   if (stickToBottomRef.current) scrollToLatestMessage(true);
@@ -2338,16 +2602,30 @@ export function MessagesPage() {
                                 className="w-full"
                                 imgClassName="max-h-72 w-full object-cover"
                               />
+                              {m._optimisticStatus === 'sending' && (
+                                <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1">
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  <span>Sending</span>
+                                </span>
+                              )}
                             </button>
                           )}
                           {m.messageType === 'video' && m.mediaUrl && (
-                            <ShortVideoPlayer
-                              src={resolveApiMediaUrl(m.mediaUrl)}
-                              poster={m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined}
-                              durationSeconds={m.durationSeconds}
-                              autoPlayWhenVisible={false}
-                              className="w-64 sm:w-72 aspect-video"
-                            />
+                            <div className="relative">
+                              <ShortVideoPlayer
+                                src={resolveApiMediaUrl(m.mediaUrl)}
+                                poster={m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined}
+                                durationSeconds={m.durationSeconds}
+                                autoPlayWhenVisible={false}
+                                className="w-64 sm:w-72 aspect-video"
+                              />
+                              {m._optimisticStatus === 'sending' && (
+                                <span className="pointer-events-none absolute bottom-3 right-2 z-10 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1">
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  <span>Sending</span>
+                                </span>
+                              )}
+                            </div>
                           )}
                           {m.text && (
                             <p className="px-3.5 py-2 text-sm whitespace-pre-wrap break-words">
@@ -2361,7 +2639,37 @@ export function MessagesPage() {
                           >
                             <span>{formatShortTime(m.createdAt)}</span>
                             {isMine &&
-                              (m.seenAt ? (
+                              (m._optimisticStatus === 'sending' ? (
+                                <Clock
+                                  aria-label="Sending"
+                                  className="w-3 h-3 text-slate-400"
+                                />
+                              ) : m._optimisticStatus === 'failed' ? (
+                                <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRetryOptimisticMessage(m);
+                                    }}
+                                    className="inline-flex items-center gap-0.5 underline hover:text-red-300"
+                                  >
+                                    <RotateCcw className="w-2.5 h-2.5" />
+                                    <span>Retry</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRemoveFailedMessage(m);
+                                    }}
+                                    aria-label="Remove unsent message"
+                                    className="hover:text-white"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </span>
+                              ) : m.seenAt ? (
                                 <CheckCheck className="w-3.5 h-3.5 text-sky-400" />
                               ) : m.deliveredAt ? (
                                 <CheckCheck className="w-3.5 h-3.5 text-slate-400" />
@@ -2483,22 +2791,17 @@ export function MessagesPage() {
                         typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
                       }}
                       maxLength={2000}
-                      placeholder={uploadingMedia ? 'Uploading media...' : 'Message...'}
-                      disabled={uploadingMedia}
+                      placeholder="Message..."
                       className="flex-1 min-h-[42px] px-3.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
                     />
 
                     <button
                       type="submit"
-                      disabled={sending || uploadingMedia || !textInput.trim()}
+                      disabled={!textInput.trim()}
                       aria-label="Send message"
-                      className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-bold inline-flex items-center justify-center hover:bg-orange-700 disabled:opacity-50"
+                      className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-bold inline-flex items-center justify-center hover:bg-orange-700 active:scale-95 transition disabled:opacity-50"
                     >
-                      {sending || uploadingMedia ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Send className="w-4 h-4" />
-                      )}
+                      <Send className="w-4 h-4" />
                     </button>
                   </form>
                 </div>

@@ -21,29 +21,29 @@ export function useAcademiesListQuery(params?: {
   return useQuery({
     queryKey: queryKeys.academiesList(params),
     queryFn: () => academyService.listPublicAcademies(params),
-    staleTime: CACHE_POLICIES.ACADEMIES.staleTime,
-    gcTime: CACHE_POLICIES.ACADEMIES.gcTime,
+    staleTime: CACHE_POLICIES.academies.staleTime,
+    gcTime: CACHE_POLICIES.academies.gcTime,
     placeholderData: keepPreviousData,
   });
 }
 
 export function useAcademyDetailQuery(id?: string, scope = 'pub') {
   return useQuery({
-    queryKey: queryKeys.academyDetails(id || '', scope),
+    queryKey: queryKeys.academyDetail(id || '', scope),
     queryFn: () => academyService.getAcademyDetail(id!),
     enabled: Boolean(id),
-    staleTime: CACHE_POLICIES.ACADEMIES.staleTime,
-    gcTime: CACHE_POLICIES.ACADEMIES.gcTime,
+    staleTime: CACHE_POLICIES.academies.staleTime,
+    gcTime: CACHE_POLICIES.academies.gcTime,
   });
 }
 
 export function useAcademyBookmarksQuery(userId?: string | null) {
   return useQuery({
-    queryKey: queryKeys.academyBookmarks(userId),
+    queryKey: queryKeys.academyBookmarks(userId || ''),
     queryFn: () => academyService.getMyBookmarks(),
     enabled: Boolean(userId),
-    staleTime: CACHE_POLICIES.ACADEMIES.staleTime,
-    gcTime: CACHE_POLICIES.ACADEMIES.gcTime,
+    staleTime: CACHE_POLICIES.academies.staleTime,
+    gcTime: CACHE_POLICIES.academies.gcTime,
   });
 }
 

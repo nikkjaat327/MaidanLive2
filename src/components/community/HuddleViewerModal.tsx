@@ -18,6 +18,8 @@ import {
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { hapticLight } from '../../utils/haptics.ts';
+import { prefetchImage } from '../../utils/imageCache.ts';
 import { AppImage } from '../common/AppImage.tsx';
 import { ShareContentModal } from './ShareContentModal.tsx';
 
@@ -251,6 +253,27 @@ export function HuddleViewerModal({
     : 0;
   const currentItem = currentGroup?.items[safeItemIndex] || null;
 
+  let nextPreloadItem =
+    currentGroup && safeItemIndex + 1 < currentGroup.items.length
+      ? currentGroup.items[safeItemIndex + 1]
+      : null;
+  if (!nextPreloadItem) {
+    let nextG = safeGroupIndex + 1;
+    while (nextG < activeGroups.length && activeGroups[nextG]?.isOwn) {
+      nextG += 1;
+    }
+    nextPreloadItem = activeGroups[nextG]?.items?.[0] || null;
+  }
+
+  useEffect(() => {
+    if (!open || !nextPreloadItem) return;
+    if (nextPreloadItem.mediaType === 'image' && nextPreloadItem.mediaUrl) {
+      void prefetchImage(nextPreloadItem.mediaUrl, 1280, 0);
+    } else if (nextPreloadItem.mediaType === 'video' && nextPreloadItem.thumbnailUrl) {
+      void prefetchImage(nextPreloadItem.thumbnailUrl, 960, 0);
+    }
+  }, [open, nextPreloadItem?.id, nextPreloadItem?.mediaType, nextPreloadItem?.mediaUrl, nextPreloadItem?.thumbnailUrl]);
+
   // Record view whenever a non-owner views an item
   useEffect(() => {
     if (!open || !currentItem) return;
@@ -263,7 +286,8 @@ export function HuddleViewerModal({
     }
   }, [open, currentItem?.id, customerUser?.id]);
 
-  function goNext() {
+  function goNext(manual = false) {
+    if (manual) hapticLight();
     if (!currentGroup) {
       onClose();
       return;
@@ -292,6 +316,7 @@ export function HuddleViewerModal({
   }
 
   function goPrev() {
+    hapticLight();
     if (safeItemIndex > 0) {
       setItemIdx(safeItemIndex - 1);
       setProgress(0);
@@ -429,6 +454,7 @@ export function HuddleViewerModal({
 
     if (g.lock === 'horizontal' && !cancelled) {
       if (g.lastDx < -60) {
+        hapticLight();
         let nextIdx = safeGroupIndex + 1;
         while (nextIdx < activeGroups.length && activeGroups[nextIdx]?.isOwn) {
           nextIdx += 1;
@@ -438,10 +464,11 @@ export function HuddleViewerModal({
           setItemIdx(0);
           setProgress(0);
         } else {
-          goNext();
+          goNext(false);
         }
       } else if (g.lastDx > 60) {
         if (safeGroupIndex > 0) {
+          hapticLight();
           setGroupIdx(safeGroupIndex - 1);
           setItemIdx(0);
           setProgress(0);
@@ -652,7 +679,7 @@ export function HuddleViewerModal({
                 const v = e.currentTarget;
                 if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100);
               }}
-              onEnded={goNext}
+              onEnded={() => goNext(false)}
               className="w-full h-full object-contain bg-black"
             />
           ) : (
@@ -668,6 +695,18 @@ export function HuddleViewerModal({
               className="w-full h-full bg-black"
               imgClassName="w-full h-full object-contain bg-black"
               fallbackClassName="bg-black text-white/70"
+            />
+          )}
+
+          {nextPreloadItem?.mediaType === 'video' && nextPreloadItem.mediaUrl && (
+            <video
+              key={nextPreloadItem.id}
+              src={resolveApiMediaUrl(nextPreloadItem.mediaUrl)}
+              preload="auto"
+              muted
+              playsInline
+              className="hidden"
+              aria-hidden="true"
             />
           )}
 
@@ -690,7 +729,7 @@ export function HuddleViewerModal({
             aria-label="Next Huddle"
             onClick={(e) => {
               e.stopPropagation();
-              goNext();
+              goNext(true);
             }}
             className="absolute inset-y-16 right-0 w-1/3 z-10 flex items-center justify-end pr-2 opacity-0 hover:opacity-100 transition"
           >
