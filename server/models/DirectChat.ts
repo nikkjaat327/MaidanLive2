@@ -16,6 +16,12 @@ export interface IDirectConversation extends Document {
   lastMessageAt: Date;
   unreadByUser: Record<string, number>;
   lastReadAtByUser: Record<string, string>;
+  mutedByUser: Record<string, boolean>;
+  pinnedByUser: Record<string, boolean>;
+  archivedByUser: Record<string, boolean>;
+  markedUnreadByUser: Record<string, boolean>;
+  clearedAtByUser: Record<string, string>;
+  deletedForUser: Record<string, boolean>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -59,9 +65,28 @@ const directConversationSchema = new Schema<IDirectConversation>(
     lastMessageAt: { type: Date, default: Date.now, index: true },
     unreadByUser: { type: Schema.Types.Mixed, default: {} },
     lastReadAtByUser: { type: Schema.Types.Mixed, default: {} },
+    mutedByUser: { type: Schema.Types.Mixed, default: {} },
+    pinnedByUser: { type: Schema.Types.Mixed, default: {} },
+    archivedByUser: { type: Schema.Types.Mixed, default: {} },
+    markedUnreadByUser: { type: Schema.Types.Mixed, default: {} },
+    clearedAtByUser: { type: Schema.Types.Mixed, default: {} },
+    deletedForUser: { type: Schema.Types.Mixed, default: {} },
   },
   { timestamps: true }
 );
+
+export interface DirectMessageReplySnapshot {
+  id: string;
+  senderUserId: string;
+  senderName: string;
+  messageType: DirectMessageType;
+  text: string;
+}
+
+export interface DirectMessageReaction {
+  userId: string;
+  emoji: string;
+}
 
 export interface IDirectMessage extends Document {
   conversationId: mongoose.Types.ObjectId;
@@ -73,12 +98,24 @@ export interface IDirectMessage extends Document {
   mediaPublicId: string;
   thumbnailUrl: string;
   durationSeconds?: number | null;
+  replyToMessageId?: mongoose.Types.ObjectId | null;
+  replyToSnapshot?: DirectMessageReplySnapshot | null;
+  reactions: DirectMessageReaction[];
+  deletedForUserIds: string[];
   deliveredAt?: Date | null;
   seenAt?: Date | null;
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const directMessageReactionSchema = new Schema<DirectMessageReaction>(
+  {
+    userId: { type: String, required: true },
+    emoji: { type: String, required: true, maxlength: 16 },
+  },
+  { _id: false }
+);
 
 const directMessageSchema = new Schema<IDirectMessage>(
   {
@@ -110,6 +147,14 @@ const directMessageSchema = new Schema<IDirectMessage>(
     mediaPublicId: { type: String, trim: true, default: '' },
     thumbnailUrl: { type: String, trim: true, default: '' },
     durationSeconds: { type: Number, default: null },
+    replyToMessageId: {
+      type: Schema.Types.ObjectId,
+      ref: 'DirectMessage',
+      default: null,
+    },
+    replyToSnapshot: { type: Schema.Types.Mixed, default: null },
+    reactions: { type: [directMessageReactionSchema], default: [] },
+    deletedForUserIds: { type: [String], default: [] },
     deliveredAt: { type: Date, default: null },
     seenAt: { type: Date, default: null },
     isDeleted: { type: Boolean, default: false },

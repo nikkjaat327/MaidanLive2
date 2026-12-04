@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -14,6 +14,7 @@ import {
   Share2,
   ShieldCheck,
   UserCheck,
+  UserMinus,
   UserPlus,
   Users,
   VolumeX,
@@ -26,6 +27,7 @@ import {
   type SocialPostData,
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
@@ -47,10 +49,15 @@ export function UserProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [followBusy, setFollowBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [unfollowSheetOpen, setUnfollowSheetOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useOutsideClick(menuRef, menuOpen, () => setMenuOpen(false));
 
   const [listModal, setListModal] = useState<'followers' | 'following' | null>(null);
   const [listUsers, setListUsers] = useState<FollowUserItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
+  const [listFollowBusyId, setListFollowBusyId] = useState<string | null>(null);
 
   const [commentsPost, setCommentsPost] = useState<SocialPostData | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
@@ -88,15 +95,21 @@ export function UserProfilePage() {
     loadProfile();
   }, [loadProfile]);
 
-  async function handleFollowToggle() {
+  async function handleFollowToggle(skipConfirm = false) {
     if (!profile) return;
     if (!customerUser) {
       navigate('/login');
       return;
     }
+    if (!skipConfirm && profile.followStatus === 'ACCEPTED') {
+      setUnfollowSheetOpen(true);
+      return;
+    }
+    setUnfollowSheetOpen(false);
     setFollowBusy(true);
     try {
       const res = await communityService.toggleFollowUser(profile.id);
+      const isFollowingNow = res.followStatus === 'ACCEPTED';
       setProfile((prev) =>
         prev
           ? {
@@ -108,13 +121,52 @@ export function UserProfilePage() {
             }
           : prev
       );
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.author ? { ...p, author: { ...p.author, isFollowedByMe: isFollowingNow } } : p
+        )
+      );
       if (res.followStatus === 'ACCEPTED' && !profile.canViewContent) {
         loadProfile();
+      }
+      if (res.followStatus === 'NONE') {
+        showToast(`Unfollowed ${profile.username ? `@${profile.username}` : profile.name}.`);
       }
     } catch (err) {
       showToast(extractApiError(err, 'Unable to update follow status.'));
     } finally {
       setFollowBusy(false);
+    }
+  }
+
+  async function handleToggleListUserFollow(targetUser: FollowUserItem) {
+    if (!customerUser) {
+      navigate('/login');
+      return;
+    }
+    setListFollowBusyId(targetUser.id);
+    try {
+      const res = await communityService.toggleFollowUser(targetUser.id);
+      const isNowFollowing = res.followStatus === 'ACCEPTED';
+      setListUsers((prev) =>
+        prev.map((u) =>
+          u.id === targetUser.id ? { ...u, isFollowedByMe: isNowFollowing } : u
+        )
+      );
+      if (profile?.isSelf && listModal === 'following') {
+        setProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                followingCount: Math.max(0, prev.followingCount + (isNowFollowing ? 1 : -1)),
+              }
+            : prev
+        );
+      }
+    } catch (err) {
+      showToast(extractApiError(err, 'Unable to update follow status.'));
+    } finally {
+      setListFollowBusyId(null);
     }
   }
 
@@ -341,7 +393,7 @@ export function UserProfilePage() {
                 <button
                   type="button"
                   disabled={followBusy}
-                  onClick={handleFollowToggle}
+                  onClick={() => handleFollowToggle(false)}
                   className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${
                     profile.followStatus === 'ACCEPTED'
                       ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
@@ -390,7 +442,7 @@ export function UserProfilePage() {
                 </button>
 
                 {customerUser && (
-                  <div className="relative">
+                  <div ref={menuRef} className="relative">
                     <button
                       type="button"
                       onClick={() => setMenuOpen((p) => !p)}
@@ -401,6 +453,19 @@ export function UserProfilePage() {
                     </button>
                     {menuOpen && (
                       <div className="absolute right-0 mt-1 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-20 text-xs font-semibold">
+                        {profile.followStatus === 'ACCEPTED' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              setUnfollowSheetOpen(true);
+                            }}
+                            className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
+                          >
+                            <UserMinus className="w-3.5 h-3.5" />
+                            <span>Unfollow</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={handleMuteToggle}
@@ -556,6 +621,7 @@ export function UserProfilePage() {
               onToggleBookmark={handleToggleBookmark}
               onOpenComments={(p) => setCommentsPost(p)}
               onShare={handleShare}
+              onFollowAuthor={() => handleFollowToggle(true)}
               onReport={(p) =>
                 setReportTarget({
                   targetType: 'post',
@@ -565,6 +631,62 @@ export function UserProfilePage() {
               }
             />
           ))}
+        </div>
+      )}
+
+      {/* Instagram-style Following / Unfollow Action Sheet */}
+      {unfollowSheetOpen && profile && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setUnfollowSheetOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4"
+        >
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="p-5 text-center space-y-2 border-b border-slate-100">
+              <div className="w-12 h-12 rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden mx-auto">
+                {profile.avatarUrl ? (
+                  <img
+                    src={resolveApiMediaUrl(profile.avatarUrl)}
+                    alt={profile.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  profile.name.charAt(0).toUpperCase()
+                )}
+              </div>
+              <p className="text-sm font-bold text-slate-900">
+                {profile.username ? `@${profile.username}` : profile.name}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setUnfollowSheetOpen(false);
+                handleMuteToggle();
+              }}
+              className="w-full min-h-[46px] px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center justify-center gap-2"
+            >
+              <VolumeX className="w-4 h-4 text-slate-500" />
+              <span>{profile.isMutedByMe ? 'Unmute Updates' : 'Mute Updates'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleFollowToggle(true)}
+              className="w-full min-h-[46px] px-4 text-sm font-bold text-red-600 hover:bg-red-50 border-b border-slate-100 flex items-center justify-center gap-2"
+            >
+              <UserMinus className="w-4 h-4" />
+              <span>Unfollow</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUnfollowSheetOpen(false)}
+              className="w-full min-h-[46px] px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 
@@ -597,35 +719,54 @@ export function UserProfilePage() {
               ) : listUsers.length === 0 ? (
                 <p className="text-xs text-slate-500 text-center py-8">No users yet.</p>
               ) : (
-                listUsers.map((u) => (
-                  <Link
-                    key={u.id}
-                    to={u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`}
-                    onClick={() => setListModal(null)}
-                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-slate-50"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
-                        {u.avatarUrl ? (
-                          <img src={u.avatarUrl} alt={u.name} className="w-full h-full object-cover" />
-                        ) : (
-                          u.name.charAt(0).toUpperCase()
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900 truncate">{u.name}</p>
-                        {u.username && (
-                          <p className="text-xs font-mono text-slate-500 truncate">@{u.username}</p>
-                        )}
-                      </div>
+                listUsers.map((u) => {
+                  const isSelfRow = customerUser?.id === u.id;
+                  const busy = listFollowBusyId === u.id;
+                  return (
+                    <div
+                      key={u.id}
+                      className="flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-slate-50"
+                    >
+                      <Link
+                        to={u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`}
+                        onClick={() => setListModal(null)}
+                        className="flex items-center gap-3 min-w-0 flex-1"
+                      >
+                        <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
+                          {u.avatarUrl ? (
+                            <img src={u.avatarUrl} alt={u.name} className="w-full h-full object-cover" />
+                          ) : (
+                            u.name.charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900 truncate">{u.name}</p>
+                          {u.username && (
+                            <p className="text-xs font-mono text-slate-500 truncate">@{u.username}</p>
+                          )}
+                        </div>
+                      </Link>
+                      {customerUser && !isSelfRow ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleToggleListUserFollow(u)}
+                          className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold shrink-0 transition ${
+                            u.isFollowedByMe
+                              ? 'border border-slate-300 bg-white text-slate-700 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
+                              : 'bg-[#EA580C] text-white hover:bg-orange-700'
+                          }`}
+                        >
+                          {busy ? '...' : u.isFollowedByMe ? 'Unfollow' : 'Follow'}
+                        </button>
+                      ) : u.favoriteSport ? (
+                        <span className="text-[11px] font-semibold text-[#EA580C] shrink-0">
+                          {u.favoriteSport}
+                        </span>
+                      ) : null}
                     </div>
-                    {u.favoriteSport && (
-                      <span className="text-[11px] font-semibold text-[#EA580C] shrink-0">
-                        {u.favoriteSport}
-                      </span>
-                    )}
-                  </Link>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

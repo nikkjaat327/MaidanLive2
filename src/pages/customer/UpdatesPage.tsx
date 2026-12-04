@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Check,
   Loader2,
@@ -15,6 +15,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { HuddleStrip } from '../../components/community/HuddleStrip.tsx';
@@ -32,6 +33,7 @@ type FeedTab = 'all' | 'following' | 'tournaments' | 'academies' | 'teams' | 'sa
 
 export function UpdatesPage() {
   const { customerUser } = useAuth();
+  const navigate = useNavigate();
   const isLoggedIn = Boolean(customerUser);
 
   const [tab, setTab] = useState<FeedTab>('all');
@@ -64,6 +66,47 @@ export function UpdatesPage() {
       setToastMsg((curr) => (curr === msg ? null : curr));
     }, 2600);
   }
+
+  useEffect(() => {
+    try {
+      const pendingToast = sessionStorage.getItem('maidanlive_pending_toast');
+      if (pendingToast) {
+        sessionStorage.removeItem('maidanlive_pending_toast');
+        showToast(pendingToast);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const anyModal = Boolean(
+      createHuddleOpen || createPostOpen || commentsPost || deletingPost || reportTarget
+    );
+    if (anyModal) {
+      document.documentElement.dataset.modalOverlayOpen = 'true';
+    } else {
+      delete document.documentElement.dataset.modalOverlayOpen;
+    }
+    return () => {
+      delete document.documentElement.dataset.modalOverlayOpen;
+    };
+  }, [createHuddleOpen, createPostOpen, commentsPost, deletingPost, reportTarget]);
+
+  useEffect(() => {
+    const onCloseModal = () => {
+      if (reportTarget) setReportTarget(null);
+      else if (deletingPost && !deletingBusy) setDeletingPost(null);
+      else if (commentsPost) setCommentsPost(null);
+      else if (createPostOpen) {
+        setCreatePostOpen(false);
+        setEditingPost(null);
+      } else if (createHuddleOpen) setCreateHuddleOpen(false);
+    };
+    window.addEventListener('maidanlive:close-modal-overlay', onCloseModal);
+    return () => window.removeEventListener('maidanlive:close-modal-overlay', onCloseModal);
+  }, [reportTarget, deletingPost, deletingBusy, commentsPost, createPostOpen, createHuddleOpen]);
 
   const loadHuddles = useCallback(async () => {
     setLoadingHuddles(true);
@@ -421,8 +464,35 @@ export function UpdatesPage() {
     { id: 'saved', label: 'Saved', authOnly: true },
   ];
 
+  const visibleTabs = tabs.filter((item) => !item.authOnly || isLoggedIn);
+  const feedSwipeHandlers = useHorizontalSwipe({
+    enabled: viewerGroupIdx === null && !createHuddleOpen && !createPostOpen && !commentsPost,
+    onSwipeLeft: () => {
+      const idx = visibleTabs.findIndex((t) => t.id === tab);
+      if (idx >= 0 && idx + 1 < visibleTabs.length) {
+        setTab(visibleTabs[idx + 1].id);
+      } else if (customerUser) {
+        navigate('/messages');
+      } else {
+        navigate('/search');
+      }
+    },
+    onSwipeRight: () => {
+      const idx = visibleTabs.findIndex((t) => t.id === tab);
+      if (idx > 0) {
+        setTab(visibleTabs[idx - 1].id);
+      } else {
+        navigate('/');
+      }
+    },
+  });
+
   return (
-    <div className="max-w-3xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3.5">
+    <div
+      onTouchStart={feedSwipeHandlers.onTouchStart}
+      onTouchEnd={feedSwipeHandlers.onTouchEnd}
+      className="max-w-3xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3.5"
+    >
       {/* 24h Huddles Strip */}
       <HuddleStrip
         groups={huddleGroups}

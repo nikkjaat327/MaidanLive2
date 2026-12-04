@@ -156,8 +156,26 @@ function AndroidBackButtonHandler() {
         window.dispatchEvent(new CustomEvent("maidanlive:exit-fullscreen"));
         return;
       }
+      if (document.documentElement.dataset.huddleViewerOpen === "true") {
+        window.dispatchEvent(new CustomEvent("maidanlive:close-huddle-viewer"));
+        return;
+      }
+      if (document.documentElement.dataset.layoutOverlayOpen === "true") {
+        window.dispatchEvent(new CustomEvent("maidanlive:close-layout-overlay"));
+        return;
+      }
+      if (document.documentElement.dataset.modalOverlayOpen === "true") {
+        window.dispatchEvent(new CustomEvent("maidanlive:close-modal-overlay"));
+        return;
+      }
       if (location.pathname !== "/") {
-        navigate(-1);
+        const historyIdx =
+          typeof window.history.state?.idx === "number" ? window.history.state.idx : 0;
+        if (historyIdx > 0) {
+          navigate(-1);
+        } else {
+          navigate("/", { replace: true });
+        }
         return;
       }
       const now = Date.now();

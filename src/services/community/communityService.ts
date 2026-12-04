@@ -414,12 +414,13 @@ export const communityService = {
   },
 
   async listConversations(
-    tab: 'inbox' | 'requests' = 'inbox',
+    tab: 'inbox' | 'requests' | 'archived' = 'inbox',
     q = ''
-  ): Promise<{ conversations: DirectConversationItem[]; requestCount: number }> {
+  ): Promise<{ conversations: DirectConversationItem[]; requestCount: number; archivedCount?: number }> {
     const { data } = await customerApi.get<{
       conversations: DirectConversationItem[];
       requestCount: number;
+      archivedCount?: number;
     }>('/messages/conversations', { params: { tab, q: q || undefined } });
     return data;
   },
@@ -460,6 +461,7 @@ export const communityService = {
       mediaPublicId?: string;
       thumbnailUrl?: string;
       durationSeconds?: number | null;
+      replyToMessageId?: string | null;
     }
   ): Promise<DirectMessageItem> {
     const { data } = await customerApi.post<{ message: DirectMessageItem }>(
@@ -467,6 +469,81 @@ export const communityService = {
       payload
     );
     return data.message;
+  },
+
+  async deleteDirectMessage(
+    conversationId: string,
+    messageId: string,
+    scope: 'everyone' | 'me' = 'everyone'
+  ): Promise<{ ok: boolean; scope: 'everyone' | 'me'; messageId: string }> {
+    const { data } = await customerApi.delete<{
+      ok: boolean;
+      scope: 'everyone' | 'me';
+      messageId: string;
+    }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
+      { params: { scope } }
+    );
+    return data;
+  },
+
+  async reactDirectMessage(
+    conversationId: string,
+    messageId: string,
+    emoji: string
+  ): Promise<{ ok: boolean; reactions: Array<{ userId: string; emoji: string }> }> {
+    const { data } = await customerApi.post<{
+      ok: boolean;
+      reactions: Array<{ userId: string; emoji: string }>;
+    }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/react`,
+      { emoji }
+    );
+    return data;
+  },
+
+  async updateConversationPreferences(
+    conversationId: string,
+    payload: {
+      isMuted?: boolean;
+      isPinned?: boolean;
+      isArchived?: boolean;
+      isMarkedUnread?: boolean;
+    }
+  ): Promise<{
+    ok: boolean;
+    preferences: {
+      isMuted: boolean;
+      isPinned: boolean;
+      isArchived: boolean;
+      isMarkedUnread: boolean;
+    };
+    unreadCount: number;
+    unreadUsersCount: number;
+  }> {
+    const { data } = await customerApi.patch<{
+      ok: boolean;
+      preferences: {
+        isMuted: boolean;
+        isPinned: boolean;
+        isArchived: boolean;
+        isMarkedUnread: boolean;
+      };
+      unreadCount: number;
+      unreadUsersCount: number;
+    }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/preferences`,
+      payload
+    );
+    return data;
+  },
+
+  async clearConversation(conversationId: string): Promise<void> {
+    await customerApi.post(`/messages/conversations/${encodeURIComponent(conversationId)}/clear`);
+  },
+
+  async deleteConversation(conversationId: string): Promise<void> {
+    await customerApi.delete(`/messages/conversations/${encodeURIComponent(conversationId)}`);
   },
 
   async markConversationSeen(conversationId: string): Promise<void> {
@@ -661,6 +738,10 @@ export interface DirectConversationItem {
   lastMessageSenderId: string | null;
   lastMessageAt: string;
   unreadCount: number;
+  isMuted?: boolean;
+  isPinned?: boolean;
+  isArchived?: boolean;
+  isMarkedUnread?: boolean;
 }
 
 export interface DirectMessageItem {
@@ -673,6 +754,14 @@ export interface DirectMessageItem {
   mediaUrl: string;
   thumbnailUrl: string;
   durationSeconds?: number | null;
+  replyTo?: {
+    id: string;
+    senderUserId: string;
+    senderName: string;
+    messageType: 'text' | 'image' | 'video';
+    text: string;
+  } | null;
+  reactions?: Array<{ userId: string; emoji: string }>;
   deliveredAt: string | null;
   seenAt: string | null;
   createdAt: string;

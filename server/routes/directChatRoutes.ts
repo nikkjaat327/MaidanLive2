@@ -26,14 +26,16 @@ async function computeUserDmUnreadSummary(userId: string): Promise<{
     participantIds: new mongoose.Types.ObjectId(userId),
     status: 'ACTIVE',
   })
-    .select('unreadByUser')
+    .select('unreadByUser markedUnreadByUser deletedForUser')
     .lean();
   let unreadCount = 0;
   let unreadUsersCount = 0;
   for (const c of convs as any[]) {
+    if (c.deletedForUser?.[userId]) continue;
     const count = Number(c.unreadByUser?.[userId] || 0);
-    if (count > 0) {
-      unreadCount += count;
+    const markedUnread = Boolean(c.markedUnreadByUser?.[userId]);
+    if (count > 0 || markedUnread) {
+      unreadCount += count > 0 ? count : 1;
       unreadUsersCount += 1;
     }
   }
@@ -51,6 +53,13 @@ function serializeMessage(m: any) {
     mediaUrl: m.mediaUrl || '',
     thumbnailUrl: m.thumbnailUrl || '',
     durationSeconds: m.durationSeconds ?? null,
+    replyTo: m.replyToSnapshot || null,
+    reactions: Array.isArray(m.reactions)
+      ? m.reactions.map((r: any) => ({
+          userId: String(r.userId),
+          emoji: String(r.emoji || ''),
+        }))
+      : [],
     deliveredAt: m.deliveredAt || null,
     seenAt: m.seenAt || null,
     createdAt: m.createdAt,
@@ -59,6 +68,11 @@ function serializeMessage(m: any) {
 
 function serializeConversation(conv: any, viewerId: string, peerUser: any) {
   const peerId = peerUser ? String(peerUser._id) : '';
+  const clearedAtIso = conv.clearedAtByUser?.[viewerId] || '';
+  const lastMsgTime = conv.lastMessageAt ? new Date(conv.lastMessageAt).getTime() : 0;
+  const clearedTime = clearedAtIso ? new Date(clearedAtIso).getTime() : 0;
+  const wasClearedAfterLast = clearedTime > 0 && clearedTime >= lastMsgTime;
+
   return {
     id: String(conv._id),
     status: conv.status || 'ACTIVE',
@@ -78,11 +92,15 @@ function serializeConversation(conv: any, viewerId: string, peerUser: any) {
           isOnline: isUserOnline(peerId),
         }
       : null,
-    lastMessageText: conv.lastMessageText || '',
+    lastMessageText: wasClearedAfterLast ? '' : conv.lastMessageText || '',
     lastMessageType: conv.lastMessageType || 'text',
     lastMessageSenderId: conv.lastMessageSenderId ? String(conv.lastMessageSenderId) : null,
     lastMessageAt: conv.lastMessageAt || conv.updatedAt || conv.createdAt,
     unreadCount: Number(conv.unreadByUser?.[viewerId] || 0),
+    isMuted: Boolean(conv.mutedByUser?.[viewerId]),
+    isPinned: Boolean(conv.pinnedByUser?.[viewerId]),
+    isArchived: Boolean(conv.archivedByUser?.[viewerId]),
+    isMarkedUnread: Boolean(conv.markedUnreadByUser?.[viewerId]),
   };
 }
 
@@ -98,7 +116,7 @@ router.get('/messages/unread-count', authenticate, async (req: AuthenticatedRequ
   }
 });
 
-// List user's inbox / message requests conversations
+// List user's inbox / message requests / archived conversations
 router.get('/messages/conversations', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const meId = String(req.user!._id);
@@ -109,15 +127,21 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
       participantIds: req.user!._id,
     })
       .sort({ lastMessageAt: -1 })
-      .limit(100)
+      .limit(120)
       .lean();
 
-    const filteredConvs = allConvs.filter((c) => {
+    const visibleConvs = allConvs.filter((c) => !c.deletedForUser?.[meId]);
+
+    const filteredConvs = visibleConvs.filter((c) => {
+      const isArchived = Boolean(c.archivedByUser?.[meId]);
       if (tab === 'requests') {
-        return c.status === 'REQUEST' && String(c.requestedByUserId || '') !== meId;
+        return c.status === 'REQUEST' && String(c.requestedByUserId || '') !== meId && !isArchived;
       }
-      // In primary inbox, show ACTIVE plus requests the user themselves initiated
-      return c.status === 'ACTIVE' || String(c.requestedByUserId || '') === meId;
+      if (tab === 'archived') {
+        return isArchived;
+      }
+      // In primary inbox, show unarchived ACTIVE plus requests the user themselves initiated
+      return (c.status === 'ACTIVE' || String(c.requestedByUserId || '') === meId) && !isArchived;
     });
 
     const peerIds = Array.from(
@@ -146,6 +170,12 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
       })
       .filter(Boolean) as ReturnType<typeof serializeConversation>[];
 
+    // Sort pinned conversations first while preserving recent message order
+    items.sort((a, b) => {
+      if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+      return new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime();
+    });
+
     if (q) {
       items = items.filter(
         (it) =>
@@ -155,11 +185,16 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
       );
     }
 
-    const requestCount = allConvs.filter(
-      (c) => c.status === 'REQUEST' && String(c.requestedByUserId || '') !== meId
+    const requestCount = visibleConvs.filter(
+      (c) =>
+        c.status === 'REQUEST' &&
+        String(c.requestedByUserId || '') !== meId &&
+        !c.archivedByUser?.[meId]
     ).length;
 
-    res.json({ conversations: items, requestCount });
+    const archivedCount = visibleConvs.filter((c) => Boolean(c.archivedByUser?.[meId])).length;
+
+    res.json({ conversations: items, requestCount, archivedCount });
   } catch (err) {
     console.error('[DirectChat] Conversations list error:', err);
     res.status(500).json({ message: 'Failed to load messages.' });
@@ -201,9 +236,17 @@ router.post('/messages/conversations/direct', authenticate, async (req: Authenti
     }
 
     const participantKey = makeParticipantKey(meId, targetUserId);
-    const existing: any = await DirectConversation.findOne({ participantKey }).lean();
+    const existing: any = await DirectConversation.findOne({ participantKey });
     if (existing) {
-      res.json({ conversation: serializeConversation(existing, meId, target) });
+      if (existing.deletedForUser?.[meId]) {
+        const nextDeleted = { ...(existing.deletedForUser || {}) };
+        delete nextDeleted[meId];
+        existing.deletedForUser = nextDeleted;
+        existing.markModified?.('deletedForUser');
+        await existing.save();
+      }
+      const plain = existing.toObject ? existing.toObject() : existing;
+      res.json({ conversation: serializeConversation(plain, meId, target) });
       return;
     }
 
@@ -235,6 +278,12 @@ router.post('/messages/conversations/direct', authenticate, async (req: Authenti
       lastMessageAt: new Date(),
       unreadByUser: { [meId]: 0, [targetUserId]: 0 },
       lastReadAtByUser: {},
+      mutedByUser: {},
+      pinnedByUser: {},
+      archivedByUser: {},
+      markedUnreadByUser: {},
+      clearedAtByUser: {},
+      deletedForUser: {},
     });
 
     res.status(201).json({
@@ -313,13 +362,26 @@ router.get('/messages/conversations/:id/messages', authenticate, async (req: Aut
           .lean()
       : null;
 
-    const messages: any[] = await DirectMessage.find({
+    const rawMessages: any[] = await DirectMessage.find({
       conversationId: convId,
       isDeleted: { $ne: true },
     })
       .sort({ createdAt: 1 })
-      .limit(150)
+      .limit(200)
       .lean();
+
+    const clearedAtIso = conv.clearedAtByUser?.[meId];
+    const clearedAtMs = clearedAtIso ? new Date(clearedAtIso).getTime() : 0;
+
+    const messages = rawMessages.filter((m) => {
+      if (Array.isArray(m.deletedForUserIds) && m.deletedForUserIds.includes(meId)) {
+        return false;
+      }
+      if (clearedAtMs > 0 && new Date(m.createdAt).getTime() <= clearedAtMs) {
+        return false;
+      }
+      return true;
+    });
 
     // Mark undelivered incoming messages as delivered
     const now = new Date();
@@ -347,7 +409,7 @@ router.get('/messages/conversations/:id/messages', authenticate, async (req: Aut
   }
 });
 
-// Send a DM (Text / Photo / <= 15s Short Video)
+// Send a DM (Text / Photo / <= 15s Short Video) with optional reply reference
 router.post('/messages/conversations/:id/messages', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const convId = String(req.params.id || '').trim();
@@ -370,7 +432,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
 
     const [me, peer]: any[] = await Promise.all([
       User.findById(meId).select('name username blockedUserIds').lean(),
-      User.findById(peerId).select('isActive blockedUserIds').lean(),
+      User.findById(peerId).select('name isActive blockedUserIds').lean(),
     ]);
     if (!peer || !peer.isActive) {
       res.status(404).json({ message: 'Recipient is no longer active.' });
@@ -395,6 +457,33 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       typeof req.body.durationSeconds === 'number' && Number.isFinite(req.body.durationSeconds)
         ? Number(req.body.durationSeconds)
         : null;
+
+    let replyToMessageId: mongoose.Types.ObjectId | null = null;
+    let replyToSnapshot: any = null;
+    const rawReplyId = String(req.body.replyToMessageId || '').trim();
+    if (rawReplyId && mongoose.Types.ObjectId.isValid(rawReplyId)) {
+      const targetReply: any = await DirectMessage.findOne({
+        _id: rawReplyId,
+        conversationId: conv._id,
+        isDeleted: { $ne: true },
+      }).lean();
+      if (targetReply) {
+        replyToMessageId = targetReply._id;
+        const replySenderName =
+          String(targetReply.senderUserId) === meId
+            ? me?.name || 'You'
+            : peer?.name || 'Athlete';
+        replyToSnapshot = {
+          id: String(targetReply._id),
+          senderUserId: String(targetReply.senderUserId),
+          senderName: replySenderName,
+          messageType: targetReply.messageType || 'text',
+          text:
+            targetReply.text ||
+            (targetReply.messageType === 'image' ? 'Photo' : 'Video'),
+        };
+      }
+    }
 
     if (messageType === 'text' && !text) {
       res.status(400).json({ message: 'Message text cannot be empty.' });
@@ -426,6 +515,10 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       mediaPublicId,
       thumbnailUrl,
       durationSeconds,
+      replyToMessageId,
+      replyToSnapshot,
+      reactions: [],
+      deletedForUserIds: [],
       deliveredAt,
       seenAt: peerViewingChat ? now : null,
     });
@@ -436,12 +529,21 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
     prevUnread[peerId] = peerViewingChat ? 0 : Number(prevUnread[peerId] || 0) + 1;
     prevUnread[meId] = 0;
 
+    const prevMarkedUnread = { ...(conv.markedUnreadByUser || {}) };
+    delete prevMarkedUnread[meId];
+    if (peerViewingChat) delete prevMarkedUnread[peerId];
+
+    // Reopen deleted chat when new message arrives
+    conv.deletedForUser = {};
     conv.lastMessageText = summaryText.slice(0, 280);
     conv.lastMessageType = messageType;
     conv.lastMessageSenderId = req.user!._id;
     conv.lastMessageAt = now;
     conv.unreadByUser = prevUnread;
+    conv.markedUnreadByUser = prevMarkedUnread;
+    conv.markModified?.('deletedForUser');
     conv.markModified?.('unreadByUser');
+    conv.markModified?.('markedUnreadByUser');
     await conv.save();
 
     const serialized = serializeMessage(msg);
@@ -456,6 +558,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
         lastMessageAt: now.toISOString(),
         unreadByUser: prevUnread,
         peerViewingChat,
+        isMutedForPeer: Boolean(conv.mutedByUser?.[peerId]),
       }
     );
 
@@ -476,6 +579,331 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
     res.status(500).json({ message: 'Failed to send message.' });
   }
 });
+
+// Permanently delete a message (Unsend for everyone on own message, or delete permanently from user's chat)
+router.delete(
+  '/messages/conversations/:id/messages/:messageId',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const convId = String(req.params.id || '').trim();
+      const messageId = String(req.params.messageId || '').trim();
+      const requestedScope = String(req.query.scope || req.body?.scope || 'everyone').toLowerCase();
+      const meId = String(req.user!._id);
+
+      if (!mongoose.Types.ObjectId.isValid(convId) || !mongoose.Types.ObjectId.isValid(messageId)) {
+        res.status(400).json({ message: 'Invalid conversation or message ID.' });
+        return;
+      }
+
+      const conv: any = await DirectConversation.findById(convId);
+      if (!conv || !(conv.participantIds || []).some((id: any) => String(id) === meId)) {
+        res.status(404).json({ message: 'Conversation not found.' });
+        return;
+      }
+
+      const msg: any = await DirectMessage.findOne({ _id: messageId, conversationId: conv._id });
+      if (!msg) {
+        res.status(404).json({ message: 'Message not found.' });
+        return;
+      }
+
+      const isSender = String(msg.senderUserId) === meId;
+      if (String(req.query.scope || req.body?.scope || '').toLowerCase() === 'everyone' && !isSender) {
+        res.status(403).json({ message: 'Only the sender can unsend a message for everyone.' });
+        return;
+      }
+      const peerId = (conv.participantIds || [])
+        .map((id: any) => String(id))
+        .find((id: string) => id !== meId);
+
+      // Sender can permanently unsend/delete for everyone; or anyone can permanently remove for themselves
+      if (isSender && requestedScope !== 'me') {
+        await DirectMessage.deleteOne({ _id: messageId });
+
+        const latestMsg: any = await DirectMessage.findOne({
+          conversationId: conv._id,
+          isDeleted: { $ne: true },
+        })
+          .sort({ createdAt: -1 })
+          .lean();
+
+        if (latestMsg) {
+          conv.lastMessageText =
+            latestMsg.text ||
+            (latestMsg.messageType === 'image' ? 'Sent a photo' : 'Sent a short video');
+          conv.lastMessageType = latestMsg.messageType || 'text';
+          conv.lastMessageSenderId = latestMsg.senderUserId;
+          conv.lastMessageAt = latestMsg.createdAt;
+        } else {
+          conv.lastMessageText = '';
+          conv.lastMessageType = 'text';
+          conv.lastMessageSenderId = null;
+        }
+        await conv.save();
+
+        emitDirectChatEvent(
+          { userIds: [meId, ...(peerId ? [peerId] : [])], conversationId: convId },
+          'dm:message-deleted',
+          {
+            conversationId: convId,
+            messageId,
+            scope: 'everyone',
+            lastMessageText: conv.lastMessageText,
+            lastMessageType: conv.lastMessageType,
+            lastMessageAt: conv.lastMessageAt ? new Date(conv.lastMessageAt).toISOString() : null,
+          }
+        );
+
+        res.json({ ok: true, scope: 'everyone', messageId });
+        return;
+      }
+
+      // Delete permanently for this user
+      const prevDeletedFor = Array.isArray(msg.deletedForUserIds)
+        ? msg.deletedForUserIds.map(String)
+        : [];
+      if (!prevDeletedFor.includes(meId)) {
+        msg.deletedForUserIds = [...prevDeletedFor, meId];
+        msg.markModified?.('deletedForUserIds');
+        await msg.save();
+      }
+
+      res.json({ ok: true, scope: 'me', messageId });
+    } catch (err) {
+      console.error('[DirectChat] Delete message error:', err);
+      res.status(500).json({ message: 'Failed to delete message.' });
+    }
+  }
+);
+
+// React / toggle emoji on a DM
+router.post(
+  '/messages/conversations/:id/messages/:messageId/react',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const convId = String(req.params.id || '').trim();
+      const messageId = String(req.params.messageId || '').trim();
+      const emoji = sanitizeText(req.body.emoji, 16);
+      const meId = String(req.user!._id);
+
+      if (!mongoose.Types.ObjectId.isValid(convId) || !mongoose.Types.ObjectId.isValid(messageId)) {
+        res.status(400).json({ message: 'Invalid conversation or message ID.' });
+        return;
+      }
+
+      const conv: any = await DirectConversation.findById(convId).lean();
+      if (!conv || !(conv.participantIds || []).some((id: any) => String(id) === meId)) {
+        res.status(404).json({ message: 'Conversation not found.' });
+        return;
+      }
+
+      const msg: any = await DirectMessage.findOne({ _id: messageId, conversationId: convId });
+      if (!msg) {
+        res.status(404).json({ message: 'Message not found.' });
+        return;
+      }
+
+      const existing: Array<{ userId: string; emoji: string }> = Array.isArray(msg.reactions)
+        ? msg.reactions.map((r: any) => ({ userId: String(r.userId), emoji: String(r.emoji || '') }))
+        : [];
+      const currentMine = existing.find((r) => r.userId === meId);
+      let nextReactions: Array<{ userId: string; emoji: string }>;
+      if (!emoji || (currentMine && currentMine.emoji === emoji)) {
+        nextReactions = existing.filter((r) => r.userId !== meId);
+      } else {
+        nextReactions = [...existing.filter((r) => r.userId !== meId), { userId: meId, emoji }];
+      }
+
+      msg.reactions = nextReactions;
+      msg.markModified?.('reactions');
+      await msg.save();
+
+      const peerId = (conv.participantIds || [])
+        .map((id: any) => String(id))
+        .find((id: string) => id !== meId);
+
+      emitDirectChatEvent(
+        { userIds: [meId, ...(peerId ? [peerId] : [])], conversationId: convId },
+        'dm:message-reacted',
+        {
+          conversationId: convId,
+          messageId,
+          reactions: nextReactions,
+        }
+      );
+
+      res.json({ ok: true, reactions: nextReactions });
+    } catch (err) {
+      console.error('[DirectChat] React message error:', err);
+      res.status(500).json({ message: 'Failed to update reaction.' });
+    }
+  }
+);
+
+// Update per-user conversation preferences (mute, pin, archive, mark unread/read)
+router.patch(
+  '/messages/conversations/:id/preferences',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const convId = String(req.params.id || '').trim();
+      const meId = String(req.user!._id);
+      const conv: any = mongoose.Types.ObjectId.isValid(convId)
+        ? await DirectConversation.findById(convId)
+        : null;
+      if (!conv || !(conv.participantIds || []).some((id: any) => String(id) === meId)) {
+        res.status(404).json({ message: 'Conversation not found.' });
+        return;
+      }
+
+      if (typeof req.body.isMuted === 'boolean') {
+        conv.mutedByUser = { ...(conv.mutedByUser || {}), [meId]: req.body.isMuted };
+        conv.markModified?.('mutedByUser');
+      }
+      if (typeof req.body.isPinned === 'boolean') {
+        conv.pinnedByUser = { ...(conv.pinnedByUser || {}), [meId]: req.body.isPinned };
+        conv.markModified?.('pinnedByUser');
+      }
+      if (typeof req.body.isArchived === 'boolean') {
+        conv.archivedByUser = { ...(conv.archivedByUser || {}), [meId]: req.body.isArchived };
+        conv.markModified?.('archivedByUser');
+      }
+      if (typeof req.body.isMarkedUnread === 'boolean') {
+        conv.markedUnreadByUser = {
+          ...(conv.markedUnreadByUser || {}),
+          [meId]: req.body.isMarkedUnread,
+        };
+        conv.markModified?.('markedUnreadByUser');
+        if (!req.body.isMarkedUnread) {
+          conv.unreadByUser = { ...(conv.unreadByUser || {}), [meId]: 0 };
+          conv.markModified?.('unreadByUser');
+        }
+      }
+
+      await conv.save();
+      const myUnreadSummary = await computeUserDmUnreadSummary(meId);
+      emitDirectChatEvent(
+        { userIds: [meId] },
+        'dm:unread-update',
+        {
+          userId: meId,
+          unreadCount: myUnreadSummary.unreadCount,
+          unreadUsersCount: myUnreadSummary.unreadUsersCount,
+        }
+      );
+
+      res.json({
+        ok: true,
+        preferences: {
+          isMuted: Boolean(conv.mutedByUser?.[meId]),
+          isPinned: Boolean(conv.pinnedByUser?.[meId]),
+          isArchived: Boolean(conv.archivedByUser?.[meId]),
+          isMarkedUnread: Boolean(conv.markedUnreadByUser?.[meId]),
+        },
+        ...myUnreadSummary,
+      });
+    } catch (err) {
+      console.error('[DirectChat] Preferences error:', err);
+      res.status(500).json({ message: 'Failed to update chat settings.' });
+    }
+  }
+);
+
+// Clear chat history for caller
+router.post(
+  '/messages/conversations/:id/clear',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const convId = String(req.params.id || '').trim();
+      const meId = String(req.user!._id);
+      const conv: any = mongoose.Types.ObjectId.isValid(convId)
+        ? await DirectConversation.findById(convId)
+        : null;
+      if (!conv || !(conv.participantIds || []).some((id: any) => String(id) === meId)) {
+        res.status(404).json({ message: 'Conversation not found.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      conv.clearedAtByUser = { ...(conv.clearedAtByUser || {}), [meId]: nowIso };
+      conv.unreadByUser = { ...(conv.unreadByUser || {}), [meId]: 0 };
+      conv.markedUnreadByUser = { ...(conv.markedUnreadByUser || {}), [meId]: false };
+      conv.markModified?.('clearedAtByUser');
+      conv.markModified?.('unreadByUser');
+      conv.markModified?.('markedUnreadByUser');
+      await conv.save();
+
+      const myUnreadSummary = await computeUserDmUnreadSummary(meId);
+      res.json({ ok: true, clearedAt: nowIso, ...myUnreadSummary });
+    } catch (err) {
+      console.error('[DirectChat] Clear chat error:', err);
+      res.status(500).json({ message: 'Failed to clear chat.' });
+    }
+  }
+);
+
+// Delete conversation for caller (permanently deletes DB docs if both participants deleted)
+router.delete(
+  '/messages/conversations/:id',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const convId = String(req.params.id || '').trim();
+      const meId = String(req.user!._id);
+      const conv: any = mongoose.Types.ObjectId.isValid(convId)
+        ? await DirectConversation.findById(convId)
+        : null;
+      if (!conv || !(conv.participantIds || []).some((id: any) => String(id) === meId)) {
+        res.status(404).json({ message: 'Conversation not found.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const nextDeletedFor = { ...(conv.deletedForUser || {}), [meId]: true };
+      const allDeleted = (conv.participantIds || []).every((id: any) =>
+        Boolean(nextDeletedFor[String(id)])
+      );
+
+      if (allDeleted) {
+        await DirectMessage.deleteMany({ conversationId: convId });
+        await DirectConversation.deleteOne({ _id: convId });
+      } else {
+        conv.deletedForUser = nextDeletedFor;
+        conv.clearedAtByUser = { ...(conv.clearedAtByUser || {}), [meId]: nowIso };
+        conv.unreadByUser = { ...(conv.unreadByUser || {}), [meId]: 0 };
+        conv.markedUnreadByUser = { ...(conv.markedUnreadByUser || {}), [meId]: false };
+        conv.pinnedByUser = { ...(conv.pinnedByUser || {}), [meId]: false };
+        conv.archivedByUser = { ...(conv.archivedByUser || {}), [meId]: false };
+        conv.markModified?.('deletedForUser');
+        conv.markModified?.('clearedAtByUser');
+        conv.markModified?.('unreadByUser');
+        conv.markModified?.('markedUnreadByUser');
+        conv.markModified?.('pinnedByUser');
+        conv.markModified?.('archivedByUser');
+        await conv.save();
+      }
+
+      const myUnreadSummary = await computeUserDmUnreadSummary(meId);
+      emitDirectChatEvent(
+        { userIds: [meId] },
+        'dm:unread-update',
+        {
+          userId: meId,
+          unreadCount: myUnreadSummary.unreadCount,
+          unreadUsersCount: myUnreadSummary.unreadUsersCount,
+        }
+      );
+
+      res.json({ ok: true, ...myUnreadSummary });
+    } catch (err) {
+      console.error('[DirectChat] Delete conversation error:', err);
+      res.status(500).json({ message: 'Failed to delete chat.' });
+    }
+  }
+);
 
 // Mark conversation seen / read
 router.post('/messages/conversations/:id/seen', authenticate, async (req: AuthenticatedRequest, res: Response) => {
@@ -506,10 +934,13 @@ router.post('/messages/conversations/:id/seen', authenticate, async (req: Authen
 
     const prevUnread = { ...(conv.unreadByUser || {}), [meId]: 0 };
     const prevReadAt = { ...(conv.lastReadAtByUser || {}), [meId]: now.toISOString() };
+    const prevMarkedUnread = { ...(conv.markedUnreadByUser || {}), [meId]: false };
     conv.unreadByUser = prevUnread;
     conv.lastReadAtByUser = prevReadAt;
+    conv.markedUnreadByUser = prevMarkedUnread;
     conv.markModified?.('unreadByUser');
     conv.markModified?.('lastReadAtByUser');
+    conv.markModified?.('markedUnreadByUser');
     await conv.save();
 
     if (peerId) {

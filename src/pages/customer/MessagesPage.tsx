@@ -1,17 +1,31 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   Ban,
+  Bell,
+  BellOff,
   Check,
   CheckCheck,
+  Copy,
+  Eraser,
   Film,
   Flag,
   ImagePlus,
   Loader2,
+  Mail,
+  MailOpen,
   MessageCircle,
+  MoreVertical,
+  Pin,
+  PinOff,
+  Reply,
   Search,
   Send,
+  Trash2,
+  User,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -22,8 +36,10 @@ import {
   type FollowUserItem,
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { authService } from '../../services/auth/authService.ts';
+import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
+import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { authService } from '../../services/auth/authService.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
 import { ShortVideoPlayer } from '../../components/community/ShortVideoPlayer.tsx';
@@ -35,9 +51,18 @@ import {
   type ReportTargetSpec,
 } from '../../components/community/ReportContentModal.tsx';
 
+const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏', '👍'];
+
 function formatShortTime(iso: string): string {
   const date = new Date(iso);
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+interface ConfirmDialogState {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void>;
 }
 
 export function MessagesPage() {
@@ -46,10 +71,11 @@ export function MessagesPage() {
   const navigate = useNavigate();
   const { customerUser, customerLoading } = useAuth();
 
-  const [tab, setTab] = useState<'inbox' | 'requests'>('inbox');
+  const [tab, setTab] = useState<'inbox' | 'requests' | 'archived'>('inbox');
   const [searchTerm, setSearchTerm] = useState('');
   const [conversations, setConversations] = useState<DirectConversationItem[]>([]);
   const [requestCount, setRequestCount] = useState(0);
+  const [archivedCount, setArchivedCount] = useState(0);
   const [loadingConvs, setLoadingConvs] = useState(true);
 
   const [activeConv, setActiveConv] = useState<DirectConversationItem | null>(null);
@@ -58,9 +84,11 @@ export function MessagesPage() {
   const [peerTyping, setPeerTyping] = useState(false);
 
   const [textInput, setTextInput] = useState('');
+  const [replyingTo, setReplyingTo] = useState<DirectMessageItem | null>(null);
   const [sending, setSending] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const [pendingImageFile, setPendingImageFile] = useState<File | null>(null);
   const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null);
@@ -79,9 +107,85 @@ export function MessagesPage() {
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
 
+  // WhatsApp / Instagram tap-and-hold & 3-dot menus
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [convActionTarget, setConvActionTarget] = useState<DirectConversationItem | null>(null);
+  const [msgActionTarget, setMsgActionTarget] = useState<DirectMessageItem | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const headerMenuRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesListRef = useRef<HTMLDivElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
   const typingTimerRef = useRef<number | null>(null);
+
+  // Long press state refs
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  useOutsideClick(headerMenuRef, headerMenuOpen, () => setHeaderMenuOpen(false));
+
+  function showToast(msg: string) {
+    setToastMsg(msg);
+    window.setTimeout(() => {
+      setToastMsg((curr) => (curr === msg ? null : curr));
+    }, 2400);
+  }
+
+  // Register overlay flag for Android back button handling
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const hasOverlay = Boolean(
+      newChatOpen ||
+        reportTarget ||
+        lightboxUrl ||
+        convActionTarget ||
+        msgActionTarget ||
+        confirmDialog ||
+        headerMenuOpen
+    );
+    if (hasOverlay) {
+      document.documentElement.dataset.modalOverlayOpen = 'true';
+    } else {
+      delete document.documentElement.dataset.modalOverlayOpen;
+    }
+    return () => {
+      delete document.documentElement.dataset.modalOverlayOpen;
+    };
+  }, [
+    newChatOpen,
+    reportTarget,
+    lightboxUrl,
+    convActionTarget,
+    msgActionTarget,
+    confirmDialog,
+    headerMenuOpen,
+  ]);
+
+  useEffect(() => {
+    const onCloseOverlay = () => {
+      if (confirmDialog && !confirmBusy) setConfirmDialog(null);
+      else if (reportTarget) setReportTarget(null);
+      else if (lightboxUrl) setLightboxUrl(null);
+      else if (msgActionTarget) setMsgActionTarget(null);
+      else if (convActionTarget) setConvActionTarget(null);
+      else if (headerMenuOpen) setHeaderMenuOpen(false);
+      else if (newChatOpen) setNewChatOpen(false);
+    };
+    window.addEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
+    return () => window.removeEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
+  }, [
+    confirmDialog,
+    confirmBusy,
+    reportTarget,
+    lightboxUrl,
+    msgActionTarget,
+    convActionTarget,
+    headerMenuOpen,
+    newChatOpen,
+  ]);
 
   // Track visualViewport height so opening the mobile keyboard keeps header & composer locked cleanly
   useEffect(() => {
@@ -120,6 +224,7 @@ export function MessagesPage() {
       const res = await communityService.listConversations(tab, searchTerm);
       setConversations(res.conversations || []);
       setRequestCount(res.requestCount || 0);
+      setArchivedCount(res.archivedCount || 0);
     } catch {
       // keep existing list
     } finally {
@@ -151,12 +256,16 @@ export function MessagesPage() {
     if (!conversationId || !customerUser) {
       setActiveConv(null);
       setMessages([]);
+      setReplyingTo(null);
+      setHeaderMenuOpen(false);
       return;
     }
     let cancelled = false;
     setLoadingMsgs(true);
     setError(null);
     setPeerTyping(false);
+    setReplyingTo(null);
+    setHeaderMenuOpen(false);
 
     communityService
       .getConversationMessages(conversationId)
@@ -166,7 +275,9 @@ export function MessagesPage() {
         setMessages(res.messages || []);
         communityService.markConversationSeen(conversationId).catch(() => {});
         setConversations((prev) =>
-          prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
+          prev.map((c) =>
+            c.id === conversationId ? { ...c, unreadCount: 0, isMarkedUnread: false } : c
+          )
         );
       })
       .catch((err) => {
@@ -204,9 +315,6 @@ export function MessagesPage() {
     const onDmMessage = (payload: {
       conversationId?: string;
       message?: DirectMessageItem;
-      lastMessageText?: string;
-      lastMessageType?: 'text' | 'image' | 'video';
-      lastMessageAt?: string;
     }) => {
       if (!payload?.message || !payload.conversationId) return;
       const msg = payload.message;
@@ -217,6 +325,31 @@ export function MessagesPage() {
         }
       }
       loadConversations();
+    };
+
+    const onDmDeleted = (payload: {
+      conversationId?: string;
+      messageId?: string;
+      scope?: 'everyone' | 'me';
+    }) => {
+      if (!payload?.messageId || !payload.conversationId) return;
+      if (payload.conversationId === conversationId) {
+        setMessages((prev) => prev.filter((m) => m.id !== payload.messageId));
+      }
+      loadConversations();
+    };
+
+    const onDmReacted = (payload: {
+      conversationId?: string;
+      messageId?: string;
+      reactions?: Array<{ userId: string; emoji: string }>;
+    }) => {
+      if (!payload?.messageId || payload.conversationId !== conversationId) return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === payload.messageId ? { ...m, reactions: payload.reactions || [] } : m
+        )
+      );
     };
 
     const onDmTyping = (payload: { conversationId?: string; userId?: string; isTyping?: boolean }) => {
@@ -230,7 +363,11 @@ export function MessagesPage() {
         setMessages((prev) =>
           prev.map((m) =>
             m.senderUserId === customerUser.id && !m.seenAt
-              ? { ...m, seenAt: payload.seenAt || new Date().toISOString(), deliveredAt: m.deliveredAt || payload.seenAt || new Date().toISOString() }
+              ? {
+                  ...m,
+                  seenAt: payload.seenAt || new Date().toISOString(),
+                  deliveredAt: m.deliveredAt || payload.seenAt || new Date().toISOString(),
+                }
               : m
           )
         );
@@ -254,6 +391,8 @@ export function MessagesPage() {
     };
 
     socket.on('dm:message', onDmMessage);
+    socket.on('dm:message-deleted', onDmDeleted);
+    socket.on('dm:message-reacted', onDmReacted);
     socket.on('dm:typing', onDmTyping);
     socket.on('dm:seen', onDmSeen);
     socket.on('dm:presence', onPresence);
@@ -261,6 +400,8 @@ export function MessagesPage() {
     return () => {
       if (conversationId) socket.emit('dm:leave', { conversationId });
       socket.off('dm:message', onDmMessage);
+      socket.off('dm:message-deleted', onDmDeleted);
+      socket.off('dm:message-reacted', onDmReacted);
       socket.off('dm:typing', onDmTyping);
       socket.off('dm:seen', onDmSeen);
       socket.off('dm:presence', onPresence);
@@ -283,6 +424,37 @@ export function MessagesPage() {
     return () => window.clearTimeout(timer);
   }, [newChatOpen, userSearch, customerUser?.id]);
 
+  // Horizontal swipe gestures for Chat List tabs & Back from open thread
+  const visibleChatTabs: Array<'inbox' | 'requests' | 'archived'> =
+    archivedCount > 0 || tab === 'archived' ? ['inbox', 'requests', 'archived'] : ['inbox', 'requests'];
+
+  const listSwipeHandlers = useHorizontalSwipe({
+    enabled: !conversationId && !convActionTarget && !newChatOpen,
+    onSwipeLeft: () => {
+      const idx = visibleChatTabs.indexOf(tab);
+      if (idx >= 0 && idx + 1 < visibleChatTabs.length) {
+        setTab(visibleChatTabs[idx + 1]);
+      } else {
+        navigate('/search');
+      }
+    },
+    onSwipeRight: () => {
+      const idx = visibleChatTabs.indexOf(tab);
+      if (idx > 0) {
+        setTab(visibleChatTabs[idx - 1]);
+      } else {
+        navigate('/updates');
+      }
+    },
+  });
+
+  const threadSwipeHandlers = useHorizontalSwipe({
+    enabled: Boolean(conversationId) && viewportMetrics.width < 768 && !msgActionTarget && !lightboxUrl,
+    onSwipeRight: () => {
+      navigate('/messages');
+    },
+  });
+
   if (customerLoading) {
     return (
       <div className="max-w-5xl mx-auto px-4 py-12 flex justify-center">
@@ -295,6 +467,35 @@ export function MessagesPage() {
     return <Navigate to="/login" replace />;
   }
 
+  function clearLongPressTimer() {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  }
+
+  function startLongPress(clientX: number, clientY: number, onTrigger: () => void) {
+    clearLongPressTimer();
+    longPressOriginRef.current = { x: clientX, y: clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      suppressNextClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 450);
+      onTrigger();
+    }, 420);
+  }
+
+  function moveLongPress(clientX: number, clientY: number) {
+    const origin = longPressOriginRef.current;
+    if (!origin) return;
+    if (Math.hypot(clientX - origin.x, clientY - origin.y) > 10) {
+      clearLongPressTimer();
+    }
+  }
+
   function emitTyping(isTyping: boolean) {
     if (!conversationId) return;
     getSocketClient().emit('dm:typing', { conversationId, isTyping });
@@ -304,7 +505,9 @@ export function MessagesPage() {
     e.preventDefault();
     if (!conversationId || !textInput.trim() || sending) return;
     const textToSend = textInput.trim();
+    const replyTarget = replyingTo;
     setTextInput('');
+    setReplyingTo(null);
     emitTyping(false);
     setSending(true);
     setError(null);
@@ -312,12 +515,14 @@ export function MessagesPage() {
       const msg = await communityService.sendDirectMessage(conversationId, {
         messageType: 'text',
         text: textToSend,
+        replyToMessageId: replyTarget?.id || null,
       });
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
       loadConversations();
     } catch (err) {
       setError(extractApiError(err, 'Failed to send message.'));
       setTextInput(textToSend);
+      setReplyingTo(replyTarget);
     } finally {
       setSending(false);
     }
@@ -337,7 +542,9 @@ export function MessagesPage() {
         mediaPublicId: uploaded.publicId || '',
         thumbnailUrl: uploaded.thumbnailUrl || '',
         durationSeconds: expected === 'video' ? (uploaded.durationSeconds ?? duration ?? null) : null,
+        replyToMessageId: replyingTo?.id || null,
       });
+      setReplyingTo(null);
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
       loadConversations();
     } catch (err) {
@@ -389,19 +596,133 @@ export function MessagesPage() {
     }
   }
 
-  async function handleBlockPeer() {
-    if (!activeConv?.peer) return;
+  async function handleReactMessage(msg: DirectMessageItem, emoji: string) {
+    if (!conversationId) return;
+    setMsgActionTarget(null);
     try {
-      await communityService.toggleBlockUser(activeConv.peer.id);
-      navigate('/messages', { replace: true });
-      loadConversations();
+      const res = await communityService.reactDirectMessage(conversationId, msg.id, emoji);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, reactions: res.reactions } : m))
+      );
     } catch (err) {
-      setError(extractApiError(err, 'Failed to block user.'));
+      showToast(extractApiError(err, 'Failed to update reaction.'));
     }
   }
 
+  function promptDeleteMessage(msg: DirectMessageItem, scope: 'everyone' | 'me') {
+    if (!conversationId) return;
+    setMsgActionTarget(null);
+    const isPermanentAll = scope === 'everyone';
+    setConfirmDialog({
+      title: isPermanentAll ? 'Delete Message Permanently?' : 'Delete Message for You?',
+      description: isPermanentAll
+        ? 'This permanently removes the message for everyone in this chat.'
+        : 'This permanently deletes the message from your chat view.',
+      confirmLabel: isPermanentAll ? 'Delete Permanently' : 'Delete for Me',
+      onConfirm: async () => {
+        await communityService.deleteDirectMessage(conversationId, msg.id, scope);
+        setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+        loadConversations();
+        showToast(isPermanentAll ? 'Message permanently deleted.' : 'Message deleted.');
+      },
+    });
+  }
+
+  async function handleToggleConvPref(
+    conv: DirectConversationItem,
+    patch: {
+      isMuted?: boolean;
+      isPinned?: boolean;
+      isArchived?: boolean;
+      isMarkedUnread?: boolean;
+    },
+    successText: string
+  ) {
+    setConvActionTarget(null);
+    setHeaderMenuOpen(false);
+    try {
+      const res = await communityService.updateConversationPreferences(conv.id, patch);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conv.id ? { ...c, ...res.preferences } : c))
+      );
+      if (activeConv?.id === conv.id) {
+        setActiveConv((prev) => (prev ? { ...prev, ...res.preferences } : prev));
+      }
+      if (patch.isArchived !== undefined || patch.isPinned !== undefined || patch.isMarkedUnread !== undefined) {
+        loadConversations();
+      }
+      if (patch.isMarkedUnread && activeConv?.id === conv.id) {
+        navigate('/messages');
+      }
+      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      showToast(successText);
+    } catch (err) {
+      showToast(extractApiError(err, 'Failed to update chat settings.'));
+    }
+  }
+
+  function promptClearChat(conv: DirectConversationItem) {
+    setConvActionTarget(null);
+    setHeaderMenuOpen(false);
+    setConfirmDialog({
+      title: `Clear chat with ${conv.peer?.name || 'User'}?`,
+      description: 'All current messages in this conversation will be cleared from your view.',
+      confirmLabel: 'Clear Chat',
+      onConfirm: async () => {
+        await communityService.clearConversation(conv.id);
+        if (activeConv?.id === conv.id) setMessages([]);
+        loadConversations();
+        showToast('Chat cleared.');
+      },
+    });
+  }
+
+  function promptDeleteChat(conv: DirectConversationItem) {
+    setConvActionTarget(null);
+    setHeaderMenuOpen(false);
+    setConfirmDialog({
+      title: `Delete chat with ${conv.peer?.name || 'User'}?`,
+      description: 'This removes the conversation from your chat list permanently.',
+      confirmLabel: 'Delete Chat',
+      onConfirm: async () => {
+        await communityService.deleteConversation(conv.id);
+        if (activeConv?.id === conv.id) {
+          navigate('/messages', { replace: true });
+        }
+        loadConversations();
+        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+        showToast('Chat deleted.');
+      },
+    });
+  }
+
+  function promptBlockPeer(conv: DirectConversationItem) {
+    if (!conv.peer) return;
+    setConvActionTarget(null);
+    setHeaderMenuOpen(false);
+    const peerId = conv.peer.id;
+    const peerName = conv.peer.name;
+    setConfirmDialog({
+      title: `Block ${peerName}?`,
+      description: 'You will no longer receive messages or see posts from this account.',
+      confirmLabel: 'Block User',
+      onConfirm: async () => {
+        await communityService.toggleBlockUser(peerId);
+        if (activeConv?.id === conv.id) {
+          navigate('/messages', { replace: true });
+        }
+        loadConversations();
+        showToast(`${peerName} blocked.`);
+      },
+    });
+  }
+
   const isMobileViewport = viewportMetrics.width < 768;
-  const mobileThreadHeight = Math.max(300, Math.round(viewportMetrics.height - 56));
+  // On mobile Chat list (!conversationId), bottom navbar (60px) is visible; when a thread is open, bottom navbar hides
+  const mobileThreadHeight = Math.max(
+    300,
+    Math.round(viewportMetrics.height - 56 - (conversationId ? 0 : 60))
+  );
 
   return (
     <div className="max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6">
@@ -415,6 +736,8 @@ export function MessagesPage() {
       >
         {/* Left Conversation Sidebar (hidden on mobile when thread active) */}
         <aside
+          onTouchStart={listSwipeHandlers.onTouchStart}
+          onTouchEnd={listSwipeHandlers.onTouchEnd}
           className={`border-r border-slate-200 flex flex-col min-h-0 bg-white ${
             conversationId ? 'hidden md:flex' : 'flex'
           }`}
@@ -432,7 +755,11 @@ export function MessagesPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+            <div
+              className={`grid gap-1 p-1 rounded-xl bg-slate-100 ${
+                visibleChatTabs.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setTab('inbox')}
@@ -451,6 +778,17 @@ export function MessagesPage() {
               >
                 Requests {requestCount > 0 ? `(${requestCount})` : ''}
               </button>
+              {visibleChatTabs.length === 3 && (
+                <button
+                  type="button"
+                  onClick={() => setTab('archived')}
+                  className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+                    tab === 'archived' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Archived {archivedCount > 0 ? `(${archivedCount})` : ''}
+                </button>
+              )}
             </div>
 
             <div className="relative">
@@ -474,7 +812,11 @@ export function MessagesPage() {
               <div className="p-6 text-center space-y-2">
                 <MessageCircle className="w-7 h-7 text-slate-300 mx-auto" />
                 <p className="text-xs font-semibold text-slate-600">
-                  {tab === 'requests' ? 'No pending message requests' : 'No conversations yet'}
+                  {tab === 'requests'
+                    ? 'No pending message requests'
+                    : tab === 'archived'
+                      ? 'No archived chats'
+                      : 'No conversations yet'}
                 </p>
                 {tab === 'inbox' && (
                   <button
@@ -489,13 +831,41 @@ export function MessagesPage() {
             ) : (
               conversations.map((conv) => {
                 const isSelected = conv.id === conversationId;
+                const hasUnread = conv.unreadCount > 0 || conv.isMarkedUnread;
                 return (
-                  <button
+                  <div
                     key={conv.id}
-                    type="button"
-                    onClick={() => navigate(`/messages/${encodeURIComponent(conv.id)}`)}
-                    className={`w-full text-left p-3.5 flex items-center gap-3 transition ${
-                      isSelected ? 'bg-orange-50/70' : 'hover:bg-slate-50'
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      if (suppressNextClickRef.current) return;
+                      navigate(`/messages/${encodeURIComponent(conv.id)}`);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate(`/messages/${encodeURIComponent(conv.id)}`);
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setConvActionTarget(conv);
+                    }}
+                    onTouchStart={(e) => {
+                      if (e.touches.length === 1) {
+                        const t = e.touches[0];
+                        startLongPress(t.clientX, t.clientY, () => setConvActionTarget(conv));
+                      }
+                    }}
+                    onTouchMove={(e) => {
+                      if (e.touches.length === 1) {
+                        moveLongPress(e.touches[0].clientX, e.touches[0].clientY);
+                      }
+                    }}
+                    onTouchEnd={clearLongPressTimer}
+                    onTouchCancel={clearLongPressTimer}
+                    className={`w-full text-left p-3.5 flex items-center gap-3 transition select-none cursor-pointer ${
+                      isSelected ? 'bg-orange-50/70' : 'hover:bg-slate-50 active:bg-slate-100'
                     }`}
                   >
                     <div className="relative shrink-0">
@@ -517,30 +887,56 @@ export function MessagesPage() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-bold text-slate-900 truncate">
-                          {conv.peer?.name || 'Athlete'}
+                        <p className="text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
+                          <span className="truncate">{conv.peer?.name || 'Athlete'}</span>
+                          {conv.isMuted && (
+                            <BellOff
+                              aria-label="Muted"
+                              className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                            />
+                          )}
                         </p>
-                        <span className="text-[10px] text-slate-400 shrink-0">
-                          {formatShortTime(conv.lastMessageAt)}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {conv.isPinned && (
+                            <Pin
+                              aria-label="Pinned chat"
+                              className="w-3 h-3 text-[#EA580C] rotate-45"
+                            />
+                          )}
+                          <span className="text-[10px] text-slate-400">
+                            {formatShortTime(conv.lastMessageAt)}
+                          </span>
+                        </div>
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         <p
                           className={`text-xs truncate ${
-                            conv.unreadCount > 0 ? 'font-bold text-slate-900' : 'text-slate-500'
+                            hasUnread ? 'font-bold text-slate-900' : 'text-slate-500'
                           }`}
                         >
                           {conv.lastMessageText ||
                             (conv.peer?.username ? `@${conv.peer.username}` : 'Tap to chat')}
                         </p>
-                        {conv.unreadCount > 0 && (
-                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EA580C] text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                            {conv.unreadCount}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {conv.unreadCount > 0 ? (
+                            <span
+                              className={`min-w-[18px] h-[18px] px-1 rounded-full text-white font-mono text-[10px] font-bold flex items-center justify-center ${
+                                conv.isMuted ? 'bg-slate-400' : 'bg-[#EA580C]'
+                              }`}
+                            >
+                              {conv.unreadCount}
+                            </span>
+                          ) : conv.isMarkedUnread ? (
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full ${
+                                conv.isMuted ? 'bg-slate-400' : 'bg-[#EA580C]'
+                              }`}
+                            />
+                          ) : null}
+                        </div>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -549,6 +945,8 @@ export function MessagesPage() {
 
         {/* Right Active Chat Thread */}
         <section
+          onTouchStart={threadSwipeHandlers.onTouchStart}
+          onTouchEnd={threadSwipeHandlers.onTouchEnd}
           className={`flex flex-col min-h-0 h-full overflow-hidden bg-slate-50/50 ${
             conversationId ? 'flex' : 'hidden md:flex'
           }`}
@@ -560,7 +958,7 @@ export function MessagesPage() {
               </div>
               <h2 className="font-display font-bold text-slate-900 text-lg">Your Sports Inbox</h2>
               <p className="text-xs text-slate-500 max-w-sm">
-                Message players, captains, academies, and tournament organizers in real time. Share match photos and ≤ 15s short clips.
+                Message players, captains, academies, and tournament organizers in real time. Tap &amp; hold any chat or message for Instagram &amp; WhatsApp controls.
               </p>
               <button
                 type="button"
@@ -572,88 +970,224 @@ export function MessagesPage() {
             </div>
           ) : (
             <>
-              {/* Thread Header (pinned cleanly above scrolling message list) */}
-              <div className="shrink-0 px-4 py-2.5 sm:py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+              {/* Thread Header */}
+              <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => navigate('/messages')}
                     aria-label="Back to conversations"
-                    className="md:hidden min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                    className="md:hidden min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 shrink-0"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
 
                   {activeConv?.peer && (
-                    <Link
-                      to={
-                        activeConv.peer.username
-                          ? `/u/${encodeURIComponent(activeConv.peer.username)}`
-                          : `/users/${activeConv.peer.id}`
-                      }
-                      className="flex items-center gap-2.5 min-w-0"
+                    <div
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setConvActionTarget(activeConv);
+                      }}
+                      onTouchStart={(e) => {
+                        if (e.touches.length === 1) {
+                          const t = e.touches[0];
+                          startLongPress(t.clientX, t.clientY, () => setConvActionTarget(activeConv));
+                        }
+                      }}
+                      onTouchMove={(e) => {
+                        if (e.touches.length === 1) {
+                          moveLongPress(e.touches[0].clientX, e.touches[0].clientY);
+                        }
+                      }}
+                      onTouchEnd={clearLongPressTimer}
+                      onTouchCancel={clearLongPressTimer}
+                      className="flex items-center gap-2.5 min-w-0 select-none"
                     >
-                      <div className="relative shrink-0">
-                        <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden">
-                          {activeConv.peer.avatarUrl ? (
-                            <img
-                              src={resolveApiMediaUrl(activeConv.peer.avatarUrl)}
-                              alt={activeConv.peer.name}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            activeConv.peer.name.charAt(0).toUpperCase()
+                      <Link
+                        to={
+                          activeConv.peer.username
+                            ? `/u/${encodeURIComponent(activeConv.peer.username)}`
+                            : `/users/${activeConv.peer.id}`
+                        }
+                        onClick={(e) => {
+                          if (suppressNextClickRef.current) e.preventDefault();
+                        }}
+                        className="flex items-center gap-2.5 min-w-0"
+                      >
+                        <div className="relative shrink-0">
+                          <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden">
+                            {activeConv.peer.avatarUrl ? (
+                              <img
+                                src={resolveApiMediaUrl(activeConv.peer.avatarUrl)}
+                                alt={activeConv.peer.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              activeConv.peer.name.charAt(0).toUpperCase()
+                            )}
+                          </div>
+                          {activeConv.peer.isOnline && (
+                            <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
                           )}
                         </div>
-                        {activeConv.peer.isOnline && (
-                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900 truncate">
-                          {activeConv.peer.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          {peerTyping
-                            ? 'Typing...'
-                            : activeConv.peer.isOnline
-                              ? 'Online'
-                              : activeConv.peer.username
-                                ? `@${activeConv.peer.username}`
-                                : 'Offline'}
-                        </p>
-                      </div>
-                    </Link>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
+                            <span className="truncate">{activeConv.peer.name}</span>
+                            {activeConv.isMuted && (
+                              <BellOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            )}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {peerTyping
+                              ? 'Typing...'
+                              : activeConv.peer.isOnline
+                                ? 'Online'
+                                : activeConv.peer.username
+                                  ? `@${activeConv.peer.username}`
+                                  : 'Offline'}
+                          </p>
+                        </div>
+                      </Link>
+                    </div>
                   )}
                 </div>
 
                 {activeConv?.peer && (
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div ref={headerMenuRef} className="relative shrink-0">
                     <button
                       type="button"
-                      onClick={() =>
-                        setReportTarget({
-                          targetType: 'user',
-                          targetId: activeConv.peer!.id,
-                          label: 'User',
-                        })
-                      }
-                      title="Report user"
-                      className="min-h-[36px] px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"
+                      onClick={() => setHeaderMenuOpen((p) => !p)}
+                      aria-label="Chat options"
+                      className="min-h-[36px] min-w-[36px] rounded-xl border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
                     >
-                      <Flag className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Report</span>
+                      <MoreVertical className="w-4 h-4" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleBlockPeer}
-                      title="Block this user"
-                      className="min-h-[36px] px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-red-600 hover:bg-red-50 inline-flex items-center gap-1"
-                    >
-                      <Ban className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Block</span>
-                    </button>
+
+                    {headerMenuOpen && (
+                      <div className="absolute right-0 mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-30 text-xs font-semibold">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleConvPref(
+                              activeConv,
+                              { isMuted: !activeConv.isMuted },
+                              activeConv.isMuted ? 'Notifications unmuted.' : 'Notifications muted.'
+                            )
+                          }
+                          className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                        >
+                          {activeConv.isMuted ? (
+                            <Bell className="w-4 h-4 text-slate-500" />
+                          ) : (
+                            <BellOff className="w-4 h-4 text-slate-500" />
+                          )}
+                          <span>{activeConv.isMuted ? 'Unmute Notifications' : 'Mute Notifications'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleConvPref(
+                              activeConv,
+                              { isPinned: !activeConv.isPinned },
+                              activeConv.isPinned ? 'Chat unpinned.' : 'Chat pinned.'
+                            )
+                          }
+                          className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                        >
+                          {activeConv.isPinned ? (
+                            <PinOff className="w-4 h-4 text-slate-500" />
+                          ) : (
+                            <Pin className="w-4 h-4 text-slate-500" />
+                          )}
+                          <span>{activeConv.isPinned ? 'Unpin Chat' : 'Pin Chat'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleConvPref(
+                              activeConv,
+                              { isMarkedUnread: true },
+                              'Marked as unread.'
+                            )
+                          }
+                          className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                        >
+                          <Mail className="w-4 h-4 text-slate-500" />
+                          <span>Mark as Unread</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleConvPref(
+                              activeConv,
+                              { isArchived: !activeConv.isArchived },
+                              activeConv.isArchived ? 'Chat unarchived.' : 'Chat archived.'
+                            )
+                          }
+                          className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                        >
+                          {activeConv.isArchived ? (
+                            <ArchiveRestore className="w-4 h-4 text-slate-500" />
+                          ) : (
+                            <Archive className="w-4 h-4 text-slate-500" />
+                          )}
+                          <span>{activeConv.isArchived ? 'Unarchive Chat' : 'Archive Chat'}</span>
+                        </button>
+                        <Link
+                          to={
+                            activeConv.peer.username
+                              ? `/u/${encodeURIComponent(activeConv.peer.username)}`
+                              : `/users/${activeConv.peer.id}`
+                          }
+                          onClick={() => setHeaderMenuOpen(false)}
+                          className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                        >
+                          <User className="w-4 h-4 text-slate-500" />
+                          <span>View Profile</span>
+                        </Link>
+                        <div className="my-1 border-t border-slate-100" />
+                        <button
+                          type="button"
+                          onClick={() => promptClearChat(activeConv)}
+                          className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                        >
+                          <Eraser className="w-4 h-4 text-slate-500" />
+                          <span>Clear Chat</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => promptDeleteChat(activeConv)}
+                          className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          <span>Delete Chat</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setReportTarget({
+                              targetType: 'user',
+                              targetId: activeConv.peer!.id,
+                              label: 'User',
+                            });
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
+                        >
+                          <Flag className="w-4 h-4" />
+                          <span>Report User</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => promptBlockPeer(activeConv)}
+                          className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
+                        >
+                          <Ban className="w-4 h-4" />
+                          <span>Block User</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -705,22 +1239,54 @@ export function MessagesPage() {
                 ) : (
                   messages.map((m) => {
                     const isMine = m.senderUserId === customerUser.id;
+                    const reactions = m.reactions || [];
                     return (
                       <div
                         key={m.id}
-                        className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
+                        className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                       >
                         <div
-                          className={`max-w-[82%] sm:max-w-[70%] rounded-2xl overflow-hidden shadow-xs ${
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setMsgActionTarget(m);
+                          }}
+                          onTouchStart={(e) => {
+                            if (e.touches.length === 1) {
+                              const t = e.touches[0];
+                              startLongPress(t.clientX, t.clientY, () => setMsgActionTarget(m));
+                            }
+                          }}
+                          onTouchMove={(e) => {
+                            if (e.touches.length === 1) {
+                              moveLongPress(e.touches[0].clientX, e.touches[0].clientY);
+                            }
+                          }}
+                          onTouchEnd={clearLongPressTimer}
+                          onTouchCancel={clearLongPressTimer}
+                          className={`max-w-[82%] sm:max-w-[70%] rounded-2xl overflow-hidden shadow-xs select-none transition ${
                             isMine
                               ? 'bg-slate-900 text-white rounded-br-sm'
                               : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'
                           }`}
                         >
+                          {m.replyTo && (
+                            <div
+                              className={`mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg border-l-2 border-[#EA580C] text-[11px] ${
+                                isMine ? 'bg-white/10 text-slate-200' : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              <p className="font-bold truncate">{m.replyTo.senderName}</p>
+                              <p className="truncate opacity-85">{m.replyTo.text}</p>
+                            </div>
+                          )}
+
                           {m.messageType === 'image' && m.mediaUrl && (
                             <button
                               type="button"
-                              onClick={() => setLightboxUrl(m.mediaUrl || null)}
+                              onClick={() => {
+                                if (suppressNextClickRef.current) return;
+                                setLightboxUrl(m.mediaUrl || null);
+                              }}
                               aria-label="View full photo"
                               className="block w-full bg-black/10"
                             >
@@ -751,23 +1317,6 @@ export function MessagesPage() {
                               isMine ? 'text-slate-300' : 'text-slate-400'
                             }`}
                           >
-                            {!isMine && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setReportTarget({
-                                    targetType: 'direct_message',
-                                    targetId: m.id,
-                                    label: 'Message',
-                                  })
-                                }
-                                title="Report message"
-                                aria-label="Report message"
-                                className="hover:text-red-600 p-0.5 rounded"
-                              >
-                                <Flag className="w-3 h-3" />
-                              </button>
-                            )}
                             <span>{formatShortTime(m.createdAt)}</span>
                             {isMine &&
                               (m.seenAt ? (
@@ -779,6 +1328,23 @@ export function MessagesPage() {
                               ))}
                           </div>
                         </div>
+
+                        {reactions.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setMsgActionTarget(m)}
+                            className="-mt-2 mx-2 px-2 py-0.5 rounded-full bg-white border border-slate-200 shadow-xs text-xs flex items-center gap-1 z-10"
+                          >
+                            {Array.from(new Set(reactions.map((r) => r.emoji))).map((em) => (
+                              <span key={em}>{em}</span>
+                            ))}
+                            {reactions.length > 1 && (
+                              <span className="text-[10px] font-bold text-slate-600">
+                                {reactions.length}
+                              </span>
+                            )}
+                          </button>
+                        )}
                       </div>
                     );
                   })
@@ -786,71 +1352,465 @@ export function MessagesPage() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Composer (locked cleanly above soft keyboard) */}
-              <form
-                onSubmit={handleSendText}
-                className="shrink-0 px-3 py-2.5 pb-[max(10px,env(safe-area-inset-bottom))] bg-white border-t border-slate-200 flex items-center gap-2"
-              >
-                <label
-                  title="Send photo"
-                  className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+              {/* Composer (with Reply Preview + soft keyboard lock) */}
+              <div className="shrink-0 bg-white border-t border-slate-200 pb-[max(10px,env(safe-area-inset-bottom))]">
+                {replyingTo && (
+                  <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <div className="min-w-0 border-l-2 border-[#EA580C] pl-2.5">
+                      <p className="text-[11px] font-bold text-[#EA580C]">
+                        Replying to{' '}
+                        {replyingTo.senderUserId === customerUser.id
+                          ? 'yourself'
+                          : activeConv?.peer?.name || 'Athlete'}
+                      </p>
+                      <p className="text-xs text-slate-600 truncate">
+                        {replyingTo.text ||
+                          (replyingTo.messageType === 'image' ? 'Photo' : 'Short video')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReplyingTo(null)}
+                      aria-label="Cancel reply"
+                      className="p-1 rounded-lg text-slate-500 hover:bg-slate-200"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={handleSendText}
+                  className="px-3 pt-2.5 flex items-center gap-2"
                 >
-                  <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                  <label
+                    title="Send photo"
+                    className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingMedia}
+                      onChange={(e) => handleSendMedia(e, 'image')}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <label
+                    title="Send short video (≤ 15s)"
+                    className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <Film className="w-4 h-4 text-[#EA580C]" />
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime"
+                      disabled={uploadingMedia}
+                      onChange={(e) => handleSendMedia(e, 'video')}
+                      className="hidden"
+                    />
+                  </label>
+
                   <input
-                    type="file"
-                    accept="image/*"
+                    ref={textInputRef}
+                    type="text"
+                    value={textInput}
+                    onChange={(e) => {
+                      setTextInput(e.target.value);
+                      emitTyping(true);
+                      if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+                      typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
+                    }}
+                    maxLength={2000}
+                    placeholder={uploadingMedia ? 'Uploading media...' : 'Message...'}
                     disabled={uploadingMedia}
-                    onChange={(e) => handleSendMedia(e, 'image')}
-                    className="hidden"
+                    className="flex-1 min-h-[42px] px-3.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
                   />
-                </label>
 
-                <label
-                  title="Send short video (≤ 15s)"
-                  className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <Film className="w-4 h-4 text-[#EA580C]" />
-                  <input
-                    type="file"
-                    accept="video/mp4,video/webm,video/quicktime"
-                    disabled={uploadingMedia}
-                    onChange={(e) => handleSendMedia(e, 'video')}
-                    className="hidden"
-                  />
-                </label>
-
-                <input
-                  type="text"
-                  value={textInput}
-                  onChange={(e) => {
-                    setTextInput(e.target.value);
-                    emitTyping(true);
-                    if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
-                    typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
-                  }}
-                  maxLength={2000}
-                  placeholder={uploadingMedia ? 'Uploading media...' : 'Message...'}
-                  disabled={uploadingMedia}
-                  className="flex-1 min-h-[42px] px-3.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-                />
-
-                <button
-                  type="submit"
-                  disabled={sending || uploadingMedia || !textInput.trim()}
-                  aria-label="Send message"
-                  className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-bold inline-flex items-center justify-center hover:bg-orange-700 disabled:opacity-50"
-                >
-                  {sending || uploadingMedia ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                </button>
-              </form>
+                  <button
+                    type="submit"
+                    disabled={sending || uploadingMedia || !textInput.trim()}
+                    aria-label="Send message"
+                    className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-bold inline-flex items-center justify-center hover:bg-orange-700 disabled:opacity-50"
+                  >
+                    {sending || uploadingMedia ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
+                  </button>
+                </form>
+              </div>
             </>
           )}
         </section>
       </div>
+
+      {/* Tap-and-Hold Message Action Sheet (Instagram + WhatsApp style) */}
+      {msgActionTarget && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMsgActionTarget(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4"
+        >
+          <div className="w-full max-w-sm space-y-2.5 safe-pb">
+            {/* Emoji Reaction Strip */}
+            <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2.5 shadow-xl flex items-center justify-between gap-1">
+              {QUICK_REACTIONS.map((emoji) => {
+                const isMineReacted = (msgActionTarget.reactions || []).some(
+                  (r) => r.userId === customerUser.id && r.emoji === emoji
+                );
+                return (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => handleReactMessage(msgActionTarget, emoji)}
+                    className={`w-10 h-10 rounded-full text-xl flex items-center justify-center transition active:scale-90 ${
+                      isMineReacted ? 'bg-orange-100 ring-2 ring-[#EA580C]' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Message Actions */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-sm font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = msgActionTarget;
+                  setMsgActionTarget(null);
+                  setReplyingTo(target);
+                  window.setTimeout(() => textInputRef.current?.focus(), 60);
+                }}
+                className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+              >
+                <Reply className="w-4 h-4 text-slate-500" />
+                <span>Reply</span>
+              </button>
+
+              {msgActionTarget.text && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const text = msgActionTarget.text;
+                    setMsgActionTarget(null);
+                    navigator.clipboard?.writeText(text).catch(() => {});
+                    showToast('Message copied.');
+                  }}
+                  className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+                >
+                  <Copy className="w-4 h-4 text-slate-500" />
+                  <span>Copy Text</span>
+                </button>
+              )}
+
+              {msgActionTarget.senderUserId === customerUser.id ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => promptDeleteMessage(msgActionTarget, 'everyone')}
+                    className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Delete Permanently (Unsend)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => promptDeleteMessage(msgActionTarget, 'me')}
+                    className="w-full min-h-[46px] px-4 text-left text-slate-700 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+                  >
+                    <Trash2 className="w-4 h-4 text-slate-400" />
+                    <span>Delete for Me</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => promptDeleteMessage(msgActionTarget, 'me')}
+                    className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Delete Permanently</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = msgActionTarget;
+                      setMsgActionTarget(null);
+                      setReportTarget({
+                        targetType: 'direct_message',
+                        targetId: target.id,
+                        label: 'Message',
+                      });
+                    }}
+                    className="w-full min-h-[46px] px-4 text-left text-red-600 hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
+                  >
+                    <Flag className="w-4 h-4" />
+                    <span>Report Message</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setMsgActionTarget(null)}
+                className="w-full min-h-[46px] px-4 text-center text-slate-500 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tap-and-Hold Conversation / User Action Sheet (WhatsApp + Instagram style) */}
+      {convActionTarget && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConvActionTarget(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4"
+        >
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-sm font-semibold safe-pb">
+            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0">
+                {convActionTarget.peer?.avatarUrl ? (
+                  <img
+                    src={resolveApiMediaUrl(convActionTarget.peer.avatarUrl)}
+                    alt={convActionTarget.peer.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  (convActionTarget.peer?.name || 'U').charAt(0).toUpperCase()
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 truncate">
+                  {convActionTarget.peer?.name || 'Athlete'}
+                </p>
+                {convActionTarget.peer?.username && (
+                  <p className="text-xs font-mono text-slate-500 truncate">
+                    @{convActionTarget.peer.username}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                handleToggleConvPref(
+                  convActionTarget,
+                  { isMuted: !convActionTarget.isMuted },
+                  convActionTarget.isMuted ? 'Notifications unmuted.' : 'Notifications muted.'
+                )
+              }
+              className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+            >
+              {convActionTarget.isMuted ? (
+                <Bell className="w-4 h-4 text-slate-500" />
+              ) : (
+                <BellOff className="w-4 h-4 text-slate-500" />
+              )}
+              <span>
+                {convActionTarget.isMuted ? 'Unmute Notifications' : 'Mute Notifications'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                handleToggleConvPref(
+                  convActionTarget,
+                  { isPinned: !convActionTarget.isPinned },
+                  convActionTarget.isPinned ? 'Chat unpinned.' : 'Chat pinned.'
+                )
+              }
+              className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+            >
+              {convActionTarget.isPinned ? (
+                <PinOff className="w-4 h-4 text-slate-500" />
+              ) : (
+                <Pin className="w-4 h-4 text-slate-500" />
+              )}
+              <span>{convActionTarget.isPinned ? 'Unpin Chat' : 'Pin Chat'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const willMarkUnread = !(
+                  convActionTarget.unreadCount > 0 || convActionTarget.isMarkedUnread
+                );
+                handleToggleConvPref(
+                  convActionTarget,
+                  { isMarkedUnread: willMarkUnread },
+                  willMarkUnread ? 'Marked as unread.' : 'Marked as read.'
+                );
+              }}
+              className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+            >
+              {convActionTarget.unreadCount > 0 || convActionTarget.isMarkedUnread ? (
+                <MailOpen className="w-4 h-4 text-slate-500" />
+              ) : (
+                <Mail className="w-4 h-4 text-slate-500" />
+              )}
+              <span>
+                {convActionTarget.unreadCount > 0 || convActionTarget.isMarkedUnread
+                  ? 'Mark as Read'
+                  : 'Mark as Unread'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                handleToggleConvPref(
+                  convActionTarget,
+                  { isArchived: !convActionTarget.isArchived },
+                  convActionTarget.isArchived ? 'Chat unarchived.' : 'Chat archived.'
+                )
+              }
+              className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+            >
+              {convActionTarget.isArchived ? (
+                <ArchiveRestore className="w-4 h-4 text-slate-500" />
+              ) : (
+                <Archive className="w-4 h-4 text-slate-500" />
+              )}
+              <span>{convActionTarget.isArchived ? 'Unarchive Chat' : 'Archive Chat'}</span>
+            </button>
+
+            {convActionTarget.peer && (
+              <Link
+                to={
+                  convActionTarget.peer.username
+                    ? `/u/${encodeURIComponent(convActionTarget.peer.username)}`
+                    : `/users/${convActionTarget.peer.id}`
+                }
+                onClick={() => setConvActionTarget(null)}
+                className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+              >
+                <User className="w-4 h-4 text-slate-500" />
+                <span>View Profile</span>
+              </Link>
+            )}
+
+            <button
+              type="button"
+              onClick={() => promptClearChat(convActionTarget)}
+              className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+            >
+              <Eraser className="w-4 h-4 text-slate-500" />
+              <span>Clear Chat</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => promptDeleteChat(convActionTarget)}
+              className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete Chat</span>
+            </button>
+
+            {convActionTarget.peer && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const peerId = convActionTarget.peer!.id;
+                    setConvActionTarget(null);
+                    setReportTarget({
+                      targetType: 'user',
+                      targetId: peerId,
+                      label: 'User',
+                    });
+                  }}
+                  className="w-full min-h-[46px] px-4 text-left text-red-600 hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
+                >
+                  <Flag className="w-4 h-4" />
+                  <span>Report User</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => promptBlockPeer(convActionTarget)}
+                  className="w-full min-h-[46px] px-4 text-left text-red-600 hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
+                >
+                  <Ban className="w-4 h-4" />
+                  <span>Block User</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setConvActionTarget(null)}
+              className="w-full min-h-[46px] px-4 text-center text-slate-500 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal */}
+      {confirmDialog && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !confirmBusy) setConfirmDialog(null);
+          }}
+          className="fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-display font-bold text-slate-900 text-base">
+                  {confirmDialog.title}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">{confirmDialog.description}</p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setConfirmDialog(null)}
+                className="min-h-[40px] px-4 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    await confirmDialog.onConfirm();
+                    setConfirmDialog(null);
+                  } catch (err) {
+                    showToast(extractApiError(err, 'Action failed.'));
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className="min-h-[40px] px-4 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 inline-flex items-center gap-1.5"
+              >
+                {confirmBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{confirmDialog.confirmLabel}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* New Chat Search Modal */}
       {newChatOpen && (
@@ -933,6 +1893,7 @@ export function MessagesPage() {
       <ReportContentModal
         target={reportTarget}
         onClose={() => setReportTarget(null)}
+        onSubmitted={(msg) => showToast(msg)}
       />
 
       <ImageCropEditModal
@@ -970,6 +1931,16 @@ export function MessagesPage() {
         title={activeConv?.peer?.name || 'Chat Photo'}
         onClose={() => setLightboxUrl(null)}
       />
+
+      {toastMsg && (
+        <div
+          role="status"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2"
+        >
+          <Check className="w-4 h-4 text-emerald-400" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
     </div>
   );
 }

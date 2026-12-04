@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { ChevronLeft, ChevronRight, Eye, Loader2, Trash2, Users, X } from 'lucide-react';
 import {
   communityService,
@@ -51,6 +52,13 @@ export function HuddleViewerModal({
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const recordedViewsRef = useRef<Set<string>>(new Set());
+  const onCloseRef = useRef(onClose);
+  const viewersOpenRef = useRef(viewersOpen);
+  const pushedHistoryRef = useRef(false);
+  const closedViaPopStateRef = useRef(false);
+
+  onCloseRef.current = onClose;
+  viewersOpenRef.current = viewersOpen;
 
   useEffect(() => {
     if (!open) return;
@@ -60,6 +68,72 @@ export function HuddleViewerModal({
     setPaused(false);
     setViewersOpen(false);
   }, [open, initialGroupIndex, groups.length]);
+
+  useEffect(() => {
+    if (!open) {
+      delete document.documentElement.dataset.huddleViewerOpen;
+      return;
+    }
+
+    document.documentElement.dataset.huddleViewerOpen = 'true';
+
+    const onCloseHuddle = () => {
+      if (viewersOpenRef.current) {
+        setViewersOpen(false);
+      } else {
+        onCloseRef.current();
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseHuddle();
+      }
+    };
+
+    window.addEventListener('maidanlive:close-huddle-viewer', onCloseHuddle);
+    window.addEventListener('keydown', onKeyDown);
+
+    // On web browsers, trap back navigation with a lightweight history entry so
+    // pressing browser Back closes the open Huddle instead of changing routes.
+    let onPopState: (() => void) | null = null;
+    if (!Capacitor.isNativePlatform()) {
+      closedViaPopStateRef.current = false;
+      pushedHistoryRef.current = true;
+      window.history.pushState(
+        { ...(window.history.state || {}), __maidanHuddleOverlay: true },
+        ''
+      );
+      onPopState = () => {
+        if (pushedHistoryRef.current) {
+          closedViaPopStateRef.current = true;
+          pushedHistoryRef.current = false;
+          onCloseRef.current();
+        }
+      };
+      window.addEventListener('popstate', onPopState);
+    }
+
+    return () => {
+      delete document.documentElement.dataset.huddleViewerOpen;
+      window.removeEventListener('maidanlive:close-huddle-viewer', onCloseHuddle);
+      window.removeEventListener('keydown', onKeyDown);
+      if (onPopState) {
+        window.removeEventListener('popstate', onPopState);
+      }
+      if (
+        pushedHistoryRef.current &&
+        !closedViaPopStateRef.current &&
+        window.history.state?.__maidanHuddleOverlay
+      ) {
+        pushedHistoryRef.current = false;
+        window.history.back();
+      } else {
+        pushedHistoryRef.current = false;
+      }
+    };
+  }, [open]);
 
   const currentGroup = groups[groupIdx] || null;
   const currentItem = currentGroup?.items[itemIdx] || null;

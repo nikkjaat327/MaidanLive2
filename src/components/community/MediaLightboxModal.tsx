@@ -38,7 +38,12 @@ export function MediaLightboxModal({
   }, [open, initialIndex, items.length]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      delete document.documentElement.dataset.modalOverlayOpen;
+      return;
+    }
+    document.documentElement.dataset.modalOverlayOpen = 'true';
+    const onCloseOverlay = () => onClose();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
@@ -48,8 +53,13 @@ export function MediaLightboxModal({
         setIndex((i) => (i - 1 + items.length) % items.length);
       }
     };
+    window.addEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      delete document.documentElement.dataset.modalOverlayOpen;
+      window.removeEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, items.length, onClose]);
 
   if (!open || items.length === 0) return null;

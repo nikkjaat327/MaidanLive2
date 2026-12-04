@@ -19,11 +19,13 @@ import {
   Trash2,
   Trophy,
   UserCheck,
+  UserMinus,
   UserPlus,
   Users,
 } from 'lucide-react';
 import type { SocialPostCategory, SocialPostData } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { ShortVideoPlayer } from './ShortVideoPlayer.tsx';
 import { MediaLightboxModal } from './MediaLightboxModal.tsx';
@@ -105,10 +107,14 @@ export function PostCard({
   const { customerUser } = useAuth();
   const [mediaIdx, setMediaIdx] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [unfollowConfirmOpen, setUnfollowConfirmOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
   const singleTapTimerRef = useRef<number | null>(null);
   const lastTapAtRef = useRef(0);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useOutsideClick(menuRef, menuOpen, () => setMenuOpen(false));
 
   useEffect(() => {
     return () => {
@@ -240,8 +246,17 @@ export function PostCard({
           <div className="flex items-center gap-1.5 shrink-0">
             {!isOwner &&
               post.author &&
-              post.author.isFollowedByMe === false &&
-              onFollowAuthor && (
+              onFollowAuthor &&
+              (post.author.isFollowedByMe ? (
+                <button
+                  type="button"
+                  onClick={() => setUnfollowConfirmOpen(true)}
+                  className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-bold hover:bg-slate-100 inline-flex items-center gap-1"
+                >
+                  <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Following</span>
+                </button>
+              ) : post.author.isFollowedByMe === false ? (
                 <button
                   type="button"
                   onClick={() => onFollowAuthor(post.authorUserId)}
@@ -250,8 +265,8 @@ export function PostCard({
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>{post.author.followsMe ? 'Follow Back' : 'Follow'}</span>
                 </button>
-              )}
-            <div className="relative shrink-0">
+              ) : null)}
+            <div ref={menuRef} className="relative shrink-0">
               <button
                 type="button"
                 onClick={() => setMenuOpen((prev) => !prev)}
@@ -270,6 +285,19 @@ export function PostCard({
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>Open Destination</span>
                 </Link>
+                {!isOwner && post.author?.isFollowedByMe && onFollowAuthor && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setUnfollowConfirmOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-red-600 hover:bg-red-50 text-left"
+                  >
+                    <UserMinus className="w-3.5 h-3.5" />
+                    <span>Unfollow</span>
+                  </button>
+                )}
                 {isOwner && onEdit && (
                   <button
                     type="button"
@@ -675,6 +703,55 @@ export function PostCard({
           onToggleLike={() => onToggleLike(post.id)}
           onClose={() => setLightboxOpen(false)}
         />
+      )}
+
+      {unfollowConfirmOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setUnfollowConfirmOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4"
+        >
+          <div className="w-full max-w-xs bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-center">
+            <div className="p-5 space-y-2 border-b border-slate-100">
+              <div className="w-12 h-12 rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center overflow-hidden mx-auto">
+                {post.author?.avatarUrl ? (
+                  <img
+                    src={post.author.avatarUrl}
+                    alt={post.author.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  (post.author?.name || 'M').charAt(0).toUpperCase()
+                )}
+              </div>
+              <p className="text-sm font-bold text-slate-900">
+                Unfollow {authorHandle || post.author?.name}?
+              </p>
+              <p className="text-xs text-slate-500">
+                Their updates will no longer appear in your Following feed.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setUnfollowConfirmOpen(false);
+                onFollowAuthor?.(post.authorUserId);
+              }}
+              className="w-full min-h-[46px] text-sm font-bold text-red-600 hover:bg-red-50 border-b border-slate-100"
+            >
+              Unfollow
+            </button>
+            <button
+              type="button"
+              onClick={() => setUnfollowConfirmOpen(false)}
+              className="w-full min-h-[46px] text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
       )}
     </article>
   );

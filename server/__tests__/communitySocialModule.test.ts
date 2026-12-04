@@ -542,4 +542,107 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
     assert.equal(groups[aliceIdx].isFollowedByMe, true);
     assert.equal(groups[charlieIdx].isFollowedByMe, false);
   });
+
+  it('supports DM reply, reactions, permanent delete, mute/pin/archive/unread preferences, clear, and delete chat', async () => {
+    const openConv = await apiJson('POST', '/messages/conversations/direct', aliceToken, {
+      targetUserId: bobId,
+    });
+    assert.equal(openConv.status, 200);
+    const convId = openConv.json.conversation.id;
+
+    // 1. Send initial message + reply message
+    const m1 = await apiJson('POST', `/messages/conversations/${convId}/messages`, aliceToken, {
+      messageType: 'text',
+      text: 'Warmup starts at 6am',
+    });
+    assert.equal(m1.status, 201);
+    const msg1Id = m1.json.message.id;
+
+    const m2 = await apiJson('POST', `/messages/conversations/${convId}/messages`, bobToken, {
+      messageType: 'text',
+      text: 'Got it, see you there!',
+      replyToMessageId: msg1Id,
+    });
+    assert.equal(m2.status, 201);
+    const msg2Id = m2.json.message.id;
+    assert.equal(m2.json.message.replyTo?.id, msg1Id);
+    assert.equal(m2.json.message.replyTo?.text, 'Warmup starts at 6am');
+
+    // 2. React and toggle off
+    const react1 = await apiJson('POST', `/messages/conversations/${convId}/messages/${msg1Id}/react`, bobToken, {
+      emoji: '👍',
+    });
+    assert.equal(react1.status, 200);
+    assert.equal(react1.json.reactions.length, 1);
+    assert.equal(react1.json.reactions[0].emoji, '👍');
+
+    const react2 = await apiJson('POST', `/messages/conversations/${convId}/messages/${msg1Id}/react`, bobToken, {
+      emoji: '👍',
+    });
+    assert.equal(react2.status, 200);
+    assert.equal(react2.json.reactions.length, 0);
+
+    // 3. Bob cannot unsend Alice's message for everyone, only delete for me
+    const forbiddenUnsend = await apiJson(
+      'DELETE',
+      `/messages/conversations/${convId}/messages/${msg1Id}?scope=everyone`,
+      bobToken
+    );
+    assert.equal(forbiddenUnsend.status, 403);
+
+    // Bob unsends his own message permanently for everyone -> preview reverts to msg1
+    const unsendOwn = await apiJson(
+      'DELETE',
+      `/messages/conversations/${convId}/messages/${msg2Id}?scope=everyone`,
+      bobToken
+    );
+    assert.equal(unsendOwn.status, 200);
+    assert.equal(unsendOwn.json.scope, 'everyone');
+
+    const afterUnsend = await apiJson('GET', `/messages/conversations/${convId}/messages`, aliceToken);
+    assert.equal(afterUnsend.status, 200);
+    assert.ok(!afterUnsend.json.messages.some((m: any) => m.id === msg2Id));
+    assert.equal(afterUnsend.json.conversation.lastMessageText, 'Warmup starts at 6am');
+
+    // 4. Mute, Pin, Mark Unread, Archive
+    const prefs = await apiJson('PATCH', `/messages/conversations/${convId}/preferences`, bobToken, {
+      isMuted: true,
+      isPinned: true,
+      isMarkedUnread: true,
+      isArchived: true,
+    });
+    assert.equal(prefs.status, 200);
+    assert.equal(prefs.json.preferences.isMuted, true);
+    assert.equal(prefs.json.preferences.isPinned, true);
+    assert.equal(prefs.json.preferences.isMarkedUnread, true);
+    assert.equal(prefs.json.preferences.isArchived, true);
+
+    const archivedList = await apiJson('GET', '/messages/conversations?tab=archived', bobToken);
+    assert.equal(archivedList.status, 200);
+    assert.ok(archivedList.json.archivedCount >= 1);
+    assert.ok(archivedList.json.conversations.some((c: any) => c.id === convId));
+
+    // Unarchive before clear/delete checks
+    await apiJson('PATCH', `/messages/conversations/${convId}/preferences`, bobToken, {
+      isArchived: false,
+      isMarkedUnread: false,
+    });
+
+    // 5. Clear chat for Bob (Alice still sees messages)
+    const cleared = await apiJson('POST', `/messages/conversations/${convId}/clear`, bobToken, {});
+    assert.equal(cleared.status, 200);
+    const bobMsgsAfterClear = await apiJson('GET', `/messages/conversations/${convId}/messages`, bobToken);
+    assert.equal(bobMsgsAfterClear.status, 200);
+    assert.equal(bobMsgsAfterClear.json.messages.length, 0);
+
+    const aliceMsgsAfterBobClear = await apiJson('GET', `/messages/conversations/${convId}/messages`, aliceToken);
+    assert.equal(aliceMsgsAfterBobClear.status, 200);
+    assert.ok(aliceMsgsAfterBobClear.json.messages.some((m: any) => m.id === msg1Id));
+
+    // 6. Delete chat for Bob -> hidden from Bob's inbox, visible to Alice
+    const deletedChat = await apiJson('DELETE', `/messages/conversations/${convId}`, bobToken);
+    assert.equal(deletedChat.status, 200);
+    const bobInboxAfterDelete = await apiJson('GET', '/messages/conversations?tab=inbox', bobToken);
+    assert.ok(!bobInboxAfterDelete.json.conversations.some((c: any) => c.id === convId));
+  });
 });

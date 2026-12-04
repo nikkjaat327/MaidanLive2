@@ -99,6 +99,31 @@ export function PostDetailPage() {
     }
   }
 
+  async function handleFollowAuthor(authorUserId: string) {
+    if (!customerUser || !post) {
+      showToast('Please sign in to follow users.');
+      return;
+    }
+    try {
+      const res = await communityService.toggleFollowUser(authorUserId);
+      const isNowFollowing = res.followStatus === 'ACCEPTED';
+      setPost((curr) =>
+        curr && curr.author
+          ? { ...curr, author: { ...curr.author, isFollowedByMe: isNowFollowing } }
+          : curr
+      );
+      showToast(
+        res.followStatus === 'ACCEPTED'
+          ? 'Following athlete.'
+          : res.followStatus === 'PENDING'
+            ? 'Follow request sent.'
+            : 'Unfollowed.'
+      );
+    } catch (err) {
+      showToast(extractApiError(err, 'Unable to update follow status.'));
+    }
+  }
+
   async function handleDelete(p: SocialPostData) {
     try {
       await communityService.deletePost(p.id);
@@ -142,6 +167,7 @@ export function PostDetailPage() {
             onToggleBookmark={handleToggleBookmark}
             onOpenComments={() => setCommentsOpen(true)}
             onShare={handleShare}
+            onFollowAuthor={handleFollowAuthor}
             onEdit={() => setEditOpen(true)}
             onDelete={handleDelete}
             onReport={(p) =>
