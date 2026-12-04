@@ -5,6 +5,8 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { BrandLogo } from '../../components/common/BrandLogo.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { resolveConfiguredDefaultRoute } from '../../utils/defaultTab.ts';
 
 function getSafeNextPath(raw: string | null): string {
@@ -16,6 +18,7 @@ function getSafeNextPath(raw: string | null): string {
 
 export function CustomerLoginPage() {
   const { customerUser, loginCustomer, authNotice, clearAuthNotice } = useAuth();
+  const { theme } = useCustomerTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextPath = getSafeNextPath(searchParams.get('next'));
@@ -94,6 +97,9 @@ export function CustomerLoginPage() {
     <div className="max-w-md mx-auto px-4 py-12">
       <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
         <div>
+          <div className="mb-4">
+            <BrandLogo themeTone={theme} size="md" />
+          </div>
           <h1 className="font-display text-2xl font-bold text-slate-900">
             {mode === 'login'
               ? 'Sign In to MaidanLive'

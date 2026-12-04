@@ -9,10 +9,16 @@ import { getSocketClient, retainFeedRoom } from '../../services/socket/socketCli
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 export function FollowingPage() {
+  const isOnline = useOnlineStatus();
   const { customerUser, customerLoading, updateCustomerUser } = useAuth();
   const [teams, setTeams] = useState<TeamData[]>([]);
   const [players, setPlayers] = useState<PlayerData[]>([]);
@@ -227,9 +233,7 @@ export function FollowingPage() {
   if (customerLoading || loading) {
     return (
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
-        <div className="p-8 bg-white border border-slate-200 rounded-xl text-sm text-slate-500">
-          Loading your favorites feed...
-        </div>
+        <CardGridSkeleton count={6} />
       </div>
     );
   }
@@ -295,8 +299,13 @@ export function FollowingPage() {
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
-      {!hasAnyFollowed ? (
+      {!isOnline && !hasAnyFollowed ? (
+        <OfflineState onRetry={() => void loadFeed(false)} />
+      ) : error && !hasAnyFollowed ? (
+        <ErrorState message={error} onRetry={() => void loadFeed(false)} />
+      ) : !hasAnyFollowed ? (
         <EmptyState
+          variant="teams"
           icon={<Heart className="w-6 h-6" />}
           title="You aren't following any teams, players, or tournaments yet"
           description="Tap Follow on any team, player profile, or tournament page to build your personalized sports feed."
@@ -332,7 +341,13 @@ export function FollowingPage() {
                     className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 inline-flex items-center gap-2.5"
                   >
                     <Link to={`/teams/${t.id}`} className="inline-flex items-center gap-2.5 hover:text-[#EA580C]">
-                      <TeamAvatar name={t.name} logoUrl={t.logoUrl} size="sm" />
+                      <TeamAvatar
+                        name={t.name}
+                        logoUrl={t.logoUrl}
+                        size="sm"
+                        variant="team"
+                        fallbackMode="placeholder"
+                      />
                       <span className="text-sm font-semibold text-slate-900">{t.name}</span>
                     </Link>
                     <button
@@ -363,7 +378,13 @@ export function FollowingPage() {
                     className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 inline-flex items-center gap-2.5"
                   >
                     <Link to={`/players/${p.id}`} className="inline-flex items-center gap-2.5 hover:text-[#EA580C]">
-                      <TeamAvatar name={p.name} logoUrl={p.avatarUrl} size="sm" />
+                      <TeamAvatar
+                        name={p.name}
+                        logoUrl={p.avatarUrl}
+                        size="sm"
+                        variant="player"
+                        fallbackMode="placeholder"
+                      />
                       <div>
                         <span className="text-sm font-semibold text-slate-900 block leading-tight">
                           {p.name}
@@ -398,17 +419,25 @@ export function FollowingPage() {
                     key={t.id}
                     className="bg-white border border-slate-200 rounded-xl p-3.5 flex items-start justify-between gap-2"
                   >
-                    <Link to={`/tournaments/${t.id}`} className="min-w-0 space-y-1">
-                      <p className="text-[11px] font-bold uppercase text-[#EA580C]">
-                        {t.sportType} · {t.status}
-                      </p>
-                      <p className="font-semibold text-sm text-slate-900 truncate">{t.name}</p>
-                      {t.location && (
-                        <p className="text-xs text-slate-500 inline-flex items-center gap-1">
-                          <MapPin className="w-3 h-3" />
-                          <span>{t.location}</span>
+                    <Link to={`/tournaments/${t.id}`} className="min-w-0 flex items-center gap-3">
+                      <ImagePlaceholder
+                        src={t.logoUrl}
+                        alt={t.name}
+                        variant="tournament"
+                        className="w-10 h-10 rounded-lg border border-slate-200 shrink-0"
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-[11px] font-bold uppercase text-[#EA580C]">
+                          {t.sportType} · {t.status}
                         </p>
-                      )}
+                        <p className="font-semibold text-sm text-slate-900 truncate">{t.name}</p>
+                        {t.location && (
+                          <p className="text-xs text-slate-500 inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3" />
+                            <span className="truncate">{t.location}</span>
+                          </p>
+                        )}
+                      </div>
                     </Link>
                     <button
                       type="button"

@@ -11,7 +11,10 @@ import { resolveMatchStatus, STANDARD_MATCH_STATUSES, StandardMatchStatus } from
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 type DateRangeTab = 'all' | 'today' | 'tomorrow' | 'weekend' | 'upcoming' | 'custom';
 
@@ -23,6 +26,7 @@ function toLocalDateKey(d: Date): string {
 }
 
 export function CalendarPage() {
+  const isOnline = useOnlineStatus();
   const [streams, setStreams] = useState<LiveStreamData[]>([]);
   const [tournaments, setTournaments] = useState<TournamentData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -327,8 +331,13 @@ export function CalendarPage() {
 
       {loading ? (
         <CardGridSkeleton count={6} />
+      ) : !isOnline && streams.length === 0 ? (
+        <OfflineState onRetry={() => void loadCalendar()} />
+      ) : error && streams.length === 0 ? (
+        <ErrorState message={error} onRetry={() => void loadCalendar()} />
       ) : filteredStreams.length === 0 ? (
         <EmptyState
+          variant="matches"
           icon={<CalendarIcon className="w-6 h-6" />}
           title="No matches match your schedule filters"
           description="Try switching the date range or clearing the sport/tournament filters."

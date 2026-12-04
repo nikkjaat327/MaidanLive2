@@ -1,13 +1,26 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { PLACEHOLDER_ASSETS } from '../../constants/branding.ts';
 
 interface TeamAvatarProps {
   name: string;
   logoUrl?: string;
   size?: 'sm' | 'md' | 'lg';
+  variant?: 'team' | 'player';
+  fallbackMode?: 'initials' | 'placeholder';
 }
 
-export function TeamAvatar({ name, logoUrl, size = 'md' }: TeamAvatarProps) {
+export function TeamAvatar({
+  name,
+  logoUrl,
+  size = 'md',
+  variant = 'team',
+  fallbackMode = 'initials',
+}: TeamAvatarProps) {
   const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [logoUrl]);
 
   const dims =
     size === 'sm'
@@ -23,11 +36,11 @@ export function TeamAvatar({ name, logoUrl, size = 'md' }: TeamAvatarProps) {
     .map((w) => w[0]?.toUpperCase())
     .join('');
 
-  if (logoUrl && !imgError) {
+  if (logoUrl && logoUrl.trim() && !imgError) {
     return (
       <img
         src={logoUrl}
-        alt={`${name} logo`}
+        alt={`${name} ${variant === 'player' ? 'avatar' : 'logo'}`}
         referrerPolicy="no-referrer"
         onError={() => setImgError(true)}
         className={`${dims} rounded-lg object-cover border border-slate-200 bg-white shrink-0`}
@@ -35,12 +48,22 @@ export function TeamAvatar({ name, logoUrl, size = 'md' }: TeamAvatarProps) {
     );
   }
 
+  if (fallbackMode === 'placeholder') {
+    return (
+      <img
+        src={variant === 'player' ? PLACEHOLDER_ASSETS.player : PLACEHOLDER_ASSETS.team}
+        alt={`${name} placeholder`}
+        className={`${dims} rounded-lg object-cover border border-slate-200 bg-[#111827] shrink-0`}
+      />
+    );
+  }
+
   return (
     <div
       aria-hidden="true"
-      className={`${dims} rounded-lg bg-slate-900 text-white font-display font-bold flex items-center justify-center shrink-0 tracking-tight`}
+      className={`${dims} rounded-lg bg-[#111827] text-white font-display font-bold flex items-center justify-center shrink-0 tracking-tight border border-slate-800`}
     >
-      {initials || 'TM'}
+      {initials || (variant === 'player' ? 'PL' : 'TM')}
     </div>
   );
 }

@@ -37,13 +37,18 @@ import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
 import { getSportSquadLimits } from '../../utils/sportPositions.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTeamUrl } from '../../utils/shareUrl.ts';
 
 export function TeamDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
   const [team, setTeam] = useState<TeamData | null>(null);
   const [players, setPlayers] = useState<PlayerData[]>([]);
@@ -476,9 +481,8 @@ export function TeamDetailPage() {
 
   if (loading) {
     return (
-      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 animate-pulse space-y-4">
-        <div className="h-8 bg-slate-200 rounded w-52" />
-        <div className="h-36 bg-slate-200 rounded-xl" />
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
+        <DetailPageSkeleton />
       </div>
     );
   }
@@ -486,11 +490,19 @@ export function TeamDetailPage() {
   if (!team) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
-        <FeedbackBanner type="error" message={error || 'Team not found.'} />
-        <Link to="/teams" className="inline-flex items-center gap-2 text-sm text-slate-700">
+        <Link to="/teams" className="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900">
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Teams</span>
         </Link>
+        {!isOnline ? (
+          <OfflineState onRetry={() => void loadTeamProfile(false)} />
+        ) : (
+          <ErrorState
+            title="Team unavailable"
+            message={error || 'Team not found.'}
+            onRetry={() => void loadTeamProfile(false)}
+          />
+        )}
       </div>
     );
   }
@@ -545,7 +557,13 @@ export function TeamDetailPage() {
       {/* Team Hero Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="flex items-start gap-4 min-w-0">
-          <TeamAvatar name={team.name} logoUrl={team.logoUrl} size="lg" />
+          <TeamAvatar
+            name={team.name}
+            logoUrl={team.logoUrl}
+            size="lg"
+            variant="team"
+            fallbackMode="placeholder"
+          />
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className="font-semibold text-slate-900">{team.sportType}</span>

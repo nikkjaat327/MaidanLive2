@@ -26,8 +26,12 @@ import { buildAcademyUrl } from '../../utils/shareUrl.ts';
 import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 const FACILITY_FILTERS = [
   { key: 'gymFitnessArea', label: 'Gym' },
@@ -76,6 +80,7 @@ function formatAcademyFeeSummary(ac: AcademyData): string {
 }
 
 export function AcademyDirectoryPage() {
+  const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
   const [academies, setAcademies] = useState<AcademyData[]>([]);
   const [total, setTotal] = useState(0);
@@ -112,7 +117,6 @@ export function AcademyDirectoryPage() {
   const [shareAcademy, setShareAcademy] = useState<AcademyData | null>(null);
   const [shareQrUrl, setShareQrUrl] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
-  const [failedCoverIds, setFailedCoverIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!customerUser) {
@@ -500,8 +504,13 @@ export function AcademyDirectoryPage() {
       {/* Directory Grid */}
       {loading ? (
         <CardGridSkeleton count={6} />
+      ) : !isOnline && displayedAcademies.length === 0 ? (
+        <OfflineState onRetry={() => setPage((p) => p)} />
+      ) : error && displayedAcademies.length === 0 ? (
+        <ErrorState message={error} onRetry={() => setPage((p) => p)} />
       ) : displayedAcademies.length === 0 ? (
         <EmptyState
+          variant="teams"
           icon={<Building2 className="w-6 h-6" />}
           title="No verified academies found"
           description="Try broadening your location/sport filters or register your sports academy."
@@ -535,25 +544,13 @@ export function AcademyDirectoryPage() {
                   key={ac.id}
                   className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col hover:border-emerald-500 hover:shadow-md transition-all"
                 >
-                  <Link to={`/academies/${ac.id}`} className="relative block h-44 bg-slate-900 overflow-hidden">
-                    {coverSrc && !failedCoverIds[ac.id] ? (
-                      <img
-                        src={coverSrc}
-                        alt={ac.name}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedCoverIds((prev) =>
-                            prev[ac.id] ? prev : { ...prev, [ac.id]: true }
-                          )
-                        }
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-800 to-emerald-950 text-white/40">
-                        <Building2 className="w-12 h-12" />
-                      </div>
-                    )}
+                  <Link to={`/academies/${ac.id}`} className="relative block h-44 bg-[#111827] overflow-hidden">
+                    <ImagePlaceholder
+                      src={coverSrc}
+                      alt={ac.name}
+                      variant="tournament"
+                      className="w-full h-full"
+                    />
                     <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-sm ${

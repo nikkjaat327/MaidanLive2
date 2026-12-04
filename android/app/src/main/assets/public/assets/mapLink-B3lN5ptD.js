@@ -1,0 +1,1 @@
+function e(e){let t=String(e.googleMapsUrl||``).trim();if(t&&(t.startsWith(`https://`)||t.startsWith(`http://`)))return t;let n=[e.name,e.fullAddress,e.city,e.state,e.country].filter(e=>typeof e==`string`&&e.trim().length>0).map(e=>e.trim()).join(`, `);return`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(n||`India`)}`}export{e as t};

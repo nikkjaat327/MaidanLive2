@@ -1,5 +1,7 @@
 import React from 'react';
-import { RefreshCw } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
+import { ErrorState } from './ErrorState.tsx';
+import { OfflineState } from './OfflineState.tsx';
 
 interface RouteErrorBoundaryState {
   hasError: boolean;
@@ -20,23 +22,38 @@ export class RouteErrorBoundary extends React.Component<
 
   render() {
     if (this.state.hasError) {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const handleRetry = () => {
+        this.setState({ hasError: false });
+        window.location.reload();
+      };
+
       return (
-        <div className="min-h-[50vh] flex flex-col items-center justify-center px-6 py-12 text-center space-y-3">
-          <p className="text-base font-semibold text-slate-900">Unable to load this view cleanly.</p>
-          <p className="text-xs text-slate-500 max-w-sm">
-            If your connection briefly dropped during navigation, tap Retry to reload the page.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              this.setState({ hasError: false });
-              window.location.reload();
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[#EA580C] text-white hover:bg-orange-600"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Retry</span>
-          </button>
+        <div className="min-h-[50vh] flex items-center justify-center px-6 py-12">
+          <div className="w-full max-w-md">
+            {offline ? (
+              <OfflineState onRetry={handleRetry} />
+            ) : (
+              <ErrorState
+                title="Unable to load this view cleanly."
+                message="If your connection briefly dropped during navigation, tap Retry to reload the page."
+                onRetry={handleRetry}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      this.setState({ hasError: false });
+                      window.history.back();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Go Back</span>
+                  </button>
+                }
+              />
+            )}
+          </div>
         </div>
       );
     }

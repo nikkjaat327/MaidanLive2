@@ -4,7 +4,6 @@ import {
   Check,
   Loader2,
   Plus,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
@@ -28,10 +27,16 @@ import {
   ReportContentModal,
   type ReportTargetSpec,
 } from '../../components/community/ReportContentModal.tsx';
+import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { ListSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 type FeedTab = 'all' | 'following' | 'tournaments' | 'academies' | 'teams' | 'saved';
 
 export function UpdatesPage() {
+  const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -644,66 +649,52 @@ export function UpdatesPage() {
       </div>
 
       {/* Feed Error */}
-      {error && (
-        <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-sm text-red-700 flex items-center justify-between gap-3">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => loadPosts(1, false)}
-            className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
-          >
-            Retry
-          </button>
-        </div>
+      {error && !loadingPosts && (
+        !isOnline ? (
+          <OfflineState onRetry={() => loadPosts(1, false)} />
+        ) : (
+          <ErrorState
+            title="Unable to load updates"
+            message={error}
+            onRetry={() => loadPosts(1, false)}
+          />
+        )
       )}
 
       {/* Posts Feed */}
       {loadingPosts ? (
-        <div className="space-y-4">
-          {[1, 2].map((n) => (
-            <div key={n} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 animate-pulse">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-slate-200" />
-                <div className="space-y-1.5 flex-1">
-                  <div className="w-32 h-3 bg-slate-200 rounded" />
-                  <div className="w-24 h-2.5 bg-slate-100 rounded" />
-                </div>
-              </div>
-              <div className="w-full h-56 rounded-xl bg-slate-100" />
-            </div>
-          ))}
-        </div>
-      ) : posts.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-orange-50 text-[#EA580C] flex items-center justify-center mx-auto">
-            <Sparkles className="w-6 h-6" />
-          </div>
-          <h3 className="font-display font-bold text-slate-900 text-base">
-            {tab === 'following'
+        <ListSkeleton count={4} />
+      ) : error && posts.length === 0 ? null : posts.length === 0 ? (
+        <EmptyState
+          variant="matches"
+          title={
+            tab === 'following'
               ? 'No updates from people you follow yet'
               : tab === 'saved'
                 ? 'No saved updates yet'
-                : 'No sports updates yet'}
-          </h3>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            {tab === 'following'
+                : 'No sports updates yet'
+          }
+          description={
+            tab === 'following'
               ? 'Follow players, teams, academies, and organizers to see their latest posts here.'
-              : 'Be the first to share match highlights, team achievements, or tournament announcements.'}
-          </p>
-          {customerUser && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditingPost(null);
-                setCreatePostOpen(true);
-              }}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create First Update</span>
-            </button>
-          )}
-        </div>
+              : 'Be the first to share match highlights, team achievements, or tournament announcements.'
+          }
+          action={
+            customerUser ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPost(null);
+                  setCreatePostOpen(true);
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create First Update</span>
+              </button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="space-y-4">
           {posts.map((post) => (

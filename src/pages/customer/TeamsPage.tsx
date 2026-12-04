@@ -15,13 +15,17 @@ import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTeamUrl } from '../../utils/shareUrl.ts';
 import { getSportSquadLimits } from '../../utils/sportPositions.ts';
 
 export function TeamsPage() {
+  const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab =
@@ -49,8 +53,9 @@ export function TeamsPage() {
     }
   }, [searchParams, customerUser]);
 
-  useEffect(() => {
+  const loadTeams = useCallback(() => {
     setLoading(true);
+    setError(null);
     entityService
       .listTeams({
         ...(sportFilter ? { sportType: sportFilter } : {}),
@@ -60,6 +65,10 @@ export function TeamsPage() {
       .catch((err) => setError(extractApiError(err, 'Unable to load teams.')))
       .finally(() => setLoading(false));
   }, [sportFilter, search]);
+
+  useEffect(() => {
+    loadTeams();
+  }, [loadTeams]);
 
   const loadMyTeams = useCallback(async () => {
     if (!customerUser) {
@@ -324,7 +333,12 @@ export function TeamsPage() {
                         to={`/teams/${req.teamId}`}
                         className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3 hover:border-amber-400 transition-colors"
                       >
-                        <TeamAvatar name={req.teamName} logoUrl={req.teamLogoUrl} />
+                        <TeamAvatar
+                          name={req.teamName}
+                          logoUrl={req.teamLogoUrl}
+                          variant="team"
+                          fallbackMode="placeholder"
+                        />
                         <div className="min-w-0 flex-1">
                           <p className="font-semibold text-slate-900 truncate">{req.teamName}</p>
                           <p className="text-xs text-amber-700 font-medium">
@@ -345,6 +359,7 @@ export function TeamsPage() {
                 </h2>
                 {myTeams.length === 0 ? (
                   <EmptyState
+                    variant="teams"
                     icon={<Users className="w-6 h-6" />}
                     title="You haven't joined any teams yet"
                     description="Teams you create or join via player invite, share link, or QR code appear here."
@@ -358,7 +373,13 @@ export function TeamsPage() {
                         className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-400 transition-colors"
                       >
                         <div className="flex items-start gap-4">
-                          <TeamAvatar name={team.name} logoUrl={team.logoUrl} size="lg" />
+                          <TeamAvatar
+                            name={team.name}
+                            logoUrl={team.logoUrl}
+                            size="lg"
+                            variant="team"
+                            fallbackMode="placeholder"
+                          />
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs text-slate-500 font-medium truncate">
@@ -392,17 +413,21 @@ export function TeamsPage() {
                               <div
                                 key={m.userId}
                                 title={m.name}
-                                className="w-7 h-7 rounded-full ring-2 ring-white bg-slate-200 overflow-hidden flex items-center justify-center text-[10px] font-bold text-slate-700"
+                                className="relative w-7 h-7 rounded-full ring-2 ring-white bg-[#111827] overflow-hidden flex items-center justify-center text-[10px] font-bold text-white"
                               >
-                                {m.avatarUrl ? (
+                                <span aria-hidden="true">
+                                  {(m.name || 'P').slice(0, 1).toUpperCase()}
+                                </span>
+                                {m.avatarUrl && (
                                   <img
                                     src={m.avatarUrl}
                                     alt={m.name}
                                     referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover"
+                                    onError={(e) => {
+                                      e.currentTarget.style.display = 'none';
+                                    }}
+                                    className="absolute inset-0 w-full h-full object-cover"
                                   />
-                                ) : (
-                                  m.name.slice(0, 1).toUpperCase()
                                 )}
                               </div>
                             ))}
@@ -424,8 +449,13 @@ export function TeamsPage() {
         </div>
       ) : loading ? (
         <CardGridSkeleton count={6} />
+      ) : !isOnline && teams.length === 0 ? (
+        <OfflineState onRetry={loadTeams} />
+      ) : error && teams.length === 0 ? (
+        <ErrorState message={error} onRetry={loadTeams} />
       ) : teams.length === 0 ? (
         <EmptyState
+          variant="teams"
           icon={<Users className="w-6 h-6" />}
           title="No teams found"
           description="Try clearing your search or filter to view registered squads."
@@ -450,7 +480,13 @@ export function TeamsPage() {
                 className="bg-white border border-slate-200 rounded-xl p-5 flex items-start gap-4 hover:border-emerald-400 transition-colors"
               >
                 <Link to={`/teams/${team.id}`} className="shrink-0">
-                  <TeamAvatar name={team.name} logoUrl={team.logoUrl} size="lg" />
+                  <TeamAvatar
+                    name={team.name}
+                    logoUrl={team.logoUrl}
+                    size="lg"
+                    variant="team"
+                    fallbackMode="placeholder"
+                  />
                 </Link>
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center justify-between gap-2">

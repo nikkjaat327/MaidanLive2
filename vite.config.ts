@@ -19,7 +19,9 @@ export default defineConfig(() => {
         },
         includeAssets: [
           'favicon.ico',
-          'icon.svg',
+          'favicon.png',
+          'favicon-32.png',
+          'favicon-64.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
@@ -31,8 +33,8 @@ export default defineConfig(() => {
           short_name: 'MaidanLive',
           description:
             'Grassroots Indian sports tournament management, real-time multi-sport scoreboards, and dual-provider live streaming.',
-          theme_color: '#0A1120',
-          background_color: '#0A1120',
+          theme_color: '#F47719',
+          background_color: '#111827',
           display: 'standalone',
           orientation: 'any',
           scope: '/',

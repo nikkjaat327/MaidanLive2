@@ -18,6 +18,8 @@ import {
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import {
@@ -69,8 +71,8 @@ export function ProfilePage() {
 
   if (customerLoading) {
     return (
-      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-12 text-sm text-slate-500">
-        Loading your profile...
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
+        <DetailPageSkeleton />
       </div>
     );
   }
@@ -136,19 +138,22 @@ export function ProfilePage() {
                 onClick={() => setAvatarLightboxOpen(true)}
                 aria-label="View profile photo"
                 title="View profile photo"
-                className="w-14 h-14 rounded-full bg-slate-900 text-white font-display font-extrabold text-xl flex items-center justify-center overflow-hidden border border-slate-200 shrink-0 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                className="w-14 h-14 rounded-full overflow-hidden border border-slate-200 shrink-0 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
               >
-                <img
+                <ImagePlaceholder
                   src={resolveApiMediaUrl(customerUser.avatarUrl)}
                   alt={customerUser.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
+                  variant="player"
+                  className="w-full h-full"
                 />
               </button>
             ) : (
-              <div className="w-14 h-14 rounded-full bg-slate-900 text-white font-display font-extrabold text-xl flex items-center justify-center overflow-hidden border border-slate-200 shrink-0">
-                {customerUser.name.charAt(0).toUpperCase()}
-              </div>
+              <ImagePlaceholder
+                src={null}
+                alt={customerUser.name}
+                variant="player"
+                className="w-14 h-14 rounded-full border border-slate-200 shrink-0"
+              />
             )}
 
             <div className="min-w-0">

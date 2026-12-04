@@ -22,6 +22,7 @@ import {
 import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { ListSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { AdminQuickStatsWidget } from '../../components/admin/AdminQuickStatsWidget.tsx';
 import { AdminRecentPlayerRegistrationsTable } from '../../components/admin/AdminRecentPlayerRegistrationsTable.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
@@ -252,7 +253,9 @@ export function AdminDashboardPage() {
         </div>
 
         {loading ? (
-          <div className="p-5 text-sm text-slate-500">Loading activity logs...</div>
+          <div className="p-4">
+            <ListSkeleton count={4} />
+          </div>
         ) : activity.length === 0 ? (
           <div className="p-6 text-sm text-slate-500">
             No administrative actions recorded yet. Start a stream or create a tournament to begin.

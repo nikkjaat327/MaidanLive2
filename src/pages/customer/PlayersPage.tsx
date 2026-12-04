@@ -9,10 +9,14 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 export function PlayersPage() {
+  const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
   const [activeTab, setActiveTab] = useState<'verified' | 'rosters'>('verified');
 
@@ -216,8 +220,13 @@ export function PlayersPage() {
       {activeTab === 'verified' ? (
         verifiedLoading ? (
           <CardGridSkeleton count={6} />
+        ) : !isOnline && verifiedPlayers.length === 0 ? (
+          <OfflineState onRetry={() => setVerifiedSearch((s) => s)} />
+        ) : error && verifiedPlayers.length === 0 ? (
+          <ErrorState message={error} onRetry={() => setVerifiedSearch((s) => s)} />
         ) : verifiedPlayers.length === 0 ? (
           <EmptyState
+            variant="teams"
             icon={<ShieldCheck className="w-6 h-6" />}
             title="No verified players matched"
             description="Adjust your search filters or be the first athlete to earn an official MaidanLive Player ID."
@@ -246,6 +255,8 @@ export function PlayersPage() {
                       name={vp.fullName}
                       logoUrl={resolveApiMediaUrl(vp.profilePhotoUrl)}
                       size="lg"
+                      variant="player"
+                      fallbackMode="placeholder"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -304,8 +315,13 @@ export function PlayersPage() {
         )
       ) : loading ? (
         <CardGridSkeleton count={6} />
+      ) : !isOnline && players.length === 0 ? (
+        <OfflineState onRetry={() => setSearch((s) => s)} />
+      ) : error && players.length === 0 ? (
+        <ErrorState message={error} onRetry={() => setSearch((s) => s)} />
       ) : players.length === 0 ? (
         <EmptyState
+          variant="teams"
           icon={<UserCheck className="w-6 h-6" />}
           title="No roster players found"
           description="Try clearing your filter or check back once rosters are published."
@@ -321,7 +337,13 @@ export function PlayersPage() {
                 to={`/players/${player.id}`}
                 className="bg-white border border-slate-200 rounded-xl p-5 flex items-center gap-4 hover:border-emerald-400 transition-colors"
               >
-                <TeamAvatar name={player.name} logoUrl={player.avatarUrl} size="lg" />
+                <TeamAvatar
+                  name={player.name}
+                  logoUrl={player.avatarUrl}
+                  size="lg"
+                  variant="player"
+                  fallbackMode="placeholder"
+                />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 text-xs text-slate-500">
                     <span>{player.sportType}</span>

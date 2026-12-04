@@ -60,6 +60,10 @@ import { getSportSquadLimits } from '../../utils/sportPositions.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { LiveScoreboardView } from '../../components/scoreboard/LiveScoreboardView.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
@@ -68,6 +72,7 @@ import { DocumentUploadField } from '../../components/common/DocumentUploadField
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import { PlayerPhotoUploadField } from '../../components/common/PlayerPhotoUploadField.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTournamentUrl } from '../../utils/shareUrl.ts';
 
 type TournamentTab = 'matches' | 'bracket' | 'standings' | 'teams' | 'leaderboards' | 'register';
@@ -1096,11 +1101,12 @@ export function TournamentDetailPage() {
     });
   }, [fixtures, streams]);
 
+  const isOnline = useOnlineStatus();
+
   if (loading) {
     return (
-      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 animate-pulse space-y-4">
-        <div className="h-8 bg-slate-200 rounded w-64" />
-        <div className="h-32 bg-slate-200 rounded-xl" />
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
+        <DetailPageSkeleton />
       </div>
     );
   }
@@ -1108,11 +1114,19 @@ export function TournamentDetailPage() {
   if (error || !tournament) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
-        <FeedbackBanner type="error" message={error || 'Tournament not found.'} />
-        <Link to="/tournaments" className="inline-flex items-center gap-2 text-sm text-slate-700">
+        <Link to="/tournaments" className="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900">
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Tournaments</span>
         </Link>
+        {!isOnline && !tournament ? (
+          <OfflineState onRetry={() => window.location.reload()} />
+        ) : (
+          <ErrorState
+            title="Tournament unavailable"
+            message={error || 'Tournament not found.'}
+            onRetry={() => window.location.reload()}
+          />
+        )}
       </div>
     );
   }
@@ -1228,13 +1242,12 @@ export function TournamentDetailPage() {
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-3.5">
           <div className="flex items-start gap-3 sm:gap-4 min-w-0">
-            {tournament.logoUrl && (
-              <img
-                src={tournament.logoUrl}
-                alt={tournament.name}
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover border border-slate-200 shrink-0"
-              />
-            )}
+            <ImagePlaceholder
+              src={tournament.logoUrl}
+              alt={tournament.name}
+              variant="tournament"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl border border-slate-200 shrink-0"
+            />
             <div className="space-y-1.5 min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs text-slate-500">
                 <span className="font-bold text-[#EA580C] uppercase">{tournament.sportType}</span>

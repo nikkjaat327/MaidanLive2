@@ -40,12 +40,17 @@ import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { buildAcademyUrl } from '../../utils/shareUrl.ts';
 import { buildAcademyMapUrl } from '../../utils/mapLink.ts';
-import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 export function AcademyDetailPage() {
   const { id = '' } = useParams();
+  const isOnline = useOnlineStatus();
   const [searchParams] = useSearchParams();
   const enquiryParam = searchParams.get('enquiry');
   const { customerUser } = useAuth();
@@ -384,7 +389,7 @@ export function AcademyDetailPage() {
   if (loading) {
     return (
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
-        <CardGridSkeleton count={3} />
+        <DetailPageSkeleton />
       </div>
     );
   }
@@ -392,11 +397,19 @@ export function AcademyDetailPage() {
   if (!academy) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-4">
-        <Link to="/academies" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600">
+        <Link to="/academies" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900">
           <ArrowLeft className="w-4 h-4" />
           Back to Academy Directory
         </Link>
-        <FeedbackBanner type="error" message={error || 'Academy not found.'} />
+        {!isOnline ? (
+          <OfflineState onRetry={() => window.location.reload()} />
+        ) : (
+          <ErrorState
+            title="Academy unavailable"
+            message={error || 'Academy not found.'}
+            onRetry={() => window.location.reload()}
+          />
+        )}
       </div>
     );
   }
@@ -506,9 +519,12 @@ export function AcademyDetailPage() {
                       className="w-full h-full shrink-0 snap-center cursor-zoom-in relative"
                     >
                       {failedSlideIds[i] ? (
-                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-800 to-emerald-950 text-white/35">
-                          <Building2 className="w-16 h-16" />
-                        </div>
+                        <ImagePlaceholder
+                          src={null}
+                          alt={`${academy.name} placeholder`}
+                          variant="tournament"
+                          className="w-full h-full"
+                        />
                       ) : (
                         <img
                           src={resolveApiMediaUrl(img.url)}

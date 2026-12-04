@@ -33,13 +33,18 @@ import { safeExternalUrl } from '../../utils/safeUrl.ts';
 import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import { ApplyTournamentModal } from '../../components/tournaments/ApplyTournamentModal.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 export function TournamentsPage() {
+  const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -654,8 +659,13 @@ export function TournamentsPage() {
 
           {loading ? (
             <CardGridSkeleton count={6} />
+          ) : !isOnline && tournaments.length === 0 ? (
+            <OfflineState onRetry={() => void loadPublicTournaments()} />
+          ) : error && tournaments.length === 0 ? (
+            <ErrorState message={error} onRetry={() => void loadPublicTournaments()} />
           ) : filtered.length === 0 ? (
             <EmptyState
+              variant="tournaments"
               icon={<Trophy className="w-6 h-6" />}
               title={tournaments.length === 0 ? 'No tournaments created yet' : 'No matching tournaments'}
               description={
@@ -684,34 +694,44 @@ export function TournamentsPage() {
                     key={t.id}
                     className="bg-white border border-slate-200 rounded-xl hover:border-slate-300 transition-colors flex flex-col justify-between"
                   >
-                    <Link to={`/tournaments/${t.id}`} className="p-5 pb-4 flex-1 space-y-2 block">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span className="font-bold text-[#EA580C] uppercase">{t.sportType}</span>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={
-                            t.status === 'ONGOING'
-                              ? 'text-emerald-700 font-semibold'
-                              : t.status === 'UPCOMING'
-                                ? 'text-amber-700 font-medium'
-                                : 'text-slate-500'
-                          }
-                        >
-                          {t.status}
-                        </span>
-                        {t.registrationOpen && t.status !== 'COMPLETED' && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">
-                              Reg Open
-                            </span>
-                          </>
+                    <Link to={`/tournaments/${t.id}`} className="p-5 pb-4 flex-1 flex items-start gap-3.5">
+                      <ImagePlaceholder
+                        src={t.logoUrl}
+                        alt={t.name}
+                        variant="tournament"
+                        className="w-12 h-12 rounded-xl border border-slate-200 shrink-0 mt-0.5"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className="font-bold text-[#EA580C] uppercase">{t.sportType}</span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              t.status === 'ONGOING'
+                                ? 'text-emerald-700 font-semibold'
+                                : t.status === 'UPCOMING'
+                                  ? 'text-amber-700 font-medium'
+                                  : 'text-slate-500'
+                            }
+                          >
+                            {t.status}
+                          </span>
+                          {t.registrationOpen && t.status !== 'COMPLETED' && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">
+                                Reg Open
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <h2 className="font-display text-lg font-bold text-slate-900 leading-snug">
+                          {t.name}
+                        </h2>
+                        {t.description && (
+                          <p className="text-sm text-slate-600 line-clamp-2">{t.description}</p>
                         )}
                       </div>
-                      <h2 className="font-display text-lg font-bold text-slate-900">{t.name}</h2>
-                      {t.description && (
-                        <p className="text-sm text-slate-600 line-clamp-2">{t.description}</p>
-                      )}
                     </Link>
 
                     <div className="px-5 py-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">

@@ -29,10 +29,14 @@ import { useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { PWAInstallButton } from '../../components/common/PWAInstallButton.tsx';
 import { RecentMatchEntry, recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
 import { MatchStatusBadge } from '../../components/common/MatchStatusBadge.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import {
   getCachedViewerData,
   pickFresherScore,
@@ -41,6 +45,7 @@ import {
 
 export function HomePage() {
   const { t } = useLanguage();
+  const isOnline = useOnlineStatus();
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
@@ -582,19 +587,27 @@ export function HomePage() {
                 <Link
                   key={tour.id}
                   to={`/tournaments/${tour.id}`}
-                  className="bg-white border border-slate-200 rounded-xl p-4 hover:border-slate-300 transition-colors flex flex-col justify-between gap-2"
+                  className="bg-white border border-slate-200 rounded-xl p-4 hover:border-slate-300 transition-colors flex items-center gap-3.5"
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold text-[#EA580C] uppercase">{tour.sportType}</span>
-                    <span className="font-semibold text-slate-600">{tour.status}</span>
+                  <ImagePlaceholder
+                    src={tour.logoUrl}
+                    alt={tour.name}
+                    variant="tournament"
+                    className="w-12 h-12 rounded-xl border border-slate-200 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#EA580C] uppercase">{tour.sportType}</span>
+                      <span className="font-semibold text-slate-600">{tour.status}</span>
+                    </div>
+                    <h3 className="font-display text-base font-bold text-slate-900 line-clamp-1">
+                      {tour.name}
+                    </h3>
+                    <p className="text-xs text-slate-500 truncate">
+                      {tour.location || 'Local Ground'}
+                      {tour.prizeMoney ? ` · Prize: ${tour.prizeMoney}` : ''}
+                    </p>
                   </div>
-                  <h3 className="font-display text-base font-bold text-slate-900 line-clamp-1">
-                    {tour.name}
-                  </h3>
-                  <p className="text-xs text-slate-500 truncate">
-                    {tour.location || 'Local Ground'}
-                    {tour.prizeMoney ? ` · Prize: ${tour.prizeMoney}` : ''}
-                  </p>
                 </Link>
               ))}
             </div>
@@ -625,8 +638,13 @@ export function HomePage() {
 
           {loading ? (
             <CardGridSkeleton count={3} />
+          ) : !isOnline && streams.length === 0 ? (
+            <OfflineState onRetry={() => void loadData()} />
+          ) : error && streams.length === 0 ? (
+            <ErrorState message={error} onRetry={() => void loadData()} />
           ) : liveNow.length === 0 ? (
             <EmptyState
+              variant="matches"
               icon={<Radio className="w-6 h-6" />}
               title={t('common.noMatches')}
               description="When an organizer starts a live match stream, it will appear here immediately with real-time scoreboards."
@@ -666,13 +684,13 @@ export function HomePage() {
                   className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3 hover:border-orange-300 transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    {sp.logoUrl && (
-                      <img
-                        src={sp.logoUrl}
-                        alt={sp.name}
-                        className="w-11 h-11 rounded-lg object-contain bg-slate-50 border border-slate-200 p-1 shrink-0"
-                      />
-                    )}
+                    <ImagePlaceholder
+                      src={sp.logoUrl}
+                      alt={sp.name}
+                      variant="tournament"
+                      className="w-11 h-11 rounded-lg border border-slate-200 shrink-0"
+                      imgClassName="w-full h-full object-contain bg-slate-50 p-1"
+                    />
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-slate-900 truncate">{sp.name}</p>
                       <p className="text-xs text-slate-500 truncate">

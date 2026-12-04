@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { BrandLogo } from '../../components/common/BrandLogo.tsx';
 
 export function AdminLoginPage() {
   const { adminUser, adminLoading, loginAdmin, bootstrapSuperAdmin } = useAuth();
@@ -98,9 +99,12 @@ export function AdminLoginPage() {
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 text-slate-100 rounded-2xl p-6 sm:p-8 space-y-6 shadow-2xl">
-        <div className="space-y-2">
-          <div className="w-10 h-10 rounded-xl bg-[#EA580C] text-white flex items-center justify-center">
-            {requires2FA ? <KeyRound className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <BrandLogo variant="white" size="md" />
+            <div className="w-9 h-9 rounded-xl bg-[#F47719] text-white flex items-center justify-center shrink-0">
+              {requires2FA ? <KeyRound className="w-4.5 h-4.5" /> : <ShieldCheck className="w-4.5 h-4.5" />}
+            </div>
           </div>
           <h1 className="font-display text-2xl font-bold text-white">
             {checkingSetup

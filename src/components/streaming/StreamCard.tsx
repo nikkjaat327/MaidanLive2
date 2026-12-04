@@ -1,8 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, BellRing, Eye, Lock, Play, ShieldAlert, Trophy } from 'lucide-react';
+import { Bell, BellRing, Eye, Lock, ShieldAlert, Trophy } from 'lucide-react';
 import { LiveStreamData } from '../../types/index.ts';
 import { TeamAvatar } from '../common/TeamAvatar.tsx';
+import { ImagePlaceholder } from '../common/ImagePlaceholder.tsx';
 import { MatchStatusBadge } from '../common/MatchStatusBadge.tsx';
 import { ShareButton } from '../common/ShareButton.tsx';
 import { ShareCardPayload } from '../common/ShareCardModal.tsx';
@@ -25,7 +26,6 @@ export const StreamCard = memo(function StreamCard({
   useReplayThumbnail = false,
   showShare = true,
 }: StreamCardProps) {
-  const [thumbErr, setThumbErr] = useState(false);
   const [scorePulseKey, setScorePulseKey] = useState(0);
   const [revealedSpoiler, setRevealedSpoiler] = useState(false);
   const prevScoreSigRef = useRef<string>('');
@@ -41,7 +41,7 @@ export const StreamCard = memo(function StreamCard({
   const activeVideoId =
     useReplayThumbnail && stream.replayVideoId ? stream.replayVideoId : stream.youtubeVideoId;
   const thumbUrl = activeVideoId ? `https://i.ytimg.com/vi/${activeVideoId}/hqdefault.jpg` : '';
-  const isLocked = Boolean(stream.playbackLocked || !activeVideoId);
+  const isLocked = Boolean(stream.playbackLocked);
 
   const hasTeams = Boolean(stream.teamAName || stream.teamBName);
   const displayTitle =
@@ -216,9 +216,9 @@ export const StreamCard = memo(function StreamCard({
 
   const content = (
     <article className={`group bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-slate-300 transition-colors flex flex-col h-full ${statusBorderClass}`}>
-      <div className="relative aspect-video bg-slate-900 overflow-hidden">
+      <div className="relative aspect-video bg-[#111827] overflow-hidden">
         {isLocked ? (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-slate-900 text-slate-300">
+          <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-[#111827] text-slate-300">
             <span className="h-10 w-10 rounded-full bg-slate-800 border border-white/10 flex items-center justify-center">
               <Lock className="w-4.5 h-4.5 text-[#EA580C]" />
             </span>
@@ -226,20 +226,14 @@ export const StreamCard = memo(function StreamCard({
               Sign in as Player to watch
             </span>
           </div>
-        ) : !thumbErr ? (
-          <img
+        ) : (
+          <ImagePlaceholder
             src={thumbUrl}
             alt={displayTitle}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setThumbErr(true)}
-            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+            variant="video"
+            className="w-full h-full"
+            imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
           />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-slate-900 text-slate-400">
-            <Play className="w-10 h-10" />
-          </div>
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent" />
         <div className="absolute top-3 left-3 flex items-center gap-2">

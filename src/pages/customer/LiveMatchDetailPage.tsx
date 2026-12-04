@@ -22,8 +22,11 @@ import {
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { LiveBroadcastView } from '../../components/broadcast/LiveBroadcastView.tsx';
-import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { MatchReportModal } from '../../components/engagement/MatchReportModal.tsx';
+import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
 import {
   getCachedViewerData,
@@ -37,6 +40,7 @@ export function LiveMatchDetailPage() {
   const wantsReplay = searchParams.get('mode') === 'replay';
   const urlStartParam = Number(searchParams.get('start'));
 
+  const isOnline = useOnlineStatus();
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
@@ -255,10 +259,8 @@ export function LiveMatchDetailPage() {
 
   if (detailLoading) {
     return (
-      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 space-y-4 animate-pulse">
-        <div className="h-6 bg-slate-200 rounded w-44" />
-        <div className="aspect-video bg-slate-200 rounded-xl" />
-        <div className="h-24 bg-slate-200 rounded-xl" />
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
+        <DetailPageSkeleton />
       </div>
     );
   }
@@ -266,7 +268,15 @@ export function LiveMatchDetailPage() {
   if (detailError || !stream) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
-        <FeedbackBanner type="error" message={detailError || 'Live stream not found.'} />
+        {!isOnline ? (
+          <OfflineState onRetry={refreshMatchDetail} />
+        ) : (
+          <ErrorState
+            title="Unable to load live stream"
+            message={detailError || 'Live stream not found.'}
+            onRetry={refreshMatchDetail}
+          />
+        )}
         <Link
           to="/live"
           className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-900"

@@ -8,9 +8,14 @@ import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 export function LeaderboardsPage() {
+  const isOnline = useOnlineStatus();
   const [sportType, setSportType] = useState<string>('Cricket');
   const [tournamentId, setTournamentId] = useState<string>('');
   const [tournaments, setTournaments] = useState<TournamentData[]>([]);
@@ -27,7 +32,7 @@ export function LeaderboardsPage() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
+  const loadLeaderboards = () => {
     setLoading(true);
     setError(null);
     platformOpsService
@@ -42,6 +47,10 @@ export function LeaderboardsPage() {
       })
       .catch((err) => setError(extractApiError(err, 'Failed to load leaderboards.')))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadLeaderboards();
   }, [sportType, tournamentId]);
 
   const sortedEntries = [...entries].sort((a, b) => {
@@ -97,11 +106,14 @@ export function LeaderboardsPage() {
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
       {loading ? (
-        <div className="p-8 bg-white border border-slate-200 rounded-xl text-sm text-slate-500">
-          Calculating verified leaderboards...
-        </div>
+        <TableSkeleton rows={6} />
+      ) : !isOnline && sortedEntries.length === 0 ? (
+        <OfflineState onRetry={loadLeaderboards} />
+      ) : error && sortedEntries.length === 0 ? (
+        <ErrorState message={error} onRetry={loadLeaderboards} />
       ) : insufficientData || sortedEntries.length === 0 ? (
         <EmptyState
+          variant="matches"
           icon={<Award className="w-6 h-6" />}
           title="No verified stats available yet"
           description={
@@ -157,7 +169,13 @@ export function LeaderboardsPage() {
                         to={`/players/${entry.playerId}`}
                         className="inline-flex items-center gap-2.5 font-semibold text-slate-900 hover:text-emerald-700"
                       >
-                        <TeamAvatar name={entry.playerName} logoUrl={entry.avatarUrl} size="sm" />
+                        <TeamAvatar
+                          name={entry.playerName}
+                          logoUrl={entry.avatarUrl}
+                          size="sm"
+                          variant="player"
+                          fallbackMode="placeholder"
+                        />
                         <span>{entry.playerName}</span>
                       </Link>
                     </td>

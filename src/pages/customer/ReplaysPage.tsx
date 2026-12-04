@@ -11,9 +11,13 @@ import { useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 export function ReplaysPage() {
+  const isOnline = useOnlineStatus();
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
@@ -168,8 +172,13 @@ export function ReplaysPage() {
             </div>
           }
         />
+      ) : !isOnline && replays.length === 0 ? (
+        <OfflineState onRetry={() => void loadReplays(false)} />
+      ) : error && replays.length === 0 ? (
+        <ErrorState message={error} onRetry={() => void loadReplays(false)} />
       ) : filtered.length === 0 ? (
         <EmptyState
+          variant="matches"
           icon={<PlaySquare className="w-6 h-6" />}
           title="No replays published yet"
           description="Only verified, available YouTube replays published by admins appear here."

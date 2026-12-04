@@ -8,12 +8,17 @@ import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildPlayerUrl } from '../../utils/shareUrl.ts';
 
 export function PlayerDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
   const [player, setPlayer] = useState<PlayerData | null>(null);
   const [totals, setTotals] = useState<Record<string, number>>({});
@@ -69,9 +74,8 @@ export function PlayerDetailPage() {
 
   if (loading) {
     return (
-      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8 animate-pulse space-y-4">
-        <div className="h-8 bg-slate-200 rounded w-52" />
-        <div className="h-36 bg-slate-200 rounded-xl" />
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
+        <DetailPageSkeleton />
       </div>
     );
   }
@@ -79,11 +83,19 @@ export function PlayerDetailPage() {
   if (!player) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
-        <FeedbackBanner type="error" message={error || 'Player not found.'} />
-        <Link to="/players" className="inline-flex items-center gap-2 text-sm text-slate-700">
+        <Link to="/players" className="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900">
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Players</span>
         </Link>
+        {!isOnline ? (
+          <OfflineState onRetry={() => void loadPlayerProfile(false)} />
+        ) : (
+          <ErrorState
+            title="Player unavailable"
+            message={error || 'Player not found.'}
+            onRetry={() => void loadPlayerProfile(false)}
+          />
+        )}
       </div>
     );
   }
@@ -137,7 +149,13 @@ export function PlayerDetailPage() {
       {/* Player Header */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-4">
-          <TeamAvatar name={player.name} logoUrl={player.avatarUrl} size="lg" />
+          <TeamAvatar
+            name={player.name}
+            logoUrl={player.avatarUrl}
+            size="lg"
+            variant="player"
+            fallbackMode="placeholder"
+          />
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className="font-semibold text-slate-900">{player.sportType}</span>

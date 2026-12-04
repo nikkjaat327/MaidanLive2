@@ -15,13 +15,16 @@ import {
 import { PublicPlayerProfileData } from '../../types/index.ts';
 import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
-import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 export function VerifiedPlayerProfilePage() {
   const { identifier = '' } = useParams();
+  const isOnline = useOnlineStatus();
   const [player, setPlayer] = useState<PublicPlayerProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +44,7 @@ export function VerifiedPlayerProfilePage() {
   if (loading) {
     return (
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
-        <CardGridSkeleton count={3} />
+        <DetailPageSkeleton />
       </div>
     );
   }
@@ -56,7 +59,15 @@ export function VerifiedPlayerProfilePage() {
           <ArrowLeft className="w-4 h-4" />
           Back to Players Directory
         </Link>
-        <FeedbackBanner type="error" message={error || 'Player profile not found.'} />
+        {!isOnline && !player ? (
+          <OfflineState onRetry={() => window.location.reload()} />
+        ) : (
+          <ErrorState
+            title="Verified profile unavailable"
+            message={error || 'Player profile not found.'}
+            onRetry={() => window.location.reload()}
+          />
+        )}
       </div>
     );
   }
@@ -89,6 +100,8 @@ export function VerifiedPlayerProfilePage() {
             name={player.fullName}
             logoUrl={resolveApiMediaUrl(player.profilePhotoUrl)}
             size="lg"
+            variant="player"
+            fallbackMode="placeholder"
           />
 
           <div className="flex-1 min-w-0 space-y-2.5">

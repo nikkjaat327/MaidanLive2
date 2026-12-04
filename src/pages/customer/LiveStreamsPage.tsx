@@ -12,8 +12,11 @@ import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { MatchStatusBadge } from '../../components/common/MatchStatusBadge.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import {
   getCachedViewerData,
   pickFresherScore,
@@ -21,6 +24,7 @@ import {
 } from '../../utils/viewerCache.ts';
 
 export function LiveStreamsPage() {
+  const isOnline = useOnlineStatus();
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
@@ -354,8 +358,13 @@ export function LiveStreamsPage() {
 
       {loading ? (
         <CardGridSkeleton count={6} />
+      ) : !isOnline && streams.length === 0 ? (
+        <OfflineState onRetry={() => void fetchStreams()} />
+      ) : error && streams.length === 0 ? (
+        <ErrorState message={error} onRetry={() => void fetchStreams()} />
       ) : filtered.length === 0 ? (
         <EmptyState
+          variant="matches"
           icon={<Radio className="w-6 h-6" />}
           title="No streams match your filters"
           description="Try clearing your search query or switching to All Streams."

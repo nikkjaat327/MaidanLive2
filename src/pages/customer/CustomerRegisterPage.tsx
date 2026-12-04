@@ -6,6 +6,8 @@ import { authService } from '../../services/auth/authService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { BrandLogo } from '../../components/common/BrandLogo.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { resolveConfiguredDefaultRoute } from '../../utils/defaultTab.ts';
 
 function getSafeNextPath(raw: string | null): string {
@@ -48,6 +50,7 @@ function validateClientUsername(raw: string): { valid: boolean; normalized: stri
 
 export function CustomerRegisterPage() {
   const { customerUser, registerCustomer } = useAuth();
+  const { theme } = useCustomerTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextPath = getSafeNextPath(searchParams.get('next'));
@@ -166,6 +169,9 @@ export function CustomerRegisterPage() {
     <div className="max-w-md mx-auto px-4 py-10">
       <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
         <div>
+          <div className="mb-4">
+            <BrandLogo themeTone={theme} size="md" />
+          </div>
           <h1 className="font-display text-2xl font-bold text-slate-900">Create Account</h1>
           <p className="text-sm text-slate-500 mt-1">
             Create your MaidanLive identity to join sports updates, message players, follow teams, and register squads.

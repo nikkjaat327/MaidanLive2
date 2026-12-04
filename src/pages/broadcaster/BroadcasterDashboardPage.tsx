@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Camera,
-  CalendarClock,
   CheckCircle2,
   Lock,
   Radio,
@@ -20,8 +19,11 @@ import type {
 } from '../../types/obs.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 function MatchRowCard({ item }: { item: BroadcasterDashboardMatchItem }) {
   const obsConnected = item.obsConnectionStatus === 'CONNECTED';
@@ -109,6 +111,7 @@ function MatchRowCard({ item }: { item: BroadcasterDashboardMatchItem }) {
 }
 
 export function BroadcasterDashboardPage() {
+  const isOnline = useOnlineStatus();
   const [data, setData] = useState<BroadcasterDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -167,11 +170,25 @@ export function BroadcasterDashboardPage() {
         </button>
       </div>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      {data && <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />}
 
       {loading ? (
         <TableSkeleton rows={5} />
-      ) : !data ? null : (
+      ) : !data ? (
+        !isOnline ? (
+          <OfflineState
+            onRetry={() => loadDashboard(false)}
+            className="!bg-[#0F172A] !border-slate-800 [&_h3]:!text-white [&_p]:!text-slate-400"
+          />
+        ) : (
+          <ErrorState
+            title="Unable to load Broadcaster Dashboard"
+            message={error || 'Please try again in a moment.'}
+            onRetry={() => loadDashboard(false)}
+            className="!bg-[#0F172A] !border-red-900/50 [&_h3]:!text-white [&_p]:!text-slate-400"
+          />
+        )
+      ) : (
         <>
           {/* KPI Grid (max 4 metrics visible cleanly) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -256,17 +273,16 @@ export function BroadcasterDashboardPage() {
             </div>
 
             {liveMatches.length === 0 && upcomingMatches.length === 0 ? (
-              <div className="bg-[#0F172A] border border-slate-800 rounded-lg p-6">
-                <EmptyState
-                  icon={<CalendarClock className="w-6 h-6" />}
-                  title="No live or upcoming assigned matches"
-                  description={
-                    data.scope.allAccess
-                      ? 'Create a match stream in Admin → Broadcasts to start producing with OBS.'
-                      : 'Ask a Tournament Organizer or Admin to assign you to a tournament or upcoming match.'
-                  }
-                />
-              </div>
+              <EmptyState
+                variant="matches"
+                title="No live or upcoming assigned matches"
+                description={
+                  data.scope.allAccess
+                    ? 'Create a match stream in Admin → Broadcasts to start producing with OBS.'
+                    : 'Ask a Tournament Organizer or Admin to assign you to a tournament or upcoming match.'
+                }
+                className="!bg-[#0F172A] !border-slate-800 [&_h3]:!text-white [&_p]:!text-slate-400"
+              />
             ) : (
               <div className="space-y-3">
                 {[...liveMatches, ...upcomingMatches].map((item) => (

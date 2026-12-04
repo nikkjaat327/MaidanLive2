@@ -47,7 +47,7 @@ import { ServerWakeupBanner } from '../common/ServerWakeupBanner.tsx';
 import { GlobalSearchModal } from '../common/GlobalSearchModal.tsx';
 import { MatchStartAlertManager } from '../common/MatchStartAlertManager.tsx';
 import { LiveNotificationToast } from '../common/LiveNotificationToast.tsx';
-import { EnvBrandLogoImg } from '../obs/ObsBrandMark.tsx';
+import { BrandLogo } from '../common/BrandLogo.tsx';
 import { CreatePostModal } from '../community/CreatePostModal.tsx';
 import { CreateHuddleModal } from '../community/CreateHuddleModal.tsx';
 
@@ -429,10 +429,10 @@ export function CustomerLayout() {
 
             <Link
               to="/"
-              className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap flex items-center gap-1.5 shrink-0"
+              aria-label="MaidanLive Home"
+              className="whitespace-nowrap flex items-center shrink-0"
             >
-              <EnvBrandLogoImg alt="MaidanLive" className="h-6 sm:h-7 w-auto object-contain shrink-0" />
-              <span>MaidanLive</span>
+              <BrandLogo themeTone={theme} size="sm" />
             </Link>
           </div>
 
@@ -574,11 +574,11 @@ export function CustomerLayout() {
               <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
                 <Link
                   to="/"
+                  aria-label="MaidanLive Home"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="font-display text-lg font-extrabold text-slate-900 flex items-center gap-2"
+                  className="flex items-center shrink-0"
                 >
-                  <EnvBrandLogoImg alt="MaidanLive" className="h-6 w-auto object-contain shrink-0" />
-                  <span>MaidanLive</span>
+                  <BrandLogo themeTone={theme} size="sm" />
                 </Link>
                 <button
                   type="button"
@@ -831,9 +831,11 @@ export function CustomerLayout() {
         } border-t border-slate-200 bg-white mt-12`}
       >
         <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
-          <span className="font-medium text-slate-700">
-            MaidanLive · Grassroots &amp; Tournament Sports Network
-          </span>
+          <div className="flex items-center gap-2.5 font-medium text-slate-700">
+            <BrandLogo themeTone={theme} size="xs" />
+            <span className="text-slate-400">·</span>
+            <span>Grassroots &amp; Tournament Sports Network</span>
+          </div>
           <div className="flex items-center gap-5">
             <Link to="/updates" className="hover:text-slate-900">
               {t('nav.updates')}

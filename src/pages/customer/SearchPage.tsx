@@ -19,11 +19,16 @@ import { extractApiError } from '../../services/api/httpClient.ts';
 import { useDebounce } from '../../hooks/useDebounce.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { ErrorState } from '../../components/common/ErrorState.tsx';
+import { OfflineState } from '../../components/common/OfflineState.tsx';
+import { ListSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 
 type SearchTab =
   | 'all'
@@ -63,6 +68,7 @@ function saveRecentSearch(term: string): string[] {
 }
 
 export function SearchPage() {
+  const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQ = searchParams.get('q') || '';
@@ -409,16 +415,20 @@ export function SearchPage() {
 
       {!activeQuery ? (
         <EmptyState
+          variant="matches"
           icon={<SearchIcon className="w-6 h-6" />}
           title="Search across the entire sports network"
           description="Type a match title, player name, squad, tournament cup, or ground city above."
         />
       ) : loading ? (
-        <div className="p-8 bg-white border border-slate-200 rounded-xl text-sm text-slate-500">
-          Searching MaidanLive for &ldquo;{activeQuery}&rdquo;...
-        </div>
+        <ListSkeleton count={5} />
+      ) : !isOnline && !results ? (
+        <OfflineState onRetry={() => void runSearch(activeQuery, activeTab)} />
+      ) : error && !results ? (
+        <ErrorState message={error} onRetry={() => void runSearch(activeQuery, activeTab)} />
       ) : results && totalCount === 0 ? (
         <EmptyState
+          variant="matches"
           icon={<SearchIcon className="w-6 h-6" />}
           title={`No results for "${activeQuery}"`}
           description="Try a shorter keyword, team name, sport, or venue city."
@@ -462,7 +472,12 @@ export function SearchPage() {
                         className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3 hover:border-orange-300 transition-colors"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <TeamAvatar name={u.name} logoUrl={u.avatarUrl} />
+                          <TeamAvatar
+                            name={u.name}
+                            logoUrl={u.avatarUrl}
+                            variant="player"
+                            fallbackMode="placeholder"
+                          />
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-900 truncate">{u.name}</p>
                             {u.username && (
@@ -513,20 +528,28 @@ export function SearchPage() {
                     <Link
                       key={t.id}
                       to={`/tournaments/${t.id}`}
-                      className="bg-white border border-slate-200 rounded-xl p-4 hover:border-orange-300 transition-colors space-y-1.5"
+                      className="bg-white border border-slate-200 rounded-xl p-4 hover:border-orange-300 transition-colors flex items-center gap-3"
                     >
-                      <div className="flex items-center gap-2 text-xs text-slate-500">
-                        <span className="font-bold text-[#EA580C] uppercase">{t.sportType}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{t.status}</span>
+                      <ImagePlaceholder
+                        src={t.logoUrl}
+                        alt={t.name}
+                        variant="tournament"
+                        className="w-11 h-11 rounded-lg border border-slate-200 shrink-0"
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 text-xs text-slate-500">
+                          <span className="font-bold text-[#EA580C] uppercase">{t.sportType}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{t.status}</span>
+                        </div>
+                        <p className="font-display font-bold text-slate-900 truncate">{t.name}</p>
+                        {t.location && (
+                          <p className="text-xs text-slate-500 inline-flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{t.location}</span>
+                          </p>
+                        )}
                       </div>
-                      <p className="font-display font-bold text-slate-900">{t.name}</p>
-                      {t.location && (
-                        <p className="text-xs text-slate-500 inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5" />
-                          <span>{t.location}</span>
-                        </p>
-                      )}
                     </Link>
                   ))}
                 </div>
@@ -547,7 +570,12 @@ export function SearchPage() {
                       to={`/teams/${tm.id}`}
                       className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3 hover:border-emerald-400 transition-colors"
                     >
-                      <TeamAvatar name={tm.name} logoUrl={tm.logoUrl} />
+                      <TeamAvatar
+                        name={tm.name}
+                        logoUrl={tm.logoUrl}
+                        variant="team"
+                        fallbackMode="placeholder"
+                      />
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-900 truncate">{tm.name}</p>
                         <p className="text-xs text-slate-500 truncate">
@@ -574,7 +602,12 @@ export function SearchPage() {
                       to={`/players/${p.id}`}
                       className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3 hover:border-sky-400 transition-colors"
                     >
-                      <TeamAvatar name={p.name} logoUrl={p.avatarUrl} />
+                      <TeamAvatar
+                        name={p.name}
+                        logoUrl={p.avatarUrl}
+                        variant="player"
+                        fallbackMode="placeholder"
+                      />
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-900 truncate">{p.name}</p>
                         <p className="text-xs text-slate-500 truncate">
