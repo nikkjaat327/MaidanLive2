@@ -128,6 +128,11 @@ export interface IUser extends Document {
   chatMutedReason: string;
   isActive: boolean;
   phone?: string;
+  phoneNormalized?: string;
+  emailVerified?: boolean;
+  phoneVerified?: boolean;
+  accountStatus?: 'ACTIVE' | 'PENDING_VERIFICATION' | 'SUSPENDED';
+  verificationCompletedAt?: Date | null;
   favoriteSport?: string;
   failedLoginAttempts: number;
   lockedUntil?: Date | null;
@@ -241,6 +246,21 @@ const userSchema = new Schema<IUser>(
     chatMutedReason: { type: String, trim: true, default: '', maxlength: 240 },
     isActive: { type: Boolean, default: true, index: true },
     phone: { type: String, trim: true, default: '' },
+    phoneNormalized: {
+      type: String,
+      trim: true,
+      unique: true,
+      sparse: true,
+    },
+    emailVerified: { type: Boolean, default: false },
+    phoneVerified: { type: Boolean, default: false },
+    accountStatus: {
+      type: String,
+      enum: ['ACTIVE', 'PENDING_VERIFICATION', 'SUSPENDED'],
+      default: 'ACTIVE',
+      index: true,
+    },
+    verificationCompletedAt: { type: Date, default: null },
     favoriteSport: { type: String, trim: true, default: '' },
     failedLoginAttempts: { type: Number, default: 0, min: 0 },
     lockedUntil: { type: Date, default: null },

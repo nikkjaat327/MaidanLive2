@@ -13,6 +13,7 @@ let resolvedDbPath = '/data/maidanlive.db';
 const KNOWN_COLLECTIONS = [
   'users',
   'usersessions',
+  'pendingregistrations',
   'roleassignments',
   'securitypolicies',
   'livestreams',

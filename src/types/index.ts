@@ -76,12 +76,48 @@ export interface AuthUser {
   chatMutedReason?: string;
   isActive: boolean;
   phone?: string;
+  phoneNormalized?: string;
+  emailVerified?: boolean;
+  phoneVerified?: boolean;
+  accountStatus?: 'ACTIVE' | 'PENDING_VERIFICATION' | 'SUSPENDED';
   favoriteSport?: string;
   totpEnabled?: boolean;
   failedLoginAttempts?: number;
   lockedUntil?: string | null;
   lastLoginAt?: string;
   createdAt?: string;
+}
+
+export interface RegistrationConfigData {
+  emailOtpEnabled: boolean;
+  mobileOtpEnabled: boolean;
+  otpExpiryMinutes: number;
+  otpResendCooldownSeconds: number;
+  otpMaxAttempts: number;
+  defaultCountryCode: string;
+  providersConfigured: boolean;
+  configurationError: string | null;
+}
+
+export interface PendingRegistrationState {
+  name: string;
+  username: string;
+  maskedEmail: string;
+  maskedPhone: string;
+  requireEmailOtp: boolean;
+  requireMobileOtp: boolean;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+  emailCooldownSeconds: number;
+  mobileCooldownSeconds: number;
+  emailAttemptsRemaining: number;
+  mobileAttemptsRemaining: number;
+  otpExpiryMinutes: number;
+  otpResendCooldownSeconds: number;
+  otpMaxAttempts: number;
+  emailOtpExpiresAt?: string | null;
+  mobileOtpExpiresAt?: string | null;
+  expiresAt: string;
 }
 
 export type StreamStatus = 'UPCOMING' | 'LIVE' | 'ENDED';

@@ -448,6 +448,11 @@ async function startServer() {
 
   app.use('/api/auth/login', authLimiter);
   app.use('/api/auth/register', authLimiter);
+  app.use('/api/auth/register/verify-email', authLimiter);
+  app.use('/api/auth/register/verify-mobile', authLimiter);
+  app.use('/api/auth/register/resend-email', authLimiter);
+  app.use('/api/auth/register/resend-mobile', authLimiter);
+  app.use('/api/auth/register/pending-status', authLimiter);
   app.use('/api/auth/username-availability', usernameCheckLimiter);
   app.use('/api/auth/admin/login', authLimiter);
   app.use('/api/auth/forgot-password', authLimiter);

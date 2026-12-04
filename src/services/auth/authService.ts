@@ -1,4 +1,10 @@
-import { AuthUser, SecurityPolicyData, UserSessionData } from '../../types/index.ts';
+import {
+  AuthUser,
+  PendingRegistrationState,
+  RegistrationConfigData,
+  SecurityPolicyData,
+  UserSessionData,
+} from '../../types/index.ts';
 import {
   ADMIN_REFRESH_KEY,
   ADMIN_TOKEN_KEY,
@@ -14,13 +20,37 @@ import {
 } from '../api/httpClient.ts';
 
 export { CUSTOMER_REFRESH_KEY, ADMIN_REFRESH_KEY };
+const PENDING_VERIFICATION_TOKEN_KEY = 'maidanlive_pending_verification_token';
 
 export interface AuthResponse {
   token: string;
   refreshToken?: string;
+  sessionId?: string;
   user: AuthUser;
   requires2FA?: boolean;
   challengeToken?: string;
+  message?: string;
+}
+
+export interface RegisterCustomerResult {
+  token?: string;
+  refreshToken?: string;
+  sessionId?: string;
+  user?: AuthUser;
+  requiresVerification?: boolean;
+  verificationToken?: string;
+  pending?: PendingRegistrationState;
+  message?: string;
+}
+
+export interface OtpVerifyResult {
+  verified: boolean;
+  completed: boolean;
+  token?: string;
+  refreshToken?: string;
+  sessionId?: string;
+  user?: AuthUser;
+  pending: PendingRegistrationState;
   message?: string;
 }
 
@@ -42,6 +72,11 @@ export interface UsernameAvailabilityResponse {
 }
 
 export const authService = {
+  async getRegistrationConfig(): Promise<RegistrationConfigData> {
+    const { data } = await publicApi.get<RegistrationConfigData>('/auth/registration-config');
+    return data;
+  },
+
   async checkUsernameAvailability(username: string): Promise<UsernameAvailabilityResponse> {
     const hasCustomerToken =
       typeof window !== 'undefined' && Boolean(localStorage.getItem(CUSTOMER_TOKEN_KEY));
@@ -59,13 +94,114 @@ export const authService = {
     email: string;
     password: string;
     phone?: string;
+    countryCode?: string;
     favoriteSport?: string;
     city?: string;
-  }): Promise<AuthResponse> {
-    const { data } = await publicApi.post<AuthResponse>('/auth/register', payload);
-    if (data.refreshToken) this.saveCustomerRefreshToken(data.refreshToken);
-    if (data.user) this.saveCustomerUserCache(data.user);
+  }): Promise<RegisterCustomerResult> {
+    const { data } = await publicApi.post<RegisterCustomerResult>('/auth/register', payload);
+    if (data.token && data.user) {
+      if (data.refreshToken) this.saveCustomerRefreshToken(data.refreshToken);
+      this.saveCustomerUserCache(data.user);
+      this.clearPendingVerificationToken();
+    } else if (data.requiresVerification && data.verificationToken) {
+      this.savePendingVerificationToken(data.verificationToken);
+    }
     return data;
+  },
+
+  async getPendingRegistrationStatus(
+    verificationToken: string
+  ): Promise<{ pending: PendingRegistrationState }> {
+    const { data } = await publicApi.post<{ pending: PendingRegistrationState }>(
+      '/auth/register/pending-status',
+      { verificationToken }
+    );
+    return data;
+  },
+
+  async cancelPendingRegistration(verificationToken: string): Promise<void> {
+    try {
+      await publicApi.post('/auth/register/cancel', { verificationToken });
+    } catch {
+      // Non-blocking cleanup
+    } finally {
+      this.clearPendingVerificationToken();
+    }
+  },
+
+  async verifyEmailOtp(verificationToken: string, otp: string): Promise<OtpVerifyResult> {
+    const { data } = await publicApi.post<OtpVerifyResult>('/auth/register/verify-email', {
+      verificationToken,
+      otp,
+    });
+    if (data.completed && data.token && data.user) {
+      if (data.refreshToken) this.saveCustomerRefreshToken(data.refreshToken);
+      this.saveCustomerUserCache(data.user);
+      this.clearPendingVerificationToken();
+    }
+    return data;
+  },
+
+  async verifyMobileOtp(verificationToken: string, otp: string): Promise<OtpVerifyResult> {
+    const { data } = await publicApi.post<OtpVerifyResult>('/auth/register/verify-mobile', {
+      verificationToken,
+      otp,
+    });
+    if (data.completed && data.token && data.user) {
+      if (data.refreshToken) this.saveCustomerRefreshToken(data.refreshToken);
+      this.saveCustomerUserCache(data.user);
+      this.clearPendingVerificationToken();
+    }
+    return data;
+  },
+
+  async resendEmailOtp(
+    verificationToken: string
+  ): Promise<{ ok: boolean; pending: PendingRegistrationState; message: string }> {
+    const { data } = await publicApi.post<{
+      ok: boolean;
+      pending: PendingRegistrationState;
+      message: string;
+    }>('/auth/register/resend-email', { verificationToken });
+    return data;
+  },
+
+  async resendMobileOtp(
+    verificationToken: string
+  ): Promise<{ ok: boolean; pending: PendingRegistrationState; message: string }> {
+    const { data } = await publicApi.post<{
+      ok: boolean;
+      pending: PendingRegistrationState;
+      message: string;
+    }>('/auth/register/resend-mobile', { verificationToken });
+    return data;
+  },
+
+  savePendingVerificationToken(token: string) {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(PENDING_VERIFICATION_TOKEN_KEY, token);
+    } catch {
+      // Ignore storage quota errors
+    }
+  },
+
+  getPendingVerificationToken(): string | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      return window.localStorage.getItem(PENDING_VERIFICATION_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+
+  clearPendingVerificationToken() {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.removeItem(PENDING_VERIFICATION_TOKEN_KEY);
+    } catch {
+      // Ignore storage errors
+    }
   },
 
   async loginCustomer(payload: {

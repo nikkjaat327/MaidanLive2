@@ -122,7 +122,7 @@ export function CustomerLoginPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
-                Username or Email
+                Username, Email, or Mobile Number
               </label>
               <input
                 type="text"
@@ -132,7 +132,7 @@ export function CustomerLoginPage() {
                 autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="@username or you@example.com"
+                placeholder="@username, you@example.com, or +91 9876543210"
                 className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
               />
             </div>

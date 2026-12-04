@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import { AuthUser, NotificationData } from '../types/index.ts';
-import { authService } from '../services/auth/authService.ts';
+import { AuthUser, NotificationData, PendingRegistrationState } from '../types/index.ts';
+import { authService, type RegisterCustomerResult } from '../services/auth/authService.ts';
 import {
   ADMIN_REFRESH_KEY,
   ADMIN_TOKEN_KEY,
@@ -44,9 +44,15 @@ interface AuthContextValue {
     email: string;
     password: string;
     phone?: string;
+    countryCode?: string;
     favoriteSport?: string;
     city?: string;
-  }) => Promise<AuthUser>;
+  }) => Promise<RegisterCustomerResult>;
+  completeCustomerSession: (payload: {
+    token: string;
+    refreshToken?: string;
+    user: AuthUser;
+  }) => AuthUser;
   logoutCustomer: () => void;
   refreshCustomer: () => Promise<void>;
   loginAdmin: (email: string, password: string, totpCode?: string) => Promise<LoginResult>;
@@ -648,6 +654,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [refreshNotifications]
   );
 
+  const completeCustomerSession = useCallback(
+    (payload: { token: string; refreshToken?: string; user: AuthUser }) => {
+      clearPortalQueryCaches('customer', customerUserRef.current?.id);
+      authService.saveCustomerToken(payload.token);
+      if (payload.refreshToken) {
+        authService.saveCustomerRefreshToken(payload.refreshToken);
+      }
+      authService.saveCustomerUserCache(payload.user);
+      authService.clearPendingVerificationToken();
+      setAuthNotice(null);
+      setCustomerUser(payload.user);
+      setUnreadNotifications(0);
+      return payload.user;
+    },
+    []
+  );
+
   const registerCustomer = useCallback(
     async (payload: {
       name: string;
@@ -655,19 +678,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: string;
       password: string;
       phone?: string;
+      countryCode?: string;
       favoriteSport?: string;
       city?: string;
-    }) => {
+    }): Promise<RegisterCustomerResult> => {
       const res = await authService.registerCustomer(payload);
-      clearPortalQueryCaches('customer', customerUserRef.current?.id);
-      authService.saveCustomerToken(res.token);
-      authService.saveCustomerUserCache(res.user);
-      setAuthNotice(null);
-      setCustomerUser(res.user);
-      setUnreadNotifications(0);
-      return res.user;
+      if (res.token && res.user && !res.requiresVerification) {
+        completeCustomerSession({
+          token: res.token,
+          refreshToken: res.refreshToken,
+          user: res.user,
+        });
+      }
+      return res;
     },
-    []
+    [completeCustomerSession]
   );
 
   const logoutCustomer = useCallback(() => {
@@ -749,6 +774,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         updateCustomerUser,
         loginCustomer,
         registerCustomer,
+        completeCustomerSession,
         logoutCustomer,
         refreshCustomer,
         loginAdmin,

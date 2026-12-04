@@ -10,6 +10,7 @@ import { RoleAssignment } from '../models/RoleAssignment.ts';
 import { SecurityPolicy } from '../models/SecurityPolicy.ts';
 import {
   authenticate,
+  getJwtSecret,
   getEffectiveGranularPermissions,
   invalidateAuthSessionCache,
   invalidateAuthUserCache,
@@ -34,11 +35,194 @@ import {
   generateTotpSecret,
   verifyTotpCode,
 } from '../services/totpService.ts';
+import {
+  getOtpConfig,
+  getPublicOtpCapabilities,
+  validateEnabledOtpProviders,
+  type OtpRuntimeConfig,
+} from '../config/otpConfig.ts';
+import { PendingRegistration } from '../models/PendingRegistration.ts';
+import {
+  looksLikePhoneIdentifier,
+  maskEmail,
+  maskPhone,
+  normalizePhoneToE164,
+} from '../utils/phone.ts';
+import {
+  OtpProviderError,
+  generateNumericOtp,
+  hashOtpCode,
+  sendEmailOtpViaResend,
+  sendMobileOtpViaTwoFactor,
+  verifyMobileOtpViaTwoFactor,
+  verifyOtpHashConstantTime,
+} from '../services/otpProviderService.ts';
 
 const router = Router();
 
 function hashToken(raw: string): string {
   return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+const otpRateLimitBuckets = new Map<string, number[]>();
+
+export function resetOtpRateLimitsForTests(): void {
+  otpRateLimitBuckets.clear();
+}
+
+function checkOtpRateLimit(
+  bucketKey: string,
+  maxRequests: number,
+  windowMs: number
+): { allowed: boolean; retryAfterSeconds: number } {
+  const now = Date.now();
+  const windowStart = now - windowMs;
+  const existing = (otpRateLimitBuckets.get(bucketKey) || []).filter((ts) => ts > windowStart);
+  if (existing.length >= maxRequests) {
+    const oldest = existing[0] || now;
+    const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    otpRateLimitBuckets.set(bucketKey, existing);
+    return { allowed: false, retryAfterSeconds };
+  }
+  existing.push(now);
+  otpRateLimitBuckets.set(bucketKey, existing);
+  if (otpRateLimitBuckets.size > 2000) {
+    for (const [k, stamps] of otpRateLimitBuckets.entries()) {
+      const fresh = stamps.filter((ts) => ts > windowStart);
+      if (fresh.length === 0) otpRateLimitBuckets.delete(k);
+    }
+  }
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+function getClientIpKey(req: Request): string {
+  return sanitizeText(req.ip || req.socket?.remoteAddress || 'unknown', 80) || 'unknown';
+}
+
+function computeRemainingCooldownSeconds(lastSentAt: Date | string | null | undefined, cooldownSec: number): number {
+  if (!lastSentAt) return 0;
+  const sentMs = new Date(lastSentAt).getTime();
+  if (!Number.isFinite(sentMs)) return 0;
+  const elapsedMs = Date.now() - sentMs;
+  const remainingMs = cooldownSec * 1000 - elapsedMs;
+  return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
+}
+
+function serializePendingState(pending: any, config: OtpRuntimeConfig) {
+  const emailMax = config.otpMaxAttempts;
+  const mobileMax = config.otpMaxAttempts;
+  return {
+    name: pending.name,
+    username: pending.username,
+    maskedEmail: maskEmail(pending.email),
+    maskedPhone: pending.phoneNormalized ? maskPhone(pending.phoneNormalized) : pending.phone ? maskPhone(pending.phone) : '',
+    requireEmailOtp: Boolean(pending.requireEmailOtp),
+    requireMobileOtp: Boolean(pending.requireMobileOtp),
+    emailVerified: Boolean(pending.emailVerified),
+    phoneVerified: Boolean(pending.phoneVerified),
+    emailCooldownSeconds: computeRemainingCooldownSeconds(
+      pending.emailLastSentAt,
+      config.otpResendCooldownSeconds
+    ),
+    mobileCooldownSeconds: computeRemainingCooldownSeconds(
+      pending.mobileLastSentAt,
+      config.otpResendCooldownSeconds
+    ),
+    emailAttemptsRemaining: Math.max(0, emailMax - Number(pending.emailOtpAttempts || 0)),
+    mobileAttemptsRemaining: Math.max(0, mobileMax - Number(pending.mobileOtpAttempts || 0)),
+    otpExpiryMinutes: config.otpExpiryMinutes,
+    otpResendCooldownSeconds: config.otpResendCooldownSeconds,
+    otpMaxAttempts: config.otpMaxAttempts,
+    emailOtpExpiresAt: pending.emailOtpExpiresAt || null,
+    mobileOtpExpiresAt: pending.mobileOtpExpiresAt || null,
+    expiresAt: pending.expiresAt,
+  };
+}
+
+async function pruneExpiredPendingRegistrations(): Promise<void> {
+  await PendingRegistration.deleteMany({ expiresAt: { $lte: new Date() } }).catch(() => {});
+}
+
+async function findExistingUserByPhone(e164Phone: string) {
+  if (!e164Phone) return null;
+  const indiaTenDigit = e164Phone.startsWith('+91') ? e164Phone.slice(3) : '';
+  const clauses: Record<string, any>[] = [
+    { phoneNormalized: e164Phone },
+    { phone: e164Phone },
+  ];
+  if (indiaTenDigit) {
+    clauses.push({ phone: indiaTenDigit });
+  }
+  return User.findOne({ $or: clauses }).select('_id').lean();
+}
+
+async function activatePendingRegistration(pending: any, req: Request) {
+  const existingEmail = await User.findOne({ email: pending.email }).select('_id').lean();
+  if (existingEmail) {
+    await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+    const err: any = new Error('An account with this email already exists.');
+    err.statusCode = 409;
+    throw err;
+  }
+
+  const existingUsername = await User.findOne({
+    $or: [
+      { username: pending.usernameNormalized },
+      { usernameNormalized: pending.usernameNormalized },
+    ],
+  })
+    .select('_id')
+    .lean();
+  if (existingUsername) {
+    await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+    const err: any = new Error('This username is already taken. Please choose another.');
+    err.statusCode = 409;
+    throw err;
+  }
+
+  if (pending.phoneNormalized) {
+    const existingPhone = await findExistingUserByPhone(pending.phoneNormalized);
+    if (existingPhone) {
+      await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+      const err: any = new Error('An account with this mobile number already exists.');
+      err.statusCode = 409;
+      throw err;
+    }
+  }
+
+  const user = await User.create({
+    name: pending.name,
+    username: pending.username,
+    usernameNormalized: pending.usernameNormalized,
+    email: pending.email,
+    passwordHash: pending.passwordHash,
+    role: 'SPECTATOR',
+    permissions: {
+      manageStreams: false,
+      manageScores: false,
+      manageTournaments: false,
+      manageTeams: false,
+      managePlayers: false,
+      moderateChat: false,
+      manageSponsors: false,
+      manageVenues: false,
+      declareResults: false,
+    },
+    granularPermissions: ['teams:register'],
+    phone: pending.phoneNormalized || pending.phone || '',
+    ...(pending.phoneNormalized ? { phoneNormalized: pending.phoneNormalized } : {}),
+    emailVerified: Boolean(pending.emailVerified),
+    phoneVerified: Boolean(pending.phoneVerified),
+    accountStatus: 'ACTIVE',
+    verificationCompletedAt: new Date(),
+    favoriteSport: pending.favoriteSport || '',
+    city: pending.city || '',
+    lastLoginAt: new Date(),
+  });
+
+  await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+  const session = await createSessionForUser(user, 'customer', req);
+  return { user, session };
 }
 
 const REFRESH_GRACE_MS = 30 * 1000;
@@ -152,11 +336,21 @@ export function serializeUser(user: any) {
     chatMutedReason: user.chatMutedReason || '',
     isActive: user.isActive,
     phone: user.phone || '',
+    phoneNormalized: user.phoneNormalized || '',
+    emailVerified: Boolean(user.emailVerified),
+    phoneVerified: Boolean(user.phoneVerified),
+    accountStatus: (user.accountStatus || 'ACTIVE') as 'ACTIVE' | 'PENDING_VERIFICATION' | 'SUSPENDED',
     favoriteSport: user.favoriteSport || '',
     lastLoginAt: user.lastLoginAt,
     createdAt: user.createdAt,
   };
 }
+
+// Public non-secret registration & OTP capability flags
+router.get('/registration-config', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(getPublicOtpCapabilities(getOtpConfig()));
+});
 
 // Live Username Availability Check (case-insensitive + real-time suggestions)
 router.get('/username-availability', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
@@ -202,7 +396,16 @@ router.get('/username-availability', optionalAuthenticate, async (req: Authentic
       .select('_id')
       .lean();
 
-    if (existing) {
+    const pendingTaken = !existing
+      ? await PendingRegistration.findOne({
+          usernameNormalized: check.normalized,
+          expiresAt: { $gt: new Date() },
+        })
+          .select('_id')
+          .lean()
+      : null;
+
+    if (existing || pendingTaken) {
       const suggestions = await generateUsernameSuggestions(check.normalized, meId, 4).catch(
         () => []
       );
@@ -211,7 +414,9 @@ router.get('/username-availability', optionalAuthenticate, async (req: Authentic
         valid: true,
         isCurrent: false,
         normalized: check.normalized,
-        message: 'Username is already taken.',
+        message: existing
+          ? 'Username is already taken.'
+          : 'Username is reserved by a pending verification.',
         suggestions,
       });
       return;
@@ -231,16 +436,27 @@ router.get('/username-availability', optionalAuthenticate, async (req: Authentic
   }
 });
 
-// Customer Registration (Single unified member account with mandatory unique username)
+// Customer Registration (Feature-flagged Resend Email & 2Factor Mobile OTP verification)
 router.post('/register', async (req: Request, res: Response) => {
   try {
-    const name = sanitizeText(req.body.name, 120);
-    const usernameCheck = validateUsernameFormat(req.body.username);
-    const email = sanitizeText(req.body.email, 160).toLowerCase();
-    const password = typeof req.body.password === 'string' ? req.body.password : '';
-    const phone = sanitizeText(req.body.phone, 30);
-    const favoriteSport = sanitizeText(req.body.favoriteSport, 40);
-    const city = sanitizeText(req.body.city, 100);
+    const config = getOtpConfig();
+    const rawName = typeof req.body.name === 'string' ? req.body.name : '';
+    const rawUsername = typeof req.body.username === 'string' ? req.body.username : '';
+    const rawEmail = typeof req.body.email === 'string' ? req.body.email : '';
+    const rawPassword = typeof req.body.password === 'string' ? req.body.password : '';
+    const rawPhone = typeof req.body.phone === 'string' ? req.body.phone : '';
+    const rawCountryCode =
+      typeof req.body.countryCode === 'string' ? req.body.countryCode : config.defaultCountryCode;
+    const rawFavoriteSport = typeof req.body.favoriteSport === 'string' ? req.body.favoriteSport : '';
+    const rawCity = typeof req.body.city === 'string' ? req.body.city : '';
+
+    const name = sanitizeText(rawName, 120);
+    const usernameCheck = validateUsernameFormat(rawUsername);
+    const email = sanitizeText(rawEmail, 160).toLowerCase();
+    const password = rawPassword;
+    const rawSanitizedPhone = sanitizeText(rawPhone, 30);
+    const favoriteSport = sanitizeText(rawFavoriteSport, 40);
+    const city = sanitizeText(rawCity, 100);
     const role = 'SPECTATOR';
 
     if (!name || !email || password.length < 6) {
@@ -257,12 +473,43 @@ router.post('/register', async (req: Request, res: Response) => {
       return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const emailRegex = config.emailOtpEnabled
+      ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+      : /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
       res.status(400).json({ message: 'Please enter a valid email address.' });
       return;
     }
 
+    // Validate & normalize phone when MOBILE_OTP_ENABLED=true (or opportunistically if valid when disabled)
+    let normalizedPhone = '';
+    if (config.mobileOtpEnabled) {
+      const phoneCheck = normalizePhoneToE164(rawSanitizedPhone, rawCountryCode);
+      if (!phoneCheck.valid) {
+        res.status(400).json({
+          message: phoneCheck.reason || 'Please enter a valid mobile number.',
+        });
+        return;
+      }
+      normalizedPhone = phoneCheck.e164;
+    } else if (rawSanitizedPhone) {
+      const optionalPhoneCheck = normalizePhoneToE164(rawSanitizedPhone, rawCountryCode);
+      if (optionalPhoneCheck.valid) {
+        normalizedPhone = optionalPhoneCheck.e164;
+      }
+    }
+
+    // Ensure enabled OTP providers are configured before touching or bypassing verification
+    const providerValidation = validateEnabledOtpProviders(config);
+    if (!providerValidation.ok) {
+      res.status(providerValidation.statusCode || 503).json({
+        message: providerValidation.message,
+        code: providerValidation.code,
+      });
+      return;
+    }
+
+    // Check existing registered users
     const existingEmail = await User.findOne({ email }).select('_id').lean();
     if (existingEmail) {
       res.status(409).json({ message: 'An account with this email already exists.' });
@@ -282,46 +529,220 @@ router.post('/register', async (req: Request, res: Response) => {
       return;
     }
 
+    if (config.mobileOtpEnabled && normalizedPhone) {
+      const existingPhone = await findExistingUserByPhone(normalizedPhone);
+      if (existingPhone) {
+        res.status(409).json({ message: 'An account with this mobile number already exists.' });
+        return;
+      }
+    }
+
+    // Mode 1: Both flags disabled -> preserve exact legacy workflow unchanged
+    if (!config.emailOtpEnabled && !config.mobileOtpEnabled) {
+      const passwordHash = await bcrypt.hash(password, 10);
+      const user = await User.create({
+        name,
+        username: usernameCheck.normalized,
+        usernameNormalized: usernameCheck.normalized,
+        email,
+        passwordHash,
+        role,
+        permissions: {
+          manageStreams: false,
+          manageScores: false,
+          manageTournaments: false,
+          manageTeams: false,
+          managePlayers: false,
+          moderateChat: false,
+          manageSponsors: false,
+          manageVenues: false,
+          declareResults: false,
+        },
+        granularPermissions: ['teams:register'],
+        phone: rawSanitizedPhone,
+        ...(normalizedPhone ? { phoneNormalized: normalizedPhone } : {}),
+        emailVerified: false,
+        phoneVerified: false,
+        accountStatus: 'ACTIVE',
+        favoriteSport,
+        city,
+        lastLoginAt: new Date(),
+      });
+
+      const session = await createSessionForUser(user, 'customer', req);
+      res.status(201).json({
+        token: session.token,
+        refreshToken: session.refreshToken,
+        sessionId: session.sessionId,
+        user: serializeUser(user),
+      });
+      return;
+    }
+
+    // Mode 2/3/4: At least one OTP channel enabled -> PendingRegistration workflow
+    const ipLimit = checkOtpRateLimit(`reg:ip:${getClientIpKey(req)}`, 25, 15 * 60 * 1000);
+    if (!ipLimit.allowed) {
+      res.status(429).json({
+        message: `Too many registration attempts. Please try again in ${ipLimit.retryAfterSeconds}s.`,
+        retryAfterSeconds: ipLimit.retryAfterSeconds,
+      });
+      return;
+    }
+
+    await pruneExpiredPendingRegistrations();
+
+    const conflictClauses: Record<string, any>[] = [
+      { email },
+      { usernameNormalized: usernameCheck.normalized },
+    ];
+    if (config.mobileOtpEnabled && normalizedPhone) {
+      conflictClauses.push({ phoneNormalized: normalizedPhone });
+    }
+
+    const activePendingList = await PendingRegistration.find({
+      $or: conflictClauses,
+      expiresAt: { $gt: new Date() },
+    });
+
+    for (const existingPending of activePendingList) {
+      const sameAttempt =
+        existingPending.email === email &&
+        existingPending.usernameNormalized === usernameCheck.normalized &&
+        (!config.mobileOtpEnabled || existingPending.phoneNormalized === normalizedPhone);
+
+      if (!sameAttempt) {
+        if (existingPending.email === email) {
+          res.status(409).json({
+            message: 'A verification is already in progress for this email address.',
+          });
+          return;
+        }
+        if (existingPending.usernameNormalized === usernameCheck.normalized) {
+          res.status(409).json({
+            message: 'This username is currently reserved by an active verification. Please choose another.',
+          });
+          return;
+        }
+        res.status(409).json({
+          message: 'A verification is already in progress for this mobile number.',
+        });
+        return;
+      }
+
+      const emailWait = config.emailOtpEnabled
+        ? computeRemainingCooldownSeconds(
+            existingPending.emailLastSentAt,
+            config.otpResendCooldownSeconds
+          )
+        : 0;
+      const mobileWait = config.mobileOtpEnabled
+        ? computeRemainingCooldownSeconds(
+            existingPending.mobileLastSentAt,
+            config.otpResendCooldownSeconds
+          )
+        : 0;
+      const waitSec = Math.max(emailWait, mobileWait);
+      if (waitSec > 0) {
+        res.status(429).json({
+          message: `Verification code was recently sent. Please wait ${waitSec} seconds before starting again.`,
+          retryAfterSeconds: waitSec,
+        });
+        return;
+      }
+      await PendingRegistration.deleteOne({ _id: existingPending._id });
+    }
+
+    const pendingObjectId = new mongoose.Types.ObjectId();
+    const pendingIdStr = pendingObjectId.toString();
+    const rawVerificationToken = crypto.randomBytes(32).toString('hex');
+    const verificationTokenHash = hashToken(rawVerificationToken);
     const passwordHash = await bcrypt.hash(password, 10);
-    const user = await User.create({
+    const now = new Date();
+    const otpExpiryMs = config.otpExpiryMinutes * 60 * 1000;
+    const pendingExpiryMs = Math.max(otpExpiryMs * 3, 20 * 60 * 1000);
+
+    let emailOtpHash = '';
+    let emailOtpExpiresAt: Date | null = null;
+    let emailLastSentAt: Date | null = null;
+
+    let mobileVerificationSessionId = '';
+    let mobileOtpExpiresAt: Date | null = null;
+    let mobileLastSentAt: Date | null = null;
+
+    if (config.emailOtpEnabled) {
+      const emailOtp = generateNumericOtp(6);
+      emailOtpHash = hashOtpCode(pendingIdStr, emailOtp, getJwtSecret());
+      emailOtpExpiresAt = new Date(now.getTime() + otpExpiryMs);
+      emailLastSentAt = now;
+      await sendEmailOtpViaResend({
+        config,
+        toEmail: email,
+        recipientName: name,
+        otp: emailOtp,
+      });
+    }
+
+    if (config.mobileOtpEnabled) {
+      const twoFactorRes = await sendMobileOtpViaTwoFactor({
+        config,
+        e164Phone: normalizedPhone,
+      });
+      mobileVerificationSessionId = twoFactorRes.sessionId;
+      mobileOtpExpiresAt = new Date(now.getTime() + otpExpiryMs);
+      mobileLastSentAt = now;
+    }
+
+    const pending = await PendingRegistration.create({
+      _id: pendingObjectId,
+      verificationTokenHash,
       name,
       username: usernameCheck.normalized,
       usernameNormalized: usernameCheck.normalized,
       email,
+      phone: normalizedPhone || rawSanitizedPhone,
+      ...(normalizedPhone ? { phoneNormalized: normalizedPhone } : {}),
       passwordHash,
-      role,
-      permissions: {
-        manageStreams: false,
-        manageScores: false,
-        manageTournaments: false,
-        manageTeams: false,
-        managePlayers: false,
-        moderateChat: false,
-        manageSponsors: false,
-        manageVenues: false,
-        declareResults: false,
-      },
-      granularPermissions: ['teams:register'],
-      phone,
       favoriteSport,
       city,
-      lastLoginAt: new Date(),
+      requireEmailOtp: config.emailOtpEnabled,
+      requireMobileOtp: config.mobileOtpEnabled,
+      emailVerified: false,
+      phoneVerified: false,
+      emailOtpHash,
+      emailOtpExpiresAt,
+      emailOtpAttempts: 0,
+      emailLastSentAt,
+      mobileVerificationSessionId,
+      mobileOtpExpiresAt,
+      mobileOtpAttempts: 0,
+      mobileLastSentAt,
+      expiresAt: new Date(now.getTime() + pendingExpiryMs),
     });
 
-    const session = await createSessionForUser(user, 'customer', req);
-    res.status(201).json({
-      token: session.token,
-      refreshToken: session.refreshToken,
-      sessionId: session.sessionId,
-      user: serializeUser(user),
+    res.status(202).json({
+      requiresVerification: true,
+      verificationToken: rawVerificationToken,
+      pending: serializePendingState(pending, config),
+      message:
+        config.emailOtpEnabled && config.mobileOtpEnabled
+          ? 'Verification codes sent to your email and mobile number.'
+          : config.emailOtpEnabled
+            ? 'Verification code sent to your email address.'
+            : 'Verification code sent to your mobile number.',
     });
   } catch (err: any) {
+    if (err instanceof OtpProviderError) {
+      res.status(err.statusCode).json({ message: err.message, code: err.code });
+      return;
+    }
     if (err?.code === 11000) {
       const key = Object.keys(err?.keyPattern || {})[0] || '';
       res.status(409).json({
         message: key.includes('username')
           ? 'This username is already taken.'
-          : 'An account with this email or username already exists.',
+          : key.includes('phone')
+            ? 'An account with this mobile number already exists.'
+            : 'An account with this email or username already exists.',
       });
       return;
     }
@@ -330,38 +751,683 @@ router.post('/register', async (req: Request, res: Response) => {
   }
 });
 
-// Customer Portal Login (supports username or email with lockout protection)
+// Resume / inspect an active pending registration verification state
+router.post('/register/pending-status', async (req: Request, res: Response) => {
+  try {
+    const config = getOtpConfig();
+    const rawToken = typeof req.body.verificationToken === 'string' ? req.body.verificationToken.trim() : '';
+    if (!rawToken || rawToken.length < 32) {
+      res.status(400).json({ message: 'Verification session token is required.', code: 'TOKEN_REQUIRED' });
+      return;
+    }
+    const pending = await PendingRegistration.findOne({
+      verificationTokenHash: hashToken(rawToken),
+    });
+    if (!pending) {
+      res.status(404).json({
+        message: 'Verification session was not found or has already completed.',
+        code: 'PENDING_NOT_FOUND',
+      });
+      return;
+    }
+    if (new Date(pending.expiresAt).getTime() <= Date.now()) {
+      await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+      res.status(410).json({
+        message: 'Your registration verification session has expired. Please register again.',
+        code: 'PENDING_EXPIRED',
+      });
+      return;
+    }
+    res.json({
+      pending: serializePendingState(pending, config),
+    });
+  } catch (err) {
+    console.error('[Auth] Pending status error:', err);
+    res.status(500).json({ message: 'Unable to check verification status.' });
+  }
+});
+
+// Cancel an active pending registration so the user can edit registration details
+router.post('/register/cancel', async (req: Request, res: Response) => {
+  try {
+    const rawToken = typeof req.body.verificationToken === 'string' ? req.body.verificationToken.trim() : '';
+    if (rawToken && rawToken.length >= 32) {
+      await PendingRegistration.deleteOne({
+        verificationTokenHash: hashToken(rawToken),
+      }).catch(() => {});
+    }
+    res.json({ ok: true });
+  } catch {
+    res.json({ ok: true });
+  }
+});
+
+// Verify Email OTP for PendingRegistration
+router.post('/register/verify-email', async (req: Request, res: Response) => {
+  try {
+    const config = getOtpConfig();
+    const rawToken = typeof req.body.verificationToken === 'string' ? req.body.verificationToken.trim() : '';
+    const otp = typeof req.body.otp === 'string' ? req.body.otp.trim() : '';
+
+    if (!rawToken || rawToken.length < 32) {
+      res.status(400).json({ message: 'Verification session token is required.' });
+      return;
+    }
+
+    const rateCheck = checkOtpRateLimit(`verify-email:${getClientIpKey(req)}`, 30, 15 * 60 * 1000);
+    if (!rateCheck.allowed) {
+      res.status(429).json({
+        message: `Too many verification requests. Try again in ${rateCheck.retryAfterSeconds}s.`,
+        retryAfterSeconds: rateCheck.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const pending: any = await PendingRegistration.findOne({
+      verificationTokenHash: hashToken(rawToken),
+    }).select('+passwordHash +emailOtpHash +mobileVerificationSessionId');
+
+    if (!pending) {
+      res.status(404).json({
+        message: 'Verification session not found. Please register again.',
+        code: 'PENDING_NOT_FOUND',
+      });
+      return;
+    }
+
+    if (new Date(pending.expiresAt).getTime() <= Date.now()) {
+      await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+      res.status(410).json({
+        message: 'Your registration verification session has expired. Please register again.',
+        code: 'PENDING_EXPIRED',
+      });
+      return;
+    }
+
+    if (!pending.requireEmailOtp) {
+      res.status(400).json({ message: 'Email verification is not required for this registration.' });
+      return;
+    }
+
+    if (pending.emailVerified) {
+      const allVerified =
+        Boolean(pending.emailVerified) &&
+        (!pending.requireMobileOtp || Boolean(pending.phoneVerified));
+      if (allVerified) {
+        const { user, session } = await activatePendingRegistration(pending, req);
+        res.status(201).json({
+          verified: true,
+          completed: true,
+          token: session.token,
+          refreshToken: session.refreshToken,
+          sessionId: session.sessionId,
+          user: serializeUser(user),
+          pending: serializePendingState(pending, config),
+        });
+        return;
+      }
+      res.json({
+        verified: true,
+        completed: false,
+        pending: serializePendingState(pending, config),
+        message: 'Email is already verified. Complete mobile verification to activate your account.',
+      });
+      return;
+    }
+
+    if (Number(pending.emailOtpAttempts || 0) >= config.otpMaxAttempts) {
+      res.status(429).json({
+        message: 'Maximum email verification attempts reached. Please request a new code.',
+        code: 'OTP_MAX_ATTEMPTS',
+        pending: serializePendingState(pending, config),
+      });
+      return;
+    }
+
+    if (
+      !pending.emailOtpExpiresAt ||
+      new Date(pending.emailOtpExpiresAt).getTime() <= Date.now()
+    ) {
+      res.status(400).json({
+        message: 'Email verification code has expired. Please request a new code.',
+        code: 'OTP_EXPIRED',
+        pending: serializePendingState(pending, config),
+      });
+      return;
+    }
+
+    if (!/^\d{4,8}$/.test(otp)) {
+      res.status(400).json({ message: 'Please enter the 6-digit email verification code.' });
+      return;
+    }
+
+    const candidateHash = hashOtpCode(pending._id.toString(), otp, getJwtSecret());
+    const matched = verifyOtpHashConstantTime(pending.emailOtpHash || '', candidateHash);
+
+    if (!matched) {
+      pending.emailOtpAttempts = Number(pending.emailOtpAttempts || 0) + 1;
+      await pending.save();
+      const remaining = Math.max(0, config.otpMaxAttempts - pending.emailOtpAttempts);
+      res.status(400).json({
+        message:
+          remaining > 0
+            ? `Invalid email verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+            : 'Invalid email verification code. Maximum attempts reached — please request a new code.',
+        code: remaining > 0 ? 'OTP_INVALID' : 'OTP_MAX_ATTEMPTS',
+        attemptsRemaining: remaining,
+        pending: serializePendingState(pending, config),
+      });
+      return;
+    }
+
+    pending.emailVerified = true;
+    pending.emailOtpHash = '';
+    pending.emailOtpAttempts = 0;
+    await pending.save();
+
+    const allDone =
+      Boolean(pending.emailVerified) &&
+      (!pending.requireMobileOtp || Boolean(pending.phoneVerified));
+
+    if (!allDone) {
+      res.json({
+        verified: true,
+        completed: false,
+        pending: serializePendingState(pending, config),
+        message: 'Email verified! Now verify your mobile number to activate your account.',
+      });
+      return;
+    }
+
+    const { user, session } = await activatePendingRegistration(pending, req);
+    res.status(201).json({
+      verified: true,
+      completed: true,
+      token: session.token,
+      refreshToken: session.refreshToken,
+      sessionId: session.sessionId,
+      user: serializeUser(user),
+      pending: serializePendingState(pending, config),
+      message: 'Account verified and activated!',
+    });
+  } catch (err: any) {
+    if (err?.statusCode === 409) {
+      res.status(409).json({ message: err.message });
+      return;
+    }
+    console.error('[Auth] Verify email OTP error:', err);
+    res.status(500).json({ message: 'Failed to verify email code.' });
+  }
+});
+
+// Verify Mobile OTP via 2Factor for PendingRegistration
+router.post('/register/verify-mobile', async (req: Request, res: Response) => {
+  try {
+    const config = getOtpConfig();
+    const rawToken = typeof req.body.verificationToken === 'string' ? req.body.verificationToken.trim() : '';
+    const otp = typeof req.body.otp === 'string' ? req.body.otp.trim() : '';
+
+    if (!rawToken || rawToken.length < 32) {
+      res.status(400).json({ message: 'Verification session token is required.' });
+      return;
+    }
+
+    const rateCheck = checkOtpRateLimit(`verify-mobile:${getClientIpKey(req)}`, 30, 15 * 60 * 1000);
+    if (!rateCheck.allowed) {
+      res.status(429).json({
+        message: `Too many verification requests. Try again in ${rateCheck.retryAfterSeconds}s.`,
+        retryAfterSeconds: rateCheck.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const providerValidation = validateEnabledOtpProviders(config);
+    if (config.mobileOtpEnabled && !providerValidation.ok) {
+      res.status(providerValidation.statusCode || 503).json({
+        message: providerValidation.message,
+        code: providerValidation.code,
+      });
+      return;
+    }
+
+    const pending: any = await PendingRegistration.findOne({
+      verificationTokenHash: hashToken(rawToken),
+    }).select('+passwordHash +emailOtpHash +mobileVerificationSessionId');
+
+    if (!pending) {
+      res.status(404).json({
+        message: 'Verification session not found. Please register again.',
+        code: 'PENDING_NOT_FOUND',
+      });
+      return;
+    }
+
+    if (new Date(pending.expiresAt).getTime() <= Date.now()) {
+      await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+      res.status(410).json({
+        message: 'Your registration verification session has expired. Please register again.',
+        code: 'PENDING_EXPIRED',
+      });
+      return;
+    }
+
+    if (!pending.requireMobileOtp) {
+      res.status(400).json({ message: 'Mobile verification is not required for this registration.' });
+      return;
+    }
+
+    if (pending.phoneVerified) {
+      const allVerified =
+        Boolean(pending.phoneVerified) &&
+        (!pending.requireEmailOtp || Boolean(pending.emailVerified));
+      if (allVerified) {
+        const { user, session } = await activatePendingRegistration(pending, req);
+        res.status(201).json({
+          verified: true,
+          completed: true,
+          token: session.token,
+          refreshToken: session.refreshToken,
+          sessionId: session.sessionId,
+          user: serializeUser(user),
+          pending: serializePendingState(pending, config),
+        });
+        return;
+      }
+      res.json({
+        verified: true,
+        completed: false,
+        pending: serializePendingState(pending, config),
+        message: 'Mobile number is already verified. Complete email verification to activate your account.',
+      });
+      return;
+    }
+
+    if (Number(pending.mobileOtpAttempts || 0) >= config.otpMaxAttempts) {
+      res.status(429).json({
+        message: 'Maximum mobile verification attempts reached. Please request a new code.',
+        code: 'OTP_MAX_ATTEMPTS',
+        pending: serializePendingState(pending, config),
+      });
+      return;
+    }
+
+    if (
+      !pending.mobileOtpExpiresAt ||
+      new Date(pending.mobileOtpExpiresAt).getTime() <= Date.now()
+    ) {
+      res.status(400).json({
+        message: 'Mobile verification code has expired. Please request a new code.',
+        code: 'OTP_EXPIRED',
+        pending: serializePendingState(pending, config),
+      });
+      return;
+    }
+
+    if (!/^\d{4,8}$/.test(otp)) {
+      res.status(400).json({ message: 'Please enter the SMS verification code.' });
+      return;
+    }
+
+    const verifyResult = await verifyMobileOtpViaTwoFactor({
+      config,
+      sessionId: pending.mobileVerificationSessionId || '',
+      otp,
+    });
+
+    if (!verifyResult.matched) {
+      if (verifyResult.expired) {
+        res.status(400).json({
+          message: 'Mobile verification code has expired. Please request a new code.',
+          code: 'OTP_EXPIRED',
+          pending: serializePendingState(pending, config),
+        });
+        return;
+      }
+      pending.mobileOtpAttempts = Number(pending.mobileOtpAttempts || 0) + 1;
+      await pending.save();
+      const remaining = Math.max(0, config.otpMaxAttempts - pending.mobileOtpAttempts);
+      res.status(400).json({
+        message:
+          remaining > 0
+            ? `Invalid mobile verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+            : 'Invalid mobile verification code. Maximum attempts reached — please request a new code.',
+        code: remaining > 0 ? 'OTP_INVALID' : 'OTP_MAX_ATTEMPTS',
+        attemptsRemaining: remaining,
+        pending: serializePendingState(pending, config),
+      });
+      return;
+    }
+
+    pending.phoneVerified = true;
+    pending.mobileVerificationSessionId = '';
+    pending.mobileOtpAttempts = 0;
+    await pending.save();
+
+    const allDone =
+      Boolean(pending.phoneVerified) &&
+      (!pending.requireEmailOtp || Boolean(pending.emailVerified));
+
+    if (!allDone) {
+      res.json({
+        verified: true,
+        completed: false,
+        pending: serializePendingState(pending, config),
+        message: 'Mobile number verified! Now verify your email to activate your account.',
+      });
+      return;
+    }
+
+    const { user, session } = await activatePendingRegistration(pending, req);
+    res.status(201).json({
+      verified: true,
+      completed: true,
+      token: session.token,
+      refreshToken: session.refreshToken,
+      sessionId: session.sessionId,
+      user: serializeUser(user),
+      pending: serializePendingState(pending, config),
+      message: 'Account verified and activated!',
+    });
+  } catch (err: any) {
+    if (err instanceof OtpProviderError) {
+      res.status(err.statusCode).json({ message: err.message, code: err.code });
+      return;
+    }
+    if (err?.statusCode === 409) {
+      res.status(409).json({ message: err.message });
+      return;
+    }
+    console.error('[Auth] Verify mobile OTP error:', err);
+    res.status(500).json({ message: 'Failed to verify mobile code.' });
+  }
+});
+
+// Resend Email OTP
+router.post('/register/resend-email', async (req: Request, res: Response) => {
+  try {
+    const config = getOtpConfig();
+    const rawToken = typeof req.body.verificationToken === 'string' ? req.body.verificationToken.trim() : '';
+    if (!rawToken || rawToken.length < 32) {
+      res.status(400).json({ message: 'Verification session token is required.' });
+      return;
+    }
+
+    const providerValidation = validateEnabledOtpProviders(config);
+    if (!config.emailOtpEnabled) {
+      res.status(400).json({ message: 'Email OTP verification is not enabled.' });
+      return;
+    }
+    if (!providerValidation.ok) {
+      res.status(providerValidation.statusCode || 503).json({
+        message: providerValidation.message,
+        code: providerValidation.code,
+      });
+      return;
+    }
+
+    const ipRate = checkOtpRateLimit(`resend-email:${getClientIpKey(req)}`, 15, 15 * 60 * 1000);
+    if (!ipRate.allowed) {
+      res.status(429).json({
+        message: `Too many resend requests. Try again in ${ipRate.retryAfterSeconds}s.`,
+        retryAfterSeconds: ipRate.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const pending: any = await PendingRegistration.findOne({
+      verificationTokenHash: hashToken(rawToken),
+    }).select('+emailOtpHash');
+
+    if (!pending) {
+      res.status(404).json({
+        message: 'Verification session not found. Please register again.',
+        code: 'PENDING_NOT_FOUND',
+      });
+      return;
+    }
+
+    if (new Date(pending.expiresAt).getTime() <= Date.now()) {
+      await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+      res.status(410).json({
+        message: 'Your registration verification session has expired. Please register again.',
+        code: 'PENDING_EXPIRED',
+      });
+      return;
+    }
+
+    if (!pending.requireEmailOtp) {
+      res.status(400).json({ message: 'Email verification is not required for this registration.' });
+      return;
+    }
+
+    if (pending.emailVerified) {
+      res.status(400).json({ message: 'Email is already verified.' });
+      return;
+    }
+
+    const cooldownRemaining = computeRemainingCooldownSeconds(
+      pending.emailLastSentAt,
+      config.otpResendCooldownSeconds
+    );
+    if (cooldownRemaining > 0) {
+      res.status(429).json({
+        message: `Please wait ${cooldownRemaining} second${cooldownRemaining === 1 ? '' : 's'} before resending the email code.`,
+        retryAfterSeconds: cooldownRemaining,
+        pending: serializePendingState(pending, config),
+      });
+      return;
+    }
+
+    const emailOtp = generateNumericOtp(6);
+    const now = new Date();
+    const otpExpiryMs = config.otpExpiryMinutes * 60 * 1000;
+
+    await sendEmailOtpViaResend({
+      config,
+      toEmail: pending.email,
+      recipientName: pending.name,
+      otp: emailOtp,
+    });
+
+    pending.emailOtpHash = hashOtpCode(pending._id.toString(), emailOtp, getJwtSecret());
+    pending.emailOtpExpiresAt = new Date(now.getTime() + otpExpiryMs);
+    pending.emailOtpAttempts = 0;
+    pending.emailLastSentAt = now;
+    if (new Date(pending.expiresAt).getTime() < now.getTime() + otpExpiryMs + 5 * 60 * 1000) {
+      pending.expiresAt = new Date(now.getTime() + Math.max(otpExpiryMs * 2, 15 * 60 * 1000));
+    }
+    await pending.save();
+
+    res.json({
+      ok: true,
+      pending: serializePendingState(pending, config),
+      message: 'A new email verification code has been sent.',
+    });
+  } catch (err: any) {
+    if (err instanceof OtpProviderError) {
+      res.status(err.statusCode).json({ message: err.message, code: err.code });
+      return;
+    }
+    console.error('[Auth] Resend email OTP error:', err);
+    res.status(500).json({ message: 'Failed to resend email verification code.' });
+  }
+});
+
+// Resend Mobile OTP via 2Factor
+router.post('/register/resend-mobile', async (req: Request, res: Response) => {
+  try {
+    const config = getOtpConfig();
+    const rawToken = typeof req.body.verificationToken === 'string' ? req.body.verificationToken.trim() : '';
+    if (!rawToken || rawToken.length < 32) {
+      res.status(400).json({ message: 'Verification session token is required.' });
+      return;
+    }
+
+    const providerValidation = validateEnabledOtpProviders(config);
+    if (!config.mobileOtpEnabled) {
+      res.status(400).json({ message: 'Mobile OTP verification is not enabled.' });
+      return;
+    }
+    if (!providerValidation.ok) {
+      res.status(providerValidation.statusCode || 503).json({
+        message: providerValidation.message,
+        code: providerValidation.code,
+      });
+      return;
+    }
+
+    const ipRate = checkOtpRateLimit(`resend-mobile:${getClientIpKey(req)}`, 15, 15 * 60 * 1000);
+    if (!ipRate.allowed) {
+      res.status(429).json({
+        message: `Too many resend requests. Try again in ${ipRate.retryAfterSeconds}s.`,
+        retryAfterSeconds: ipRate.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const pending: any = await PendingRegistration.findOne({
+      verificationTokenHash: hashToken(rawToken),
+    }).select('+mobileVerificationSessionId');
+
+    if (!pending) {
+      res.status(404).json({
+        message: 'Verification session not found. Please register again.',
+        code: 'PENDING_NOT_FOUND',
+      });
+      return;
+    }
+
+    if (new Date(pending.expiresAt).getTime() <= Date.now()) {
+      await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+      res.status(410).json({
+        message: 'Your registration verification session has expired. Please register again.',
+        code: 'PENDING_EXPIRED',
+      });
+      return;
+    }
+
+    if (!pending.requireMobileOtp) {
+      res.status(400).json({ message: 'Mobile verification is not required for this registration.' });
+      return;
+    }
+
+    if (pending.phoneVerified) {
+      res.status(400).json({ message: 'Mobile number is already verified.' });
+      return;
+    }
+
+    const cooldownRemaining = computeRemainingCooldownSeconds(
+      pending.mobileLastSentAt,
+      config.otpResendCooldownSeconds
+    );
+    if (cooldownRemaining > 0) {
+      res.status(429).json({
+        message: `Please wait ${cooldownRemaining} second${cooldownRemaining === 1 ? '' : 's'} before resending the SMS code.`,
+        retryAfterSeconds: cooldownRemaining,
+        pending: serializePendingState(pending, config),
+      });
+      return;
+    }
+
+    const twoFactorRes = await sendMobileOtpViaTwoFactor({
+      config,
+      e164Phone: pending.phoneNormalized || pending.phone,
+    });
+    const now = new Date();
+    const otpExpiryMs = config.otpExpiryMinutes * 60 * 1000;
+
+    pending.mobileVerificationSessionId = twoFactorRes.sessionId;
+    pending.mobileOtpExpiresAt = new Date(now.getTime() + otpExpiryMs);
+    pending.mobileOtpAttempts = 0;
+    pending.mobileLastSentAt = now;
+    if (new Date(pending.expiresAt).getTime() < now.getTime() + otpExpiryMs + 5 * 60 * 1000) {
+      pending.expiresAt = new Date(now.getTime() + Math.max(otpExpiryMs * 2, 15 * 60 * 1000));
+    }
+    await pending.save();
+
+    res.json({
+      ok: true,
+      pending: serializePendingState(pending, config),
+      message: 'A new SMS verification code has been sent.',
+    });
+  } catch (err: any) {
+    if (err instanceof OtpProviderError) {
+      res.status(err.statusCode).json({ message: err.message, code: err.code });
+      return;
+    }
+    console.error('[Auth] Resend mobile OTP error:', err);
+    res.status(500).json({ message: 'Failed to resend mobile verification code.' });
+  }
+});
+
+// Customer Portal Login (supports username, email, or E.164/local mobile number with lockout protection)
 router.post('/login', async (req: Request, res: Response) => {
   try {
-    const rawIdentifier = sanitizeText(
-      req.body.identifier ?? req.body.username ?? req.body.email,
-      160
-    ).toLowerCase();
-    const cleanedIdentifier = rawIdentifier.startsWith('@')
-      ? rawIdentifier.slice(1)
-      : rawIdentifier;
+    const rawCandidate =
+      req.body.identifier ?? req.body.username ?? req.body.email ?? req.body.phone;
+    const rawIdentifier =
+      typeof rawCandidate === 'string' ? sanitizeText(rawCandidate, 160) : '';
+    const lowered = rawIdentifier.toLowerCase();
+    const cleanedIdentifier = lowered.startsWith('@') ? lowered.slice(1) : lowered;
     const password = typeof req.body.password === 'string' ? req.body.password : '';
 
     if (!cleanedIdentifier || !password) {
-      res.status(400).json({ message: 'Username or email and password are required.' });
+      res.status(400).json({
+        message: 'Username, email, or mobile number and password are required.',
+      });
       return;
     }
 
     const policy = await getOrCreateSecurityPolicy();
-    const isEmail = cleanedIdentifier.includes('@');
-    const user = await User.findOne(
-      isEmail
-        ? { email: cleanedIdentifier }
-        : {
-            $or: [
-              { username: cleanedIdentifier },
-              { usernameNormalized: cleanedIdentifier },
-            ],
-          }
-    ).select('+passwordHash');
+    const otpConfig = getOtpConfig();
+    let user: any = null;
+
+    if (cleanedIdentifier.includes('@')) {
+      user = await User.findOne({ email: cleanedIdentifier }).select('+passwordHash');
+    } else if (looksLikePhoneIdentifier(rawIdentifier)) {
+      const phoneCheck = normalizePhoneToE164(rawIdentifier, otpConfig.defaultCountryCode);
+      const clauses: Record<string, any>[] = [
+        { username: cleanedIdentifier },
+        { usernameNormalized: cleanedIdentifier },
+        { phone: rawIdentifier.trim() },
+      ];
+      if (phoneCheck.valid) {
+        clauses.unshift({ phoneNormalized: phoneCheck.e164 }, { phone: phoneCheck.e164 });
+        if (phoneCheck.e164.startsWith('+91')) {
+          clauses.push({ phone: phoneCheck.e164.slice(3) });
+        }
+      }
+      const candidates = await User.find({ $or: clauses }).select('+passwordHash').limit(5);
+      if (candidates.length === 1) {
+        user = candidates[0];
+      } else if (candidates.length > 1) {
+        // Prefer exact username match or exact normalized phone match
+        user =
+          candidates.find(
+            (c: any) =>
+              c.usernameNormalized === cleanedIdentifier || c.username === cleanedIdentifier
+          ) ||
+          (phoneCheck.valid
+            ? candidates.find((c: any) => c.phoneNormalized === phoneCheck.e164)
+            : null) ||
+          null;
+      }
+    } else {
+      user = await User.findOne({
+        $or: [{ username: cleanedIdentifier }, { usernameNormalized: cleanedIdentifier }],
+      }).select('+passwordHash');
+    }
 
     if (!user || !user.isActive) {
-      res.status(401).json({ message: 'Invalid username/email or password.' });
+      res.status(401).json({ message: 'Invalid login credentials.' });
+      return;
+    }
+
+    if (user.accountStatus === 'PENDING_VERIFICATION') {
+      res.status(403).json({
+        message: 'Please verify your account before signing in.',
+        code: 'ACCOUNT_PENDING_VERIFICATION',
+      });
       return;
     }
 
@@ -392,7 +1458,7 @@ router.post('/login', async (req: Request, res: Response) => {
         user.failedLoginAttempts = 0;
       }
       await user.save();
-      res.status(401).json({ message: 'Invalid username/email or password.' });
+      res.status(401).json({ message: 'Invalid login credentials.' });
       return;
     }
 
@@ -1364,8 +2430,33 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
           });
           return;
         }
+        const phoneCheck = normalizePhoneToE164(cleanPhone, '+91');
+        if (phoneCheck.valid) {
+          const takenPhone = await User.findOne({
+            _id: { $ne: user._id },
+            $or: [{ phoneNormalized: phoneCheck.e164 }, { phone: phoneCheck.e164 }],
+          })
+            .select('_id')
+            .lean();
+          if (takenPhone) {
+            if (getOtpConfig().mobileOtpEnabled) {
+              res.status(409).json({
+                message: 'This mobile number is already registered to another account.',
+              });
+              return;
+            }
+            user.phone = cleanPhone;
+          } else {
+            user.phone = phoneCheck.e164;
+            user.phoneNormalized = phoneCheck.e164;
+          }
+        } else {
+          user.phone = cleanPhone;
+        }
+      } else {
+        user.phone = '';
+        user.phoneNormalized = undefined;
       }
-      user.phone = cleanPhone;
     }
     if (req.body.favoriteSport !== undefined) {
       user.favoriteSport = sanitizeText(req.body.favoriteSport, 40);

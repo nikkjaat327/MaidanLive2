@@ -16,6 +16,7 @@ function refNameToCollection(refName: string): string {
   const map: Record<string, string> = {
     User: 'users',
     UserSession: 'usersessions',
+    PendingRegistration: 'pendingregistrations',
     RoleAssignment: 'roleassignments',
     SecurityPolicy: 'securitypolicies',
     LiveStream: 'livestreams',
