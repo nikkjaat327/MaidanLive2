@@ -407,16 +407,21 @@ export function HuddleViewerModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Huddle story viewer"
+      data-no-pull-refresh="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
         }
       }}
       style={{
+        touchAction: viewersOpen ? 'auto' : 'none',
         backgroundColor: `rgba(0, 0, 0, ${backdropOpacity.toFixed(3)})`,
         transition: isDraggingY ? 'none' : 'background-color 180ms ease-out',
       }}
-      className="fixed inset-0 z-[70] flex items-center justify-center sm:p-4 overflow-hidden"
+      className="fixed inset-0 z-[70] flex items-center justify-center sm:p-4 overflow-hidden overscroll-none"
     >
       <div
         onPointerDown={handlePointerDown}

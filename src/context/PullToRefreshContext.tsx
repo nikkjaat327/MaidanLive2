@@ -211,7 +211,8 @@ export function PullToRefreshProvider({ children }: { children: React.ReactNode 
       if (isRefreshingRef.current || e.touches.length !== 1) return;
       if (
         document.fullscreenElement ||
-        document.documentElement.getAttribute('data-broadcast-fullscreen') === 'true'
+        document.documentElement.getAttribute('data-broadcast-fullscreen') === 'true' ||
+        document.documentElement.getAttribute('data-huddle-viewer-open') === 'true'
       ) {
         return;
       }
@@ -234,6 +235,10 @@ export function PullToRefreshProvider({ children }: { children: React.ReactNode 
 
     const handleTouchMove = (e: TouchEvent) => {
       if (!tracking || isRefreshingRef.current) return;
+      if (document.documentElement.getAttribute('data-huddle-viewer-open') === 'true') {
+        resetGesture(false);
+        return;
+      }
       if (e.touches.length !== 1) {
         resetGesture(true);
         return;

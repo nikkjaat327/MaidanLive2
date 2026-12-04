@@ -96,7 +96,9 @@ html[data-broadcast-fullscreen="true"] [data-app-nav="true"] {
 }
 
 html[data-broadcast-fullscreen="true"],
-html[data-broadcast-fullscreen="true"] body {
+html[data-broadcast-fullscreen="true"] body,
+html[data-huddle-viewer-open="true"],
+html[data-huddle-viewer-open="true"] body {
   overflow: hidden !important;
   overscroll-behavior: none !important;
 }
