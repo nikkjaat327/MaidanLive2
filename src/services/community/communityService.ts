@@ -283,12 +283,23 @@ export const communityService = {
     return data;
   },
 
+  async getHuddle(huddleId: string, isLoggedIn: boolean): Promise<{ huddle: HuddleItem; group: HuddleGroup }> {
+    const client = authClientOrPublic(isLoggedIn);
+    const { data } = await client.get<{ huddle: HuddleItem; group: HuddleGroup }>(
+      `/community/huddles/${encodeURIComponent(huddleId)}`
+    );
+    return data;
+  },
+
   async createHuddle(payload: {
     mediaType: 'image' | 'video' | 'text';
     mediaUrl?: string;
     mediaPublicId?: string;
     thumbnailUrl?: string;
     durationSeconds?: number | null;
+    mediaWidth?: number | null;
+    mediaHeight?: number | null;
+    aspectRatio?: string;
     caption?: string;
     textCard?: { text: string; bgStyle: string };
     sportType?: string;
@@ -301,11 +312,11 @@ export const communityService = {
     return data.huddle;
   },
 
-  async viewHuddle(huddleId: string): Promise<{ viewsCount: number }> {
-    const { data } = await customerApi.post<{ ok: boolean; viewsCount: number }>(
+  async viewHuddle(huddleId: string): Promise<{ viewsCount: number; isNewView?: boolean }> {
+    const { data } = await customerApi.post<{ ok: boolean; viewsCount: number; isNewView?: boolean }>(
       `/community/huddles/${huddleId}/view`
     );
-    return { viewsCount: data.viewsCount };
+    return { viewsCount: data.viewsCount, isNewView: data.isNewView };
   },
 
   async getHuddleViewers(huddleId: string): Promise<HuddleViewer[]> {
@@ -458,12 +469,17 @@ export const communityService = {
   async sendDirectMessage(
     conversationId: string,
     payload: {
-      messageType: 'text' | 'image' | 'video';
+      messageType: DirectMessageType;
       text?: string;
       mediaUrl?: string;
       mediaPublicId?: string;
       thumbnailUrl?: string;
       durationSeconds?: number | null;
+      sharedPayload?:
+        | { huddleId: string }
+        | { postId: string }
+        | { inviteToken: string }
+        | Record<string, any>;
       replyToMessageId?: string | null;
     }
   ): Promise<DirectMessageItem> {
@@ -472,6 +488,160 @@ export const communityService = {
       payload
     );
     return data.message;
+  },
+
+  async createGroupConversation(payload: {
+    name: string;
+    description?: string;
+    avatarUrl?: string;
+    inviteUserIds?: string[];
+    settings?: Partial<GroupChatSettings>;
+  }): Promise<DirectConversationItem> {
+    const { data } = await customerApi.post<{ conversation: DirectConversationItem }>(
+      '/messages/conversations/group',
+      payload
+    );
+    return data.conversation;
+  },
+
+  async updateGroupConversation(
+    conversationId: string,
+    payload: {
+      name?: string;
+      description?: string;
+      avatarUrl?: string;
+      settings?: Partial<GroupChatSettings>;
+    }
+  ): Promise<DirectConversationItem> {
+    const { data } = await customerApi.patch<{ conversation: DirectConversationItem }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group`,
+      payload
+    );
+    return data.conversation;
+  },
+
+  async inviteUsersToGroup(
+    conversationId: string,
+    userIds: string[]
+  ): Promise<{ invitedCount: number; conversation: DirectConversationItem }> {
+    const { data } = await customerApi.post<{
+      invitedCount: number;
+      conversation: DirectConversationItem;
+    }>(`/messages/conversations/${encodeURIComponent(conversationId)}/group/invites`, { userIds });
+    return data;
+  },
+
+  async cancelGroupInvite(
+    conversationId: string,
+    userId: string
+  ): Promise<DirectConversationItem> {
+    const { data } = await customerApi.delete<{ conversation: DirectConversationItem }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/invites/${encodeURIComponent(userId)}`
+    );
+    return data.conversation;
+  },
+
+  async acceptGroupInvite(conversationId: string): Promise<DirectConversationItem> {
+    const { data } = await customerApi.post<{ ok: boolean; conversation: DirectConversationItem }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/accept-invite`
+    );
+    return data.conversation;
+  },
+
+  async declineGroupInvite(conversationId: string): Promise<void> {
+    await customerApi.post(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/decline-invite`
+    );
+  },
+
+  async resetGroupInviteLink(conversationId: string): Promise<string> {
+    const { data } = await customerApi.post<{ inviteToken: string }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/invite-link/reset`
+    );
+    return data.inviteToken;
+  },
+
+  async previewGroupInviteLink(
+    token: string,
+    isLoggedIn: boolean
+  ): Promise<GroupInviteLinkPreview> {
+    const client = authClientOrPublic(isLoggedIn);
+    const { data } = await client.get<{ group: GroupInviteLinkPreview }>(
+      `/messages/group-invites/${encodeURIComponent(token)}`
+    );
+    return data.group;
+  },
+
+  async joinGroupViaLink(
+    token: string
+  ): Promise<{ status: 'JOINED' | 'PENDING_APPROVAL'; conversation?: DirectConversationItem }> {
+    const { data } = await customerApi.post<{
+      status: 'JOINED' | 'PENDING_APPROVAL';
+      conversation?: DirectConversationItem;
+    }>(`/messages/group-invites/${encodeURIComponent(token)}/join`);
+    return data;
+  },
+
+  async respondGroupJoinRequest(
+    conversationId: string,
+    userId: string,
+    action: 'APPROVE' | 'REJECT'
+  ): Promise<DirectConversationItem> {
+    const { data } = await customerApi.post<{ ok: boolean; conversation: DirectConversationItem }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/requests/${encodeURIComponent(userId)}`,
+      { action }
+    );
+    return data.conversation;
+  },
+
+  async setGroupMemberRole(
+    conversationId: string,
+    userId: string,
+    role: 'ADMIN' | 'MEMBER'
+  ): Promise<DirectConversationItem> {
+    const { data } = await customerApi.post<{ conversation: DirectConversationItem }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/members/${encodeURIComponent(userId)}/role`,
+      { role }
+    );
+    return data.conversation;
+  },
+
+  async removeGroupMember(
+    conversationId: string,
+    userId: string
+  ): Promise<DirectConversationItem> {
+    const { data } = await customerApi.delete<{ conversation: DirectConversationItem }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/members/${encodeURIComponent(userId)}`
+    );
+    return data.conversation;
+  },
+
+  async leaveGroup(conversationId: string): Promise<{ ok: boolean; disbanded: boolean }> {
+    const { data } = await customerApi.post<{ ok: boolean; disbanded: boolean }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/leave`
+    );
+    return data;
+  },
+
+  async disbandGroup(conversationId: string): Promise<void> {
+    await customerApi.delete(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group`
+    );
+  },
+
+  async pinMessage(
+    conversationId: string,
+    messageId: string,
+    unpin = false
+  ): Promise<{ ok: boolean; pinnedMessage: PinnedMessageSummary | null }> {
+    const { data } = await customerApi.post<{
+      ok: boolean;
+      pinnedMessage: PinnedMessageSummary | null;
+    }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/pin`,
+      { unpin }
+    );
+    return data;
   },
 
   async deleteDirectMessage(
@@ -757,11 +927,116 @@ export const communityService = {
   },
 };
 
+export type DirectMessageType =
+  | 'text'
+  | 'image'
+  | 'video'
+  | 'shared_huddle'
+  | 'shared_post'
+  | 'group_invite'
+  | 'system';
+
+export interface GroupChatSettings {
+  editInfoPermission: 'all' | 'admins';
+  sendMessagePermission: 'all' | 'admins';
+  addMemberPermission: 'all' | 'admins';
+  requireAdminApproval: boolean;
+}
+
+export interface GroupMemberItem {
+  id: string;
+  name: string;
+  username: string;
+  avatarUrl: string;
+  favoriteSport?: string;
+  city?: string;
+  isOnline?: boolean;
+  lastSeenAt?: string | null;
+  role: 'ADMIN' | 'MEMBER';
+  isCreator: boolean;
+}
+
+export interface PinnedMessageSummary {
+  id: string;
+  senderUserId: string;
+  senderName: string;
+  messageType: DirectMessageType;
+  text: string;
+}
+
+export interface GroupInviteLinkPreview {
+  id: string;
+  name: string;
+  description: string;
+  avatarUrl: string;
+  memberCount: number;
+  requireAdminApproval: boolean;
+  isMember: boolean;
+  isInvited: boolean;
+  isPendingApproval: boolean;
+  membersPreview: Array<{
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl: string;
+  }>;
+}
+
+export interface SharedHuddlePayload {
+  kind: 'huddle';
+  huddleId: string;
+  authorUserId: string;
+  authorName: string;
+  authorUsername: string;
+  authorAvatarUrl: string;
+  mediaType: 'image' | 'video' | 'text';
+  mediaUrl: string;
+  thumbnailUrl: string;
+  caption: string;
+  textCard?: { text: string; bgStyle: string } | null;
+  sportType: string;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
+  aspectRatio?: string;
+  expiresAt: string;
+}
+
+export interface SharedPostPayload {
+  kind: 'post';
+  postId: string;
+  authorUserId: string;
+  authorName: string;
+  authorUsername: string;
+  authorAvatarUrl: string;
+  category: string;
+  sportType: string;
+  caption: string;
+  location: string;
+  mediaItems: SocialMediaItem[];
+  linkedLabel?: string;
+  likesCount: number;
+  commentsCount: number;
+  createdAt: string;
+}
+
+export interface GroupInvitePayload {
+  kind: 'group_invite';
+  inviteToken: string;
+  conversationId: string;
+  groupName: string;
+  groupDescription: string;
+  groupAvatarUrl: string;
+  memberCount: number;
+  requireAdminApproval: boolean;
+}
+
 export interface DirectConversationItem {
   id: string;
+  conversationType?: 'direct' | 'group';
   status: 'ACTIVE' | 'REQUEST';
   requestedByUserId: string | null;
   isIncomingRequest: boolean;
+  isGroupInvitePending?: boolean;
   peer: {
     id: string;
     name: string;
@@ -772,8 +1047,37 @@ export interface DirectConversationItem {
     isOnline: boolean;
     lastSeenAt?: string | null;
   } | null;
+  group?: {
+    name: string;
+    description: string;
+    avatarUrl: string;
+    creatorUserId: string | null;
+    adminIds: string[];
+    memberCount: number;
+    myRole: 'ADMIN' | 'MEMBER' | null;
+    inviteToken?: string;
+    settings: GroupChatSettings;
+    pinnedMessage?: PinnedMessageSummary | null;
+    invitedBy?: { id: string; name: string; username: string; avatarUrl: string } | null;
+    members?: GroupMemberItem[];
+    invitedUsers?: Array<{
+      id: string;
+      name: string;
+      username: string;
+      avatarUrl: string;
+      invitedByName?: string;
+      createdAt?: string | null;
+    }>;
+    joinRequests?: Array<{
+      id: string;
+      name: string;
+      username: string;
+      avatarUrl: string;
+      requestedAt?: string | null;
+    }>;
+  } | null;
   lastMessageText: string;
-  lastMessageType: 'text' | 'image' | 'video';
+  lastMessageType: DirectMessageType;
   lastMessageSenderId: string | null;
   lastMessageAt: string;
   unreadCount: number;
@@ -788,17 +1092,24 @@ export interface DirectMessageItem {
   id: string;
   conversationId: string;
   senderUserId: string;
-  recipientUserId: string;
-  messageType: 'text' | 'image' | 'video';
+  sender?: {
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl: string;
+  } | null;
+  recipientUserId: string | null;
+  messageType: DirectMessageType;
   text: string;
   mediaUrl: string;
   thumbnailUrl: string;
   durationSeconds?: number | null;
+  sharedPayload?: SharedHuddlePayload | SharedPostPayload | GroupInvitePayload | Record<string, any> | null;
   replyTo?: {
     id: string;
     senderUserId: string;
     senderName: string;
-    messageType: 'text' | 'image' | 'video';
+    messageType: DirectMessageType;
     text: string;
   } | null;
   reactions?: Array<{ userId: string; emoji: string }>;
@@ -926,6 +1237,9 @@ export interface HuddleItem {
   mediaUrl: string;
   thumbnailUrl: string;
   durationSeconds?: number | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
+  aspectRatio?: string;
   caption: string;
   textCard?: { text: string; bgStyle: string } | null;
   sportType: string;

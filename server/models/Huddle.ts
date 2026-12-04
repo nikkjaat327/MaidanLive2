@@ -14,6 +14,9 @@ export interface IHuddle extends Document {
   mediaResourceType: 'image' | 'video' | '';
   thumbnailUrl: string;
   durationSeconds?: number | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
+  aspectRatio?: string;
   caption: string;
   textCard?: {
     text: string;
@@ -52,6 +55,9 @@ const huddleSchema = new Schema<IHuddle>(
     },
     thumbnailUrl: { type: String, trim: true, default: '' },
     durationSeconds: { type: Number, default: null },
+    mediaWidth: { type: Number, default: null },
+    mediaHeight: { type: Number, default: null },
+    aspectRatio: { type: String, trim: true, default: '', maxlength: 16 },
     caption: { type: String, trim: true, default: '', maxlength: 400 },
     textCard: {
       text: { type: String, trim: true, default: '', maxlength: 260 },

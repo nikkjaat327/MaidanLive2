@@ -774,7 +774,9 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           (id: any) => String(id) === verifiedUserId
         );
         if (!isParticipant) return;
+        const userDoc: any = await User.findById(verifiedUserId).select('name').lean();
         (socket.data as any).verifiedUserId = verifiedUserId;
+        (socket.data as any).verifiedUserName = userDoc?.name || '';
         socket.join(`dm:${cleanConvId}`);
         socket.emit('dm:joined', attachMeta({ conversationId: cleanConvId }));
       } catch {
@@ -804,6 +806,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         attachMeta({
           conversationId: cleanConvId,
           userId: uid,
+          userName: (socket.data as any)?.verifiedUserName || '',
           isTyping: Boolean(payload?.isTyping),
         })
       );

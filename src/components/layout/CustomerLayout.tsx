@@ -133,6 +133,8 @@ export function CustomerLayout() {
     socket.on('dm:unread-update', onUnreadUpdate);
     socket.on('dm:message', refreshDmCount);
     socket.on('dm:seen', refreshDmCount);
+    socket.on('dm:group-invite', refreshDmCount);
+    socket.on('dm:group-removed', refreshDmCount);
     const onChanged = () => {
       loadSummaries();
     };
@@ -142,6 +144,8 @@ export function CustomerLayout() {
       socket.off('dm:unread-update', onUnreadUpdate);
       socket.off('dm:message', refreshDmCount);
       socket.off('dm:seen', refreshDmCount);
+      socket.off('dm:group-invite', refreshDmCount);
+      socket.off('dm:group-removed', refreshDmCount);
       window.removeEventListener('maidanlive:profile-summary-changed', onChanged);
     };
   }, [customerUser?.id]);

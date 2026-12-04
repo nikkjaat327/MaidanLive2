@@ -31,6 +31,10 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState('');
   const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
+  const [mediaDimensions, setMediaDimensions] = useState<{ width: number | null; height: number | null }>({
+    width: null,
+    height: null,
+  });
   const [caption, setCaption] = useState('');
   const [cardText, setCardText] = useState('');
   const [bgStyle, setBgStyle] = useState('ember');
@@ -75,6 +79,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
     setPendingFile(null);
     setPendingPreviewUrl('');
     setDurationSeconds(null);
+    setMediaDimensions({ width: null, height: null });
     setCaption('');
     setCardText('');
     setBgStyle('ember');
@@ -97,17 +102,67 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
 
   if (!open) return null;
 
+  function readImageDimensions(url: string): Promise<{ width: number | null; height: number | null }> {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () =>
+        resolve({
+          width: img.naturalWidth > 0 ? img.naturalWidth : null,
+          height: img.naturalHeight > 0 ? img.naturalHeight : null,
+        });
+      img.onerror = () => resolve({ width: null, height: null });
+      img.src = url;
+    });
+  }
+
+  function readVideoDimensions(url: string): Promise<{ width: number | null; height: number | null }> {
+    return new Promise((resolve) => {
+      const vid = document.createElement('video');
+      vid.preload = 'metadata';
+      const cleanup = () => {
+        vid.onloadedmetadata = null;
+        vid.onerror = null;
+        vid.removeAttribute('src');
+        vid.load();
+      };
+      vid.onloadedmetadata = () => {
+        const res = {
+          width: vid.videoWidth > 0 ? vid.videoWidth : null,
+          height: vid.videoHeight > 0 ? vid.videoHeight : null,
+        };
+        cleanup();
+        resolve(res);
+      };
+      vid.onerror = () => {
+        cleanup();
+        resolve({ width: null, height: null });
+      };
+      vid.src = url;
+    });
+  }
+
+  function deriveAspectRatio(width: number | null, height: number | null): string {
+    if (!width || !height) return '';
+    const ratio = width / height;
+    if (ratio <= 0.68) return '9:16';
+    if (ratio <= 0.88) return '4:5';
+    if (ratio <= 1.15) return '1:1';
+    return '16:9';
+  }
+
   async function stageImageFile(rawFile: File) {
     setError(null);
     setPreparing(true);
     try {
       const normalized = await normalizeImageFileForUpload(rawFile, 1440, 0.88);
       const nextUrl = URL.createObjectURL(normalized);
+      const dims = await readImageDimensions(nextUrl);
       revokePreview();
       setMode('image');
       setPendingFile(normalized);
       setPendingPreviewUrl(nextUrl);
       setDurationSeconds(null);
+      setMediaDimensions(dims);
       setPhase('compose');
     } catch (err) {
       setError(extractApiError(err, 'Failed to prepare Huddle photo.'));
@@ -116,7 +171,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
     }
   }
 
-  function stageVideoFile(videoFile: File, dur: number) {
+  async function stageVideoFile(videoFile: File, dur: number) {
     setError(null);
     const nextUrl = URL.createObjectURL(videoFile);
     revokePreview();
@@ -124,7 +179,10 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
     setPendingFile(videoFile);
     setPendingPreviewUrl(nextUrl);
     setDurationSeconds(dur ?? null);
+    setMediaDimensions({ width: null, height: null });
     setPhase('compose');
+    const dims = await readVideoDimensions(nextUrl);
+    setMediaDimensions((prev) => (prev.width ? prev : dims));
   }
 
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
@@ -168,6 +226,8 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
       let uploadedPublicId: string | undefined;
       let uploadedThumb: string | undefined;
       let uploadedDuration: number | null = mode === 'video' ? durationSeconds : null;
+      let uploadedWidth: number | null = mediaDimensions.width;
+      let uploadedHeight: number | null = mediaDimensions.height;
 
       if (mode !== 'text' && pendingFile) {
         const uploaded = await communityService.uploadMedia(
@@ -178,10 +238,15 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
         uploadedUrl = uploaded.url;
         uploadedPublicId = uploaded.publicId || '';
         uploadedThumb = uploaded.thumbnailUrl || '';
+        uploadedWidth = uploaded.width ?? uploadedWidth;
+        uploadedHeight = uploaded.height ?? uploadedHeight;
         if (mode === 'video') {
           uploadedDuration = uploaded.durationSeconds ?? durationSeconds ?? null;
         }
       }
+
+      const aspectRatio =
+        mode === 'text' ? '9:16' : deriveAspectRatio(uploadedWidth, uploadedHeight);
 
       const created = await communityService.createHuddle({
         mediaType: mode,
@@ -189,6 +254,9 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
         mediaPublicId: uploadedPublicId,
         thumbnailUrl: uploadedThumb,
         durationSeconds: uploadedDuration,
+        mediaWidth: uploadedWidth,
+        mediaHeight: uploadedHeight,
+        aspectRatio,
         caption: caption.trim(),
         textCard: mode === 'text' ? { text: cardText.trim(), bgStyle } : undefined,
         sportType,
@@ -198,6 +266,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
       revokePreview();
       setPendingFile(null);
       setPendingPreviewUrl('');
+      setMediaDimensions({ width: null, height: null });
       onCreated(created);
       onClose();
     } catch (err) {
@@ -317,6 +386,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
                     revokePreview();
                     setPendingFile(null);
                     setPendingPreviewUrl('');
+                    setMediaDimensions({ width: null, height: null });
                     setMode('text');
                     setPhase('compose');
                   }}

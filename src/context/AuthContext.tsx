@@ -409,6 +409,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const onDmMessageNotify = (payload: {
       conversationId?: string;
+      conversationType?: 'direct' | 'group';
+      groupName?: string;
       message?: {
         id?: string;
         senderUserId?: string;
@@ -417,6 +419,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
       senderName?: string;
       conversationStatus?: string;
+      mutedUserIds?: string[];
+      archivedUserIds?: string[];
       shouldNotifyPeer?: boolean;
       isArchivedForPeer?: boolean;
       isMutedForPeer?: boolean;
@@ -424,8 +428,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const msg = payload?.message;
       const convId = String(payload?.conversationId || '');
       if (!msg || !convId) return;
+      if (msg.messageType === 'system') return;
       if (String(msg.senderUserId || '') === String(customerId)) return;
-      if (payload.isArchivedForPeer || payload.isMutedForPeer || payload.shouldNotifyPeer === false) {
+      const isMutedForMe =
+        Boolean(payload.isMutedForPeer) ||
+        (Array.isArray(payload.mutedUserIds) && payload.mutedUserIds.includes(String(customerId)));
+      const isArchivedForMe =
+        Boolean(payload.isArchivedForPeer) ||
+        (Array.isArray(payload.archivedUserIds) && payload.archivedUserIds.includes(String(customerId)));
+      if (isArchivedForMe || isMutedForMe || payload.shouldNotifyPeer === false) {
         return;
       }
       if (customerUser.notificationPreferences?.directMessages === false) return;
@@ -438,12 +449,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const preview =
         msg.text ||
-        (msg.messageType === 'image' ? 'Sent a photo' : msg.messageType === 'video' ? 'Sent a video' : 'New message');
+        (msg.messageType === 'shared_huddle'
+          ? 'Shared a Huddle'
+          : msg.messageType === 'shared_post'
+            ? 'Shared a post'
+            : msg.messageType === 'group_invite'
+              ? 'Shared a group invite'
+              : msg.messageType === 'image'
+                ? 'Sent a photo'
+                : msg.messageType === 'video'
+                  ? 'Sent a video'
+                  : 'New message');
       const senderLabel = payload.senderName || 'New message';
       const title =
-        payload.conversationStatus === 'REQUEST'
-          ? `Message request from ${senderLabel}`
-          : senderLabel;
+        payload.conversationType === 'group' && payload.groupName
+          ? `${senderLabel} · ${payload.groupName}`
+          : payload.conversationStatus === 'REQUEST'
+            ? `Message request from ${senderLabel}`
+            : senderLabel;
 
       const dmNotif: NotificationData = {
         id: `dm-${msg.id || Date.now()}`,

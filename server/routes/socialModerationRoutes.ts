@@ -16,7 +16,7 @@ import {
 import { SocialPost } from '../models/SocialPost.ts';
 import { PostComment } from '../models/PostComment.ts';
 import { Huddle } from '../models/Huddle.ts';
-import { DirectMessage } from '../models/DirectChat.ts';
+import { DirectConversation, DirectMessage } from '../models/DirectChat.ts';
 import { TeamInvitation } from '../models/TeamSocial.ts';
 import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
@@ -179,8 +179,19 @@ router.post('/community/reports', authenticate, async (req: AuthenticatedRequest
         res.status(404).json({ message: 'Direct message not found.' });
         return;
       }
-      // Strict privacy boundary: only sender or recipient of that exact message may report it
-      if (String(msg.senderUserId) !== uid && String(msg.recipientUserId) !== uid) {
+      const isDirectParticipant =
+        String(msg.senderUserId) === uid ||
+        (msg.recipientUserId && String(msg.recipientUserId) === uid);
+      let isGroupParticipant = false;
+      if (!isDirectParticipant && msg.conversationId) {
+        const conv: any = await DirectConversation.findById(msg.conversationId)
+          .select('participantIds')
+          .lean();
+        isGroupParticipant = Boolean(
+          conv && (conv.participantIds || []).some((pid: any) => String(pid) === uid)
+        );
+      }
+      if (!isDirectParticipant && !isGroupParticipant) {
         res.status(403).json({ message: 'You are not a participant of this message.' });
         return;
       }

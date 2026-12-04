@@ -11,6 +11,7 @@ import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CreatePostModal } from '../../components/community/CreatePostModal.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
+import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import {
   ReportContentModal,
   type ReportTargetSpec,
@@ -26,6 +27,7 @@ export function PostDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [sharingPost, setSharingPost] = useState<SocialPostData | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -86,6 +88,11 @@ export function PostDetailPage() {
         setPost((curr) => (curr ? { ...curr, commentsCount: payload.commentsCount! } : curr));
       }
     };
+    const onPostShared = (payload: { postId?: string; sharesCount?: number }) => {
+      if (payload?.postId === postId && typeof payload.sharesCount === 'number') {
+        setPost((curr) => (curr ? { ...curr, sharesCount: payload.sharesCount! } : curr));
+      }
+    };
     const onPostDeleted = (payload: { postId?: string }) => {
       if (payload?.postId === postId) {
         setError('This update was deleted.');
@@ -95,11 +102,13 @@ export function PostDetailPage() {
     socket.on('community:follow-changed', onFollowChanged);
     socket.on('community:post:liked', onPostLiked);
     socket.on('community:post:commented', onPostCommented);
+    socket.on('community:post:shared', onPostShared);
     socket.on('community:post:deleted', onPostDeleted);
     return () => {
       socket.off('community:follow-changed', onFollowChanged);
       socket.off('community:post:liked', onPostLiked);
       socket.off('community:post:commented', onPostCommented);
+      socket.off('community:post:shared', onPostShared);
       socket.off('community:post:deleted', onPostDeleted);
     };
   }, [postId, customerUser?.id]);
@@ -129,24 +138,8 @@ export function PostDetailPage() {
     }
   }
 
-  async function handleShare(p: SocialPostData) {
-    const shareUrl = `${window.location.origin}/updates/${encodeURIComponent(p.id)}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: p.author?.name ? `${p.author.name} on MaidanLive` : 'MaidanLive Update',
-          text: p.caption?.slice(0, 140) || 'Check out this sports update',
-          url: shareUrl,
-        });
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
-        showToast('Link copied.');
-      }
-      const res = await communityService.recordShare(p.id);
-      setPost((curr) => (curr ? { ...curr, sharesCount: res.sharesCount } : curr));
-    } catch {
-      // Ignore cancel
-    }
+  function handleShare(p: SocialPostData) {
+    setSharingPost(p);
   }
 
   async function handleFollowAuthor(authorUserId: string) {
@@ -244,6 +237,17 @@ export function PostDetailPage() {
             onCommentsCountChange={(count) =>
               setPost((curr) => (curr ? { ...curr, commentsCount: count } : curr))
             }
+          />
+
+          <ShareContentModal
+            open={Boolean(sharingPost)}
+            payload={sharingPost ? { mode: 'post', post: sharingPost } : null}
+            onClose={() => setSharingPost(null)}
+            onShared={(info) => {
+              if (typeof info?.sharesCount === 'number') {
+                setPost((curr) => (curr ? { ...curr, sharesCount: info.sharesCount! } : curr));
+              }
+            }}
           />
 
           <ReportContentModal

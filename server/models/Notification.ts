@@ -48,6 +48,9 @@ export type NotificationType =
   | 'USER_MENTION'
   | 'FOLLOWED_USER_POST'
   | 'DIRECT_MESSAGE'
+  | 'GROUP_INVITE'
+  | 'GROUP_JOIN_REQUEST'
+  | 'GROUP_JOIN_APPROVED'
   | 'TEAM_INVITE'
   | 'TEAM_JOIN_REQUEST'
   | 'TEAM_JOIN_APPROVED'
@@ -122,6 +125,9 @@ const notificationSchema = new Schema<INotification>(
         'USER_MENTION',
         'FOLLOWED_USER_POST',
         'DIRECT_MESSAGE',
+        'GROUP_INVITE',
+        'GROUP_JOIN_REQUEST',
+        'GROUP_JOIN_APPROVED',
         'TEAM_INVITE',
         'TEAM_JOIN_REQUEST',
         'TEAM_JOIN_APPROVED',

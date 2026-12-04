@@ -32,6 +32,7 @@ import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClie
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
+import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import {
   ReportContentModal,
   type ReportTargetSpec,
@@ -61,6 +62,7 @@ export function UserProfilePage() {
   const [listFollowBusyId, setListFollowBusyId] = useState<string | null>(null);
 
   const [commentsPost, setCommentsPost] = useState<SocialPostData | null>(null);
+  const [sharingPost, setSharingPost] = useState<SocialPostData | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -324,13 +326,8 @@ export function UserProfilePage() {
     }
   }
 
-  async function handleShare(post: SocialPostData) {
-    const shareUrl = `${window.location.origin}/updates/${encodeURIComponent(post.id)}`;
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(shareUrl).catch(() => {});
-      showToast('Post link copied.');
-    }
-    await communityService.recordShare(post.id).catch(() => {});
+  function handleShare(post: SocialPostData) {
+    setSharingPost(post);
   }
 
   async function handleShareProfile() {
@@ -867,6 +864,19 @@ export function UserProfilePage() {
           setPosts((prev) =>
             prev.map((p) => (p.id === commentsPost.id ? { ...p, commentsCount: count } : p))
           );
+        }}
+      />
+
+      <ShareContentModal
+        open={Boolean(sharingPost)}
+        payload={sharingPost ? { mode: 'post', post: sharingPost } : null}
+        onClose={() => setSharingPost(null)}
+        onShared={(info) => {
+          if (typeof info?.sharesCount === 'number' && sharingPost) {
+            setPosts((prev) =>
+              prev.map((p) => (p.id === sharingPost.id ? { ...p, sharesCount: info.sharesCount! } : p))
+            );
+          }
         }}
       />
 

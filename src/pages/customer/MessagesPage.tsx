@@ -7,26 +7,37 @@ import {
   Ban,
   Bell,
   BellOff,
+  Camera,
   Check,
   CheckCheck,
   Copy,
+  Crown,
   Eraser,
   Film,
   Flag,
+  Heart,
   ImagePlus,
+  Link2,
   Loader2,
+  LogOut,
   Mail,
   MailOpen,
   MessageCircle,
   MoreVertical,
   Pin,
   PinOff,
+  Play,
+  Plus,
+  RefreshCw,
   Reply,
   Search,
   Send,
+  Share2,
+  Shield,
   Trash2,
   User,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -34,6 +45,10 @@ import {
   type DirectConversationItem,
   type DirectMessageItem,
   type FollowUserItem,
+  type GroupInvitePayload,
+  type HuddleGroup,
+  type SharedHuddlePayload,
+  type SharedPostPayload,
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
@@ -46,10 +61,20 @@ import { ShortVideoPlayer } from '../../components/community/ShortVideoPlayer.ts
 import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
 import { VideoTrimmerModal } from '../../components/community/VideoTrimmerModal.tsx';
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
+import { HuddleViewerModal } from '../../components/community/HuddleViewerModal.tsx';
+import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
+import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import {
   ReportContentModal,
   type ReportTargetSpec,
 } from '../../components/community/ReportContentModal.tsx';
+
+const HUDDLE_CARD_BG_MAP: Record<string, string> = {
+  ember: 'bg-gradient-to-br from-[#EA580C] via-orange-600 to-amber-500',
+  navy: 'bg-gradient-to-br from-slate-950 via-slate-900 to-sky-900',
+  turf: 'bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-500',
+  plum: 'bg-gradient-to-br from-rose-700 via-fuchsia-800 to-slate-900',
+};
 
 const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏', '👍'];
 
@@ -116,6 +141,7 @@ export function MessagesPage() {
   const [messages, setMessages] = useState<DirectMessageItem[]>([]);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [peerTyping, setPeerTyping] = useState(false);
+  const [typingUserName, setTypingUserName] = useState<string | null>(null);
 
   const [textInput, setTextInput] = useState('');
   const [replyingTo, setReplyingTo] = useState<DirectMessageItem | null>(null);
@@ -127,6 +153,10 @@ export function MessagesPage() {
   const [pendingImageFile, setPendingImageFile] = useState<File | null>(null);
   const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [viewingHuddleGroup, setViewingHuddleGroup] = useState<HuddleGroup | null>(null);
+  const [viewingHuddleItemId, setViewingHuddleItemId] = useState<string | null>(null);
+  const [openingHuddleId, setOpeningHuddleId] = useState<string | null>(null);
+  const [viewingPostId, setViewingPostId] = useState<string | null>(null);
   const [viewportMetrics, setViewportMetrics] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1024,
     height:
@@ -140,6 +170,36 @@ export function MessagesPage() {
   const [userResults, setUserResults] = useState<FollowUserItem[]>([]);
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
+
+  // Create Group & Group Info / Settings modals
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [groupNameInput, setGroupNameInput] = useState('');
+  const [groupDescInput, setGroupDescInput] = useState('');
+  const [groupAvatarUrl, setGroupAvatarUrl] = useState('');
+  const [groupAvatarUploading, setGroupAvatarUploading] = useState(false);
+  const [groupUserQuery, setGroupUserQuery] = useState('');
+  const [groupUserResults, setGroupUserResults] = useState<FollowUserItem[]>([]);
+  const [searchingGroupUsers, setSearchingGroupUsers] = useState(false);
+  const [selectedInvitees, setSelectedInvitees] = useState<FollowUserItem[]>([]);
+  const [newGroupRequireApproval, setNewGroupRequireApproval] = useState(false);
+  const [newGroupAdminsOnlySend, setNewGroupAdminsOnlySend] = useState(false);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+
+  const [groupInfoOpen, setGroupInfoOpen] = useState(false);
+  const [editGroupName, setEditGroupName] = useState('');
+  const [editGroupDesc, setEditGroupDesc] = useState('');
+  const [editGroupAvatarUrl, setEditGroupAvatarUrl] = useState('');
+  const [savingGroupInfo, setSavingGroupInfo] = useState(false);
+  const [editingGroupAvatarUploading, setEditingGroupAvatarUploading] = useState(false);
+  const [addGroupMembersOpen, setAddGroupMembersOpen] = useState(false);
+  const [addMemberQuery, setAddMemberQuery] = useState('');
+  const [addMemberResults, setAddMemberResults] = useState<FollowUserItem[]>([]);
+  const [searchingAddMembers, setSearchingAddMembers] = useState(false);
+  const [selectedAddUsers, setSelectedAddUsers] = useState<FollowUserItem[]>([]);
+  const [addingMembersBusy, setAddingMembersBusy] = useState(false);
+  const [groupInviteShareOpen, setGroupInviteShareOpen] = useState(false);
+  const [groupActionBusy, setGroupActionBusy] = useState<Record<string, boolean>>({});
+  const [copiedGroupLink, setCopiedGroupLink] = useState(false);
 
   // WhatsApp / Instagram tap-and-hold & 3-dot menus
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
@@ -201,6 +261,11 @@ export function MessagesPage() {
     if (typeof document === 'undefined') return;
     const hasOverlay = Boolean(
       newChatOpen ||
+        createGroupOpen ||
+        groupInfoOpen ||
+        addGroupMembersOpen ||
+        groupInviteShareOpen ||
+        viewingPostId ||
         reportTarget ||
         lightboxUrl ||
         convActionTarget ||
@@ -219,6 +284,11 @@ export function MessagesPage() {
     };
   }, [
     newChatOpen,
+    createGroupOpen,
+    groupInfoOpen,
+    addGroupMembersOpen,
+    groupInviteShareOpen,
+    viewingPostId,
     reportTarget,
     lightboxUrl,
     convActionTarget,
@@ -232,6 +302,11 @@ export function MessagesPage() {
     const onCloseOverlay = () => {
       if (confirmDialog && !confirmBusy) setConfirmDialog(null);
       else if (reportTarget) setReportTarget(null);
+      else if (groupInviteShareOpen) setGroupInviteShareOpen(false);
+      else if (addGroupMembersOpen) setAddGroupMembersOpen(false);
+      else if (groupInfoOpen) setGroupInfoOpen(false);
+      else if (createGroupOpen) setCreateGroupOpen(false);
+      else if (viewingPostId) setViewingPostId(null);
       else if (lightboxUrl) setLightboxUrl(null);
       else if (mutePickerTarget) setMutePickerTarget(null);
       else if (msgActionTarget) setMsgActionTarget(null);
@@ -245,6 +320,11 @@ export function MessagesPage() {
     confirmDialog,
     confirmBusy,
     reportTarget,
+    groupInviteShareOpen,
+    addGroupMembersOpen,
+    groupInfoOpen,
+    createGroupOpen,
+    viewingPostId,
     lightboxUrl,
     mutePickerTarget,
     msgActionTarget,
@@ -317,6 +397,17 @@ export function MessagesPage() {
       });
   }, [searchParams, customerUser?.id]);
 
+  const refreshActiveConversation = useCallback(async () => {
+    if (!conversationId || !customerUser) return;
+    try {
+      const res = await communityService.getConversationMessages(conversationId);
+      setActiveConv(res.conversation);
+      setMessages(res.messages || []);
+    } catch {
+      // Ignore transient refresh failure
+    }
+  }, [conversationId, customerUser?.id]);
+
   // Load selected conversation messages
   useEffect(() => {
     if (!conversationId || !customerUser) {
@@ -326,6 +417,8 @@ export function MessagesPage() {
       setMessages([]);
       setReplyingTo(null);
       setHeaderMenuOpen(false);
+      setGroupInfoOpen(false);
+      setTypingUserName(null);
       return;
     }
     let cancelled = false;
@@ -334,8 +427,10 @@ export function MessagesPage() {
     setLoadingMsgs(true);
     setError(null);
     setPeerTyping(false);
+    setTypingUserName(null);
     setReplyingTo(null);
     setHeaderMenuOpen(false);
+    setGroupInfoOpen(false);
 
     communityService
       .getConversationMessages(conversationId)
@@ -361,6 +456,14 @@ export function MessagesPage() {
       cancelled = true;
     };
   }, [conversationId, customerUser?.id]);
+
+  useEffect(() => {
+    if (groupInfoOpen && activeConv?.group) {
+      setEditGroupName(activeConv.group.name || '');
+      setEditGroupDesc(activeConv.group.description || '');
+      setEditGroupAvatarUrl(activeConv.group.avatarUrl || '');
+    }
+  }, [groupInfoOpen, activeConv?.id, activeConv?.group?.name, activeConv?.group?.description, activeConv?.group?.avatarUrl]);
 
   useLayoutEffect(() => {
     if (!conversationId || loadingMsgs) return;
@@ -438,9 +541,16 @@ export function MessagesPage() {
       );
     };
 
-    const onDmTyping = (payload: { conversationId?: string; userId?: string; isTyping?: boolean }) => {
+    const onDmTyping = (payload: {
+      conversationId?: string;
+      userId?: string;
+      userName?: string;
+      isTyping?: boolean;
+    }) => {
       if (payload?.conversationId === conversationId && payload.userId !== customerUser.id) {
-        setPeerTyping(Boolean(payload.isTyping));
+        const nextTyping = Boolean(payload.isTyping);
+        setPeerTyping(nextTyping);
+        setTypingUserName(nextTyping ? payload.userName || null : null);
       }
     };
 
@@ -496,12 +606,35 @@ export function MessagesPage() {
       );
     };
 
+    const onGroupUpdated = (payload: { conversationId?: string }) => {
+      if (payload?.conversationId && payload.conversationId === conversationId) {
+        refreshActiveConversation();
+      }
+      loadConversations();
+    };
+
+    const onGroupInvite = () => {
+      loadConversations();
+    };
+
+    const onGroupRemoved = (payload: { conversationId?: string }) => {
+      if (payload?.conversationId && payload.conversationId === conversationId) {
+        setGroupInfoOpen(false);
+        showToast('You are no longer a member of this group.');
+        navigate('/messages', { replace: true });
+      }
+      loadConversations();
+    };
+
     socket.on('dm:message', onDmMessage);
     socket.on('dm:message-deleted', onDmDeleted);
     socket.on('dm:message-reacted', onDmReacted);
     socket.on('dm:typing', onDmTyping);
     socket.on('dm:seen', onDmSeen);
     socket.on('dm:presence', onPresence);
+    socket.on('dm:group-updated', onGroupUpdated);
+    socket.on('dm:group-invite', onGroupInvite);
+    socket.on('dm:group-removed', onGroupRemoved);
 
     return () => {
       if (conversationId) socket.emit('dm:leave', { conversationId });
@@ -511,8 +644,11 @@ export function MessagesPage() {
       socket.off('dm:typing', onDmTyping);
       socket.off('dm:seen', onDmSeen);
       socket.off('dm:presence', onPresence);
+      socket.off('dm:group-updated', onGroupUpdated);
+      socket.off('dm:group-invite', onGroupInvite);
+      socket.off('dm:group-removed', onGroupRemoved);
     };
-  }, [customerUser?.id, conversationId, loadConversations]);
+  }, [customerUser?.id, conversationId, loadConversations, refreshActiveConversation, navigate]);
 
   // Search people for new chat modal
   useEffect(() => {
@@ -530,11 +666,55 @@ export function MessagesPage() {
     return () => window.clearTimeout(timer);
   }, [newChatOpen, userSearch, customerUser?.id]);
 
+  // Search people for Create Group modal
+  useEffect(() => {
+    if (!createGroupOpen) return;
+    const timer = window.setTimeout(() => {
+      setSearchingGroupUsers(true);
+      communityService
+        .discover({ q: groupUserQuery, type: 'users' }, true)
+        .then((res) => {
+          setGroupUserResults((res.users || []).filter((u) => u.id !== customerUser?.id));
+        })
+        .catch(() => setGroupUserResults([]))
+        .finally(() => setSearchingGroupUsers(false));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [createGroupOpen, groupUserQuery, customerUser?.id]);
+
+  // Search people for Add Members to Group modal
+  useEffect(() => {
+    if (!addGroupMembersOpen || !activeConv?.group) return;
+    const timer = window.setTimeout(() => {
+      setSearchingAddMembers(true);
+      communityService
+        .discover({ q: addMemberQuery, type: 'users' }, true)
+        .then((res) => {
+          const existingIds = new Set<string>([
+            customerUser?.id || '',
+            ...(activeConv.group?.members || []).map((m) => m.id),
+            ...(activeConv.group?.invitedUsers || []).map((m) => m.id),
+          ]);
+          setAddMemberResults((res.users || []).filter((u) => !existingIds.has(u.id)));
+        })
+        .catch(() => setAddMemberResults([]))
+        .finally(() => setSearchingAddMembers(false));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [addGroupMembersOpen, addMemberQuery, customerUser?.id, activeConv]);
+
   // Horizontal swipe gestures for Chat List tabs & Back from open thread
   const visibleChatTabs: Array<'inbox' | 'requests' | 'archived'> = ['inbox', 'requests', 'archived'];
 
   const listSwipeHandlers = useHorizontalSwipe({
-    enabled: !conversationId && !convActionTarget && !mutePickerTarget && !newChatOpen,
+    enabled:
+      !conversationId &&
+      !convActionTarget &&
+      !mutePickerTarget &&
+      !newChatOpen &&
+      !createGroupOpen &&
+      !viewingHuddleGroup &&
+      !viewingPostId,
     onSwipeLeft: () => {
       const idx = visibleChatTabs.indexOf(tab);
       if (idx >= 0 && idx + 1 < visibleChatTabs.length) {
@@ -554,7 +734,16 @@ export function MessagesPage() {
   });
 
   const threadSwipeHandlers = useHorizontalSwipe({
-    enabled: Boolean(conversationId) && viewportMetrics.width < 768 && !msgActionTarget && !lightboxUrl,
+    enabled:
+      Boolean(conversationId) &&
+      viewportMetrics.width < 768 &&
+      !msgActionTarget &&
+      !lightboxUrl &&
+      !viewingHuddleGroup &&
+      !viewingPostId &&
+      !groupInfoOpen &&
+      !addGroupMembersOpen &&
+      !groupInviteShareOpen,
     onSwipeRight: () => {
       navigate('/messages');
     },
@@ -781,8 +970,9 @@ export function MessagesPage() {
   function promptClearChat(conv: DirectConversationItem) {
     setConvActionTarget(null);
     setHeaderMenuOpen(false);
+    const titleName = conv.conversationType === 'group' ? conv.group?.name || 'Group' : conv.peer?.name || 'User';
     setConfirmDialog({
-      title: `Clear chat with ${conv.peer?.name || 'User'}?`,
+      title: `Clear chat with ${titleName}?`,
       description: 'All current messages in this conversation will be cleared from your view.',
       confirmLabel: 'Clear Chat',
       onConfirm: async () => {
@@ -834,6 +1024,145 @@ export function MessagesPage() {
     });
   }
 
+  async function openSharedHuddle(huddleId: string) {
+    if (!huddleId || openingHuddleId === huddleId) return;
+    setOpeningHuddleId(huddleId);
+    try {
+      const res = await communityService.getHuddle(huddleId, true);
+      setViewingHuddleItemId(huddleId);
+      setViewingHuddleGroup(res.group);
+    } catch (err) {
+      showToast(extractApiError(err, 'This Huddle has expired or is no longer available.'));
+    } finally {
+      setOpeningHuddleId(null);
+    }
+  }
+
+  async function handleAcceptGroupInvite(convId: string) {
+    setGroupActionBusy((p) => ({ ...p, acceptInvite: true }));
+    try {
+      const updated = await communityService.acceptGroupInvite(convId);
+      setActiveConv(updated);
+      setTab('inbox');
+      await refreshActiveConversation();
+      loadConversations();
+      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      showToast(`Joined "${updated.group?.name || 'group'}"!`);
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not accept group invite.'));
+    } finally {
+      setGroupActionBusy((p) => ({ ...p, acceptInvite: false }));
+    }
+  }
+
+  async function handleDeclineGroupInvite(convId: string) {
+    setGroupActionBusy((p) => ({ ...p, declineInvite: true }));
+    try {
+      await communityService.declineGroupInvite(convId);
+      navigate('/messages', { replace: true });
+      loadConversations();
+      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      showToast('Group invite declined.');
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not decline group invite.'));
+    } finally {
+      setGroupActionBusy((p) => ({ ...p, declineInvite: false }));
+    }
+  }
+
+  async function handlePinMessageAction(msg: DirectMessageItem, unpin = false) {
+    if (!activeConv) return;
+    setMsgActionTarget(null);
+    try {
+      const res = await communityService.pinMessage(activeConv.id, msg.id, unpin);
+      setActiveConv((prev) =>
+        prev && prev.group
+          ? { ...prev, group: { ...prev.group, pinnedMessage: res.pinnedMessage } }
+          : prev
+      );
+      showToast(res.pinnedMessage ? 'Message pinned to group.' : 'Message unpinned.');
+    } catch (err) {
+      showToast(extractApiError(err, 'Failed to update pinned message.'));
+    }
+  }
+
+  function promptLeaveGroup(conv: DirectConversationItem) {
+    setConvActionTarget(null);
+    setHeaderMenuOpen(false);
+    setConfirmDialog({
+      title: `Leave "${conv.group?.name || 'Group'}"?`,
+      description: 'You will stop receiving messages from this group unless invited again.',
+      confirmLabel: 'Leave Group',
+      onConfirm: async () => {
+        await communityService.leaveGroup(conv.id);
+        setGroupInfoOpen(false);
+        if (activeConv?.id === conv.id) {
+          navigate('/messages', { replace: true });
+        }
+        loadConversations();
+        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+        showToast('You left the group.');
+      },
+    });
+  }
+
+  function promptDisbandGroup(conv: DirectConversationItem) {
+    setConvActionTarget(null);
+    setHeaderMenuOpen(false);
+    setConfirmDialog({
+      title: `Disband "${conv.group?.name || 'Group'}"?`,
+      description: 'This permanently deletes the group and all messages for every member.',
+      confirmLabel: 'Disband Group',
+      onConfirm: async () => {
+        await communityService.disbandGroup(conv.id);
+        setGroupInfoOpen(false);
+        if (activeConv?.id === conv.id) {
+          navigate('/messages', { replace: true });
+        }
+        loadConversations();
+        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+        showToast('Group disbanded.');
+      },
+    });
+  }
+
+  async function handleCreateGroupSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!groupNameInput.trim() || creatingGroup) return;
+    setCreatingGroup(true);
+    try {
+      const created = await communityService.createGroupConversation({
+        name: groupNameInput.trim(),
+        description: groupDescInput.trim(),
+        avatarUrl: groupAvatarUrl,
+        inviteUserIds: selectedInvitees.map((u) => u.id),
+        settings: {
+          requireAdminApproval: newGroupRequireApproval,
+          sendMessagePermission: newGroupAdminsOnlySend ? 'admins' : 'all',
+        },
+      });
+      setCreateGroupOpen(false);
+      setGroupNameInput('');
+      setGroupDescInput('');
+      setGroupAvatarUrl('');
+      setGroupUserQuery('');
+      setSelectedInvitees([]);
+      setNewGroupRequireApproval(false);
+      setNewGroupAdminsOnlySend(false);
+      loadConversations();
+      navigate(`/messages/${encodeURIComponent(created.id)}`);
+      showToast(
+        selectedInvitees.length > 0
+          ? 'Group created & invites sent!'
+          : 'Group created!'
+      );
+    } catch (err) {
+      showToast(extractApiError(err, 'Failed to create group.'));
+    } finally {
+      setCreatingGroup(false);
+    }
+  }
+
   const isMobileViewport = viewportMetrics.width < 768;
   // On mobile Chat list (!conversationId), bottom navbar (60px) is visible; when a thread is open, bottom navbar hides
   const mobileThreadHeight = Math.max(
@@ -860,16 +1189,35 @@ export function MessagesPage() {
           }`}
         >
           <div className="p-3.5 border-b border-slate-200 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h1 className="font-display font-extrabold text-lg text-slate-900">Messages</h1>
-              <button
-                type="button"
-                onClick={() => setNewChatOpen(true)}
-                className="min-h-[36px] px-3 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1.5"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>New Chat</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGroupNameInput('');
+                    setGroupDescInput('');
+                    setGroupAvatarUrl('');
+                    setGroupUserQuery('');
+                    setSelectedInvitees([]);
+                    setNewGroupRequireApproval(false);
+                    setNewGroupAdminsOnlySend(false);
+                    setCreateGroupOpen(true);
+                  }}
+                  className="min-h-[34px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 text-xs font-bold hover:bg-slate-100 inline-flex items-center gap-1"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>Group</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewChatOpen(true)}
+                  className="min-h-[34px] px-2.5 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>New Chat</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100">
@@ -924,7 +1272,7 @@ export function MessagesPage() {
                 <MessageCircle className="w-7 h-7 text-slate-300 mx-auto" />
                 <p className="text-xs font-semibold text-slate-600">
                   {tab === 'requests'
-                    ? 'No pending message requests'
+                    ? 'No pending message or group requests'
                     : tab === 'archived'
                       ? 'No archived chats'
                       : 'No conversations yet'}
@@ -942,7 +1290,18 @@ export function MessagesPage() {
             ) : (
               conversations.map((conv) => {
                 const isSelected = conv.id === conversationId;
-                const hasUnread = conv.unreadCount > 0 || conv.isMarkedUnread;
+                const isGroup = conv.conversationType === 'group';
+                const displayName = isGroup
+                  ? conv.group?.name || 'Sports Group'
+                  : conv.peer?.name || 'Athlete';
+                const avatarSrc = isGroup ? conv.group?.avatarUrl : conv.peer?.avatarUrl;
+                const hasUnread = conv.unreadCount > 0 || conv.isMarkedUnread || Boolean(conv.isGroupInvitePending);
+                const subtitle = conv.isGroupInvitePending
+                  ? `Invited by ${conv.group?.invitedBy?.name || 'a member'} · Tap to accept`
+                  : conv.lastMessageText ||
+                    (isGroup
+                      ? `${conv.group?.memberCount || 0} members`
+                      : formatPresenceStatus(conv.peer, false));
                 return (
                   <div
                     key={conv.id}
@@ -981,25 +1340,32 @@ export function MessagesPage() {
                   >
                     <div className="relative shrink-0">
                       <div className="w-11 h-11 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden">
-                        {conv.peer?.avatarUrl ? (
+                        {avatarSrc ? (
                           <img
-                            src={resolveApiMediaUrl(conv.peer.avatarUrl)}
-                            alt={conv.peer.name}
+                            src={resolveApiMediaUrl(avatarSrc)}
+                            alt={displayName}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
+                        ) : isGroup ? (
+                          <Users className="w-5 h-5 text-orange-300" />
                         ) : (
-                          (conv.peer?.name || 'U').charAt(0).toUpperCase()
+                          displayName.charAt(0).toUpperCase()
                         )}
                       </div>
-                      {conv.peer?.isOnline && (
+                      {!isGroup && conv.peer?.isOnline && (
                         <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white" />
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
-                          <span className="truncate">{conv.peer?.name || 'Athlete'}</span>
+                          <span className="truncate">{displayName}</span>
+                          {isGroup && (
+                            <span className="px-1.5 py-0.5 rounded bg-orange-50 text-[#EA580C] text-[9px] font-bold uppercase shrink-0">
+                              {conv.isGroupInvitePending ? 'Invite' : `${conv.group?.memberCount || 0}`}
+                            </span>
+                          )}
                           {conv.isMuted && (
                             <BellOff
                               aria-label="Muted"
@@ -1025,7 +1391,7 @@ export function MessagesPage() {
                             hasUnread ? 'font-bold text-slate-900' : 'text-slate-500'
                           }`}
                         >
-                          {conv.lastMessageText || formatPresenceStatus(conv.peer, false)}
+                          {subtitle}
                         </p>
                         <div className="flex items-center gap-1 shrink-0">
                           {conv.unreadCount > 0 ? (
@@ -1036,7 +1402,7 @@ export function MessagesPage() {
                             >
                               {conv.unreadCount}
                             </span>
-                          ) : conv.isMarkedUnread ? (
+                          ) : conv.isMarkedUnread || conv.isGroupInvitePending ? (
                             <span
                               className={`w-2.5 h-2.5 rounded-full ${
                                 conv.isMuted ? 'bg-slate-400' : 'bg-[#EA580C]'
@@ -1092,7 +1458,50 @@ export function MessagesPage() {
                     <ArrowLeft className="w-5 h-5" />
                   </button>
 
-                  {activeConv?.peer && (
+                  {activeConv?.conversationType === 'group' && activeConv.group ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (suppressNextClickRef.current) return;
+                        setGroupInfoOpen(true);
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setConvActionTarget(activeConv);
+                      }}
+                      className="flex items-center gap-2.5 min-w-0 text-left"
+                    >
+                      <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0">
+                        {activeConv.group.avatarUrl ? (
+                          <img
+                            src={resolveApiMediaUrl(activeConv.group.avatarUrl)}
+                            alt={activeConv.group.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Users className="w-5 h-5 text-orange-300" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
+                          <span className="truncate">{activeConv.group.name}</span>
+                          {activeConv.isMuted && (
+                            <BellOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          )}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {peerTyping
+                            ? typingUserName
+                              ? `${typingUserName} is typing...`
+                              : 'Someone is typing...'
+                            : `${activeConv.group.memberCount} members${
+                                activeConv.isGroupInvitePending ? ' · Pending Invite' : ''
+                              }`}
+                        </p>
+                      </div>
+                    </button>
+                  ) : activeConv?.peer ? (
                     <div
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -1154,10 +1563,10 @@ export function MessagesPage() {
                         </div>
                       </Link>
                     </div>
-                  )}
+                  ) : null}
                 </div>
 
-                {activeConv?.peer && (
+                {(activeConv?.peer || (activeConv?.conversationType === 'group' && activeConv.group)) && (
                   <div ref={headerMenuRef} className="relative shrink-0">
                     <button
                       type="button"
@@ -1170,6 +1579,38 @@ export function MessagesPage() {
 
                     {headerMenuOpen && (
                       <div className="absolute right-0 mt-1.5 w-56 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-30 text-xs font-semibold">
+                        {activeConv.conversationType === 'group' && activeConv.group && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHeaderMenuOpen(false);
+                                setGroupInfoOpen(true);
+                              }}
+                              className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                            >
+                              <Users className="w-4 h-4 text-[#EA580C] shrink-0" />
+                              <span>Group Info &amp; Settings</span>
+                            </button>
+                            {!activeConv.isGroupInvitePending &&
+                              activeConv.group.inviteToken &&
+                              (activeConv.group.myRole === 'ADMIN' ||
+                                activeConv.group.settings?.addMemberPermission === 'all') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setHeaderMenuOpen(false);
+                                    setGroupInviteShareOpen(true);
+                                  }}
+                                  className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                                >
+                                  <Share2 className="w-4 h-4 text-slate-500 shrink-0" />
+                                  <span>Share Group Link</span>
+                                </button>
+                              )}
+                          </>
+                        )}
+
                         <button
                           type="button"
                           onClick={() => handleMuteActionClick(activeConv)}
@@ -1236,18 +1677,22 @@ export function MessagesPage() {
                           )}
                           <span>{activeConv.isArchived ? 'Unarchive Chat' : 'Archive Chat'}</span>
                         </button>
-                        <Link
-                          to={
-                            activeConv.peer.username
-                              ? `/u/${encodeURIComponent(activeConv.peer.username)}`
-                              : `/users/${activeConv.peer.id}`
-                          }
-                          onClick={() => setHeaderMenuOpen(false)}
-                          className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
-                        >
-                          <User className="w-4 h-4 text-slate-500" />
-                          <span>View Profile</span>
-                        </Link>
+
+                        {activeConv.peer && (
+                          <Link
+                            to={
+                              activeConv.peer.username
+                                ? `/u/${encodeURIComponent(activeConv.peer.username)}`
+                                : `/users/${activeConv.peer.id}`
+                            }
+                            onClick={() => setHeaderMenuOpen(false)}
+                            className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                          >
+                            <User className="w-4 h-4 text-slate-500" />
+                            <span>View Profile</span>
+                          </Link>
+                        )}
+
                         <div className="my-1 border-t border-slate-100" />
                         <button
                           type="button"
@@ -1257,46 +1702,105 @@ export function MessagesPage() {
                           <Eraser className="w-4 h-4 text-slate-500" />
                           <span>Clear Chat</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => promptDeleteChat(activeConv)}
-                          className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          <span>Delete Chat</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setReportTarget({
-                              targetType: 'user',
-                              targetId: activeConv.peer!.id,
-                              label: 'User',
-                            });
-                          }}
-                          className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
-                        >
-                          <Flag className="w-4 h-4" />
-                          <span>Report User</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => promptBlockPeer(activeConv)}
-                          className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
-                        >
-                          <Ban className="w-4 h-4" />
-                          <span>Block User</span>
-                        </button>
+
+                        {activeConv.conversationType === 'group' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => promptLeaveGroup(activeConv)}
+                              className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
+                            >
+                              <LogOut className="w-4 h-4" />
+                              <span>Leave Group</span>
+                            </button>
+                            {activeConv.group?.myRole === 'ADMIN' && (
+                              <button
+                                type="button"
+                                onClick={() => promptDisbandGroup(activeConv)}
+                                className="w-full px-3.5 py-2.5 text-left text-red-600 font-bold hover:bg-red-50 flex items-center gap-2.5"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                                <span>Disband Group</span>
+                              </button>
+                            )}
+                          </>
+                        ) : activeConv.peer ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => promptDeleteChat(activeConv)}
+                              className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                              <span>Delete Chat</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHeaderMenuOpen(false);
+                                setReportTarget({
+                                  targetType: 'user',
+                                  targetId: activeConv.peer!.id,
+                                  label: 'User',
+                                });
+                              }}
+                              className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
+                            >
+                              <Flag className="w-4 h-4" />
+                              <span>Report User</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => promptBlockPeer(activeConv)}
+                              className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
+                            >
+                              <Ban className="w-4 h-4" />
+                              <span>Block User</span>
+                            </button>
+                          </>
+                        ) : null}
                       </div>
                     )}
                   </div>
                 )}
               </div>
 
-              {/* Message Request Banner */}
-              {activeConv?.isIncomingRequest && (
-                <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+              {/* Group Invite Accept / Decline Banner */}
+              {activeConv?.isGroupInvitePending && activeConv.group && (
+                <div className="px-4 py-3 bg-orange-50 border-b border-orange-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div className="text-xs text-slate-800">
+                    <p className="font-bold">
+                      {activeConv.group.invitedBy?.name || 'A group member'} invited you to join "{activeConv.group.name}"
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      Accept the request to view messages and participate in this group.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={groupActionBusy.acceptInvite || groupActionBusy.declineInvite}
+                      onClick={() => handleAcceptGroupInvite(activeConv.id)}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-60 inline-flex items-center gap-1"
+                    >
+                      {groupActionBusy.acceptInvite && <Loader2 className="w-3 h-3 animate-spin" />}
+                      <span>Accept &amp; Join</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={groupActionBusy.acceptInvite || groupActionBusy.declineInvite}
+                      onClick={() => handleDeclineGroupInvite(activeConv.id)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Message Request Banner (1:1 DM) */}
+              {!activeConv?.isGroupInvitePending && activeConv?.isIncomingRequest && (
+                <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <p className="text-xs text-amber-900 font-medium">
                     <strong>{activeConv.peer?.name}</strong> wants to message you. Accept to move to your Inbox.
                   </p>
@@ -1316,6 +1820,36 @@ export function MessagesPage() {
                       Delete
                     </button>
                   </div>
+                </div>
+              )}
+
+              {/* Pinned Message Banner */}
+              {activeConv?.group?.pinnedMessage && !activeConv.isGroupInvitePending && (
+                <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0 text-xs">
+                    <Pin className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                    <span className="font-bold text-slate-800 shrink-0">
+                      {activeConv.group.pinnedMessage.senderName}:
+                    </span>
+                    <span className="text-slate-600 truncate">
+                      {activeConv.group.pinnedMessage.text}
+                    </span>
+                  </div>
+                  {activeConv.group.myRole === 'ADMIN' && (
+                    <button
+                      type="button"
+                      aria-label="Unpin message"
+                      onClick={() =>
+                        handlePinMessageAction(
+                          { id: activeConv.group!.pinnedMessage!.id } as DirectMessageItem,
+                          true
+                        )
+                      }
+                      className="p-1 rounded-lg text-slate-500 hover:bg-slate-200 shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1346,8 +1880,58 @@ export function MessagesPage() {
                   </p>
                 ) : (
                   messages.map((m) => {
+                    if (m.messageType === 'system') {
+                      return (
+                        <div key={m.id} className="flex justify-center py-1">
+                          <span className="px-3 py-1 rounded-full bg-slate-200/80 text-slate-700 text-[11px] font-medium text-center max-w-[85%]">
+                            {m.text}
+                          </span>
+                        </div>
+                      );
+                    }
+
                     const isMine = m.senderUserId === customerUser.id;
+                    const isGroupMsg = activeConv?.conversationType === 'group';
                     const reactions = m.reactions || [];
+                    const huddlePayload =
+                      m.messageType === 'shared_huddle' && m.sharedPayload
+                        ? (m.sharedPayload as SharedHuddlePayload)
+                        : null;
+                    const postPayload =
+                      m.messageType === 'shared_post' && m.sharedPayload
+                        ? (m.sharedPayload as SharedPostPayload)
+                        : null;
+                    const groupInvitePayload =
+                      m.messageType === 'group_invite' && m.sharedPayload
+                        ? (m.sharedPayload as GroupInvitePayload)
+                        : null;
+
+                    const huddleAspect = huddlePayload
+                      ? huddlePayload.aspectRatio ||
+                        (huddlePayload.mediaType === 'text'
+                          ? '9:16'
+                          : huddlePayload.mediaWidth && huddlePayload.mediaHeight
+                            ? huddlePayload.mediaHeight > huddlePayload.mediaWidth * 1.35
+                              ? '9:16'
+                              : huddlePayload.mediaWidth > huddlePayload.mediaHeight * 1.35
+                                ? '16:9'
+                                : huddlePayload.mediaHeight > huddlePayload.mediaWidth
+                                  ? '4:5'
+                                  : '1:1'
+                            : '9:16')
+                      : '9:16';
+
+                    const huddleSizeClass =
+                      huddleAspect === '9:16'
+                        ? 'w-[152px] sm:w-[172px] aspect-[9/16]'
+                        : huddleAspect === '4:5'
+                          ? 'w-[176px] sm:w-[196px] aspect-[4/5]'
+                          : huddleAspect === '1:1'
+                            ? 'w-[186px] sm:w-[208px] aspect-square'
+                            : 'w-[228px] sm:w-[256px] aspect-video';
+
+                    const postLeadMedia = postPayload?.mediaItems?.[0];
+
                     return (
                       <div
                         key={m.id}
@@ -1377,6 +1961,12 @@ export function MessagesPage() {
                               : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'
                           }`}
                         >
+                          {isGroupMsg && !isMine && m.sender?.name && (
+                            <p className="px-3 pt-2 text-[11px] font-bold text-[#EA580C] truncate">
+                              {m.sender.name}
+                            </p>
+                          )}
+
                           {m.replyTo && (
                             <div
                               className={`mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg border-l-2 border-[#EA580C] text-[11px] ${
@@ -1385,6 +1975,278 @@ export function MessagesPage() {
                             >
                               <p className="font-bold truncate">{m.replyTo.senderName}</p>
                               <p className="truncate opacity-85">{m.replyTo.text}</p>
+                            </div>
+                          )}
+
+                          {/* Interactive Shared Huddle Card (exact Instagram-like aspect ratio, NO link below) */}
+                          {huddlePayload && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (suppressNextClickRef.current) return;
+                                openSharedHuddle(huddlePayload.huddleId);
+                              }}
+                              aria-label="Open shared Huddle"
+                              className={`relative block overflow-hidden bg-slate-950 text-left group ${huddleSizeClass}`}
+                            >
+                              {huddlePayload.mediaType === 'text' ? (
+                                <div
+                                  className={`w-full h-full flex items-center justify-center p-4 text-center text-white ${
+                                    HUDDLE_CARD_BG_MAP[huddlePayload.textCard?.bgStyle || 'ember'] ||
+                                    HUDDLE_CARD_BG_MAP.ember
+                                  }`}
+                                >
+                                  <p className="font-display text-sm font-bold leading-snug line-clamp-5 break-words">
+                                    {huddlePayload.textCard?.text || huddlePayload.caption || 'Huddle'}
+                                  </p>
+                                </div>
+                              ) : huddlePayload.mediaType === 'video' ? (
+                                <>
+                                  {huddlePayload.thumbnailUrl ? (
+                                    <img
+                                      src={resolveApiMediaUrl(huddlePayload.thumbnailUrl)}
+                                      alt={huddlePayload.authorName || 'Huddle video'}
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                                    />
+                                  ) : (
+                                    <video
+                                      src={resolveApiMediaUrl(huddlePayload.mediaUrl)}
+                                      muted
+                                      playsInline
+                                      preload="metadata"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  )}
+                                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                    <span className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center border border-white/25">
+                                      <Play className="w-4 h-4 fill-white ml-0.5" />
+                                    </span>
+                                  </div>
+                                </>
+                              ) : (
+                                <img
+                                  src={resolveApiMediaUrl(
+                                    huddlePayload.mediaUrl || huddlePayload.thumbnailUrl
+                                  )}
+                                  alt={huddlePayload.authorName || 'Shared Huddle'}
+                                  referrerPolicy="no-referrer"
+                                  onLoad={() => {
+                                    if (stickToBottomRef.current) scrollToLatestMessage(true);
+                                  }}
+                                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                                />
+                              )}
+
+                              {/* Top Author Overlay */}
+                              <div className="absolute top-0 inset-x-0 p-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center gap-1.5 text-white">
+                                <div className="w-5 h-5 rounded-full bg-slate-800 border border-white/40 text-[9px] font-bold flex items-center justify-center overflow-hidden shrink-0">
+                                  {huddlePayload.authorAvatarUrl ? (
+                                    <img
+                                      src={resolveApiMediaUrl(huddlePayload.authorAvatarUrl)}
+                                      alt={huddlePayload.authorName}
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    (huddlePayload.authorName || 'U').charAt(0).toUpperCase()
+                                  )}
+                                </div>
+                                <span className="text-[10px] font-bold truncate flex-1">
+                                  {huddlePayload.authorUsername
+                                    ? `@${huddlePayload.authorUsername}`
+                                    : huddlePayload.authorName}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-white/20 backdrop-blur-xs text-[8px] font-bold uppercase tracking-wider shrink-0">
+                                  Huddle
+                                </span>
+                              </div>
+
+                              {/* Bottom Caption Overlay */}
+                              {huddlePayload.caption && huddlePayload.mediaType !== 'text' && (
+                                <div className="absolute bottom-0 inset-x-0 p-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white">
+                                  <p className="text-[11px] leading-snug line-clamp-2">
+                                    {huddlePayload.caption}
+                                  </p>
+                                </div>
+                              )}
+
+                              {openingHuddleId === huddlePayload.huddleId && (
+                                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                                  <Loader2 className="w-5 h-5 animate-spin text-white" />
+                                </div>
+                              )}
+                            </button>
+                          )}
+
+                          {/* Interactive Shared Post Card (Instagram DM style, NO link below) */}
+                          {postPayload && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (suppressNextClickRef.current) return;
+                                setViewingPostId(postPayload.postId);
+                              }}
+                              aria-label="Open shared post"
+                              className={`w-[228px] sm:w-[254px] text-left block overflow-hidden ${
+                                isMine ? 'bg-slate-800/80 text-white' : 'bg-slate-50 text-slate-900'
+                              }`}
+                            >
+                              <div className="px-2.5 py-2 flex items-center justify-between gap-2 border-b border-black/10">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="w-6 h-6 rounded-full bg-slate-900 text-white text-[10px] font-bold flex items-center justify-center overflow-hidden shrink-0">
+                                    {postPayload.authorAvatarUrl ? (
+                                      <img
+                                        src={resolveApiMediaUrl(postPayload.authorAvatarUrl)}
+                                        alt={postPayload.authorName}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-full object-cover"
+                                      />
+                                    ) : (
+                                      (postPayload.authorName || 'A').charAt(0).toUpperCase()
+                                    )}
+                                  </div>
+                                  <span className="text-xs font-bold truncate">
+                                    {postPayload.authorUsername
+                                      ? `@${postPayload.authorUsername}`
+                                      : postPayload.authorName}
+                                  </span>
+                                </div>
+                                {(postPayload.linkedLabel || postPayload.sportType) && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold truncate max-w-[90px] shrink-0 ${
+                                      isMine
+                                        ? 'bg-white/15 text-orange-200'
+                                        : 'bg-orange-100 text-[#EA580C]'
+                                    }`}
+                                  >
+                                    {postPayload.linkedLabel || postPayload.sportType}
+                                  </span>
+                                )}
+                              </div>
+
+                              {postLeadMedia && (
+                                <div className="relative w-full aspect-[4/5] bg-slate-950 overflow-hidden">
+                                  {postLeadMedia.type === 'video' ? (
+                                    <>
+                                      {postLeadMedia.thumbnailUrl ? (
+                                        <img
+                                          src={resolveApiMediaUrl(postLeadMedia.thumbnailUrl)}
+                                          alt="Shared post video"
+                                          referrerPolicy="no-referrer"
+                                          className="w-full h-full object-cover"
+                                        />
+                                      ) : (
+                                        <video
+                                          src={resolveApiMediaUrl(postLeadMedia.url)}
+                                          muted
+                                          playsInline
+                                          preload="metadata"
+                                          className="w-full h-full object-cover"
+                                        />
+                                      )}
+                                      <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/55 text-white flex items-center justify-center">
+                                        <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <img
+                                      src={resolveApiMediaUrl(postLeadMedia.url)}
+                                      alt="Shared post"
+                                      referrerPolicy="no-referrer"
+                                      onLoad={() => {
+                                        if (stickToBottomRef.current) scrollToLatestMessage(true);
+                                      }}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  )}
+                                  {(postPayload.mediaItems?.length || 0) > 1 && (
+                                    <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-bold">
+                                      1/{postPayload.mediaItems.length}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="px-2.5 py-2 space-y-1">
+                                {postPayload.caption && (
+                                  <p className="text-xs leading-snug line-clamp-2">
+                                    {postPayload.caption}
+                                  </p>
+                                )}
+                                <div
+                                  className={`flex items-center justify-between text-[10px] ${
+                                    isMine ? 'text-slate-300' : 'text-slate-500'
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-1">
+                                    <Heart className="w-3 h-3" />
+                                    <span>{postPayload.likesCount}</span>
+                                    <span>·</span>
+                                    <span>{postPayload.commentsCount} comments</span>
+                                  </span>
+                                  <span className="font-bold text-[#EA580C]">View Post</span>
+                                </div>
+                              </div>
+                            </button>
+                          )}
+
+                          {/* Interactive Group Invite Card */}
+                          {groupInvitePayload && (
+                            <div
+                              className={`w-[232px] sm:w-[260px] p-3 space-y-2.5 ${
+                                isMine ? 'bg-slate-800/80 text-white' : 'bg-slate-50 text-slate-900'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden shrink-0">
+                                  {groupInvitePayload.groupAvatarUrl ? (
+                                    <img
+                                      src={resolveApiMediaUrl(groupInvitePayload.groupAvatarUrl)}
+                                      alt={groupInvitePayload.groupName}
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <Users className="w-4 h-4 text-orange-300" />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold truncate">
+                                    {groupInvitePayload.groupName}
+                                  </p>
+                                  <p
+                                    className={`text-[11px] ${
+                                      isMine ? 'text-slate-300' : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {groupInvitePayload.memberCount} members · Group Invite
+                                  </p>
+                                </div>
+                              </div>
+                              {groupInvitePayload.groupDescription && (
+                                <p
+                                  className={`text-[11px] line-clamp-2 ${
+                                    isMine ? 'text-slate-200' : 'text-slate-600'
+                                  }`}
+                                >
+                                  {groupInvitePayload.groupDescription}
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (suppressNextClickRef.current) return;
+                                  navigate(
+                                    `/messages/group-invite/${encodeURIComponent(
+                                      groupInvitePayload.inviteToken
+                                    )}`
+                                  );
+                                }}
+                                className="w-full min-h-[34px] px-3 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+                              >
+                                View &amp; Join Group
+                              </button>
                             </div>
                           )}
 
@@ -1463,95 +2325,115 @@ export function MessagesPage() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Composer (with Reply Preview + soft keyboard lock) */}
-              <div className="shrink-0 bg-white border-t border-slate-200 pb-[max(10px,env(safe-area-inset-bottom))]">
-                {replyingTo && (
-                  <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-                    <div className="min-w-0 border-l-2 border-[#EA580C] pl-2.5">
-                      <p className="text-[11px] font-bold text-[#EA580C]">
-                        Replying to{' '}
-                        {replyingTo.senderUserId === customerUser.id
-                          ? 'yourself'
-                          : activeConv?.peer?.name || 'Athlete'}
-                      </p>
-                      <p className="text-xs text-slate-600 truncate">
-                        {replyingTo.text ||
-                          (replyingTo.messageType === 'image' ? 'Photo' : 'Short video')}
-                      </p>
+              {/* Composer (blocked while group invite pending or admins-only for non-admin) */}
+              {activeConv?.isGroupInvitePending ? (
+                <div className="shrink-0 px-4 py-3 bg-white border-t border-slate-200 text-center text-xs text-slate-500 pb-[max(12px,env(safe-area-inset-bottom))]">
+                  Accept the group invitation above to reply in this group.
+                </div>
+              ) : activeConv?.conversationType === 'group' &&
+                activeConv.group?.settings?.sendMessagePermission === 'admins' &&
+                activeConv.group?.myRole !== 'ADMIN' ? (
+                <div className="shrink-0 px-4 py-3 bg-white border-t border-slate-200 text-center text-xs font-medium text-slate-500 pb-[max(12px,env(safe-area-inset-bottom))]">
+                  Only group admins can send messages in this group.
+                </div>
+              ) : (
+                <div className="shrink-0 bg-white border-t border-slate-200 pb-[max(10px,env(safe-area-inset-bottom))]">
+                  {replyingTo && (
+                    <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                      <div className="min-w-0 border-l-2 border-[#EA580C] pl-2.5">
+                        <p className="text-[11px] font-bold text-[#EA580C]">
+                          Replying to{' '}
+                          {replyingTo.senderUserId === customerUser.id
+                            ? 'yourself'
+                            : replyingTo.sender?.name || activeConv?.peer?.name || 'Member'}
+                        </p>
+                        <p className="text-xs text-slate-600 truncate">
+                          {replyingTo.text ||
+                            (replyingTo.messageType === 'shared_huddle'
+                              ? 'Shared Huddle'
+                              : replyingTo.messageType === 'shared_post'
+                                ? 'Shared Post'
+                                : replyingTo.messageType === 'group_invite'
+                                  ? 'Group Invite'
+                                  : replyingTo.messageType === 'image'
+                                    ? 'Photo'
+                                    : 'Short video')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setReplyingTo(null)}
+                        aria-label="Cancel reply"
+                        className="p-1 rounded-lg text-slate-500 hover:bg-slate-200"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setReplyingTo(null)}
-                      aria-label="Cancel reply"
-                      className="p-1 rounded-lg text-slate-500 hover:bg-slate-200"
+                  )}
+
+                  <form
+                    onSubmit={handleSendText}
+                    className="px-3 pt-2.5 flex items-center gap-2"
+                  >
+                    <label
+                      title="Send photo"
+                      className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
                     >
-                      <X className="w-4 h-4" />
+                      <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingMedia}
+                        onChange={(e) => handleSendMedia(e, 'image')}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <label
+                      title="Send short video (≤ 15s)"
+                      className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <Film className="w-4 h-4 text-[#EA580C]" />
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime"
+                        disabled={uploadingMedia}
+                        onChange={(e) => handleSendMedia(e, 'video')}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <input
+                      ref={textInputRef}
+                      type="text"
+                      value={textInput}
+                      onChange={(e) => {
+                        setTextInput(e.target.value);
+                        emitTyping(true);
+                        if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+                        typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
+                      }}
+                      maxLength={2000}
+                      placeholder={uploadingMedia ? 'Uploading media...' : 'Message...'}
+                      disabled={uploadingMedia}
+                      className="flex-1 min-h-[42px] px-3.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                    />
+
+                    <button
+                      type="submit"
+                      disabled={sending || uploadingMedia || !textInput.trim()}
+                      aria-label="Send message"
+                      className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-bold inline-flex items-center justify-center hover:bg-orange-700 disabled:opacity-50"
+                    >
+                      {sending || uploadingMedia ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
                     </button>
-                  </div>
-                )}
-
-                <form
-                  onSubmit={handleSendText}
-                  className="px-3 pt-2.5 flex items-center gap-2"
-                >
-                  <label
-                    title="Send photo"
-                    className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <ImagePlus className="w-4 h-4 text-[#EA580C]" />
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingMedia}
-                      onChange={(e) => handleSendMedia(e, 'image')}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <label
-                    title="Send short video (≤ 15s)"
-                    className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <Film className="w-4 h-4 text-[#EA580C]" />
-                    <input
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
-                      disabled={uploadingMedia}
-                      onChange={(e) => handleSendMedia(e, 'video')}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <input
-                    ref={textInputRef}
-                    type="text"
-                    value={textInput}
-                    onChange={(e) => {
-                      setTextInput(e.target.value);
-                      emitTyping(true);
-                      if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
-                      typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
-                    }}
-                    maxLength={2000}
-                    placeholder={uploadingMedia ? 'Uploading media...' : 'Message...'}
-                    disabled={uploadingMedia}
-                    className="flex-1 min-h-[42px] px-3.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-                  />
-
-                  <button
-                    type="submit"
-                    disabled={sending || uploadingMedia || !textInput.trim()}
-                    aria-label="Send message"
-                    className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-bold inline-flex items-center justify-center hover:bg-orange-700 disabled:opacity-50"
-                  >
-                    {sending || uploadingMedia ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Send className="w-4 h-4" />
-                    )}
-                  </button>
-                </form>
-              </div>
+                  </form>
+                </div>
+              )}
             </>
           )}
         </section>
@@ -1618,6 +2500,31 @@ export function MessagesPage() {
                   <span>Copy Text</span>
                 </button>
               )}
+
+              {activeConv?.conversationType === 'group' &&
+                activeConv.group?.myRole === 'ADMIN' &&
+                msgActionTarget.messageType !== 'system' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const isCurrentlyPinned =
+                        activeConv.group?.pinnedMessage?.id === msgActionTarget.id;
+                      handlePinMessageAction(msgActionTarget, isCurrentlyPinned);
+                    }}
+                    className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+                  >
+                    {activeConv.group?.pinnedMessage?.id === msgActionTarget.id ? (
+                      <PinOff className="w-4 h-4 text-slate-500" />
+                    ) : (
+                      <Pin className="w-4 h-4 text-[#EA580C]" />
+                    )}
+                    <span>
+                      {activeConv.group?.pinnedMessage?.id === msgActionTarget.id
+                        ? 'Unpin Message'
+                        : 'Pin Message to Group'}
+                    </span>
+                  </button>
+                )}
 
               {msgActionTarget.senderUserId === customerUser.id ? (
                 <>
@@ -1690,27 +2597,57 @@ export function MessagesPage() {
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-sm font-semibold safe-pb">
             <div className="px-4 py-3.5 border-b border-slate-100 flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0">
-                {convActionTarget.peer?.avatarUrl ? (
+                {(convActionTarget.conversationType === 'group'
+                  ? convActionTarget.group?.avatarUrl
+                  : convActionTarget.peer?.avatarUrl) ? (
                   <img
-                    src={resolveApiMediaUrl(convActionTarget.peer.avatarUrl)}
-                    alt={convActionTarget.peer.name}
+                    src={resolveApiMediaUrl(
+                      (convActionTarget.conversationType === 'group'
+                        ? convActionTarget.group?.avatarUrl
+                        : convActionTarget.peer?.avatarUrl) || ''
+                    )}
+                    alt={convActionTarget.group?.name || convActionTarget.peer?.name || 'Chat'}
                     className="w-full h-full object-cover"
                   />
+                ) : convActionTarget.conversationType === 'group' ? (
+                  <Users className="w-5 h-5 text-orange-300" />
                 ) : (
                   (convActionTarget.peer?.name || 'U').charAt(0).toUpperCase()
                 )}
               </div>
               <div className="min-w-0">
                 <p className="font-bold text-slate-900 truncate">
-                  {convActionTarget.peer?.name || 'Athlete'}
+                  {convActionTarget.conversationType === 'group'
+                    ? convActionTarget.group?.name || 'Sports Group'
+                    : convActionTarget.peer?.name || 'Athlete'}
                 </p>
-                {convActionTarget.peer?.username && (
+                {convActionTarget.conversationType === 'group' ? (
+                  <p className="text-xs text-slate-500 truncate">
+                    {convActionTarget.group?.memberCount || 0} members · Group
+                  </p>
+                ) : convActionTarget.peer?.username ? (
                   <p className="text-xs font-mono text-slate-500 truncate">
                     @{convActionTarget.peer.username}
                   </p>
-                )}
+                ) : null}
               </div>
             </div>
+
+            {convActionTarget.conversationType === 'group' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = convActionTarget.id;
+                  setConvActionTarget(null);
+                  navigate(`/messages/${encodeURIComponent(targetId)}`);
+                  setGroupInfoOpen(true);
+                }}
+                className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
+              >
+                <Users className="w-4 h-4 text-[#EA580C]" />
+                <span>Group Info &amp; Members</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1817,14 +2754,25 @@ export function MessagesPage() {
               <span>Clear Chat</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => promptDeleteChat(convActionTarget)}
-              className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
-            >
-              <Trash2 className="w-4 h-4" />
-              <span>Delete Chat</span>
-            </button>
+            {convActionTarget.conversationType === 'group' ? (
+              <button
+                type="button"
+                onClick={() => promptLeaveGroup(convActionTarget)}
+                className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Leave Group</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => promptDeleteChat(convActionTarget)}
+                className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Delete Chat</span>
+              </button>
+            )}
 
             {convActionTarget.peer && (
               <>
@@ -1877,7 +2825,7 @@ export function MessagesPage() {
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-sm font-semibold">
             <div className="px-4 py-3.5 border-b border-slate-100">
               <p className="font-display font-bold text-slate-900">
-                Mute {mutePickerTarget.peer?.name || 'Chat'}
+                Mute {mutePickerTarget.group?.name || mutePickerTarget.peer?.name || 'Chat'}
               </p>
               <p className="text-xs font-normal text-slate-500 mt-0.5">
                 Choose how long to mute notifications for this chat.
@@ -1923,7 +2871,7 @@ export function MessagesPage() {
           onClick={(e) => {
             if (e.target === e.currentTarget && !confirmBusy) setConfirmDialog(null);
           }}
-          className="fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 p-5 shadow-2xl space-y-4">
             <div className="flex items-start gap-3">
@@ -2048,6 +2996,1020 @@ export function MessagesPage() {
         </div>
       )}
 
+      {/* Create Group Modal */}
+      {createGroupOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !creatingGroup) setCreateGroupOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <form
+            onSubmit={handleCreateGroupSubmit}
+            className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[88dvh] flex flex-col overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <h3 className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#EA580C]" />
+                <span>Create Group Chat</span>
+              </h3>
+              <button
+                type="button"
+                disabled={creatingGroup}
+                onClick={() => setCreateGroupOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              <div className="flex items-center gap-3">
+                <label className="relative w-16 h-16 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden cursor-pointer shrink-0 border-2 border-orange-200">
+                  {groupAvatarUrl ? (
+                    <img
+                      src={resolveApiMediaUrl(groupAvatarUrl)}
+                      alt="Group avatar"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Users className="w-6 h-6 text-orange-300" />
+                  )}
+                  <span className="absolute inset-x-0 bottom-0 py-0.5 bg-black/60 text-[9px] font-bold text-center flex items-center justify-center">
+                    {groupAvatarUploading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Camera className="w-3 h-3" />}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={groupAvatarUploading || creatingGroup}
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      setGroupAvatarUploading(true);
+                      try {
+                        const norm = await normalizeImageFileForUpload(f, 512, 0.85);
+                        const up = await communityService.uploadMedia(norm, 'avatar');
+                        setGroupAvatarUrl(up.url);
+                      } catch (err) {
+                        showToast(extractApiError(err, 'Failed to upload group photo.'));
+                      } finally {
+                        setGroupAvatarUploading(false);
+                      }
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                <div className="flex-1 space-y-2">
+                  <input
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={groupNameInput}
+                    onChange={(e) => setGroupNameInput(e.target.value)}
+                    placeholder="Group name (e.g. Sunday Turf XI)"
+                    className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
+                  />
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={groupDescInput}
+                    onChange={(e) => setGroupDescInput(e.target.value)}
+                    placeholder="Description (optional)"
+                    className="w-full min-h-[36px] px-3 py-1.5 text-xs border border-slate-200 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <label className="flex items-center justify-between gap-3 text-xs text-slate-700">
+                  <span>Require admin approval for invite-link joins</span>
+                  <input
+                    type="checkbox"
+                    checked={newGroupRequireApproval}
+                    onChange={(e) => setNewGroupRequireApproval(e.target.checked)}
+                    className="w-4 h-4 accent-[#EA580C]"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 text-xs text-slate-700">
+                  <span>Only admins can send messages</span>
+                  <input
+                    type="checkbox"
+                    checked={newGroupAdminsOnlySend}
+                    onChange={(e) => setNewGroupAdminsOnlySend(e.target.checked)}
+                    className="w-4 h-4 accent-[#EA580C]"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <p className="text-xs font-bold text-slate-800">
+                  Invite Members ({selectedInvitees.length} selected)
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Invited users receive a group request and join after accepting.
+                </p>
+                {selectedInvitees.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedInvitees.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedInvitees((prev) => prev.filter((item) => item.id !== u.id))
+                        }
+                        className="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-1"
+                      >
+                        <span>{u.name}</span>
+                        <X className="w-3 h-3 text-slate-500" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  value={groupUserQuery}
+                  onChange={(e) => setGroupUserQuery(e.target.value)}
+                  placeholder="Search people by name or @username..."
+                  className="w-full min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-xl"
+                />
+
+                <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-xl">
+                  {searchingGroupUsers ? (
+                    <div className="flex justify-center py-5">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                    </div>
+                  ) : groupUserResults.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-4">No users matched.</p>
+                  ) : (
+                    groupUserResults.map((u) => {
+                      const isPicked = selectedInvitees.some((item) => item.id === u.id);
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedInvitees((prev) =>
+                              isPicked ? prev.filter((x) => x.id !== u.id) : [...prev, u]
+                            )
+                          }
+                          className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
+                              {u.avatarUrl ? (
+                                <img
+                                  src={resolveApiMediaUrl(u.avatarUrl)}
+                                  alt={u.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                u.name.charAt(0).toUpperCase()
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 truncate">{u.name}</p>
+                              {u.username && (
+                                <p className="text-[11px] font-mono text-slate-500 truncate">
+                                  @{u.username}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <span
+                            className={`w-5 h-5 rounded-full flex items-center justify-center border ${
+                              isPicked
+                                ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                                : 'border-slate-300'
+                            }`}
+                          >
+                            {isPicked && <Check className="w-3 h-3" />}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2 shrink-0 pb-[max(12px,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                disabled={creatingGroup}
+                onClick={() => setCreateGroupOpen(false)}
+                className="min-h-[40px] px-4 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingGroup || !groupNameInput.trim()}
+                className="min-h-[40px] px-4 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {creatingGroup && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Create Group</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Group Info & Full IG/WhatsApp Settings Modal */}
+      {groupInfoOpen && activeConv?.conversationType === 'group' && activeConv.group && (() => {
+        const grp = activeConv.group;
+        const isAdmin = grp.myRole === 'ADMIN';
+        const canEditInfo =
+          !activeConv.isGroupInvitePending &&
+          (isAdmin || grp.settings?.editInfoPermission === 'all');
+        const canInviteOrShare =
+          !activeConv.isGroupInvitePending &&
+          (isAdmin || grp.settings?.addMemberPermission === 'all');
+        const inviteUrl = grp.inviteToken
+          ? `${window.location.origin}/messages/group-invite/${encodeURIComponent(grp.inviteToken)}`
+          : '';
+
+        return (
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setGroupInfoOpen(false);
+            }}
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          >
+            <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+                <h3 className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-[#EA580C]" />
+                  <span>Group Info &amp; Settings</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setGroupInfoOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-5">
+                {/* Identity / Edit Info */}
+                <div className="flex items-start gap-3">
+                  <label
+                    className={`relative w-16 h-16 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden shrink-0 border-2 border-orange-200 ${
+                      canEditInfo ? 'cursor-pointer' : ''
+                    }`}
+                  >
+                    {editGroupAvatarUrl ? (
+                      <img
+                        src={resolveApiMediaUrl(editGroupAvatarUrl)}
+                        alt={grp.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Users className="w-6 h-6 text-orange-300" />
+                    )}
+                    {canEditInfo && (
+                      <>
+                        <span className="absolute inset-x-0 bottom-0 py-0.5 bg-black/60 text-white flex items-center justify-center">
+                          {editingGroupAvatarUploading ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Camera className="w-3 h-3" />
+                          )}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={editingGroupAvatarUploading}
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f) return;
+                            setEditingGroupAvatarUploading(true);
+                            try {
+                              const norm = await normalizeImageFileForUpload(f, 512, 0.85);
+                              const up = await communityService.uploadMedia(norm, 'avatar');
+                              setEditGroupAvatarUrl(up.url);
+                              const updated = await communityService.updateGroupConversation(
+                                activeConv.id,
+                                { avatarUrl: up.url }
+                              );
+                              setActiveConv(updated);
+                              loadConversations();
+                              showToast('Group photo updated.');
+                            } catch (err) {
+                              showToast(extractApiError(err, 'Failed to update photo.'));
+                            } finally {
+                              setEditingGroupAvatarUploading(false);
+                            }
+                          }}
+                          className="hidden"
+                        />
+                      </>
+                    )}
+                  </label>
+
+                  <div className="flex-1 space-y-2 min-w-0">
+                    {canEditInfo ? (
+                      <>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={editGroupName}
+                          onChange={(e) => setEditGroupName(e.target.value)}
+                          placeholder="Group name"
+                          className="w-full min-h-[38px] px-3 py-1.5 text-sm font-bold border border-slate-300 rounded-xl"
+                        />
+                        <textarea
+                          rows={2}
+                          maxLength={240}
+                          value={editGroupDesc}
+                          onChange={(e) => setEditGroupDesc(e.target.value)}
+                          placeholder="Group description..."
+                          className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl resize-none"
+                        />
+                        {(editGroupName.trim() !== grp.name ||
+                          editGroupDesc.trim() !== (grp.description || '')) && (
+                          <button
+                            type="button"
+                            disabled={savingGroupInfo || !editGroupName.trim()}
+                            onClick={async () => {
+                              setSavingGroupInfo(true);
+                              try {
+                                const updated = await communityService.updateGroupConversation(
+                                  activeConv.id,
+                                  {
+                                    name: editGroupName.trim(),
+                                    description: editGroupDesc.trim(),
+                                  }
+                                );
+                                setActiveConv(updated);
+                                loadConversations();
+                                showToast('Group details saved.');
+                              } catch (err) {
+                                showToast(extractApiError(err, 'Could not save changes.'));
+                              } finally {
+                                setSavingGroupInfo(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            {savingGroupInfo && <Loader2 className="w-3 h-3 animate-spin" />}
+                            <span>Save Info</span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <div>
+                        <p className="font-display font-bold text-base text-slate-900">{grp.name}</p>
+                        {grp.description && (
+                          <p className="text-xs text-slate-600 mt-0.5">{grp.description}</p>
+                        )}
+                        <p className="text-[11px] text-slate-500 mt-1">{grp.memberCount} members</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Invite Link Sharing */}
+                {canInviteOrShare && inviteUrl && (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <Link2 className="w-3.5 h-3.5 text-[#EA580C]" />
+                        <span>Group Invite Link</span>
+                      </span>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={groupActionBusy.resetLink}
+                          onClick={async () => {
+                            setGroupActionBusy((p) => ({ ...p, resetLink: true }));
+                            try {
+                              const nextTok = await communityService.resetGroupInviteLink(
+                                activeConv.id
+                              );
+                              setActiveConv((prev) =>
+                                prev && prev.group
+                                  ? { ...prev, group: { ...prev.group, inviteToken: nextTok } }
+                                  : prev
+                              );
+                              showToast('Previous invite link revoked. New link active.');
+                            } catch (err) {
+                              showToast(extractApiError(err, 'Could not reset link.'));
+                            } finally {
+                              setGroupActionBusy((p) => ({ ...p, resetLink: false }));
+                            }
+                          }}
+                          className="text-[11px] font-bold text-slate-600 hover:text-red-600 inline-flex items-center gap-1"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${groupActionBusy.resetLink ? 'animate-spin' : ''}`} />
+                          <span>Reset Link</span>
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-mono text-slate-600 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 truncate">
+                      {inviteUrl}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard?.writeText(inviteUrl).catch(() => {});
+                          setCopiedGroupLink(true);
+                          window.setTimeout(() => setCopiedGroupLink(false), 1800);
+                        }}
+                        className="min-h-[36px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800 flex items-center justify-center gap-1.5"
+                      >
+                        {copiedGroupLink ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedGroupLink ? 'Copied' : 'Copy Link'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGroupInviteShareOpen(true)}
+                        className="min-h-[36px] px-3 rounded-lg bg-[#EA580C] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Share in Chats &amp; Apps</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Pending Link Join Requests (Admins only) */}
+                {isAdmin && (grp.joinRequests?.length || 0) > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold text-amber-800 uppercase tracking-wider">
+                      Join Requests ({grp.joinRequests!.length})
+                    </p>
+                    <div className="divide-y divide-amber-100 border border-amber-200 bg-amber-50/60 rounded-xl">
+                      {grp.joinRequests!.map((reqUser) => (
+                        <div
+                          key={reqUser.id}
+                          className="p-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
+                              {reqUser.avatarUrl ? (
+                                <img
+                                  src={resolveApiMediaUrl(reqUser.avatarUrl)}
+                                  alt={reqUser.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                reqUser.name.charAt(0).toUpperCase()
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 truncate">
+                                {reqUser.name}
+                              </p>
+                              {reqUser.username && (
+                                <p className="text-[11px] font-mono text-slate-500 truncate">
+                                  @{reqUser.username}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const updated = await communityService.respondGroupJoinRequest(
+                                    activeConv.id,
+                                    reqUser.id,
+                                    'APPROVE'
+                                  );
+                                  setActiveConv(updated);
+                                  loadConversations();
+                                  showToast(`${reqUser.name} added to group.`);
+                                } catch (err) {
+                                  showToast(extractApiError(err, 'Failed to approve.'));
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const updated = await communityService.respondGroupJoinRequest(
+                                    activeConv.id,
+                                    reqUser.id,
+                                    'REJECT'
+                                  );
+                                  setActiveConv(updated);
+                                  showToast('Request declined.');
+                                } catch (err) {
+                                  showToast(extractApiError(err, 'Failed to reject.'));
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Members List */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                      Members ({grp.memberCount})
+                    </p>
+                    {canInviteOrShare && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddMemberQuery('');
+                          setSelectedAddUsers([]);
+                          setAddGroupMembersOpen(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-orange-50 text-[#EA580C] text-xs font-bold hover:bg-orange-100 inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Invite Members</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                    {(grp.members || []).map((mem) => {
+                      const isMe = mem.id === customerUser.id;
+                      return (
+                        <div
+                          key={mem.id}
+                          className="p-2.5 flex items-center justify-between gap-2"
+                        >
+                          <Link
+                            to={
+                              mem.username
+                                ? `/u/${encodeURIComponent(mem.username)}`
+                                : `/users/${mem.id}`
+                            }
+                            onClick={() => setGroupInfoOpen(false)}
+                            className="flex items-center gap-2.5 min-w-0 flex-1"
+                          >
+                            <div className="relative w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
+                              {mem.avatarUrl ? (
+                                <img
+                                  src={resolveApiMediaUrl(mem.avatarUrl)}
+                                  alt={mem.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                mem.name.charAt(0).toUpperCase()
+                              )}
+                              {mem.isOnline && (
+                                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
+                                <span className="truncate">
+                                  {mem.name} {isMe ? '(You)' : ''}
+                                </span>
+                                {mem.isCreator ? (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold inline-flex items-center gap-0.5 shrink-0">
+                                    <Crown className="w-2.5 h-2.5" /> Creator
+                                  </span>
+                                ) : mem.role === 'ADMIN' ? (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold shrink-0">
+                                    Admin
+                                  </span>
+                                ) : null}
+                              </p>
+                              {mem.username && (
+                                <p className="text-[11px] font-mono text-slate-500 truncate">
+                                  @{mem.username}
+                                </p>
+                              )}
+                            </div>
+                          </Link>
+
+                          {isAdmin && !isMe && !mem.isCreator && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const nextRole = mem.role === 'ADMIN' ? 'MEMBER' : 'ADMIN';
+                                  try {
+                                    const updated = await communityService.setGroupMemberRole(
+                                      activeConv.id,
+                                      mem.id,
+                                      nextRole
+                                    );
+                                    setActiveConv(updated);
+                                    showToast(
+                                      nextRole === 'ADMIN'
+                                        ? `${mem.name} is now a group admin.`
+                                        : `${mem.name} dismissed as admin.`
+                                    );
+                                  } catch (err) {
+                                    showToast(extractApiError(err, 'Failed to update role.'));
+                                  }
+                                }}
+                                className="px-2 py-1 rounded-lg border border-slate-200 text-[10px] font-bold text-slate-700 hover:bg-slate-50"
+                              >
+                                {mem.role === 'ADMIN' ? 'Dismiss Admin' : 'Make Admin'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    const updated = await communityService.removeGroupMember(
+                                      activeConv.id,
+                                      mem.id
+                                    );
+                                    setActiveConv(updated);
+                                    loadConversations();
+                                    showToast(`${mem.name} removed.`);
+                                  } catch (err) {
+                                    showToast(extractApiError(err, 'Failed to remove member.'));
+                                  }
+                                }}
+                                className="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-[10px] font-bold hover:bg-red-100"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Pending Invited Users */}
+                {(grp.invitedUsers?.length || 0) > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                      Pending Invites ({grp.invitedUsers!.length})
+                    </p>
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                      {grp.invitedUsers!.map((inv) => (
+                        <div key={inv.id} className="p-2.5 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-8 h-8 rounded-full bg-slate-800 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
+                              {inv.avatarUrl ? (
+                                <img
+                                  src={resolveApiMediaUrl(inv.avatarUrl)}
+                                  alt={inv.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                inv.name.charAt(0).toUpperCase()
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 truncate">{inv.name}</p>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                Invited · Waiting to accept
+                              </p>
+                            </div>
+                          </div>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const updated = await communityService.cancelGroupInvite(
+                                    activeConv.id,
+                                    inv.id
+                                  );
+                                  setActiveConv(updated);
+                                  showToast('Invite cancelled.');
+                                } catch (err) {
+                                  showToast(extractApiError(err, 'Failed to cancel invite.'));
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-red-600 hover:bg-red-50"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Group Permissions (Admins only) */}
+                {isAdmin && (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Shield className="w-3.5 h-3.5 text-[#EA580C]" />
+                      <span>Group Permissions</span>
+                    </p>
+                    {(
+                      [
+                        {
+                          key: 'editInfoPermission' as const,
+                          label: 'Only admins can edit group info',
+                          checked: grp.settings?.editInfoPermission === 'admins',
+                          onToggle: () => ({
+                            editInfoPermission:
+                              grp.settings?.editInfoPermission === 'admins' ? 'all' : 'admins',
+                          }),
+                        },
+                        {
+                          key: 'sendMessagePermission' as const,
+                          label: 'Only admins can send messages',
+                          checked: grp.settings?.sendMessagePermission === 'admins',
+                          onToggle: () => ({
+                            sendMessagePermission:
+                              grp.settings?.sendMessagePermission === 'admins' ? 'all' : 'admins',
+                          }),
+                        },
+                        {
+                          key: 'addMemberPermission' as const,
+                          label: 'Only admins can invite & share group link',
+                          checked: grp.settings?.addMemberPermission === 'admins',
+                          onToggle: () => ({
+                            addMemberPermission:
+                              grp.settings?.addMemberPermission === 'admins' ? 'all' : 'admins',
+                          }),
+                        },
+                        {
+                          key: 'requireAdminApproval' as const,
+                          label: 'Approve new members joining via link',
+                          checked: Boolean(grp.settings?.requireAdminApproval),
+                          onToggle: () => ({
+                            requireAdminApproval: !grp.settings?.requireAdminApproval,
+                          }),
+                        },
+                      ] as const
+                    ).map((item) => (
+                      <label
+                        key={item.key}
+                        className="flex items-center justify-between gap-3 text-xs text-slate-700 cursor-pointer"
+                      >
+                        <span>{item.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={item.checked}
+                          onChange={async () => {
+                            try {
+                              const updated = await communityService.updateGroupConversation(
+                                activeConv.id,
+                                { settings: item.onToggle() as any }
+                              );
+                              setActiveConv(updated);
+                              showToast('Group permissions updated.');
+                            } catch (err) {
+                              showToast(extractApiError(err, 'Failed to update permissions.'));
+                            }
+                          }}
+                          className="w-4 h-4 accent-[#EA580C]"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0 pb-[max(12px,env(safe-area-inset-bottom))]">
+                <button
+                  type="button"
+                  onClick={() => promptLeaveGroup(activeConv)}
+                  className="min-h-[38px] px-3.5 rounded-xl border border-red-200 bg-white text-xs font-bold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Leave Group</span>
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => promptDisbandGroup(activeConv)}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Disband Group</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Add / Invite Members to Existing Group Modal */}
+      {addGroupMembersOpen && activeConv?.conversationType === 'group' && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !addingMembersBusy) setAddGroupMembersOpen(false);
+          }}
+          className="fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[82dvh] flex flex-col overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <h3 className="font-display font-bold text-base text-slate-900">
+                Invite Members to Group
+              </h3>
+              <button
+                type="button"
+                disabled={addingMembersBusy}
+                onClick={() => setAddGroupMembersOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 border-b border-slate-100 space-y-2">
+              {selectedAddUsers.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedAddUsers.map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedAddUsers((prev) => prev.filter((item) => item.id !== u.id))
+                      }
+                      className="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-1"
+                    >
+                      <span>{u.name}</span>
+                      <X className="w-3 h-3 text-slate-500" />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <input
+                type="text"
+                autoFocus
+                value={addMemberQuery}
+                onChange={(e) => setAddMemberQuery(e.target.value)}
+                placeholder="Search by name or @username..."
+                className="w-full min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-xl"
+              />
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-1">
+              {searchingAddMembers ? (
+                <div className="flex justify-center py-6">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#EA580C]" />
+                </div>
+              ) : addMemberResults.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-6">No matching users found.</p>
+              ) : (
+                addMemberResults.map((u) => {
+                  const picked = selectedAddUsers.some((x) => x.id === u.id);
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedAddUsers((prev) =>
+                          picked ? prev.filter((x) => x.id !== u.id) : [...prev, u]
+                        )
+                      }
+                      className="w-full text-left flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-slate-50"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
+                          {u.avatarUrl ? (
+                            <img
+                              src={resolveApiMediaUrl(u.avatarUrl)}
+                              alt={u.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            u.name.charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">{u.name}</p>
+                          {u.username && (
+                            <p className="text-[11px] font-mono text-slate-500 truncate">
+                              @{u.username}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        className={`w-5 h-5 rounded-full flex items-center justify-center border ${
+                          picked ? 'bg-[#EA580C] border-[#EA580C] text-white' : 'border-slate-300'
+                        }`}
+                      >
+                        {picked && <Check className="w-3 h-3" />}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2 pb-[max(12px,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                disabled={addingMembersBusy}
+                onClick={() => setAddGroupMembersOpen(false)}
+                className="min-h-[38px] px-4 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={addingMembersBusy || selectedAddUsers.length === 0}
+                onClick={async () => {
+                  setAddingMembersBusy(true);
+                  try {
+                    const res = await communityService.inviteUsersToGroup(
+                      activeConv.id,
+                      selectedAddUsers.map((u) => u.id)
+                    );
+                    setActiveConv(res.conversation);
+                    setAddGroupMembersOpen(false);
+                    setSelectedAddUsers([]);
+                    showToast(`Sent ${res.invitedCount} group invite(s)!`);
+                  } catch (err) {
+                    showToast(extractApiError(err, 'Failed to send group invites.'));
+                  } finally {
+                    setAddingMembersBusy(false);
+                  }
+                }}
+                className="min-h-[38px] px-4 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {addingMembersBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Send Invites ({selectedAddUsers.length})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Share Group Invite Link to MaidanLive Chats / External Platforms */}
+      <ShareContentModal
+        open={groupInviteShareOpen}
+        manageOverlayAttr={false}
+        zIndexClass="z-[70]"
+        payload={
+          activeConv?.conversationType === 'group' && activeConv.group?.inviteToken
+            ? {
+                mode: 'group_invite',
+                inviteToken: activeConv.group.inviteToken,
+                groupName: activeConv.group.name,
+                groupDescription: activeConv.group.description,
+                groupAvatarUrl: activeConv.group.avatarUrl,
+                memberCount: activeConv.group.memberCount,
+              }
+            : null
+        }
+        onClose={() => setGroupInviteShareOpen(false)}
+        onShared={(info) => {
+          if (info?.kind === 'chat') {
+            loadConversations();
+            showToast('Group invite sent!');
+          }
+        }}
+      />
+
+      {/* Interactive Shared Huddle Viewer (counts unique view like Instagram!) */}
+      <HuddleViewerModal
+        groups={viewingHuddleGroup ? [viewingHuddleGroup] : []}
+        initialGroupIndex={0}
+        initialItemId={viewingHuddleItemId}
+        open={Boolean(viewingHuddleGroup)}
+        onClose={() => {
+          setViewingHuddleGroup(null);
+          setViewingHuddleItemId(null);
+        }}
+        onHuddleViewed={(hid, viewsCount) => {
+          setViewingHuddleGroup((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  items: prev.items.map((it) =>
+                    it.id === hid ? { ...it, viewedByMe: true, viewsCount } : it
+                  ),
+                  hasUnseen: false,
+                }
+              : prev
+          );
+        }}
+        onHuddleDeleted={() => {
+          setViewingHuddleGroup(null);
+          setViewingHuddleItemId(null);
+        }}
+      />
+
+      {/* Interactive Shared Post Viewer (Instagram-like) */}
+      <PostViewerModal
+        open={Boolean(viewingPostId)}
+        postId={viewingPostId}
+        manageOverlayAttr={false}
+        onClose={() => setViewingPostId(null)}
+      />
+
       <ReportContentModal
         target={reportTarget}
         onClose={() => setReportTarget(null)}
@@ -2086,14 +4048,14 @@ export function MessagesPage() {
       <MediaLightboxModal
         open={Boolean(lightboxUrl)}
         items={lightboxUrl ? [{ url: lightboxUrl }] : []}
-        title={activeConv?.peer?.name || 'Chat Photo'}
+        title={activeConv?.group?.name || activeConv?.peer?.name || 'Chat Photo'}
         onClose={() => setLightboxUrl(null)}
       />
 
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[85] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2"
         >
           <Check className="w-4 h-4 text-emerald-400" />
           <span>{toastMsg}</span>

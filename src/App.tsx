@@ -42,6 +42,7 @@ const UpdatesPage = lazyNamed(() => import("./pages/customer/UpdatesPage.tsx"), 
 const PostDetailPage = lazyNamed(() => import("./pages/customer/PostDetailPage.tsx"), "PostDetailPage");
 const UserProfilePage = lazyNamed(() => import("./pages/customer/UserProfilePage.tsx"), "UserProfilePage");
 const MessagesPage = lazyNamed(() => import("./pages/customer/MessagesPage.tsx"), "MessagesPage");
+const GroupInvitePreviewPage = lazyNamed(() => import("./pages/customer/GroupInvitePreviewPage.tsx"), "GroupInvitePreviewPage");
 
 function lazyNamed<T extends Record<string, any>>(
   loader: () => Promise<T>,
@@ -443,6 +444,7 @@ export default function App() {
                     <Route path="/u/:username" element={<UserProfilePage />} />
                     <Route path="/users/:id" element={<UserProfilePage />} />
                     <Route path="/messages" element={<MessagesPage />} />
+                    <Route path="/messages/group-invite/:token" element={<GroupInvitePreviewPage />} />
                     <Route path="/messages/:conversationId" element={<MessagesPage />} />
                     <Route path="/live" element={<LiveStreamsPage />} />
                     <Route path="/live/:id" element={<LiveMatchDetailPage />} />

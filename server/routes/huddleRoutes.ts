@@ -25,6 +25,53 @@ function setNoStoreHeaders(res: Response) {
   res.setHeader('Expires', '0');
 }
 
+function resolveHuddleAspectRatio(
+  width?: number | null,
+  height?: number | null,
+  rawAspect?: unknown,
+  mediaType?: string
+): string {
+  if (mediaType === 'text') return '9:16';
+  const w = typeof width === 'number' && Number.isFinite(width) && width > 0 ? width : null;
+  const h = typeof height === 'number' && Number.isFinite(height) && height > 0 ? height : null;
+  if (w && h) {
+    const ratio = w / h;
+    if (h / w >= 1.55) return '9:16';
+    if (ratio >= 1.55) return '16:9';
+    if (Math.abs(ratio - 0.8) <= 0.14) return '4:5';
+    if (Math.abs(ratio - 1) <= 0.12) return '1:1';
+    return h > w ? '4:5' : '16:9';
+  }
+  const clean = typeof rawAspect === 'string' ? rawAspect.trim() : '';
+  if (['9:16', '16:9', '4:5', '1:1', 'text'].includes(clean)) return clean;
+  return '';
+}
+
+function serializeHuddleItem(h: any, viewedByMe: boolean) {
+  return {
+    id: String(h._id),
+    authorUserId: String(h.authorUserId),
+    mediaType: h.mediaType,
+    mediaUrl: h.mediaUrl || '',
+    thumbnailUrl: h.thumbnailUrl || '',
+    durationSeconds: h.durationSeconds ?? null,
+    mediaWidth: h.mediaWidth ?? null,
+    mediaHeight: h.mediaHeight ?? null,
+    aspectRatio: resolveHuddleAspectRatio(h.mediaWidth, h.mediaHeight, h.aspectRatio, h.mediaType),
+    caption: h.caption || '',
+    textCard: h.textCard || null,
+    sportType: h.sportType || '',
+    privacy: h.privacy || 'public',
+    teamId: h.teamId ? String(h.teamId) : null,
+    linkedTournamentId: h.linkedTournamentId ? String(h.linkedTournamentId) : null,
+    linkedAcademyId: h.linkedAcademyId ? String(h.linkedAcademyId) : null,
+    viewsCount: Number(h.viewsCount || 0),
+    viewedByMe,
+    createdAt: h.createdAt,
+    expiresAt: h.expiresAt,
+  };
+}
+
 // List active (< 24h) Huddles grouped by author
 router.get('/community/huddles', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   setNoStoreHeaders(res);
@@ -156,25 +203,7 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
       const itemIso = new Date(h.createdAt).toISOString();
       if (itemIso > group.latestAt) group.latestAt = itemIso;
 
-      group.items.push({
-        id: hid,
-        authorUserId: aid,
-        mediaType: h.mediaType,
-        mediaUrl: h.mediaUrl || '',
-        thumbnailUrl: h.thumbnailUrl || '',
-        durationSeconds: h.durationSeconds ?? null,
-        caption: h.caption || '',
-        textCard: h.textCard || null,
-        sportType: h.sportType || '',
-        privacy: h.privacy || 'public',
-        teamId: h.teamId ? String(h.teamId) : null,
-        linkedTournamentId: h.linkedTournamentId ? String(h.linkedTournamentId) : null,
-        linkedAcademyId: h.linkedAcademyId ? String(h.linkedAcademyId) : null,
-        viewsCount: Number(h.viewsCount || 0),
-        viewedByMe,
-        createdAt: h.createdAt,
-        expiresAt: h.expiresAt,
-      });
+      group.items.push(serializeHuddleItem(h, viewedByMe));
     }
 
     const groups = Array.from(groupMap.values()).sort((a, b) => {
@@ -188,6 +217,125 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
   } catch (err) {
     console.error('[Huddles] List error:', err);
     res.status(500).json({ message: 'Failed to load Huddles.' });
+  }
+});
+
+// Fetch a single active Huddle (for opening shared Huddles directly in Huddle Viewer)
+router.get('/community/huddles/:id', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStoreHeaders(res);
+  try {
+    const huddleId = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(huddleId)) {
+      res.status(404).json({ message: 'Huddle not found.' });
+      return;
+    }
+
+    const h: any = await Huddle.findById(huddleId).lean();
+    if (
+      !h ||
+      h.isDeleted ||
+      h.isHidden ||
+      h.cleanupStatus !== 'active' ||
+      new Date(h.expiresAt).getTime() <= Date.now()
+    ) {
+      res.status(404).json({ message: 'This Huddle has expired or is no longer available.', expired: true });
+      return;
+    }
+
+    const viewerId = req.user ? String(req.user._id) : '';
+    const aid = String(h.authorUserId);
+    const author: any = await User.findById(aid)
+      .select('name username avatarUrl isActive isPrivateProfile blockedUserIds mutedUserIds suspendedUntil')
+      .lean();
+    if (
+      !author ||
+      !author.isActive ||
+      (author.suspendedUntil && new Date(author.suspendedUntil).getTime() > Date.now())
+    ) {
+      res.status(404).json({ message: 'This Huddle is no longer available.', expired: true });
+      return;
+    }
+
+    if (viewerId && viewerId !== aid) {
+      const viewerDoc: any = await User.findById(viewerId).select('blockedUserIds').lean();
+      const blocked =
+        (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
+        (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === aid);
+      if (blocked) {
+        res.status(403).json({ message: 'You cannot view this Huddle.', restricted: true });
+        return;
+      }
+    }
+
+    let isFollowedByMe = false;
+    if (viewerId && viewerId !== aid) {
+      const follow = await UserFollow.findOne({
+        followerUserId: viewerId,
+        followingUserId: aid,
+        status: 'ACCEPTED',
+      }).lean();
+      isFollowedByMe = Boolean(follow);
+    }
+
+    if (viewerId !== aid) {
+      if (h.privacy === 'followers' || author.isPrivateProfile) {
+        if (!isFollowedByMe) {
+          res.status(403).json({
+            message: 'Follow this account to view their private Huddle.',
+            restricted: true,
+          });
+          return;
+        }
+      } else if (h.privacy === 'team_only') {
+        let onTeam = false;
+        if (viewerId && h.teamId) {
+          const [teamOwn, mem] = await Promise.all([
+            Team.findOne({ _id: h.teamId, createdBy: viewerId }).select('_id').lean(),
+            TeamMembership.findOne({
+              teamId: h.teamId,
+              userId: viewerId,
+              status: 'APPROVED',
+            })
+              .select('_id')
+              .lean(),
+          ]);
+          onTeam = Boolean(teamOwn || mem);
+        }
+        if (!onTeam) {
+          res.status(403).json({
+            message: 'This Huddle is restricted to team squad members.',
+            restricted: true,
+          });
+          return;
+        }
+      }
+    }
+
+    const myView = viewerId
+      ? await HuddleView.findOne({ huddleId, viewerUserId: viewerId }).select('_id').lean()
+      : null;
+    const viewedByMe = aid === viewerId ? true : Boolean(myView);
+    const serialized = serializeHuddleItem(h, viewedByMe);
+
+    res.json({
+      huddle: serialized,
+      group: {
+        author: {
+          id: aid,
+          name: author.name,
+          username: author.username || '',
+          avatarUrl: author.avatarUrl || '',
+        },
+        isOwn: aid === viewerId,
+        isFollowedByMe,
+        hasUnseen: !viewedByMe,
+        latestAt: new Date(h.createdAt).toISOString(),
+        items: [serialized],
+      },
+    });
+  } catch (err) {
+    console.error('[Huddles] Get single error:', err);
+    res.status(500).json({ message: 'Failed to load Huddle.' });
   }
 });
 
@@ -213,6 +361,16 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
     let mediaResourceType: 'image' | 'video' | '' = '';
     let thumbnailUrl = '';
     let durationSeconds: number | null = null;
+    const rawWidth = Number(req.body.mediaWidth);
+    const rawHeight = Number(req.body.mediaHeight);
+    const mediaWidth = Number.isFinite(rawWidth) && rawWidth > 0 ? Math.round(rawWidth) : null;
+    const mediaHeight = Number.isFinite(rawHeight) && rawHeight > 0 ? Math.round(rawHeight) : null;
+    const aspectRatio = resolveHuddleAspectRatio(
+      mediaWidth,
+      mediaHeight,
+      req.body.aspectRatio,
+      mediaType
+    );
     let textCard: { text: string; bgStyle: string } | undefined;
 
     if (mediaType === 'text') {
@@ -259,6 +417,9 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       mediaResourceType,
       thumbnailUrl,
       durationSeconds,
+      mediaWidth,
+      mediaHeight,
+      aspectRatio,
       caption,
       textCard,
       sportType,
@@ -286,21 +447,7 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
     });
 
     res.status(201).json({
-      huddle: {
-        id: String(created._id),
-        authorUserId: String(user._id),
-        mediaType: created.mediaType,
-        mediaUrl: created.mediaUrl,
-        thumbnailUrl: created.thumbnailUrl,
-        durationSeconds: created.durationSeconds,
-        caption: created.caption,
-        textCard: created.textCard || null,
-        sportType: created.sportType,
-        privacy: created.privacy,
-        viewsCount: 0,
-        createdAt: created.createdAt,
-        expiresAt: created.expiresAt,
-      },
+      huddle: serializeHuddleItem(created.toObject ? created.toObject() : created, true),
     });
   } catch (err) {
     console.error('[Huddles] Create error:', err);
@@ -308,7 +455,7 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
   }
 });
 
-// Record view on an active (< 24h) Huddle
+// Record unique view on an active (< 24h) Huddle
 router.post('/community/huddles/:id/view', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const huddleId = String(req.params.id || '').trim();
@@ -322,6 +469,7 @@ router.post('/community/huddles/:id/view', authenticate, async (req: Authenticat
     if (
       !huddle ||
       huddle.isDeleted ||
+      huddle.isHidden ||
       huddle.cleanupStatus !== 'active' ||
       new Date(huddle.expiresAt).getTime() <= Date.now()
     ) {
@@ -329,23 +477,31 @@ router.post('/community/huddles/:id/view', authenticate, async (req: Authenticat
       return;
     }
 
+    let isNewView = false;
     if (String(huddle.authorUserId) !== viewerId) {
       const existing = await HuddleView.findOne({ huddleId, viewerUserId: viewerId }).lean();
       if (!existing) {
-        await HuddleView.create({ huddleId, viewerUserId: viewerId, viewedAt: new Date() });
+        try {
+          await HuddleView.create({ huddleId, viewerUserId: viewerId, viewedAt: new Date() });
+          isNewView = true;
+        } catch (dupErr: any) {
+          if (dupErr?.code !== 11000) throw dupErr;
+        }
         const viewsCount = await HuddleView.countDocuments({ huddleId });
         huddle.viewsCount = viewsCount;
         await huddle.save();
-        emitCommunityEvent('community:huddle:viewed', {
-          huddleId,
-          authorUserId: String(huddle.authorUserId),
-          viewerUserId: viewerId,
-          viewsCount,
-        });
+        if (isNewView) {
+          emitCommunityEvent('community:huddle:viewed', {
+            huddleId,
+            authorUserId: String(huddle.authorUserId),
+            viewerUserId: viewerId,
+            viewsCount,
+          });
+        }
       }
     }
 
-    res.json({ ok: true, viewsCount: Number(huddle.viewsCount || 0) });
+    res.json({ ok: true, viewsCount: Number(huddle.viewsCount || 0), isNewView });
   } catch (err) {
     console.error('[Huddles] View error:', err);
     res.status(500).json({ message: 'Failed to record view.' });

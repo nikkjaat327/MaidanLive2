@@ -24,6 +24,7 @@ import { HuddleViewerModal } from '../../components/community/HuddleViewerModal.
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CreatePostModal } from '../../components/community/CreatePostModal.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
+import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import {
   ReportContentModal,
   type ReportTargetSpec,
@@ -60,6 +61,8 @@ export function UpdatesPage() {
   const [createPostOpen, setCreatePostOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<SocialPostData | null>(null);
   const [commentsPost, setCommentsPost] = useState<SocialPostData | null>(null);
+  const [sharingPost, setSharingPost] = useState<SocialPostData | null>(null);
+  const [standaloneHuddleGroup, setStandaloneHuddleGroup] = useState<HuddleGroup | null>(null);
   const [deletingPost, setDeletingPost] = useState<SocialPostData | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
@@ -87,7 +90,12 @@ export function UpdatesPage() {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const anyModal = Boolean(
-      createHuddleOpen || createPostOpen || commentsPost || deletingPost || reportTarget
+      createHuddleOpen ||
+        createPostOpen ||
+        commentsPost ||
+        sharingPost ||
+        deletingPost ||
+        reportTarget
     );
     if (anyModal) {
       document.documentElement.dataset.modalOverlayOpen = 'true';
@@ -97,12 +105,13 @@ export function UpdatesPage() {
     return () => {
       delete document.documentElement.dataset.modalOverlayOpen;
     };
-  }, [createHuddleOpen, createPostOpen, commentsPost, deletingPost, reportTarget]);
+  }, [createHuddleOpen, createPostOpen, commentsPost, sharingPost, deletingPost, reportTarget]);
 
   useEffect(() => {
     const onCloseModal = () => {
       if (reportTarget) setReportTarget(null);
       else if (deletingPost && !deletingBusy) setDeletingPost(null);
+      else if (sharingPost) setSharingPost(null);
       else if (commentsPost) setCommentsPost(null);
       else if (createPostOpen) {
         setCreatePostOpen(false);
@@ -111,7 +120,15 @@ export function UpdatesPage() {
     };
     window.addEventListener('maidanlive:close-modal-overlay', onCloseModal);
     return () => window.removeEventListener('maidanlive:close-modal-overlay', onCloseModal);
-  }, [reportTarget, deletingPost, deletingBusy, commentsPost, createPostOpen, createHuddleOpen]);
+  }, [
+    reportTarget,
+    deletingPost,
+    deletingBusy,
+    sharingPost,
+    commentsPost,
+    createPostOpen,
+    createHuddleOpen,
+  ]);
 
   const loadHuddles = useCallback(async () => {
     setLoadingHuddles(true);
@@ -169,19 +186,37 @@ export function UpdatesPage() {
   const deepLinkHuddleId = searchParams.get('huddle');
   useEffect(() => {
     if (!deepLinkHuddleId || loadingHuddles) return;
+    let cancelled = false;
     const grpIdx = huddleGroups.findIndex((g) =>
       g.items.some((it) => it.id === deepLinkHuddleId)
     );
-    if (grpIdx >= 0) {
-      setViewerItemId(deepLinkHuddleId);
-      setViewerGroupIdx(grpIdx);
-    } else {
-      showToast('This Huddle has expired or is no longer available.');
-    }
     const next = new URLSearchParams(searchParams);
     next.delete('huddle');
     setSearchParams(next, { replace: true });
-  }, [deepLinkHuddleId, loadingHuddles, huddleGroups, searchParams, setSearchParams]);
+
+    if (grpIdx >= 0) {
+      setStandaloneHuddleGroup(null);
+      setViewerItemId(deepLinkHuddleId);
+      setViewerGroupIdx(grpIdx);
+    } else {
+      communityService
+        .getHuddle(deepLinkHuddleId, isLoggedIn)
+        .then((res) => {
+          if (cancelled) return;
+          setStandaloneHuddleGroup(res.group);
+          setViewerItemId(deepLinkHuddleId);
+          setViewerGroupIdx(0);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            showToast('This Huddle has expired or is no longer available.');
+          }
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [deepLinkHuddleId, loadingHuddles, huddleGroups, isLoggedIn, searchParams, setSearchParams]);
 
   useEffect(() => {
     loadPosts(1, false);
@@ -446,26 +481,8 @@ export function UpdatesPage() {
     }
   }
 
-  async function handleShare(post: SocialPostData) {
-    const shareUrl = `${window.location.origin}/updates/${encodeURIComponent(post.id)}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: post.author?.name ? `${post.author.name} on MaidanLive` : 'MaidanLive Update',
-          text: post.caption?.slice(0, 140) || 'Check out this sports update on MaidanLive',
-          url: shareUrl,
-        });
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
-        showToast('Post link copied to clipboard.');
-      }
-      const res = await communityService.recordShare(post.id);
-      setPosts((prev) =>
-        prev.map((p) => (p.id === post.id ? { ...p, sharesCount: res.sharesCount } : p))
-      );
-    } catch {
-      // User cancelled native share
-    }
+  function handleShare(post: SocialPostData) {
+    setSharingPost(post);
   }
 
   async function confirmDeletePost() {
@@ -501,6 +518,17 @@ export function UpdatesPage() {
         };
       })
     );
+    setStandaloneHuddleGroup((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((it) =>
+              it.id === huddleId ? { ...it, viewedByMe: true, viewsCount } : it
+            ),
+            hasUnseen: false,
+          }
+        : prev
+    );
   }
 
   function handleHuddleDeleted(huddleId: string) {
@@ -512,6 +540,11 @@ export function UpdatesPage() {
         }))
         .filter((g) => g.items.length > 0)
     );
+    setStandaloneHuddleGroup((prev) => {
+      if (!prev) return null;
+      const remaining = prev.items.filter((it) => it.id !== huddleId);
+      return remaining.length > 0 ? { ...prev, items: remaining } : null;
+    });
     showToast('Huddle removed.');
   }
 
@@ -526,7 +559,12 @@ export function UpdatesPage() {
 
   const visibleTabs = tabs.filter((item) => !item.authOnly || isLoggedIn);
   const feedSwipeHandlers = useHorizontalSwipe({
-    enabled: viewerGroupIdx === null && !createHuddleOpen && !createPostOpen && !commentsPost,
+    enabled:
+      viewerGroupIdx === null &&
+      !createHuddleOpen &&
+      !createPostOpen &&
+      !commentsPost &&
+      !sharingPost,
     onSwipeLeft: () => {
       const idx = visibleTabs.findIndex((t) => t.id === tab);
       if (idx >= 0 && idx + 1 < visibleTabs.length) {
@@ -782,13 +820,14 @@ export function UpdatesPage() {
       />
 
       <HuddleViewerModal
-        groups={huddleGroups}
+        groups={standaloneHuddleGroup ? [standaloneHuddleGroup] : huddleGroups}
         initialGroupIndex={viewerGroupIdx ?? 0}
         initialItemId={viewerItemId}
         open={viewerGroupIdx !== null}
         onClose={() => {
           setViewerGroupIdx(null);
           setViewerItemId(null);
+          setStandaloneHuddleGroup(null);
           if (pendingHuddleRefreshRef.current) {
             pendingHuddleRefreshRef.current = false;
             loadHuddles();
@@ -796,6 +835,20 @@ export function UpdatesPage() {
         }}
         onHuddleViewed={handleHuddleViewed}
         onHuddleDeleted={handleHuddleDeleted}
+      />
+
+      <ShareContentModal
+        open={Boolean(sharingPost)}
+        manageOverlayAttr={false}
+        payload={sharingPost ? { mode: 'post', post: sharingPost } : null}
+        onClose={() => setSharingPost(null)}
+        onShared={(info) => {
+          if (typeof info?.sharesCount === 'number' && sharingPost) {
+            setPosts((prev) =>
+              prev.map((p) => (p.id === sharingPost.id ? { ...p, sharesCount: info.sharesCount! } : p))
+            );
+          }
+        }}
       />
 
       <ReportContentModal

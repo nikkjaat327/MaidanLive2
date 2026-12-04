@@ -3,13 +3,54 @@ import type { Document } from 'mongoose';
 import { createDualModel } from '../db/dualModel.ts';
 
 export type ConversationStatus = 'ACTIVE' | 'REQUEST';
-export type DirectMessageType = 'text' | 'image' | 'video';
+export type ConversationType = 'direct' | 'group';
+export type DirectMessageType =
+  | 'text'
+  | 'image'
+  | 'video'
+  | 'shared_huddle'
+  | 'shared_post'
+  | 'group_invite'
+  | 'system';
+
+export interface GroupSettings {
+  editInfoPermission: 'all' | 'admins';
+  sendMessagePermission: 'all' | 'admins';
+  addMemberPermission: 'all' | 'admins';
+  requireAdminApproval: boolean;
+}
+
+export interface GroupInviteEntry {
+  userId: string;
+  invitedByUserId: string;
+  createdAt: string;
+}
+
+export interface GroupJoinRequestEntry {
+  userId: string;
+  requestedAt: string;
+  via: string;
+}
 
 export interface IDirectConversation extends Document {
+  conversationType: ConversationType;
   participantIds: mongoose.Types.ObjectId[];
   participantKey: string;
   status: ConversationStatus;
   requestedByUserId?: mongoose.Types.ObjectId | null;
+  groupName: string;
+  groupDescription: string;
+  groupAvatarUrl: string;
+  creatorUserId?: mongoose.Types.ObjectId | null;
+  groupAdminIds: mongoose.Types.ObjectId[];
+  invitedUserIds: mongoose.Types.ObjectId[];
+  groupInvites: GroupInviteEntry[];
+  pendingApprovalUserIds: mongoose.Types.ObjectId[];
+  groupJoinRequests: GroupJoinRequestEntry[];
+  groupInviteToken: string;
+  groupSettings: GroupSettings;
+  pinnedMessageId?: mongoose.Types.ObjectId | null;
+  pinnedMessageSnapshot?: Record<string, any> | null;
   lastMessageText: string;
   lastMessageType: DirectMessageType;
   lastMessageSenderId?: mongoose.Types.ObjectId | null;
@@ -29,6 +70,12 @@ export interface IDirectConversation extends Document {
 
 const directConversationSchema = new Schema<IDirectConversation>(
   {
+    conversationType: {
+      type: String,
+      enum: ['direct', 'group'],
+      default: 'direct',
+      index: true,
+    },
     participantIds: {
       type: [Schema.Types.ObjectId],
       ref: 'User',
@@ -52,10 +99,31 @@ const directConversationSchema = new Schema<IDirectConversation>(
       ref: 'User',
       default: null,
     },
+    groupName: { type: String, trim: true, default: '', maxlength: 100 },
+    groupDescription: { type: String, trim: true, default: '', maxlength: 400 },
+    groupAvatarUrl: { type: String, trim: true, default: '' },
+    creatorUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    groupAdminIds: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+    invitedUserIds: { type: [Schema.Types.ObjectId], ref: 'User', default: [], index: true },
+    groupInvites: { type: Schema.Types.Mixed, default: [] },
+    pendingApprovalUserIds: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+    groupJoinRequests: { type: Schema.Types.Mixed, default: [] },
+    groupInviteToken: { type: String, trim: true, default: '', index: true },
+    groupSettings: {
+      type: Schema.Types.Mixed,
+      default: {
+        editInfoPermission: 'admins',
+        sendMessagePermission: 'all',
+        addMemberPermission: 'admins',
+        requireAdminApproval: false,
+      },
+    },
+    pinnedMessageId: { type: Schema.Types.ObjectId, ref: 'DirectMessage', default: null },
+    pinnedMessageSnapshot: { type: Schema.Types.Mixed, default: null },
     lastMessageText: { type: String, trim: true, default: '', maxlength: 300 },
     lastMessageType: {
       type: String,
-      enum: ['text', 'image', 'video'],
+      enum: ['text', 'image', 'video', 'shared_huddle', 'shared_post', 'group_invite', 'system'],
       default: 'text',
     },
     lastMessageSenderId: {
@@ -93,13 +161,14 @@ export interface DirectMessageReaction {
 export interface IDirectMessage extends Document {
   conversationId: mongoose.Types.ObjectId;
   senderUserId: mongoose.Types.ObjectId;
-  recipientUserId: mongoose.Types.ObjectId;
+  recipientUserId?: mongoose.Types.ObjectId | null;
   messageType: DirectMessageType;
   text: string;
   mediaUrl: string;
   mediaPublicId: string;
   thumbnailUrl: string;
   durationSeconds?: number | null;
+  sharedPayload?: Record<string, any> | null;
   replyToMessageId?: mongoose.Types.ObjectId | null;
   replyToSnapshot?: DirectMessageReplySnapshot | null;
   reactions: DirectMessageReaction[];
@@ -136,12 +205,13 @@ const directMessageSchema = new Schema<IDirectMessage>(
     recipientUserId: {
       type: Schema.Types.ObjectId,
       ref: 'User',
-      required: true,
+      required: false,
+      default: null,
       index: true,
     },
     messageType: {
       type: String,
-      enum: ['text', 'image', 'video'],
+      enum: ['text', 'image', 'video', 'shared_huddle', 'shared_post', 'group_invite', 'system'],
       default: 'text',
     },
     text: { type: String, trim: true, default: '', maxlength: 2000 },
@@ -149,6 +219,7 @@ const directMessageSchema = new Schema<IDirectMessage>(
     mediaPublicId: { type: String, trim: true, default: '' },
     thumbnailUrl: { type: String, trim: true, default: '' },
     durationSeconds: { type: Number, default: null },
+    sharedPayload: { type: Schema.Types.Mixed, default: null },
     replyToMessageId: {
       type: Schema.Types.ObjectId,
       ref: 'DirectMessage',
