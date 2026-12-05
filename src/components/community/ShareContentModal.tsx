@@ -20,6 +20,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
 import { AppImage } from '../common/AppImage.tsx';
 
 export type ShareModalPayload =
@@ -375,20 +376,21 @@ export function ShareContentModal({
   }
 
   async function handleNativeShare() {
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: shareMeta.shareTitle,
-          text: shareMeta.shareText,
-          url: shareMeta.shareUrl,
-        });
-        await recordExternalPostShareIfNeeded();
-        return;
-      } catch {
-        // User cancelled
-      }
+    const outcome = await shareNativeOrWeb({
+      title: shareMeta.shareTitle,
+      text: shareMeta.shareText,
+      url: shareMeta.shareUrl,
+    });
+    if (outcome === 'shared') {
+      await recordExternalPostShareIfNeeded();
+      return;
     }
-    await handleCopyLink();
+    if (outcome === 'copied') {
+      setCopiedLink(true);
+      await recordExternalPostShareIfNeeded();
+      window.setTimeout(() => setCopiedLink(false), 2000);
+      return;
+    }
   }
 
   return (

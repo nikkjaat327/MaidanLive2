@@ -1,3 +1,5 @@
+import { API_BASE_URL } from '../services/api/httpClient.ts';
+
 export interface LatLng {
   lat: number;
   lng: number;
@@ -258,24 +260,102 @@ export function extractCoordsFromMapsUrl(url?: string | null): LatLng | null {
   const clean = String(url || '').trim();
   if (!clean) return null;
 
+  let decoded = clean;
+  try {
+    decoded = decodeURIComponent(clean);
+  } catch {
+    decoded = clean;
+  }
+  const candidates = decoded === clean ? [clean] : [clean, decoded];
+
   const patterns = [
     /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
-    /[?&](?:q|query|ll|center)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /[?&](?:q|query|ll|sll|cp|center)=(?:loc:)?(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
     /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
-    /\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:[,/]|$)/,
+    /!2d(-?\d+(?:\.\d+)?)!3d(-?\d+(?:\.\d+)?)/,
+    /\/(?:search|place)\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:[,/?]|$)/,
+    /\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:[,/?]|$)/,
   ];
 
-  for (const re of patterns) {
-    const m = clean.match(re);
-    if (m) {
-      const lat = Number(m[1]);
-      const lng = Number(m[2]);
-      if (isValidLatLng(lat, lng)) {
-        return { lat, lng };
+  for (const target of candidates) {
+    for (let i = 0; i < patterns.length; i += 1) {
+      const m = target.match(patterns[i]);
+      if (m) {
+        const isLonLatOrder = i === 3;
+        const lat = Number(isLonLatOrder ? m[2] : m[1]);
+        const lng = Number(isLonLatOrder ? m[1] : m[2]);
+        if (isValidLatLng(lat, lng)) {
+          return { lat, lng };
+        }
       }
     }
   }
   return null;
+}
+
+export function editDistanceBounded(a: string, b: string, maxDist = 1): number {
+  if (Math.abs(a.length - b.length) > maxDist) return maxDist + 1;
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  const dp: number[] = Array.from({ length: cols }, (_, j) => j);
+  for (let i = 1; i < rows; i += 1) {
+    let prev = dp[0];
+    dp[0] = i;
+    let rowMin = dp[0];
+    for (let j = 1; j < cols; j += 1) {
+      const temp = dp[j];
+      if (a[i - 1] === b[j - 1]) {
+        dp[j] = prev;
+      } else {
+        dp[j] = 1 + Math.min(prev, dp[j], dp[j - 1]);
+      }
+      prev = temp;
+      if (dp[j] < rowMin) rowMin = dp[j];
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+  }
+  return dp[cols - 1];
+}
+
+function resolveKnownClientCityKey(token: string): string | null {
+  const clean = token.trim().toLowerCase();
+  if (!clean) return null;
+  if (INDIA_LOCATION_COORDS[clean]) return clean;
+  if (clean.length >= 6) {
+    for (const key of Object.keys(INDIA_LOCATION_COORDS)) {
+      if (key.length < 5) continue;
+      if (editDistanceBounded(clean, key, 1) <= 1) {
+        return key;
+      }
+    }
+  }
+  return null;
+}
+
+export function lookupCachedExactCoords(textOrUrl?: string | null): LatLng | null {
+  const raw = String(textOrUrl || '').trim();
+  if (!raw) return null;
+
+  const urlCoords = extractCoordsFromMapsUrl(raw);
+  if (urlCoords) return urlCoords;
+
+  const cache = readCache();
+  const normalized = normalizeGeoKey(raw);
+  const direct = cache[normalized] || cache[`url:${raw}`];
+  if (direct && !direct.notFound && isValidLatLng(direct.lat, direct.lng)) {
+    if (Date.now() - direct.ts < FOUND_TTL_MS) {
+      return { lat: direct.lat!, lng: direct.lng! };
+    }
+  }
+  return null;
+}
+
+export function hasCachedNotFound(textOrUrl?: string | null): boolean {
+  const raw = String(textOrUrl || '').trim();
+  if (!raw) return true;
+  const cache = readCache();
+  const entry = cache[normalizeGeoKey(raw)] || cache[`url:${raw}`];
+  return Boolean(entry?.notFound && Date.now() - entry.ts < NOT_FOUND_TTL_MS);
 }
 
 export function lookupLocalCoords(text?: string | null): LatLng | null {
@@ -296,8 +376,9 @@ export function lookupLocalCoords(text?: string | null): LatLng | null {
     }
   }
 
-  if (INDIA_LOCATION_COORDS[normalized]) {
-    return INDIA_LOCATION_COORDS[normalized];
+  const directKey = resolveKnownClientCityKey(normalized);
+  if (directKey && INDIA_LOCATION_COORDS[directKey]) {
+    return INDIA_LOCATION_COORDS[directKey];
   }
 
   // Try comma/dash segments (prefer later segments like "Stadium, Meerut, UP" -> "meerut")
@@ -308,7 +389,8 @@ export function lookupLocalCoords(text?: string | null): LatLng | null {
 
   for (let i = segments.length - 1; i >= 0; i--) {
     const seg = segments[i];
-    if (INDIA_LOCATION_COORDS[seg]) return INDIA_LOCATION_COORDS[seg];
+    const segCityKey = resolveKnownClientCityKey(seg);
+    if (segCityKey && INDIA_LOCATION_COORDS[segCityKey]) return INDIA_LOCATION_COORDS[segCityKey];
     const segCache = cache[seg];
     if (segCache && !segCache.notFound && isValidLatLng(segCache.lat, segCache.lng)) {
       if (Date.now() - segCache.ts < FOUND_TTL_MS) {
@@ -317,7 +399,15 @@ export function lookupLocalCoords(text?: string | null): LatLng | null {
     }
   }
 
-  // Word-boundary scan against known Indian cities/towns
+  // Word-boundary + fuzzy scan against known Indian cities/towns
+  const words = normalized.split(/[\s,]+/).filter(Boolean);
+  for (let i = words.length - 1; i >= 0; i--) {
+    const wKey = resolveKnownClientCityKey(words[i]);
+    if (wKey && INDIA_LOCATION_COORDS[wKey]) {
+      return INDIA_LOCATION_COORDS[wKey];
+    }
+  }
+
   const padded = ` ${normalized.replace(/,/g, ' ')} `;
   for (const [cityKey, coords] of Object.entries(INDIA_LOCATION_COORDS)) {
     if (padded.includes(` ${cityKey} `)) {
@@ -329,21 +419,29 @@ export function lookupLocalCoords(text?: string | null): LatLng | null {
 }
 
 export async function geocodePlaceAsync(placeName: string): Promise<LatLng | null> {
-  const local = lookupLocalCoords(placeName);
-  if (local) return local;
-
   const key = normalizeGeoKey(placeName);
   if (!key || key.length < 2) return null;
 
+  const segments = placeName
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const cachedExact = lookupCachedExactCoords(placeName);
+  if (cachedExact) return cachedExact;
+
+  // Immediate dictionary shortcut only for single-token / single-segment city names
+  if (segments.length <= 1) {
+    const exactCity = resolveKnownClientCityKey(key);
+    if (exactCity && INDIA_LOCATION_COORDS[exactCity]) {
+      return INDIA_LOCATION_COORDS[exactCity];
+    }
+  }
+
   const cache = readCache();
   const existing = cache[key];
-  if (existing) {
-    if (!existing.notFound && isValidLatLng(existing.lat, existing.lng) && Date.now() - existing.ts < FOUND_TTL_MS) {
-      return { lat: existing.lat!, lng: existing.lng! };
-    }
-    if (existing.notFound && Date.now() - existing.ts < NOT_FOUND_TTL_MS) {
-      return null;
-    }
+  if (existing?.notFound && Date.now() - existing.ts < NOT_FOUND_TTL_MS) {
+    return lookupLocalCoords(placeName);
   }
 
   const pending = inFlightRequests.get(key);
@@ -371,10 +469,36 @@ export async function geocodePlaceAsync(placeName: string): Promise<LatLng | nul
         return { lat, lng, displayName: rows[0].display_name };
       };
 
-      let hit = await fetchOnce(placeName.trim(), true);
-      if (!hit) {
-        hit = await fetchOnce(placeName.trim(), false);
+      const fixedQuery = placeName
+        .split(/(\s*,\s*|\s+)/)
+        .map((part) => {
+          const k = resolveKnownClientCityKey(part.trim());
+          return k || part;
+        })
+        .join('');
+      const fixedSegments = fixedQuery
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const candidates = [fixedQuery.trim()];
+      if (fixedSegments.length >= 3) {
+        candidates.push(fixedSegments.slice(1).join(', '));
+        candidates.push(
+          `${fixedSegments[fixedSegments.length - 2]}, ${fixedSegments[fixedSegments.length - 1]}`
+        );
+        candidates.push(fixedSegments[fixedSegments.length - 2]);
+      } else if (fixedSegments.length === 2) {
+        candidates.push(fixedSegments[0]);
+        candidates.push(fixedSegments[1]);
       }
+
+      let hit: { lat: number; lng: number; displayName?: string } | null = null;
+      for (const candidate of Array.from(new Set(candidates.filter((c) => c.length >= 2)))) {
+        hit = (await fetchOnce(candidate, true)) || (await fetchOnce(candidate, false));
+        if (hit) break;
+      }
+
       if (hit) {
         writeCacheEntry(key, {
           lat: hit.lat,
@@ -387,9 +511,9 @@ export async function geocodePlaceAsync(placeName: string): Promise<LatLng | nul
       }
 
       writeCacheEntry(key, { notFound: true, ts: Date.now() });
-      return null;
+      return lookupLocalCoords(placeName);
     } catch {
-      return null;
+      return lookupLocalCoords(placeName);
     } finally {
       inFlightRequests.delete(key);
     }
@@ -397,6 +521,73 @@ export async function geocodePlaceAsync(placeName: string): Promise<LatLng | nul
 
   inFlightRequests.set(key, promise);
   return promise;
+}
+
+const batchInFlight = new Set<string>();
+
+export async function resolveNearMeTargetsBatchAsync(
+  targets: Array<{ googleMapsUrl?: string | null; locationText?: string | null }>
+): Promise<void> {
+  if (typeof fetch !== 'function' || targets.length === 0) return;
+
+  const payloadItems: Array<{ key: string; googleMapsUrl?: string; locationText?: string }> = [];
+  for (const t of targets.slice(0, 15)) {
+    const mapsUrl = String(t.googleMapsUrl || '').trim();
+    const locText = String(t.locationText || '').trim();
+    const key = mapsUrl ? `url:${mapsUrl}` : locText ? normalizeGeoKey(locText) : '';
+    if (!key || batchInFlight.has(key)) continue;
+    if (lookupCachedExactCoords(mapsUrl || locText) || hasCachedNotFound(mapsUrl || locText)) continue;
+    batchInFlight.add(key);
+    payloadItems.push({
+      key,
+      ...(mapsUrl ? { googleMapsUrl: mapsUrl } : {}),
+      ...(locText ? { locationText: locText } : {}),
+    });
+  }
+
+  if (payloadItems.length === 0) return;
+
+  try {
+    const resp = await fetch(`${API_BASE_URL}/v1/geo/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: payloadItems }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as {
+        results?: Record<string, { latitude: number | null; longitude: number | null }>;
+      };
+      let updated = false;
+      const results = data?.results || {};
+      for (const item of payloadItems) {
+        const hit = results[item.key];
+        if (hit && isValidLatLng(hit.latitude, hit.longitude)) {
+          const entry: GeoCacheEntry = {
+            lat: Number(hit.latitude),
+            lng: Number(hit.longitude),
+            ts: Date.now(),
+          };
+          writeCacheEntry(item.key, entry);
+          if (item.locationText) {
+            writeCacheEntry(normalizeGeoKey(item.locationText), entry);
+          }
+          updated = true;
+        } else {
+          writeCacheEntry(item.key, { notFound: true, ts: Date.now() });
+        }
+      }
+      if (updated) {
+        notifyGeocodeListeners();
+      }
+    }
+  } catch {
+    // Fallback to client geocode below when backend endpoint is unreachable
+  } finally {
+    for (const item of payloadItems) {
+      batchInFlight.delete(item.key);
+    }
+  }
 }
 
 export function findNearestKnownCity(coords: LatLng): string {
@@ -468,35 +659,9 @@ export async function requestCurrentBrowserLocation(): Promise<{
   coords: LatLng;
   cityLabel: string;
 }> {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    throw new Error('Geolocation is not supported in this browser.');
-  }
-
-  const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(resolve, reject, {
-      enableHighAccuracy: true,
-      timeout: 10000,
-      maximumAge: 60000,
-    });
-  }).catch((err: GeolocationPositionError | Error) => {
-    if ('code' in err) {
-      if (err.code === 1) {
-        throw new Error('Location permission denied. Enable location access or enter a city name.');
-      }
-      if (err.code === 2) {
-        throw new Error('Current location could not be determined. Enter a city name instead.');
-      }
-      if (err.code === 3) {
-        throw new Error('Location request timed out. Please try again or enter a city name.');
-      }
-    }
-    throw new Error('Unable to fetch your current GPS location.');
-  });
-
-  const coords: LatLng = {
-    lat: pos.coords.latitude,
-    lng: pos.coords.longitude,
-  };
+  const { requestDeviceLocationCoords } = await import('../services/native/locationService.ts');
+  const rawCoords = await requestDeviceLocationCoords();
+  const coords: LatLng = { lat: rawCoords.latitude, lng: rawCoords.longitude };
   const cityLabel = await reverseGeocodeLabel(coords);
   return { coords, cityLabel };
 }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -94,6 +95,11 @@ import {
 } from '../../hooks/queries/useCommunityQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { hapticLight } from '../../utils/haptics.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
+import {
+  isNativeAndroid,
+  requestPermission,
+} from '../../services/native/permissionService.ts';
 
 function reconcileIncomingMessage(
   prev: DirectMessageItem[],
@@ -1557,11 +1563,20 @@ export function MessagesPage() {
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === 'undefined'
     ) {
-      setError('Voice recording is not supported in this browser.');
+      setError('Voice recording is not supported on this device.');
       return;
     }
     try {
       setError(null);
+      const micPerm = await requestPermission('microphone');
+      if (micPerm.status === 'denied') {
+        setError(
+          isNativeAndroid()
+            ? 'Microphone permission denied. Enable Microphone in Profile → App Permissions or Phone Settings to record voice messages.'
+            : 'Microphone permission denied. Allow microphone access in browser settings to record voice messages.'
+        );
+        return;
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
       const chosenMime =
@@ -1666,6 +1681,23 @@ export function MessagesPage() {
       setPendingVideoFile(file);
     } else {
       await uploadAndSendChatMedia(file, 'video', duration);
+    }
+  }
+
+  async function handleNativeChatPhoto(source: 'CAMERA' | 'PHOTOS' | 'PROMPT' = 'PROMPT') {
+    if (!conversationId || uploadingMedia) return;
+    setError(null);
+    try {
+      const file = await pickNativeImageAsFile({
+        source,
+        quality: 88,
+        fileNamePrefix: 'chat-photo',
+      });
+      if (file) {
+        setPendingImageFile(file);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
     }
   }
 
@@ -3725,19 +3757,31 @@ export function MessagesPage() {
                       onSubmit={handleSendText}
                       className="px-3 pt-2.5 flex items-center gap-2"
                     >
-                      <label
-                        title="Send photo"
-                        className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
-                      >
-                        <ImagePlus className="w-4 h-4 text-[#EA580C]" />
-                        <input
-                          type="file"
-                          accept="image/*"
+                      {Capacitor.isNativePlatform() ? (
+                        <button
+                          type="button"
+                          title="Send photo (Camera or Gallery)"
                           disabled={uploadingMedia}
-                          onChange={(e) => handleSendMedia(e, 'image')}
-                          className="hidden"
-                        />
-                      </label>
+                          onClick={() => void handleNativeChatPhoto('PROMPT')}
+                          className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 disabled:opacity-50"
+                        >
+                          <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                        </button>
+                      ) : (
+                        <label
+                          title="Send photo"
+                          className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingMedia}
+                            onChange={(e) => handleSendMedia(e, 'image')}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
 
                       <label
                         title="Send short video (≤ 15s)"
@@ -4409,30 +4453,57 @@ export function MessagesPage() {
                   ) : (
                     <Users className="w-6 h-6 text-orange-300" />
                   )}
-                  <span className="absolute inset-x-0 bottom-0 py-0.5 bg-black/60 text-[9px] font-bold text-center flex items-center justify-center">
+                  <span
+                    onClick={(e) => {
+                      if (!Capacitor.isNativePlatform()) return;
+                      e.preventDefault();
+                      if (groupAvatarUploading || creatingGroup) return;
+                      void (async () => {
+                        setGroupAvatarUploading(true);
+                        try {
+                          const f = await pickNativeImageAsFile({
+                            source: 'PROMPT',
+                            quality: 86,
+                            fileNamePrefix: 'group-avatar',
+                          });
+                          if (!f) return;
+                          const norm = await normalizeImageFileForUpload(f, 512, 0.85);
+                          const up = await communityService.uploadMedia(norm, 'avatar');
+                          setGroupAvatarUrl(up.url);
+                        } catch (err) {
+                          showToast(extractApiError(err, 'Failed to upload group photo.'));
+                        } finally {
+                          setGroupAvatarUploading(false);
+                        }
+                      })();
+                    }}
+                    className="absolute inset-x-0 bottom-0 py-0.5 bg-black/60 text-[9px] font-bold text-center flex items-center justify-center"
+                  >
                     {groupAvatarUploading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Camera className="w-3 h-3" />}
                   </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={groupAvatarUploading || creatingGroup}
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!f) return;
-                      setGroupAvatarUploading(true);
-                      try {
-                        const norm = await normalizeImageFileForUpload(f, 512, 0.85);
-                        const up = await communityService.uploadMedia(norm, 'avatar');
-                        setGroupAvatarUrl(up.url);
-                      } catch (err) {
-                        showToast(extractApiError(err, 'Failed to upload group photo.'));
-                      } finally {
-                        setGroupAvatarUploading(false);
-                      }
-                    }}
-                    className="hidden"
-                  />
+                  {!Capacitor.isNativePlatform() && (
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={groupAvatarUploading || creatingGroup}
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f) return;
+                        setGroupAvatarUploading(true);
+                        try {
+                          const norm = await normalizeImageFileForUpload(f, 512, 0.85);
+                          const up = await communityService.uploadMedia(norm, 'avatar');
+                          setGroupAvatarUrl(up.url);
+                        } catch (err) {
+                          showToast(extractApiError(err, 'Failed to upload group photo.'));
+                        } finally {
+                          setGroupAvatarUploading(false);
+                        }
+                      }}
+                      className="hidden"
+                    />
+                  )}
                 </label>
                 <div className="flex-1 space-y-2">
                   <input
@@ -4645,34 +4716,67 @@ export function MessagesPage() {
                     )}
                     {canEditInfo && (
                       <>
-                        <span className="absolute inset-x-0 bottom-0 py-0.5 bg-black/60 text-white flex items-center justify-center">
+                        <span
+                          onClick={(e) => {
+                            if (!Capacitor.isNativePlatform()) return;
+                            e.preventDefault();
+                            if (editingGroupAvatarUploading) return;
+                            void (async () => {
+                              setEditingGroupAvatarUploading(true);
+                              try {
+                                const f = await pickNativeImageAsFile({
+                                  source: 'PROMPT',
+                                  quality: 86,
+                                  fileNamePrefix: 'group-avatar',
+                                });
+                                if (!f) return;
+                                const norm = await normalizeImageFileForUpload(f, 512, 0.85);
+                                const up = await communityService.uploadMedia(norm, 'avatar');
+                                setEditGroupAvatarUrl(up.url);
+                                const updated = await communityService.updateGroupConversation(
+                                  activeConv.id,
+                                  { avatarUrl: up.url }
+                                );
+                                setActiveConv(updated);
+                                loadConversations();
+                                showToast('Group photo updated.');
+                              } catch (err) {
+                                showToast(extractApiError(err, 'Failed to update group photo.'));
+                              } finally {
+                                setEditingGroupAvatarUploading(false);
+                              }
+                            })();
+                          }}
+                          className="absolute inset-x-0 bottom-0 py-0.5 bg-black/60 text-white flex items-center justify-center"
+                        >
                           {editingGroupAvatarUploading ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
                           ) : (
                             <Camera className="w-3 h-3" />
                           )}
                         </span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          disabled={editingGroupAvatarUploading}
-                          onChange={async (e) => {
-                            const f = e.target.files?.[0];
-                            e.target.value = '';
-                            if (!f) return;
-                            setEditingGroupAvatarUploading(true);
-                            try {
-                              const norm = await normalizeImageFileForUpload(f, 512, 0.85);
-                              const up = await communityService.uploadMedia(norm, 'avatar');
-                              setEditGroupAvatarUrl(up.url);
-                              const updated = await communityService.updateGroupConversation(
-                                activeConv.id,
-                                { avatarUrl: up.url }
-                              );
-                              setActiveConv(updated);
-                              loadConversations();
-                              showToast('Group photo updated.');
-                            } catch (err) {
+                        {!Capacitor.isNativePlatform() && (
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={editingGroupAvatarUploading}
+                            onChange={async (e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!f) return;
+                              setEditingGroupAvatarUploading(true);
+                              try {
+                                const norm = await normalizeImageFileForUpload(f, 512, 0.85);
+                                const up = await communityService.uploadMedia(norm, 'avatar');
+                                setEditGroupAvatarUrl(up.url);
+                                const updated = await communityService.updateGroupConversation(
+                                  activeConv.id,
+                                  { avatarUrl: up.url }
+                                );
+                                setActiveConv(updated);
+                                loadConversations();
+                                showToast('Group photo updated.');
+                              } catch (err) {
                               showToast(extractApiError(err, 'Failed to update photo.'));
                             } finally {
                               setEditingGroupAvatarUploading(false);
@@ -4680,6 +4784,7 @@ export function MessagesPage() {
                           }}
                           className="hidden"
                         />
+                        )}
                       </>
                     )}
                   </label>

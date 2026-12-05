@@ -43,6 +43,10 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
+import {
+  saveBase64OrDataUrl,
+  shareNativeOrWeb,
+} from '../../services/native/fileAndShareService.ts';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTeamUrl } from '../../utils/shareUrl.ts';
@@ -363,40 +367,44 @@ export function TeamDetailPage() {
     }
   }
 
-  function handleDownloadQr() {
+  async function handleDownloadQr() {
     if (!qrInvite || !team) return;
-    const link = document.createElement('a');
-    link.href = qrInvite.dataUrl;
-    link.download = `${team.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-invite-qr.png`;
-    link.click();
+    const fileName = `${team.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-invite-qr.png`;
+    try {
+      const saved = await saveBase64OrDataUrl({
+        dataUrlOrBase64: qrInvite.dataUrl,
+        fileName,
+        mimeType: 'image/png',
+      });
+      if (saved.saved) {
+        setNotice(`QR invite saved (${saved.locationLabel}).`);
+      }
+    } catch {
+      setError('Unable to save QR invite image.');
+    }
   }
 
   async function handleShareQr() {
     if (!qrInvite || !team) return;
+    let files: File[] | undefined;
     try {
       const res = await fetch(qrInvite.dataUrl);
       const blob = await res.blob();
-      const file = new File([blob], 'team-invite-qr.png', { type: 'image/png' });
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-          title: `Join ${team.name} on MaidanLive`,
-          text: `Scan or open this invite to review and join ${team.name}`,
-          url: qrInvite.fullUrl,
-          files: [file],
-        });
-        return;
-      }
-      if (navigator.share) {
-        await navigator.share({
-          title: `Join ${team.name} on MaidanLive`,
-          url: qrInvite.fullUrl,
-        });
-        return;
-      }
+      files = [new File([blob], 'team-invite-qr.png', { type: 'image/png' })];
     } catch {
-      // Fallback copy below
+      files = undefined;
     }
-    await handleCopyInviteUrl(qrInvite.invite.id, qrInvite.fullUrl);
+    const outcome = await shareNativeOrWeb({
+      title: `Join ${team.name} on MaidanLive`,
+      text: `Scan or open this invite to review and join ${team.name}`,
+      url: qrInvite.fullUrl,
+      files,
+    });
+    if (outcome === 'copied') {
+      setCopiedId(qrInvite.invite.id);
+      setNotice('Invite link copied to clipboard.');
+      window.setTimeout(() => setCopiedId(null), 2000);
+    }
   }
 
   async function handleCopyInviteUrl(inviteId: string, fullUrl: string) {
@@ -412,19 +420,16 @@ export function TeamDetailPage() {
 
   async function handleShareInviteUrl(fullUrl: string) {
     if (!team) return;
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: `Join ${team.name} on MaidanLive`,
-          text: `Review and join ${team.name} (${team.sportType}) on MaidanLive:`,
-          url: fullUrl,
-        });
-        return;
-      } catch {
-        // Fallback copy
-      }
+    const outcome = await shareNativeOrWeb({
+      title: `Join ${team.name} on MaidanLive`,
+      text: `Review and join ${team.name} (${team.sportType}) on MaidanLive:`,
+      url: fullUrl,
+    });
+    if (outcome === 'copied') {
+      setCopiedId('share-fallback');
+      setNotice('Invite link copied to clipboard.');
+      window.setTimeout(() => setCopiedId(null), 2000);
     }
-    await handleCopyInviteUrl('share-fallback', fullUrl);
   }
 
   async function handleRevokeInvite(inviteId: string) {

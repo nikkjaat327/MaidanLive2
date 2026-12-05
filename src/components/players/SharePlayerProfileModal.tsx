@@ -6,6 +6,11 @@ import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { buildVerifiedPlayerUrl } from '../../utils/shareUrl.ts';
 import { Modal } from '../common/Modal.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import {
+  openExternalUrl,
+  saveBase64OrDataUrl,
+  shareNativeOrWeb,
+} from '../../services/native/fileAndShareService.ts';
 
 interface SharePlayerProfileModalProps {
   open: boolean;
@@ -433,13 +438,14 @@ export function SharePlayerProfileModal({
 
   if (!player) return null;
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const link = document.createElement('a');
-    link.download = `MaidanLive-${player.uniquePlayerId || player.id}-${selectedSport}.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
+    await saveBase64OrDataUrl({
+      dataUrlOrBase64: canvas.toDataURL('image/png'),
+      fileName: `MaidanLive-${player.uniquePlayerId || player.id}-${selectedSport}.png`,
+      mimeType: 'image/png',
+    }).catch(() => {});
   };
 
   const handleCopyLink = async () => {
@@ -456,43 +462,35 @@ export function SharePlayerProfileModal({
     const text = `Check out ${player.fullName}'s Official Verified MaidanLive Player ID (${
       player.uniquePlayerId || ''
     }): ${shareUrl}`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+    void openExternalUrl(`https://wa.me/?text=${encodeURIComponent(text)}`);
   };
 
   const handleNativeShare = async () => {
     const canvas = canvasRef.current;
-    if (!navigator.share) {
-      await handleCopyLink();
-      return;
-    }
-    try {
-      if (canvas) {
-        const blob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((b) => resolve(b), 'image/png')
-        );
-        if (blob) {
-          const file = new File(
+    let files: File[] | undefined;
+    if (canvas) {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/png')
+      );
+      if (blob) {
+        files = [
+          new File(
             [blob],
             `MaidanLive-${player.uniquePlayerId || 'PlayerCard'}.png`,
             { type: 'image/png' }
-          );
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              title: `${player.fullName} — MaidanLive Player ID`,
-              text: `Verified Player Profile (${player.uniquePlayerId || ''})`,
-              files: [file],
-              url: shareUrl,
-            });
-            return;
-          }
-        }
+          ),
+        ];
       }
-      await navigator.share({
-        title: `${player.fullName} — MaidanLive Player ID`,
-        url: shareUrl,
-      });
-    } catch {
-      // User cancelled share
+    }
+    const outcome = await shareNativeOrWeb({
+      title: `${player.fullName} — MaidanLive Player ID`,
+      text: `Verified Player Profile (${player.uniquePlayerId || ''})`,
+      url: shareUrl,
+      files,
+    });
+    if (outcome === 'copied') {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
     }
   };
 

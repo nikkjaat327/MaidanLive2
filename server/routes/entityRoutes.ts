@@ -22,6 +22,7 @@ import type { UserRole } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import { ActivityLog } from '../models/ActivityLog.ts';
 import { Sponsor, SponsorOverlay } from '../models/Sponsor.ts';
+import { ChatMessage } from '../models/ChatMessage.ts';
 import {
   authenticate,
   canManageTournament,
@@ -355,29 +356,30 @@ router.get(
   async (_req: AuthenticatedRequest, res: Response) => {
     try {
       const [
-        tournamentsPending,
-        registrationsPending,
-        paymentsPending,
+        tournamentsNewPending,
+        tournamentsUnderReview,
+        tournamentsPostEdits,
+        registrationsPendingOnly,
+        registrationsReapproval,
+        paymentsProofSubmitted,
+        paymentsUnderVerification,
         academiesPending,
         academiesUnderReview,
         academyReportsOpen,
         playerRegsPending,
         achievementsPending,
         contentReportsOpen,
-        issueReportsOpen,
+        flaggedChatsOpen,
+        issueReportsOpenCount,
+        issueReportsInReviewCount,
       ] = await Promise.all([
-        Tournament.countDocuments({
-          $or: [
-            { isSubmittedByUser: true, approvalStatus: { $in: ['PENDING_VERIFICATION', 'UNDER_REVIEW'] } },
-            { hasPendingPostApprovalEdit: true },
-          ],
-        }),
-        TournamentRegistration.countDocuments({
-          status: { $in: ['PENDING', 'PENDING_REAPPROVAL'] },
-        }),
-        TournamentRegistration.countDocuments({
-          paymentStatus: { $in: ['PROOF_SUBMITTED', 'UNDER_VERIFICATION'] },
-        }),
+        Tournament.countDocuments({ isSubmittedByUser: true, approvalStatus: 'PENDING_VERIFICATION' }),
+        Tournament.countDocuments({ isSubmittedByUser: true, approvalStatus: 'UNDER_REVIEW' }),
+        Tournament.countDocuments({ hasPendingPostApprovalEdit: true }),
+        TournamentRegistration.countDocuments({ status: 'PENDING' }),
+        TournamentRegistration.countDocuments({ status: 'PENDING_REAPPROVAL' }),
+        TournamentRegistration.countDocuments({ paymentStatus: 'PROOF_SUBMITTED' }),
+        TournamentRegistration.countDocuments({ paymentStatus: 'UNDER_VERIFICATION' }),
         Academy.countDocuments({
           $or: [
             { approvalStatus: { $in: ['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'ADDITIONAL_INFO_REQUIRED'] } },
@@ -398,21 +400,50 @@ router.get(
         }),
         PlayerAchievement.countDocuments({ verificationStatus: 'PENDING' }),
         ContentReport.countDocuments({ status: 'OPEN' }),
-        MatchReport.countDocuments({ status: { $in: ['OPEN', 'IN_REVIEW'] } }),
+        ChatMessage.countDocuments({ reportedCount: { $gt: 0 }, isDeleted: { $ne: true } }),
+        MatchReport.countDocuments({ status: 'OPEN' }),
+        MatchReport.countDocuments({ status: 'IN_REVIEW' }),
       ]);
+
+      const tournamentsPending = tournamentsNewPending + tournamentsUnderReview + tournamentsPostEdits;
+      const registrationsPending = registrationsPendingOnly + registrationsReapproval;
+      const paymentsPending = paymentsProofSubmitted + paymentsUnderVerification;
+      const moderationPending = contentReportsOpen + flaggedChatsOpen;
+      const issueReportsOpen = issueReportsOpenCount + issueReportsInReviewCount;
 
       const counts = {
         tournaments: tournamentsPending,
+        tournamentsBreakdown: {
+          pending: tournamentsNewPending,
+          underReview: tournamentsUnderReview,
+          pendingEdits: tournamentsPostEdits,
+        },
         registrations: registrationsPending,
+        registrationsBreakdown: {
+          pending: registrationsPendingOnly,
+          pendingReapproval: registrationsReapproval,
+        },
         payments: paymentsPending,
+        paymentsBreakdown: {
+          proofSubmitted: paymentsProofSubmitted,
+          underVerification: paymentsUnderVerification,
+        },
         academiesPending,
         academiesUnderReview,
         academyReports: academyReportsOpen,
         academiesAll: academiesPending + academiesUnderReview + academyReportsOpen,
         playerRegistrations: playerRegsPending,
         achievementVerification: achievementsPending,
-        moderation: contentReportsOpen,
+        moderation: moderationPending,
+        moderationBreakdown: {
+          socialReportsOpen: contentReportsOpen,
+          flaggedChats: flaggedChatsOpen,
+        },
         reports: issueReportsOpen,
+        reportsBreakdown: {
+          open: issueReportsOpenCount,
+          inReview: issueReportsInReviewCount,
+        },
       };
 
       res.json({
@@ -528,6 +559,29 @@ router.get('/tournaments', optionalAuthenticate, async (req: AuthenticatedReques
     const venueCoordMap = new Map<string, { latitude?: number | null; longitude?: number | null }>(
       linkedVenues.map((v: any) => [String(v._id), { latitude: v.latitude ?? null, longitude: v.longitude ?? null }])
     );
+
+    const tournamentsNeedingGeo = tournaments
+      .filter((t: any) => (t.latitude == null || t.longitude == null) && (t.googleMapsUrl || t.location))
+      .slice(0, 5);
+    if (tournamentsNeedingGeo.length > 0 && process.env.NODE_ENV !== 'test') {
+      runBackgroundTask(
+        'tournament-geo-backfill',
+        (async () => {
+          for (const t of tournamentsNeedingGeo) {
+            const coords = await resolveLocationCoordinates({
+              googleMapsUrl: t.googleMapsUrl,
+              location: t.location,
+            });
+            if (coords.latitude != null && coords.longitude != null) {
+              await Tournament.updateOne(
+                { _id: t._id, $or: [{ latitude: null }, { latitude: { $exists: false } }] },
+                { $set: { latitude: coords.latitude, longitude: coords.longitude } }
+              ).catch(() => {});
+            }
+          }
+        })()
+      );
+    }
 
     res.json({
       tournaments: tournaments.map((t) => {

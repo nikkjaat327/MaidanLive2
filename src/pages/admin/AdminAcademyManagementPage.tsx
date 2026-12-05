@@ -134,22 +134,38 @@ export function AdminAcademyManagementPage() {
       {/* Filter Tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-xl p-1">
-          {filterTabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={statusTab === tab.id}
-              onClick={() => handleSelectStatus(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                statusTab === tab.id
-                  ? 'bg-[#EA580C] text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {tab.label}{' '}
-              <span className="ml-1 font-mono opacity-80 tabular-nums">({tab.count})</span>
-            </button>
-          ))}
+          {filterTabs.map((tab) => {
+            const isPendingTab =
+              tab.id === 'PENDING' ||
+              tab.id === 'PENDING_APPROVAL' ||
+              tab.id === 'UNDER_REVIEW' ||
+              tab.id === 'INFO_REQUIRED' ||
+              tab.id === 'PENDING_UPDATES';
+            const showDot = isPendingTab && tab.count > 0;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={statusTab === tab.id}
+                onClick={() => handleSelectStatus(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  statusTab === tab.id
+                    ? 'bg-[#EA580C] text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {showDot && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      statusTab === tab.id ? 'bg-white' : 'bg-[#EA580C]'
+                    }`}
+                  />
+                )}
+                <span>{tab.label}</span>
+                <span className="font-mono opacity-80 tabular-nums">({tab.count})</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="relative">

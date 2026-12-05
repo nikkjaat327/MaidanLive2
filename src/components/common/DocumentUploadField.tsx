@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, Eye, FileText, HardDrive, Loader2, RefreshCw, Upload, X } from 'lucide-react';
+import { Camera, CheckCircle2, Download, Eye, FileText, HardDrive, Loader2, RefreshCw, Upload, X } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { StoredDocMeta } from '../../types/index.ts';
 import {
   downloadGoogleDriveFileAsFile,
@@ -9,6 +10,8 @@ import {
   signInWithGoogleDrive,
 } from '../../services/drive/googleDriveService.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
+import { saveBlobDownload } from '../../services/native/fileAndShareService.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { Modal } from './Modal.tsx';
 
@@ -229,22 +232,40 @@ export function DocumentUploadField({
     }
   };
 
+  const [downloadSavedNote, setDownloadSavedNote] = useState('');
+
+  const handleCameraCapture = async () => {
+    setError('');
+    try {
+      const file = await pickNativeImageAsFile({
+        source: 'CAMERA',
+        quality: 88,
+        fileNamePrefix: purpose === 'PAYMENT_PROOF' ? 'payment-proof' : 'verification-doc',
+      });
+      if (file) {
+        await performUpload(file, 'DEVICE');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to capture document photo.');
+    }
+  };
+
   const handleDownload = async () => {
     if (!value?.fileId) return;
+    setError('');
+    setDownloadSavedNote('');
     try {
       const res = await platformOpsService.fetchProtectedFileBlob(
         `/v1/documents/${value.fileId}?download=1`,
         'customer'
       );
-      const a = document.createElement('a');
-      a.href = res.objectUrl;
-      a.download = value.fileName || 'document';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(res.objectUrl), 1500);
+      const saved = await saveBlobDownload(res.blob, value.fileName || 'document');
+      URL.revokeObjectURL(res.objectUrl);
+      if (Capacitor.isNativePlatform() && saved.saved) {
+        setDownloadSavedNote(`Saved to ${saved.locationLabel}`);
+      }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Unable to download document.');
+      setError(err.response?.data?.message || err?.message || 'Unable to download document.');
     }
   };
 
@@ -276,6 +297,17 @@ export function DocumentUploadField({
           {value?.fileId ? <RefreshCw className="w-3.5 h-3.5" /> : <Upload className="w-3.5 h-3.5" />}
           <span>{value?.fileId ? 'Replace from Device' : 'Upload from Device'}</span>
         </button>
+        {Capacitor.isNativePlatform() && !value?.fileId && (
+          <button
+            type="button"
+            disabled={disabled || uploading}
+            onClick={() => void handleCameraCapture()}
+            className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span>Take Photo</span>
+          </button>
+        )}
 
         {!driveReady ? (
           <button
@@ -359,6 +391,10 @@ export function DocumentUploadField({
             </button>
           </div>
         </div>
+      )}
+
+      {downloadSavedNote && (
+        <p className="text-[11px] font-medium text-emerald-700">{downloadSavedNote}</p>
       )}
 
       {error && (

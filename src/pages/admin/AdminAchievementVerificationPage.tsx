@@ -8,6 +8,8 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
+import { notifyAdminPendingChanged } from '../../utils/adminPendingEvents.ts';
+import { useAdminPendingCounts } from '../../hooks/useAdminPendingCounts.ts';
 
 export function AdminAchievementVerificationPage() {
   const [statusFilter, setStatusFilter] = useState<'PENDING' | 'VERIFIED' | 'REJECTED' | 'ADDITIONAL_INFO_REQUIRED' | 'ALL'>('PENDING');
@@ -27,6 +29,7 @@ export function AdminAchievementVerificationPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [proofPreview, setProofPreview] = useState<{ title: string; url: string; mimeType: string } | null>(null);
+  const pendingCounts = useAdminPendingCounts();
 
   const loadItems = useCallback(async () => {
     setLoading(true);
@@ -69,6 +72,7 @@ export function AdminAchievementVerificationPage() {
       await playerProfileService.adminVerifyAchievement(achId, status, note);
       setSuccess(`Achievement marked ${status.replace(/_/g, ' ')}.`);
       await loadItems();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to update achievement status.'));
     }
@@ -87,19 +91,30 @@ export function AdminAchievementVerificationPage() {
         </div>
 
         <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-xl p-1">
-          {(['PENDING', 'VERIFIED', 'ADDITIONAL_INFO_REQUIRED', 'REJECTED', 'ALL'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              aria-pressed={statusFilter === st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                statusFilter === st ? 'bg-[#EA580C] text-white' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {st.replace(/_/g, ' ')}
-            </button>
-          ))}
+          {(['PENDING', 'VERIFIED', 'ADDITIONAL_INFO_REQUIRED', 'REJECTED', 'ALL'] as const).map((st) => {
+            const achPending = st === 'PENDING' ? pendingCounts?.achievementVerification || 0 : 0;
+            return (
+              <button
+                key={st}
+                type="button"
+                aria-pressed={statusFilter === st}
+                onClick={() => setStatusFilter(st)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  statusFilter === st ? 'bg-[#EA580C] text-white' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {achPending > 0 && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      statusFilter === st ? 'bg-white' : 'bg-[#EA580C]'
+                    }`}
+                  />
+                )}
+                <span>{st.replace(/_/g, ' ')}</span>
+                {achPending > 0 && <span className="font-mono text-[10px] opacity-85">({achPending})</span>}
+              </button>
+            );
+          })}
         </div>
       </div>
 

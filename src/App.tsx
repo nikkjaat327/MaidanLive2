@@ -31,6 +31,8 @@ import { FloatingCustomerPlayer } from "./components/streaming/FloatingCustomerP
 import { FloatingScoreboardLogoPreview } from "./components/broadcast/FloatingScoreboardLogoPreview.tsx";
 
 import { offlineScoreService } from "./services/scoreboard/offlineScoreService.ts";
+import { initializeNativePushListeners } from "./services/push/pushService.ts";
+import { openExternalUrl } from "./services/native/fileAndShareService.ts";
 import { useAuth } from "./hooks/useAuth.ts";
 import { useEnvAssets } from "./hooks/useEnvAssets.ts";
 
@@ -251,6 +253,47 @@ function AndroidBackButtonHandler() {
   );
 }
 
+function NativePushRouterBridge() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const stopPush = initializeNativePushListeners((targetPath) => {
+      if (targetPath && targetPath.startsWith('/')) {
+        navigate(targetPath);
+      }
+    });
+
+    if (!Capacitor.isNativePlatform() || typeof document === 'undefined') {
+      return stopPush;
+    }
+
+    const onDocumentClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest?.('a[target="_blank"]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const href = (anchor.getAttribute('href') || '').trim();
+      if (!href) return;
+      if (!/^https?:\/\//i.test(href)) return;
+      try {
+        if (new URL(href).origin === window.location.origin) return;
+      } catch {
+        return;
+      }
+      e.preventDefault();
+      void openExternalUrl(href);
+    };
+
+    document.addEventListener('click', onDocumentClick);
+    return () => {
+      stopPush();
+      document.removeEventListener('click', onDocumentClick);
+    };
+  }, [navigate]);
+
+  return null;
+}
+
 function BroadcasterIndexRoute() {
   const { adminUser } = useAuth();
 
@@ -362,6 +405,7 @@ export default function App() {
                   <UndoToastProvider>
                   <EnvHeadIconsSync />
                   <AndroidBackButtonHandler />
+                  <NativePushRouterBridge />
 
                   <RouteErrorBoundary>
                   <Suspense fallback={<RouteLoadingFallback />}>

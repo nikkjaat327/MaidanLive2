@@ -18,6 +18,8 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
+import { notifyAdminPendingChanged } from '../../utils/adminPendingEvents.ts';
+import { useAdminPendingCounts } from '../../hooks/useAdminPendingCounts.ts';
 
 const PAYMENT_STATUS_FILTERS = [
   'ALL',
@@ -34,6 +36,7 @@ export function AdminPaymentsPage() {
 
   const [payments, setPayments] = useState<TournamentRegistrationData[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const pendingCounts = useAdminPendingCounts();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -72,6 +75,7 @@ export function AdminPaymentsPage() {
       const res = await platformOpsService.verifyAdminPayment(reg.id, { decision });
       setSuccess(res.message);
       await loadPayments();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to update payment status.'));
     } finally {
@@ -97,6 +101,7 @@ export function AdminPaymentsPage() {
       setRejectTarget(null);
       setRejectReason('');
       await loadPayments();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to reject payment proof.'));
     } finally {
@@ -114,6 +119,7 @@ export function AdminPaymentsPage() {
       await platformOpsService.updateDepositRefundStatus(reg.id, { refundStatus });
       setSuccess(`Updated ${reg.teamName} deposit refund status to ${refundStatus.replace(/_/g, ' ')}.`);
       await loadPayments();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to update deposit refund status.'));
     } finally {
@@ -144,20 +150,40 @@ export function AdminPaymentsPage() {
       </div>
 
       <div className="flex items-center gap-1.5 flex-wrap">
-        {PAYMENT_STATUS_FILTERS.map((st) => (
-          <button
-            key={st}
-            type="button"
-            onClick={() => setStatusFilter(st)}
-            className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg border transition-colors ${
-              statusFilter === st
-                ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {st === 'ALL' ? 'All Payments' : st.replace(/_/g, ' ')}
-          </button>
-        ))}
+        {PAYMENT_STATUS_FILTERS.map((st) => {
+          const tabPending =
+            st === 'ALL'
+              ? pendingCounts?.payments || 0
+              : st === 'PROOF_SUBMITTED'
+                ? pendingCounts?.paymentsBreakdown?.proofSubmitted || 0
+                : st === 'UNDER_VERIFICATION'
+                  ? pendingCounts?.paymentsBreakdown?.underVerification || 0
+                  : 0;
+          return (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg border transition-colors ${
+                statusFilter === st
+                  ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {tabPending > 0 && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    statusFilter === st ? 'bg-white' : 'bg-[#EA580C]'
+                  }`}
+                />
+              )}
+              <span>{st === 'ALL' ? 'All Payments' : st.replace(/_/g, ' ')}</span>
+              {tabPending > 0 && st !== 'ALL' && (
+                <span className="font-mono text-[10px] opacity-85">({tabPending})</span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />

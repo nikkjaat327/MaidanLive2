@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import {
   AlertTriangle,
   Award,
+  Camera,
   CheckCircle2,
   FileText,
   Lock,
@@ -27,6 +29,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { useFormDraft } from '../../hooks/useFormDraft.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 
 const CORE_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball'] as const;
 
@@ -707,25 +710,76 @@ export function PlayerRegistrationPage() {
                 size="lg"
               />
               <div className="space-y-1.5">
-                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer">
-                  <Upload className="w-4 h-4" />
-                  <span>
-                    {uploadingPhoto
-                      ? isHi
-                        ? 'फ़ोटो अपलोड हो रही है...'
-                        : 'Uploading Photo...'
-                      : isHi
-                        ? 'प्रोफ़ाइल फ़ोटो अपलोड करें'
-                        : 'Upload Profile Photo'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    disabled={uploadingPhoto}
-                    onChange={(e) => handlePhotoUpload(e.target.files?.[0] || null)}
-                  />
-                </label>
+                {Capacitor.isNativePlatform() ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={uploadingPhoto}
+                      onClick={() => {
+                        void pickNativeImageAsFile({
+                          source: 'CAMERA',
+                          quality: 88,
+                          fileNamePrefix: 'player-profile',
+                        })
+                          .then((f) => f && handlePhotoUpload(f))
+                          .catch((err) =>
+                            setError(err instanceof Error ? err.message : 'Camera access failed.')
+                          );
+                      }}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold disabled:opacity-50"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>{isHi ? 'कैमरा' : 'Camera'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploadingPhoto}
+                      onClick={() => {
+                        void pickNativeImageAsFile({
+                          source: 'PHOTOS',
+                          quality: 88,
+                          fileNamePrefix: 'player-profile',
+                        })
+                          .then((f) => f && handlePhotoUpload(f))
+                          .catch((err) =>
+                            setError(err instanceof Error ? err.message : 'Gallery access failed.')
+                          );
+                      }}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold disabled:opacity-50"
+                    >
+                      <Upload className="w-4 h-4" />
+                      <span>
+                        {uploadingPhoto
+                          ? isHi
+                            ? 'फ़ोटो अपलोड हो रही है...'
+                            : 'Uploading Photo...'
+                          : isHi
+                            ? 'गैलरी से फ़ोटो चुनें'
+                            : 'Gallery Photo'}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer">
+                    <Upload className="w-4 h-4" />
+                    <span>
+                      {uploadingPhoto
+                        ? isHi
+                          ? 'फ़ोटो अपलोड हो रही है...'
+                          : 'Uploading Photo...'
+                        : isHi
+                          ? 'प्रोफ़ाइल फ़ोटो अपलोड करें'
+                          : 'Upload Profile Photo'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      disabled={uploadingPhoto}
+                      onChange={(e) => handlePhotoUpload(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                )}
                 <p className="text-xs text-slate-500">
                   {isHi
                     ? 'JPG, PNG या WebP अधिकतम 5 MB तक। आपकी सार्वजनिक प्लेयर आईडी पर दिखाया जाएगा।'

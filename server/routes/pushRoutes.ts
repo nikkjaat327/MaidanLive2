@@ -9,31 +9,37 @@ import { invalidateAuthUserCache } from '../middleware/auth.ts';
 
 const router = Router();
 
-router.get('/push/vapid-public-key', (_req: Request, res: Response) => {
+async function handleSubscribe(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
-    const publicKey = getPublicVapidKey();
-    res.json({ publicKey });
-  } catch (err) {
-    console.error('[Push] VAPID public key error:', err);
-    res.status(500).json({ message: 'Failed to retrieve push key.' });
-  }
-});
-
-router.post('/push/subscribe', authenticate, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const platform = req.body?.platform === 'android' ? 'android' : 'web';
+    const rawToken = sanitizeText(
+      req.body?.fcmToken || req.body?.deviceToken || req.body?.token || '',
+      500
+    );
+    const platform: 'web' | 'android' =
+      req.body?.platform === 'android' || (rawToken && !req.body?.subscription?.endpoint && !req.body?.endpoint)
+        ? 'android'
+        : 'web';
     const subObj = req.body?.subscription || req.body || {};
-    const endpoint = String(subObj.endpoint || req.body?.deviceToken || '').trim();
+    const endpoint = String(
+      subObj.endpoint || (rawToken ? `fcmToken:${rawToken}` : '')
+    ).trim();
     const p256dh = String(subObj.keys?.p256dh || '').trim();
     const auth = String(subObj.keys?.auth || '').trim();
-    const deviceToken = sanitizeText(req.body?.deviceToken || '', 400);
+    const deviceToken =
+      rawToken ||
+      (endpoint.startsWith('fcmToken:') ? endpoint.slice('fcmToken:'.length) : '');
+    const syncOnly = Boolean(req.body?.syncOnly);
 
     if (!endpoint || endpoint.length > 1500) {
-      res.status(400).json({ message: 'Valid push subscription endpoint is required.' });
+      res.status(400).json({ message: 'Valid push subscription endpoint or device token is required.' });
       return;
     }
     if (platform === 'web' && (!p256dh || !auth)) {
       res.status(400).json({ message: 'Web Push encryption keys (p256dh and auth) are required.' });
+      return;
+    }
+    if (platform === 'android' && !deviceToken) {
+      res.status(400).json({ message: 'Valid Android FCM device token is required.' });
       return;
     }
 
@@ -54,7 +60,7 @@ router.post('/push/subscribe', authenticate, async (req: AuthenticatedRequest, r
     );
 
     const user: any = await User.findById(req.user!._id);
-    if (user) {
+    if (user && (!syncOnly || user.notificationPreferences?.browserPushEnabled !== false)) {
       user.notificationPreferences = {
         ...(user.notificationPreferences || {}),
         browserPushEnabled: true,
@@ -64,24 +70,38 @@ router.post('/push/subscribe', authenticate, async (req: AuthenticatedRequest, r
       invalidateAuthUserCache(user._id.toString());
     }
 
-    res.status(201).json({ ok: true, subscribed: true });
+    res.status(201).json({ ok: true, subscribed: true, platform });
   } catch (err) {
     console.error('[Push] Subscribe error:', err);
     res.status(500).json({ message: 'Failed to register push subscription.' });
   }
-});
+}
 
-router.delete('/push/unsubscribe', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+async function handleUnsubscribe(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const endpoint = String(req.body?.endpoint || req.query?.endpoint || '').trim();
+    const fcmToken = sanitizeText(
+      req.body?.fcmToken || req.body?.deviceToken || req.query?.fcmToken || req.query?.deviceToken || '',
+      500
+    );
+    const platform = String(req.body?.platform || req.query?.platform || '').trim();
+
     if (endpoint) {
       await PushSubscription.deleteMany({ userId: req.user!._id, endpoint });
+    } else if (fcmToken) {
+      await PushSubscription.deleteMany({ userId: req.user!._id, deviceToken: fcmToken });
+      await PushSubscription.deleteMany({
+        userId: req.user!._id,
+        endpoint: `fcmToken:${fcmToken}`,
+      });
+    } else if (platform === 'android' || platform === 'web') {
+      await PushSubscription.deleteMany({ userId: req.user!._id, platform });
     } else {
       await PushSubscription.deleteMany({ userId: req.user!._id });
     }
 
     const remaining = await PushSubscription.countDocuments({ userId: req.user!._id });
-    if (remaining === 0) {
+    if (remaining === 0 && !req.body?.keepPreference) {
       const user: any = await User.findById(req.user!._id);
       if (user) {
         user.notificationPreferences = {
@@ -99,7 +119,24 @@ router.delete('/push/unsubscribe', authenticate, async (req: AuthenticatedReques
     console.error('[Push] Unsubscribe error:', err);
     res.status(500).json({ message: 'Failed to remove push subscription.' });
   }
+}
+
+router.get('/push/vapid-public-key', (_req: Request, res: Response) => {
+  try {
+    const publicKey = getPublicVapidKey();
+    res.json({ publicKey });
+  } catch (err) {
+    console.error('[Push] VAPID public key error:', err);
+    res.status(500).json({ message: 'Failed to retrieve push key.' });
+  }
 });
+
+router.post('/push/subscribe', authenticate, handleSubscribe);
+router.delete('/push/unsubscribe', authenticate, handleUnsubscribe);
+
+// Mobile / Capacitor friendly aliases
+router.post('/v1/notifications/device-token', authenticate, handleSubscribe);
+router.delete('/v1/notifications/device-token', authenticate, handleUnsubscribe);
 
 router.post('/push/test', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {

@@ -502,9 +502,15 @@ function AdminDesktopSidebar({
             style={{ top: Math.max(12, flyout.top) }}
             className="sidebar-neon-scroll fixed left-[70px] z-[95] w-60 max-h-[78vh] overflow-y-auto rounded-xl bg-[#070b18]/98 backdrop-blur-md border border-cyan-400/40 shadow-[0_14px_40px_rgba(0,0,0,0.75),0_0_24px_rgba(34,211,238,0.2)] p-2 space-y-1"
           >
-            <p className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-300 border-b border-cyan-500/25 mb-1">
-              {activeFlyoutGroup.label}
-            </p>
+            <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-cyan-300 border-b border-cyan-500/25 mb-1">
+              <span>{activeFlyoutGroup.label}</span>
+              {(activeFlyoutGroup.pendingCount || 0) > 0 && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EA580C]/25 text-[10px] font-mono text-orange-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C]" />
+                  {activeFlyoutGroup.pendingCount}
+                </span>
+              )}
+            </div>
             {activeFlyoutGroup.items.map((item) => {
               const ItemIcon = item.icon;
               const active = isChildRouteActive(item, pathname, search);
@@ -1100,11 +1106,17 @@ export function AdminLayout() {
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open admin menu"
-              className={`lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg ${
+              className={`relative lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg ${
                 theme === 'dark' ? 'text-slate-200 hover:bg-slate-800' : 'text-slate-700 hover:bg-slate-100'
               }`}
             >
               <Menu className="w-5 h-5" />
+              {(pendingCounts?.total || 0) > 0 && (
+                <span
+                  aria-label={`${pendingCounts?.total} pending requests`}
+                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#EA580C] animate-pulse"
+                />
+              )}
             </button>
             <span className="font-display font-bold truncate lg:hidden flex items-center gap-2">
               <BrandLogo
@@ -1399,9 +1411,17 @@ export function AdminLayout() {
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="flex flex-col items-center justify-center h-full text-[11px] font-medium text-slate-500"
+          className="relative flex flex-col items-center justify-center h-full text-[11px] font-medium text-slate-500"
         >
-          <Menu className="w-5 h-5" />
+          <span className="relative">
+            <Menu className="w-5 h-5" />
+            {(pendingCounts?.total || 0) > 0 && (
+              <span
+                aria-label={`${pendingCounts?.total} pending requests`}
+                className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[#EA580C] animate-pulse"
+              />
+            )}
+          </span>
           <span className="mt-0.5">Menu</span>
         </button>
       </nav>

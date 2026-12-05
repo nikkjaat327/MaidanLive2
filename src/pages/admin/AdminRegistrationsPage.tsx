@@ -21,6 +21,8 @@ import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
+import { notifyAdminPendingChanged } from '../../utils/adminPendingEvents.ts';
+import { useAdminPendingCounts } from '../../hooks/useAdminPendingCounts.ts';
 
 export function AdminRegistrationsPage() {
   const [searchParams] = useSearchParams();
@@ -29,6 +31,7 @@ export function AdminRegistrationsPage() {
 
   const [registrations, setRegistrations] = useState<TournamentRegistrationData[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
+  const pendingCounts = useAdminPendingCounts();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -89,6 +92,7 @@ export function AdminRegistrationsPage() {
       );
       setSelected(null);
       await loadRegistrations();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to submit registration review.'));
     } finally {
@@ -109,18 +113,38 @@ export function AdminRegistrationsPage() {
         </div>
 
         <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
-          {(['ALL', 'PENDING', 'PENDING_REAPPROVAL', 'APPROVED', 'REJECTED', 'WITHDRAWN'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                statusFilter === st ? 'bg-[#EA580C] text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {st.replace(/_/g, ' ')}
-            </button>
-          ))}
+          {(['ALL', 'PENDING', 'PENDING_REAPPROVAL', 'APPROVED', 'REJECTED', 'WITHDRAWN'] as const).map((st) => {
+            const tabPending =
+              st === 'ALL'
+                ? pendingCounts?.registrations || 0
+                : st === 'PENDING'
+                  ? pendingCounts?.registrationsBreakdown?.pending || 0
+                  : st === 'PENDING_REAPPROVAL'
+                    ? pendingCounts?.registrationsBreakdown?.pendingReapproval || 0
+                    : 0;
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  statusFilter === st ? 'bg-[#EA580C] text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tabPending > 0 && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      statusFilter === st ? 'bg-white' : 'bg-[#EA580C]'
+                    }`}
+                  />
+                )}
+                <span>{st.replace(/_/g, ' ')}</span>
+                {tabPending > 0 && st !== 'ALL' && (
+                  <span className="font-mono text-[10px] opacity-85">({tabPending})</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 

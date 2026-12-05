@@ -26,8 +26,21 @@ import { dedupeEntitiesById } from '../../utils/dedupe.ts';
 
 export interface AdminPendingCounts {
   tournaments: number;
+  tournamentsBreakdown?: {
+    pending: number;
+    underReview: number;
+    pendingEdits: number;
+  };
   registrations: number;
+  registrationsBreakdown?: {
+    pending: number;
+    pendingReapproval: number;
+  };
   payments: number;
+  paymentsBreakdown?: {
+    proofSubmitted: number;
+    underVerification: number;
+  };
   academiesPending: number;
   academiesUnderReview: number;
   academyReports: number;
@@ -35,7 +48,15 @@ export interface AdminPendingCounts {
   playerRegistrations: number;
   achievementVerification: number;
   moderation: number;
+  moderationBreakdown?: {
+    socialReportsOpen: number;
+    flaggedChats: number;
+  };
   reports: number;
+  reportsBreakdown?: {
+    open: number;
+    inReview: number;
+  };
   groups: {
     tournaments: number;
     academies: number;

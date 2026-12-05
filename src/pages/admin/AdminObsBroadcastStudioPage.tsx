@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { saveTextDownload } from '../../services/native/fileAndShareService.ts';
 import {
   AlertTriangle,
   ArrowDown,
@@ -902,15 +903,7 @@ export function AdminObsBroadcastStudioPage() {
         setMediamtxControlError('Unable to load mediamtx.yml from the server. Please retry.');
         return;
       }
-      const blob = new Blob([yaml], { type: 'text/yaml;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'mediamtx.yml';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await saveTextDownload(yaml, 'mediamtx.yml', 'text/yaml;charset=utf-8');
       setMediamtxControlSuccess('Downloaded mediamtx.yml — run "mediamtx.exe mediamtx.yml" on your PC.');
     } catch (err) {
       setMediamtxControlError(extractApiError(err, 'Failed to download mediamtx.yml.'));
@@ -2326,19 +2319,13 @@ export function AdminObsBroadcastStudioPage() {
     }
   }
 
-  function downloadBridgeConfigJson(resp: ObsBridgeTokenResponse) {
+  async function downloadBridgeConfigJson(resp: ObsBridgeTokenResponse) {
     try {
-      const blob = new Blob([JSON.stringify(resp.configJson, null, 2)], {
-        type: 'application/json',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'config.json';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await saveTextDownload(
+        JSON.stringify(resp.configJson, null, 2),
+        'config.json',
+        'application/json;charset=utf-8'
+      );
     } catch {
       copyText('bridgeConfigJson', JSON.stringify(resp.configJson, null, 2));
     }

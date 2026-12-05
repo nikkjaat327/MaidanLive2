@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Film, ImagePlus, Loader2, Lock, Scissors, Sparkles, Type, X } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { ArrowLeft, Camera, Film, ImagePlus, Loader2, Lock, Scissors, Sparkles, Type, X } from 'lucide-react';
 import {
   communityService,
   type HuddleItem,
@@ -8,6 +9,7 @@ import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { extractApiError, customerApi } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import { ImageCropEditModal } from './ImageCropEditModal.tsx';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 
@@ -206,6 +208,22 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
     }
   }
 
+  async function handleNativePhotoSelect(source: 'CAMERA' | 'PHOTOS' | 'PROMPT') {
+    setError(null);
+    try {
+      const file = await pickNativeImageAsFile({
+        source,
+        quality: 88,
+        fileNamePrefix: 'huddle',
+      });
+      if (file) {
+        setPendingCropFile(file);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
+    }
+  }
+
   async function handlePublish(e: React.FormEvent) {
     e.preventDefault();
     if (mode === 'text' && !cardText.trim()) {
@@ -368,22 +386,51 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="min-h-[120px] p-4 rounded-2xl border-2 border-dashed border-orange-300 bg-orange-50/70 hover:bg-orange-50 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition">
-                    <div className="w-12 h-12 rounded-2xl bg-[#EA580C] text-white flex items-center justify-center shadow-sm">
-                      <ImagePlus className="w-6 h-6" />
+                  {Capacitor.isNativePlatform() ? (
+                    <div className="min-h-[120px] p-4 rounded-2xl border-2 border-dashed border-orange-300 bg-orange-50/70 flex flex-col items-center justify-center text-center gap-2.5">
+                      <div className="w-11 h-11 rounded-2xl bg-[#EA580C] text-white flex items-center justify-center shadow-sm">
+                        <ImagePlus className="w-5 h-5" />
+                      </div>
+                      <p className="text-sm font-bold text-slate-900">Huddle Photo</p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          disabled={preparing || submitting}
+                          onClick={() => void handleNativePhotoSelect('CAMERA')}
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          <span>Camera</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={preparing || submitting}
+                          onClick={() => void handleNativePhotoSelect('PHOTOS')}
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-white border border-orange-300 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <ImagePlus className="w-3.5 h-3.5 text-[#EA580C]" />
+                          <span>Gallery</span>
+                        </button>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">Select Photo</p>
-                      <p className="text-[11px] text-slate-500">Crop, rotate &amp; apply filters</p>
-                    </div>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={preparing || submitting}
-                      onChange={(e) => handleFileSelect(e, 'image')}
-                      className="hidden"
-                    />
-                  </label>
+                  ) : (
+                    <label className="min-h-[120px] p-4 rounded-2xl border-2 border-dashed border-orange-300 bg-orange-50/70 hover:bg-orange-50 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition">
+                      <div className="w-12 h-12 rounded-2xl bg-[#EA580C] text-white flex items-center justify-center shadow-sm">
+                        <ImagePlus className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">Select Photo</p>
+                        <p className="text-[11px] text-slate-500">Crop, rotate &amp; apply filters</p>
+                      </div>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={preparing || submitting}
+                        onChange={(e) => handleFileSelect(e, 'image')}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
 
                   <label className="min-h-[120px] p-4 rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/70 hover:bg-sky-50 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition">
                     <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-sm">

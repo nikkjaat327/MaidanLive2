@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import {
   AlertTriangle,
   Building2,
+  Camera,
   CheckCircle2,
   Clock,
   FileText,
@@ -36,6 +38,10 @@ import { AppImage } from '../../components/common/AppImage.tsx';
 import { MapPinPicker } from '../../components/common/MapPinPicker.tsx';
 import { useFormDraft } from '../../hooks/useFormDraft.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import {
+  pickNativeGalleryImagesAsFiles,
+  pickNativeImageAsFile,
+} from '../../services/native/cameraMediaService.ts';
 
 const DEFAULT_FACILITIES: AcademyFacilities = {
   hostelAvailable: false,
@@ -370,14 +376,14 @@ export function AcademyRegistrationPage() {
     );
   }
 
-  const handleGalleryUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+  const handleGalleryFiles = async (chosenFiles: File[]) => {
+    if (chosenFiles.length === 0) return;
     const remaining = 5 - images.length;
     if (remaining <= 0) {
       setError(isHi ? 'अधिकतम 5 अकादमी फोटो की अनुमति है।' : 'Maximum 5 academy images are allowed.');
       return;
     }
-    const chosen = Array.from(files).slice(0, remaining);
+    const chosen = chosenFiles.slice(0, remaining);
     setUploadingImages(true);
     setError(null);
     try {
@@ -398,6 +404,11 @@ export function AcademyRegistrationPage() {
     } finally {
       setUploadingImages(false);
     }
+  };
+
+  const handleGalleryUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    await handleGalleryFiles(Array.from(files));
   };
 
   const setPrimaryImage = (idx: number) => {
@@ -979,20 +990,63 @@ export function AcademyRegistrationPage() {
               </p>
             </div>
             {images.length < 5 && (
-              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
-                <ImagePlus className="w-4 h-4" />
-                <span>
-                  {uploadingImages ? (isHi ? 'अपलोड हो रहा है...' : 'Uploading...') : isHi ? 'फ़ोटो अपलोड करें' : 'Upload Photos'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  disabled={uploadingImages}
-                  onChange={(e) => handleGalleryUpload(e.target.files)}
-                />
-              </label>
+              Capacitor.isNativePlatform() ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={uploadingImages}
+                    onClick={() => {
+                      void pickNativeImageAsFile({
+                        source: 'CAMERA',
+                        quality: 86,
+                        fileNamePrefix: 'academy',
+                      })
+                        .then((f) => f && handleGalleryFiles([f]))
+                        .catch((err) => setError(err instanceof Error ? err.message : 'Camera error.'));
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold disabled:opacity-50"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>{isHi ? 'कैमरा' : 'Camera'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingImages}
+                    onClick={() => {
+                      void pickNativeGalleryImagesAsFiles({
+                        limit: Math.max(1, 5 - images.length),
+                        quality: 86,
+                        fileNamePrefix: 'academy',
+                      })
+                        .then((fs) => {
+                          if (fs.length > 0) void handleGalleryFiles(fs);
+                        })
+                        .catch((err) => setError(err instanceof Error ? err.message : 'Gallery error.'));
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    <ImagePlus className="w-4 h-4" />
+                    <span>
+                      {uploadingImages ? (isHi ? 'अपलोड हो रहा है...' : 'Uploading...') : isHi ? 'फ़ोटो अपलोड करें' : 'Upload Photos'}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                  <ImagePlus className="w-4 h-4" />
+                  <span>
+                    {uploadingImages ? (isHi ? 'अपलोड हो रहा है...' : 'Uploading...') : isHi ? 'फ़ोटो अपलोड करें' : 'Upload Photos'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    disabled={uploadingImages}
+                    onChange={(e) => handleGalleryUpload(e.target.files)}
+                  />
+                </label>
+              )
             )}
           </div>
 
@@ -1378,11 +1432,41 @@ export function AcademyRegistrationPage() {
                               ? 'कोच फ़ोटो अपलोड करें'
                               : 'Upload Coach Photo'}
                       </span>
+                      {Capacitor.isNativePlatform() && (
+                        <button
+                          type="button"
+                          disabled={uploadingCoachPhotoIdx === idx}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            void pickNativeImageAsFile({
+                              source: 'PROMPT',
+                              quality: 86,
+                              fileNamePrefix: 'coach',
+                            })
+                              .then((f) => f && handleCoachPhotoUpload(idx, f))
+                              .catch((err) => setError(err instanceof Error ? err.message : 'Camera/Gallery error.'));
+                          }}
+                          className="sr-only"
+                          aria-hidden="true"
+                        />
+                      )}
                       <input
                         type="file"
                         accept="image/*"
                         className="hidden"
                         disabled={uploadingCoachPhotoIdx === idx}
+                        onClick={(e) => {
+                          if (Capacitor.isNativePlatform()) {
+                            e.preventDefault();
+                            void pickNativeImageAsFile({
+                              source: 'PROMPT',
+                              quality: 86,
+                              fileNamePrefix: 'coach',
+                            })
+                              .then((f) => f && handleCoachPhotoUpload(idx, f))
+                              .catch((err) => setError(err instanceof Error ? err.message : 'Camera/Gallery error.'));
+                          }
+                        }}
                         onChange={(e) => handleCoachPhotoUpload(idx, e.target.files?.[0] || null)}
                       />
                     </label>

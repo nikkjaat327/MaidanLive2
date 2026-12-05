@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Award, Check, Copy, Send, Share2 } from 'lucide-react';
 import { ShareCardModal, ShareCardPayload } from './ShareCardModal.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { openExternalUrl, shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
 
 interface ShareButtonProps {
   title: string;
@@ -40,20 +41,14 @@ export function ShareButton({
     e?.preventDefault();
     e?.stopPropagation();
     const textWithLink = `${shareText}\n${shareUrl}`;
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share({ title, text: textWithLink, url: shareUrl });
-        return;
-      } catch {
-        // Fallback to copy if cancelled or unsupported
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(textWithLink);
+    const outcome = await shareNativeOrWeb({
+      title,
+      text: textWithLink,
+      url: shareUrl,
+    });
+    if (outcome === 'copied') {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      await handleCopy();
     }
   }
 
@@ -156,7 +151,13 @@ export function ShareButton({
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (typeof window !== 'undefined' && (window as any).Capacitor?.isNativePlatform?.()) {
+                e.preventDefault();
+                void openExternalUrl(whatsappUrl);
+              }
+            }}
             className={`${
               compact ? 'min-h-[34px] px-2.5 py-1 text-xs' : 'min-h-[36px] px-3 py-1.5 text-xs'
             } inline-flex items-center gap-1.5 font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors whitespace-nowrap`}
