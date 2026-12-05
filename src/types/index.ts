@@ -186,6 +186,7 @@ export interface LiveScoreData {
   declaredAt?: string | null;
   lastUpdatedBy?: string;
   lastUpdatedAt: string;
+  version?: number;
 }
 
 export interface MatchDraftPlayerData {

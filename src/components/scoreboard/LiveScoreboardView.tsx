@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Clock, Trophy } from 'lucide-react';
 import { LiveScoreData, LiveStreamData } from '../../types/index.ts';
 import { TeamAvatar } from '../common/TeamAvatar.tsx';
@@ -26,12 +26,14 @@ interface LiveScoreboardViewProps {
   stream: LiveStreamData;
   score: LiveScoreData | null;
   socketConnected?: boolean;
+  resyncing?: boolean;
 }
 
-export function LiveScoreboardView({
+export const LiveScoreboardView = memo(function LiveScoreboardView({
   stream,
   score,
   socketConnected,
+  resyncing = false,
 }: LiveScoreboardViewProps) {
   const sport = score?.sportType || stream.gameName || 'Other';
   const teamA = stream.teamAName || 'Team A';
@@ -64,8 +66,16 @@ export function LiveScoreboardView({
           {typeof socketConnected === 'boolean' && (
             <>
               <span aria-hidden="true">·</span>
-              <span className={socketConnected ? 'text-emerald-400' : 'text-amber-400'}>
-                {socketConnected ? 'Live Sync Active' : 'Reconnecting...'}
+              <span
+                className={
+                  !socketConnected || resyncing ? 'text-amber-400' : 'text-emerald-400'
+                }
+              >
+                {!socketConnected
+                  ? 'Reconnecting...'
+                  : resyncing
+                    ? 'Syncing latest score...'
+                    : 'Live Sync Active'}
               </span>
             </>
           )}
@@ -158,7 +168,7 @@ export function LiveScoreboardView({
       </div>
     </section>
   );
-}
+});
 
 function useScoreDeltaPulse(sigA: string | number, sigB: string | number) {
   const prevRef = useRef<{ a: string | number; b: string | number }>({ a: sigA, b: sigB });

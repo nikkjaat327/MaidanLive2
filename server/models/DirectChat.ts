@@ -266,7 +266,11 @@ const directMessageSchema = new Schema<IDirectMessage>(
   { timestamps: true }
 );
 
+directConversationSchema.index({ participantIds: 1, lastMessageAt: -1 });
+directConversationSchema.index({ status: 1, participantIds: 1 });
+
 directMessageSchema.index({ conversationId: 1, createdAt: 1 });
+directMessageSchema.index({ conversationId: 1, isDeleted: 1, createdAt: -1 });
 
 const MongooseDirectConversation = mongoose.model<IDirectConversation>(
   'DirectConversation',

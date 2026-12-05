@@ -35,5 +35,7 @@ const userSessionSchema = new Schema<IUserSession>(
   { timestamps: true }
 );
 
+userSessionSchema.index({ userId: 1, portal: 1, isRevoked: 1 });
+
 const MongooseUserSession = mongoose.model<IUserSession>('UserSession', userSessionSchema);
 export const UserSession = createDualModel<IUserSession>('usersessions', MongooseUserSession);

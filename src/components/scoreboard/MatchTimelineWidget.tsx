@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Clock, Flame, ShieldAlert, Zap } from 'lucide-react';
 import { ScoreHistoryItem } from '../../types/index.ts';
 import { scoreboardService } from '../../services/scoreboard/scoreboardService.ts';
@@ -21,7 +21,7 @@ export interface MatchTimelineWidgetProps {
   className?: string;
 }
 
-export function MatchTimelineWidget({
+export const MatchTimelineWidget = memo(function MatchTimelineWidget({
   matchId,
   history: externalHistory,
   teamAName = 'Team A',
@@ -259,4 +259,4 @@ export function MatchTimelineWidget({
       )}
     </section>
   );
-}
+});

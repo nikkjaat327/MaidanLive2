@@ -137,6 +137,7 @@ interface LiveBroadcastViewProps {
   score: LiveScoreData | null;
   history: ScoreHistoryItem[];
   connected: boolean;
+  resyncing?: boolean;
   highlights: MatchHighlightData[];
   sponsorOverlays: SponsorOverlayData[];
   prefetchedDetailBundle?: boolean;
@@ -181,6 +182,7 @@ export function LiveBroadcastView({
   score,
   history,
   connected,
+  resyncing = false,
   highlights,
   sponsorOverlays,
   prefetchedDetailBundle = false,
@@ -365,6 +367,22 @@ export function LiveBroadcastView({
     },
     [setLowDataMode, videoDisabled]
   );
+  const handleEnableVideo = useCallback(() => {
+    toggleScoreOnlyMode(false);
+  }, [toggleScoreOnlyMode]);
+  const handleControllerReady = useCallback((ctrl: LiveStreamPlayerController | null) => {
+    playerControllerRef.current = ctrl;
+  }, []);
+  const handleShowUpcomingPreview = useCallback(() => setShowUpcomingPreview(true), []);
+  const handleToggleNativeYtControls = useCallback(
+    () => setUseNativeYtControls((v) => !v),
+    []
+  );
+  const handleOpenFullscreenDrawer = useCallback(() => setFullscreenDrawerOpen(true), []);
+  const handleCloseFullscreenDrawer = useCallback(() => setFullscreenDrawerOpen(false), []);
+  const handleOpenSwitcher = useCallback(() => setSwitcherOpen(true), []);
+  const handleCloseSwitcher = useCallback(() => setSwitcherOpen(false), []);
+  const handleCloseChatShare = useCallback(() => setChatShareOpen(false), []);
   const [playerSignal, setPlayerSignal] = useState<PlayerPlaybackSignal>('ok');
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const wakeLockRef = useRef<any>(null);
@@ -1086,7 +1104,7 @@ export function LiveBroadcastView({
   const activePlayerProvider =
     wantsReplay && broadcast.replayPublished ? 'youtube' : broadcast.activeProvider;
   const hasReconnectingAlert =
-    !connected || playerSignal === 'error' || playerSignal === 'reconnecting';
+    !connected || resyncing || playerSignal === 'error' || playerSignal === 'reconnecting';
   const showDockedMiniPlayer =
     isScrolledPastStage && !miniDismissed && !isFullscreenActive && canPlayVideo && !videoDisabled;
   const showHud = controlsVisible && !touchLocked && !showDockedMiniPlayer;
@@ -1290,19 +1308,17 @@ export function LiveBroadcastView({
                   videoDisabled={videoDisabled}
                   controlsVisible={showHud}
                   useNativeYtControls={useNativeYtControls}
-                  onEnableVideo={() => toggleScoreOnlyMode(false)}
+                  onEnableVideo={handleEnableVideo}
                   switchingBanner={switchingBanner}
                   onPlaybackHealthChange={setPlayerSignal}
                   onPlaybackStateChange={setPlaybackState}
-                  onControllerReady={(ctrl) => {
-                    playerControllerRef.current = ctrl;
-                  }}
+                  onControllerReady={handleControllerReady}
                 />
 
                 {broadcast.status === 'UPCOMING' && !showUpcomingPreview && !videoDisabled && (
                   <StartingSoonGraphic
                     stream={stream}
-                    onShowPreview={() => setShowUpcomingPreview(true)}
+                    onShowPreview={handleShowUpcomingPreview}
                   />
                 )}
               </>
@@ -1426,6 +1442,7 @@ export function LiveBroadcastView({
                 <StreamStatusIndicator
                   stream={stream}
                   socketConnected={connected}
+                  resyncing={resyncing}
                   playerSignal={playerSignal}
                   dark
                 />
@@ -1490,6 +1507,7 @@ export function LiveBroadcastView({
                     <StreamStatusIndicator
                       stream={stream}
                       socketConnected={connected}
+                      resyncing={resyncing}
                       playerSignal={playerSignal}
                       dark
                     />
@@ -1929,10 +1947,10 @@ export function LiveBroadcastView({
                 playbackState={playbackState}
                 controller={playerControllerRef.current}
                 hasScoreboardBottomOverlay={hasBottomScoreboardOverlay}
-                onToggleNativeControls={() => setUseNativeYtControls((v) => !v)}
+                onToggleNativeControls={handleToggleNativeYtControls}
                 onToggleFullscreen={toggleFullscreen}
                 onOpenStatsDrawer={
-                  isFullscreenActive ? () => setFullscreenDrawerOpen(true) : undefined
+                  isFullscreenActive ? handleOpenFullscreenDrawer : undefined
                 }
                 onUserInteraction={notifyUserInteraction}
               />
@@ -1942,7 +1960,7 @@ export function LiveBroadcastView({
             {isFullscreenActive && (
               <FullscreenStatsDrawer
                 open={fullscreenDrawerOpen}
-                onClose={() => setFullscreenDrawerOpen(false)}
+                onClose={handleCloseFullscreenDrawer}
                 stream={stream}
                 score={score}
                 history={history}
@@ -2028,6 +2046,26 @@ export function LiveBroadcastView({
 
       {/* 2. CONTAINER/ORIENTATION-AWARE SCOREBOARD -> SPORT STRIP -> RECENT -> FAN CHEERS -> SUMMARY */}
       <div className="px-3 sm:px-0 space-y-3">
+        {(!connected || resyncing) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600 shrink-0" />
+              <span>
+                {!connected
+                  ? isHi
+                    ? 'लाइव स्कोर फ़ीड से पुनः कनेक्ट हो रहा है...'
+                    : 'Reconnecting to live score feed...'
+                  : isHi
+                    ? 'नवीनतम स्कोर सिंक हो रहा है...'
+                    : 'Syncing latest score...'}
+              </span>
+            </span>
+          </div>
+        )}
         {isReplaySpoilerHidden ? (
           <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -2069,7 +2107,7 @@ export function LiveBroadcastView({
             <LiveFanCheerBar streamId={broadcast.id} sport={broadcast.sport} />
             <LiveMatchesQuickStrip
               currentMatchId={broadcast.id}
-              onOpenModal={() => setSwitcherOpen(true)}
+              onOpenModal={handleOpenSwitcher}
             />
             <PostMatchSummaryHero
               broadcast={broadcast}
@@ -3009,12 +3047,12 @@ export function LiveBroadcastView({
       <QuickMatchSwitcherModal
         open={switcherOpen}
         currentMatchId={broadcast.id}
-        onClose={() => setSwitcherOpen(false)}
+        onClose={handleCloseSwitcher}
       />
 
       <ShareContentModal
         open={chatShareOpen}
-        onClose={() => setChatShareOpen(false)}
+        onClose={handleCloseChatShare}
         payload={{
           mode: 'match',
           matchId: broadcast.id,

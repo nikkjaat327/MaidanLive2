@@ -66,9 +66,52 @@ interface TrackedViewerSession {
 
 // Key: `${targetType}:${targetId}` -> Map<sessionId, TrackedViewerSession>
 const activeViewerSessions = new Map<string, Map<string, TrackedViewerSession>>();
+// Key: socket.id -> Set<bucketKey> for O(1) cleanup on disconnect
+const socketSessionBuckets = new Map<string, Set<string>>();
+const pendingViewerBroadcastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const visibilityCache = new Map<string, { value: 'public' | 'admin_only' | 'hidden'; cachedAt: number }>();
 const onlineUserSockets = new Map<string, Set<string>>();
 const lastSeenWriteByUser = new Map<string, number>();
+
+const MAX_VISIBILITY_CACHE_ENTRIES = 1000;
+const MAX_LAST_SEEN_TRACKED_USERS = 10_000;
+const MAX_CHEER_MATCH_ENTRIES = 500;
+const MAX_CHEER_SOCKET_ENTRIES = 5000;
+
+let totalEmitCount = 0;
+let scoreEmitCount = 0;
+let lastScoreDispatchMs = 0;
+
+function trimMapToMaxSize<K, V>(map: Map<K, V>, maxEntries: number) {
+  while (map.size > maxEntries) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
+
+function recordPayloadDispatchStats(event: string, payload: unknown) {
+  totalEmitCount += 1;
+  if (
+    event === 'score:updated' ||
+    event === 'score:event:created' ||
+    event === 'score:event:corrected' ||
+    event === 'score:undo' ||
+    event === 'score:reset' ||
+    event === 'kabaddi:state' ||
+    event === 'kabaddi:timer' ||
+    event.endsWith(':match_completed')
+  ) {
+    scoreEmitCount += 1;
+    const serverReceivedAtMs =
+      payload && typeof payload === 'object'
+        ? (payload as { diag?: { serverReceivedAtMs?: number } }).diag?.serverReceivedAtMs
+        : undefined;
+    if (typeof serverReceivedAtMs === 'number' && Number.isFinite(serverReceivedAtMs)) {
+      lastScoreDispatchMs = Math.max(0, Date.now() - serverReceivedAtMs);
+    }
+  }
+}
 
 function touchUserLastSeen(userId: string, at = new Date(), force = false) {
   const cleanId = String(userId || '').trim();
@@ -77,6 +120,9 @@ function touchUserLastSeen(userId: string, at = new Date(), force = false) {
   const prevWrite = lastSeenWriteByUser.get(cleanId) || 0;
   if (!force && nowMs - prevWrite < 20_000) return;
   lastSeenWriteByUser.set(cleanId, nowMs);
+  if (lastSeenWriteByUser.size > MAX_LAST_SEEN_TRACKED_USERS) {
+    trimMapToMaxSize(lastSeenWriteByUser, MAX_LAST_SEEN_TRACKED_USERS);
+  }
   User.updateOne({ _id: cleanId }, { $set: { lastSeenAt: at } }).catch(() => {});
 }
 
@@ -96,6 +142,9 @@ function getOrInitCheerCounts(streamId: string): FanCheerCounts {
   if (!entry) {
     entry = { FIRE: 0, SIX: 0, CLAP: 0, TROPHY: 0 };
     matchCheerTotals.set(streamId, entry);
+    if (matchCheerTotals.size > MAX_CHEER_MATCH_ENTRIES) {
+      trimMapToMaxSize(matchCheerTotals, MAX_CHEER_MATCH_ENTRIES);
+    }
   }
   return entry;
 }
@@ -194,6 +243,7 @@ function trimScoreForFeed(score: any): any {
     winnerTeamName: plain.winnerTeamName,
     winningMargin: plain.winningMargin,
     resultDescription: plain.resultDescription,
+    version: typeof plain.version === 'number' ? plain.version : undefined,
     lastUpdatedAt: plain.lastUpdatedAt,
     ...(slimDetails ? { sportSpecificDetails: slimDetails } : {}),
   };
@@ -219,6 +269,9 @@ async function getViewerVisibility(streamId: string): Promise<'public' | 'admin_
     const stream: any = await LiveStream.findById(streamId).select('viewerCountVisibility').lean();
     const vis = (stream?.viewerCountVisibility || 'public') as 'public' | 'admin_only' | 'hidden';
     visibilityCache.set(streamId, { value: vis, cachedAt: Date.now() });
+    if (visibilityCache.size > MAX_VISIBILITY_CACHE_ENTRIES) {
+      trimMapToMaxSize(visibilityCache, MAX_VISIBILITY_CACHE_ENTRIES);
+    }
     return vis;
   } catch {
     return 'public';
@@ -237,6 +290,33 @@ function getDistinctViewerCount(targetType: 'match' | 'stream', targetId: string
   const bucket = activeViewerSessions.get(getSessionBucketKey(targetType, targetId));
   if (!bucket) return 0;
   return bucket.size;
+}
+
+function recordSocketBucket(socketId: string, bucketKey: string) {
+  let set = socketSessionBuckets.get(socketId);
+  if (!set) {
+    set = new Set<string>();
+    socketSessionBuckets.set(socketId, set);
+  }
+  set.add(bucketKey);
+}
+
+function unrecordSocketBucket(socketId: string, bucketKey: string) {
+  const set = socketSessionBuckets.get(socketId);
+  if (!set) return;
+  set.delete(bucketKey);
+  if (set.size === 0) socketSessionBuckets.delete(socketId);
+}
+
+function scheduleBroadcastViewerCounts(targetType: 'match' | 'stream', targetId: string) {
+  const key = getSessionBucketKey(targetType, targetId);
+  if (pendingViewerBroadcastTimers.has(key)) return;
+  const timer = setTimeout(() => {
+    pendingViewerBroadcastTimers.delete(key);
+    broadcastViewerCounts(targetType, targetId).catch(() => {});
+  }, 250);
+  timer.unref?.();
+  pendingViewerBroadcastTimers.set(key, timer);
 }
 
 async function broadcastViewerCounts(targetType: 'match' | 'stream', targetId: string) {
@@ -329,6 +409,29 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     for (const t of touchedTargets) {
       broadcastViewerCounts(t.targetType, t.targetId).catch(() => {});
     }
+
+    // Evict expired cache & rate-limit entries so long-running Render processes stay lean
+    for (const [sid, entry] of visibilityCache.entries()) {
+      if (now - entry.cachedAt > 15_000) {
+        visibilityCache.delete(sid);
+      }
+    }
+    for (const [uid, writtenAt] of lastSeenWriteByUser.entries()) {
+      if (!onlineUserSockets.has(uid) && now - writtenAt > 5 * 60_000) {
+        lastSeenWriteByUser.delete(uid);
+      }
+    }
+    for (const [sockId, timestamps] of socketCheerTimestamps.entries()) {
+      const recent = timestamps.filter((ts) => now - ts < 10_000);
+      if (recent.length === 0) {
+        socketCheerTimestamps.delete(sockId);
+      } else if (recent.length !== timestamps.length) {
+        socketCheerTimestamps.set(sockId, recent);
+      }
+    }
+    if (socketCheerTimestamps.size > MAX_CHEER_SOCKET_ENTRIES) {
+      trimMapToMaxSize(socketCheerTimestamps, MAX_CHEER_SOCKET_ENTRIES);
+    }
   }, 20_000);
   cleanupTimer.unref?.();
 
@@ -339,6 +442,22 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
 
     socket.on('feed:leave', () => {
       socket.leave('feed');
+    });
+
+    socket.on('community:join', () => {
+      socket.join('community');
+    });
+
+    socket.on('community:leave', () => {
+      socket.leave('community');
+    });
+
+    socket.on('dm:presence:join', () => {
+      socket.join('dm:presence');
+    });
+
+    socket.on('dm:presence:leave', () => {
+      socket.leave('dm:presence');
     });
 
     socket.on('diag:ping', (payload: { clientSentAtMs?: number } | undefined, ack?: (res: any) => void) => {
@@ -362,11 +481,17 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       socket.leave(`tournament:${tournamentId.trim()}`);
     });
 
-    socket.on('match:join', (matchId: string) => {
-      if (typeof matchId !== 'string' || !matchId.trim()) return;
+    socket.on('match:join', (matchId: string, ack?: (res: any) => void) => {
+      if (typeof matchId !== 'string' || !matchId.trim()) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
       const cleanId = matchId.trim();
       socket.join(`match:${cleanId}`);
       socket.join(`stream:${cleanId}`);
+      if (typeof ack === 'function') {
+        ack({ ok: true, matchId: cleanId, serverNowMs: Date.now() });
+      }
     });
 
     socket.on('match:leave', (matchId: string) => {
@@ -436,8 +561,11 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       }
     );
 
-    socket.on('stream:join', (streamId: string) => {
-      if (typeof streamId !== 'string' || !streamId.trim()) return;
+    socket.on('stream:join', (streamId: string, ack?: (res: any) => void) => {
+      if (typeof streamId !== 'string' || !streamId.trim()) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
       const cleanId = streamId.trim();
       socket.join(`stream:${cleanId}`);
       socket.join(`match:${cleanId}`);
@@ -452,7 +580,11 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         lastHeartbeatAt: Date.now(),
       });
       activeViewerSessions.set(bucketKey, bucket);
-      broadcastViewerCounts('stream', cleanId).catch(() => {});
+      recordSocketBucket(socket.id, bucketKey);
+      scheduleBroadcastViewerCounts('stream', cleanId);
+      if (typeof ack === 'function') {
+        ack({ ok: true, streamId: cleanId, serverNowMs: Date.now() });
+      }
     });
 
     socket.on('stream:leave', (streamId: string) => {
@@ -466,7 +598,8 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         bucket.delete(`sock_${socket.id}`);
         if (bucket.size === 0) activeViewerSessions.delete(bucketKey);
       }
-      broadcastViewerCounts('stream', cleanId).catch(() => {});
+      unrecordSocketBucket(socket.id, bucketKey);
+      scheduleBroadcastViewerCounts('stream', cleanId);
     });
 
     socket.on(
@@ -493,7 +626,8 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           lastHeartbeatAt: Date.now(),
         });
         activeViewerSessions.set(bucketKey, bucket);
-        broadcastViewerCounts(targetType, targetId).catch(() => {});
+        recordSocketBucket(socket.id, bucketKey);
+        scheduleBroadcastViewerCounts(targetType, targetId);
       }
     );
 
@@ -517,6 +651,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           lastHeartbeatAt: Date.now(),
         });
         activeViewerSessions.set(bucketKey, bucket);
+        recordSocketBucket(socket.id, bucketKey);
       }
     );
 
@@ -536,7 +671,8 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           bucket.delete(sessionId);
           if (bucket.size === 0) activeViewerSessions.delete(bucketKey);
         }
-        broadcastViewerCounts(targetType, targetId).catch(() => {});
+        unrecordSocketBucket(socket.id, bucketKey);
+        scheduleBroadcastViewerCounts(targetType, targetId);
       }
     );
 
@@ -674,7 +810,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             if (prevSet.size === 0) {
               onlineUserSockets.delete(prevUserId);
               touchUserLastSeen(prevUserId, now, true);
-              io?.emit(
+              io?.to('dm:presence').emit(
                 'dm:presence',
                 attachMeta({
                   userId: prevUserId,
@@ -686,6 +822,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           }
         }
         socket.join(`user:${verifiedUserId}`);
+        socket.join('community:feed-notify');
         (socket.data as any).verifiedUserId = verifiedUserId;
         let set = onlineUserSockets.get(verifiedUserId);
         const wasOffline = !set || set.size === 0;
@@ -696,7 +833,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         set.add(socket.id);
         touchUserLastSeen(verifiedUserId, now, wasOffline);
         if (wasOffline) {
-          io?.emit(
+          io?.to('dm:presence').emit(
             'dm:presence',
             attachMeta({
               userId: verifiedUserId,
@@ -737,6 +874,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       }
       if (targetUserId) {
         socket.leave(`user:${targetUserId}`);
+        socket.leave('community:feed-notify');
         if ((socket.data as any)?.verifiedUserId === targetUserId) {
           delete (socket.data as any).verifiedUserId;
         }
@@ -747,7 +885,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             onlineUserSockets.delete(targetUserId);
             const now = new Date();
             touchUserLastSeen(targetUserId, now, true);
-            io?.emit(
+            io?.to('dm:presence').emit(
               'dm:presence',
               attachMeta({
                 userId: targetUserId,
@@ -866,7 +1004,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             onlineUserSockets.delete(uid);
             const now = new Date();
             touchUserLastSeen(uid, now, true);
-            io?.emit(
+            io?.to('dm:presence').emit(
               'dm:presence',
               attachMeta({
                 userId: uid,
@@ -878,23 +1016,25 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         }
       }
       socketCheerTimestamps.delete(socket.id);
-      const touchedTargets: Array<{ targetType: 'match' | 'stream'; targetId: string }> = [];
-      for (const [bucketKey, sessions] of activeViewerSessions.entries()) {
-        let changed = false;
-        for (const [sid, session] of sessions.entries()) {
-          if (session.socketId === socket.id) {
-            sessions.delete(sid);
-            changed = true;
+      const joinedBuckets = socketSessionBuckets.get(socket.id);
+      socketSessionBuckets.delete(socket.id);
+      if (joinedBuckets && joinedBuckets.size > 0) {
+        for (const bucketKey of joinedBuckets) {
+          const sessions = activeViewerSessions.get(bucketKey);
+          if (!sessions) continue;
+          let changed = false;
+          for (const [sid, session] of sessions.entries()) {
+            if (session.socketId === socket.id) {
+              sessions.delete(sid);
+              changed = true;
+            }
+          }
+          if (changed) {
+            const [tType, tId] = bucketKey.split(':') as ['match' | 'stream', string];
+            if (sessions.size === 0) activeViewerSessions.delete(bucketKey);
+            scheduleBroadcastViewerCounts(tType, tId);
           }
         }
-        if (changed) {
-          const [tType, tId] = bucketKey.split(':') as ['match' | 'stream', string];
-          touchedTargets.push({ targetType: tType, targetId: tId });
-          if (sessions.size === 0) activeViewerSessions.delete(bucketKey);
-        }
-      }
-      for (const t of touchedTargets) {
-        broadcastViewerCounts(t.targetType, t.targetId).catch(() => {});
       }
     });
   });
@@ -1020,6 +1160,7 @@ export function emitStreamEvent(
   options?: { logicalEventId?: string }
 ): void {
   if (!io) return;
+  recordPayloadDispatchStats(event, payload);
   const meta = nextMetadata(options?.logicalEventId);
   const enriched = attachMeta(payload, meta);
   io.to([`stream:${streamId}`, `match:${streamId}`]).emit(event, enriched);
@@ -1035,6 +1176,7 @@ export function emitRoomOnlyEvent(
   options?: { logicalEventId?: string }
 ): void {
   if (!io) return;
+  recordPayloadDispatchStats(event, payload);
   const enriched = attachMeta(payload, nextMetadata(options?.logicalEventId));
   io.to([`stream:${streamId}`, `match:${streamId}`]).emit(event, enriched);
 }
@@ -1134,7 +1276,28 @@ export function emitDirectChatEvent(
 
 export function emitCommunityEvent(event: string, payload: unknown): void {
   if (!io) return;
-  io.emit(event, attachMeta(payload));
+  recordPayloadDispatchStats(event, payload);
+  const enriched = attachMeta(payload);
+  if (event === 'community:post:approved' || event === 'community:huddle:new') {
+    io.to(['community', 'community:feed-notify']).emit(event, enriched);
+    return;
+  }
+  if (event === 'community:follow-changed' && payload && typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>;
+    const rooms = new Set<string>(['community']);
+    const followerId = typeof obj.followerUserId === 'string' ? obj.followerUserId.trim() : '';
+    const targetId =
+      typeof obj.targetUserId === 'string'
+        ? obj.targetUserId.trim()
+        : typeof obj.followingUserId === 'string'
+          ? obj.followingUserId.trim()
+          : '';
+    if (followerId) rooms.add(`user:${followerId}`);
+    if (targetId) rooms.add(`user:${targetId}`);
+    io.to(Array.from(rooms)).emit(event, enriched);
+    return;
+  }
+  io.to('community').emit(event, enriched);
 }
 
 export function getActiveRoomViewerCount(streamId: string): number {
@@ -1144,8 +1307,6 @@ export function getActiveRoomViewerCount(streamId: string): number {
   if (!io) return 0;
   return io.sockets.adapter.rooms.get(`stream:${streamId}`)?.size || 0;
 }
-
-
 
 export function getAllActiveViewerCounts(): Record<string, number> {
   const counts: Record<string, number> = {};
@@ -1162,4 +1323,55 @@ export function getAllActiveViewerCounts(): Record<string, number> {
     }
   }
   return counts;
+}
+
+export function getSocketMonitoringStats() {
+  const viewersPerMatch = getAllActiveViewerCounts();
+  let totalActiveViewers = 0;
+  let activeMatchRooms = 0;
+  for (const count of Object.values(viewersPerMatch)) {
+    totalActiveViewers += count;
+    if (count > 0) activeMatchRooms += 1;
+  }
+  return {
+    connectedSockets: io ? io.engine.clientsCount : 0,
+    obsAgentSockets: io ? io.of('/obs-agent').sockets.size : 0,
+    totalRooms: io ? io.sockets.adapter.rooms.size : 0,
+    activeMatchRooms,
+    totalActiveViewers,
+    viewersPerMatch,
+    onlineAuthenticatedUsers: onlineUserSockets.size,
+    totalEmitCount,
+    scoreEmitCount,
+    lastScoreDispatchMs,
+  };
+}
+
+export async function closeSocketServer(): Promise<void> {
+  if (cleanupTimer) {
+    clearInterval(cleanupTimer);
+    cleanupTimer = null;
+  }
+  for (const timer of pendingViewerBroadcastTimers.values()) {
+    clearTimeout(timer);
+  }
+  pendingViewerBroadcastTimers.clear();
+  activeViewerSessions.clear();
+  socketSessionBuckets.clear();
+  visibilityCache.clear();
+  onlineUserSockets.clear();
+  lastSeenWriteByUser.clear();
+  matchCheerTotals.clear();
+  socketCheerTimestamps.clear();
+  const currentIo = io;
+  io = null;
+  if (currentIo) {
+    await new Promise<void>((resolve) => {
+      try {
+        currentIo.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
+  }
 }

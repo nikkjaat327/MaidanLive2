@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { NormalizedBroadcast } from '../../types/index.ts';
 import {
   CricketDetails,
@@ -10,7 +10,9 @@ interface BroadcastSportStripProps {
   broadcast: NormalizedBroadcast;
 }
 
-export function BroadcastSportStrip({ broadcast }: BroadcastSportStripProps) {
+export const BroadcastSportStrip = memo(function BroadcastSportStrip({
+  broadcast,
+}: BroadcastSportStripProps) {
   const isCricket = broadcast.sport === 'Cricket';
   const recentBalls =
     isCricket && Array.isArray(broadcast.score?.sportSpecificDetails?.recentBalls)
@@ -186,5 +188,5 @@ export function BroadcastSportStrip({ broadcast }: BroadcastSportStripProps) {
       )}
     </div>
   );
-}
+});
 

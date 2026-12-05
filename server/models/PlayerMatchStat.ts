@@ -78,6 +78,8 @@ const playerMatchStatSchema = new Schema<IPlayerMatchStat>(
 );
 
 playerMatchStatSchema.index({ liveStreamId: 1, playerId: 1 }, { unique: true });
+playerMatchStatSchema.index({ tournamentId: 1, sportType: 1 });
+playerMatchStatSchema.index({ playerId: 1, createdAt: -1 });
 
 const MongoosePlayerMatchStat = mongoose.model<IPlayerMatchStat>(
   'PlayerMatchStat',

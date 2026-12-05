@@ -98,6 +98,29 @@ export function pickFresherScore(
   if (!current) return incoming;
   if (options?.allowOlder) return incoming;
 
+  const sameStream =
+    !current.liveStreamId ||
+    !incoming.liveStreamId ||
+    String(current.liveStreamId) === String(incoming.liveStreamId);
+
+  const curVer =
+    typeof current.version === 'number' && Number.isFinite(current.version)
+      ? current.version
+      : null;
+  const incVer =
+    typeof incoming.version === 'number' && Number.isFinite(incoming.version)
+      ? incoming.version
+      : null;
+
+  if (sameStream && curVer !== null && incVer !== null && curVer > 0 && incVer > 0) {
+    if (incVer < curVer) {
+      return current;
+    }
+    if (incVer > curVer) {
+      return incoming;
+    }
+  }
+
   const currentTs = parseTimestampMs(current.lastUpdatedAt);
   const incomingTs = parseTimestampMs(incoming.lastUpdatedAt);
   if (currentTs > 0 && incomingTs > 0 && incomingTs < currentTs) {

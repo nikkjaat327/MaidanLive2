@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from 'react';
+import { memo, type ReactNode, useMemo } from 'react';
 import { Trophy } from 'lucide-react';
 import { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../../types/index.ts';
 import type { ActiveBroadcastEventItem } from '../../../hooks/useBroadcastEventQueue.ts';
@@ -22,7 +22,7 @@ interface BroadcastScoreboardOverlayProps {
   overlayConfig?: BroadcastOverlayConfig;
 }
 
-export function BroadcastScoreboardOverlay({
+export const BroadcastScoreboardOverlay = memo(function BroadcastScoreboardOverlay({
   stream,
   score,
   compact = false,
@@ -135,7 +135,7 @@ export function BroadcastScoreboardOverlay({
       )}
     </div>
   );
-}
+});
 
 function AwardIcon() {
   return <Trophy className="w-3 h-3 text-amber-400 shrink-0" />;

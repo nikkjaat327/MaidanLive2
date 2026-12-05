@@ -44,7 +44,7 @@ import {
   emitFullStudioState,
   ensureObsProfileForMatch,
 } from '../services/obsControllerService.ts';
-import { runBackgroundTask } from '../utils/scoreHotPath.ts';
+import { bumpScoreVersion, runBackgroundTask } from '../utils/scoreHotPath.ts';
 import {
   clearLiveGraphics,
   getGraphicsStateForMatch,
@@ -2437,8 +2437,8 @@ router.post(
       let score = await LiveScore.findOne({ liveStreamId: stream._id });
       if (score && (!score.matchStatus || ['Prepared', 'Upcoming'].includes(score.matchStatus))) {
         score.matchStatus = 'Live';
-        score.lastUpdatedAt = now;
         score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
+        bumpScoreVersion(score as any);
         await score.save();
       }
       if (stream.fixtureId) {

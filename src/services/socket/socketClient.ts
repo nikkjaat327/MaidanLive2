@@ -6,6 +6,8 @@ import { syncStreamLifecycleInViewerCache } from '../../utils/viewerCache.ts';
 let socketInstance: Socket | null = null;
 let lifecycleListenersAttached = false;
 let feedRoomRefCount = 0;
+let communityRoomRefCount = 0;
+let dmPresenceRoomRefCount = 0;
 
 export function getSocketTransportName(socket: Socket | null = socketInstance): string {
   try {
@@ -34,6 +36,40 @@ export function retainFeedRoom(): () => void {
   };
 }
 
+export function retainCommunityRoom(): () => void {
+  const sock = getSocketClient();
+  communityRoomRefCount += 1;
+  if (communityRoomRefCount === 1 && sock.connected) {
+    sock.emit('community:join');
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    communityRoomRefCount = Math.max(0, communityRoomRefCount - 1);
+    if (communityRoomRefCount === 0 && socketInstance?.connected) {
+      socketInstance.emit('community:leave');
+    }
+  };
+}
+
+export function retainDmPresenceRoom(): () => void {
+  const sock = getSocketClient();
+  dmPresenceRoomRefCount += 1;
+  if (dmPresenceRoomRefCount === 1 && sock.connected) {
+    sock.emit('dm:presence:join');
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    dmPresenceRoomRefCount = Math.max(0, dmPresenceRoomRefCount - 1);
+    if (dmPresenceRoomRefCount === 0 && socketInstance?.connected) {
+      socketInstance.emit('dm:presence:leave');
+    }
+  };
+}
+
 export function getSocketClient(): Socket {
   if (!socketInstance) {
     const socketOrigin =
@@ -46,8 +82,9 @@ export function getSocketClient(): Socket {
       rememberUpgrade: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
-      reconnectionDelay: 300,
-      reconnectionDelayMax: 3000,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 10000,
+      randomizationFactor: 0.5,
       timeout: 15000,
       autoConnect: true,
     };
@@ -69,6 +106,12 @@ export function getSocketClient(): Socket {
         syncTransport();
         if (feedRoomRefCount > 0) {
           sock.emit('feed:join');
+        }
+        if (communityRoomRefCount > 0) {
+          sock.emit('community:join');
+        }
+        if (dmPresenceRoomRefCount > 0) {
+          sock.emit('dm:presence:join');
         }
         try {
           const engine = (sock as unknown as {

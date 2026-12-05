@@ -54,7 +54,7 @@ import {
   normalizeCommentaryCategory,
 } from '../../src/utils/commentaryFeed.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
-import { emitStreamEvent, emitTournamentEvent } from '../socket/index.ts';
+import { emitRoomOnlyEvent, emitStreamEvent, emitTournamentEvent } from '../socket/index.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { runWithOptionalTransaction } from '../utils/dbTransaction.ts';
 import { dispatchMatchNotifications } from '../utils/notifications.ts';
@@ -78,6 +78,8 @@ import {
 import {
   buildDiagPayload,
   buildInMemoryPopulatedHistory,
+  bumpScoreVersion,
+  getCachedTeamPlayers,
   runBackgroundTask,
 } from '../utils/scoreHotPath.ts';
 
@@ -85,20 +87,22 @@ const router = Router();
 const recentUndoByClientEventId = new Map<string, { at: number; payload: any }>();
 
 async function loadStreamRosterSets(stream: any, session: any = null) {
-  const teamIds = [stream?.teamAId, stream?.teamBId].filter(Boolean);
+  const teamIds = [stream?.teamAId, stream?.teamBId].filter(Boolean).map((id) => String(id));
   const dbPlayers =
     teamIds.length > 0
-      ? await Player.find({ teamId: { $in: teamIds } })
-          .select('name teamId')
-          .session(session || null)
-          .lean()
+      ? await getCachedTeamPlayers(teamIds, async () =>
+          (await Player.find({ teamId: { $in: teamIds } })
+            .select('name teamId')
+            .session(session || null)
+            .lean()) as Array<{ name?: string | null; teamId?: unknown }>
+        )
       : [];
   return buildTeamRosterSets({
     teamAId: stream?.teamAId,
     teamBId: stream?.teamBId,
     teamAPlayers: stream?.teamAPlayers,
     teamBPlayers: stream?.teamBPlayers,
-    dbPlayers: dbPlayers as Array<{ name?: string | null; teamId?: unknown }>,
+    dbPlayers,
   });
 }
 
@@ -530,7 +534,7 @@ async function handleUpdateScore(req: AuthenticatedRequest, res: Response): Prom
       }
 
       score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-      score.lastUpdatedAt = new Date();
+      bumpScoreVersion(score as any);
       score.markModified?.('sportSpecificDetails');
       await score.save();
 
@@ -748,7 +752,7 @@ router.post(
       score.declaredAt = null;
       score.matchStatus = 'Live';
       score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-      score.lastUpdatedAt = new Date();
+      bumpScoreVersion(score as any);
       await score.save();
 
       if (stream.status === 'ENDED') {
@@ -1106,7 +1110,7 @@ async function handleStructuredScoreEvent(req: AuthenticatedRequest, res: Respon
           score.matchStatus = sanitizeText(req.body.matchStatus, 80);
         }
         score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-        score.lastUpdatedAt = new Date();
+        bumpScoreVersion(score as any);
         await score.save({ session: session || undefined });
 
         const updatedSnapshot = {
@@ -1377,7 +1381,7 @@ async function handleStructuredScoreEvent(req: AuthenticatedRequest, res: Respon
       };
 
       const logicalScoreEventId = `score_${String(txResult.historyId || Date.now())}`;
-      emitStreamEvent(id, 'score:event:created', payload, { logicalEventId: logicalScoreEventId });
+      emitRoomOnlyEvent(id, 'score:event:created', payload, { logicalEventId: logicalScoreEventId });
       emitStreamEvent(id, 'score:updated', payload, { logicalEventId: logicalScoreEventId });
       emitStreamEvent(id, 'match:timeline:updated', {
         streamId: id,
@@ -1710,7 +1714,7 @@ router.post(
       score.sportSpecificDetails = applied.details as unknown as Record<string, unknown>;
       score.matchStatus = 'INNINGS BREAK';
       score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-      score.lastUpdatedAt = new Date();
+      bumpScoreVersion(score as any);
       await score.save();
 
       const updatedSnapshot = {
@@ -1907,7 +1911,7 @@ router.post(
       score.sportSpecificDetails = applied.details as unknown as Record<string, unknown>;
       score.matchStatus = 'Live';
       score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-      score.lastUpdatedAt = new Date();
+      bumpScoreVersion(score as any);
       await score.save();
 
       const updatedSnapshot = {
@@ -2078,7 +2082,7 @@ router.patch(
       }
 
       score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-      score.lastUpdatedAt = new Date();
+      bumpScoreVersion(score as any);
       await score.save();
 
       original.reverted = true;
@@ -2289,7 +2293,7 @@ async function handleUndoScore(req: AuthenticatedRequest, res: Response): Promis
     }
 
     score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-    score.lastUpdatedAt = new Date();
+    bumpScoreVersion(score as any);
     await score.save();
 
     let createdUndoDoc: any = null;
@@ -2555,7 +2559,7 @@ router.post(
           : getInitialSportDetails(score.sportType);
       score.markModified?.('sportSpecificDetails');
       score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-      score.lastUpdatedAt = new Date();
+      bumpScoreVersion(score as any);
       await score.save();
 
       const updatedSnapshot = {
@@ -2787,7 +2791,7 @@ router.post(
       }
 
       score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-      score.lastUpdatedAt = new Date();
+      bumpScoreVersion(score as any);
       score.markModified?.('sportSpecificDetails');
       await score.save();
 
@@ -3208,7 +3212,7 @@ router.post(
                 ? 'No Result'
                 : 'Completed';
       score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-      score.lastUpdatedAt = new Date();
+      bumpScoreVersion(score as any);
       await score.save();
 
       let becameEnded = false;

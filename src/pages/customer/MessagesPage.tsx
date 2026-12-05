@@ -73,7 +73,7 @@ import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { authService } from '../../services/auth/authService.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainDmPresenceRoom } from '../../services/socket/socketClient.ts';
 import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
 import { ShortVideoPlayer } from '../../components/community/ShortVideoPlayer.tsx';
 import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
@@ -879,6 +879,7 @@ export function MessagesPage() {
   useEffect(() => {
     if (!customerUser) return;
     const socket = getSocketClient();
+    const releaseDmPresence = retainDmPresenceRoom();
     const token = authService.getCustomerToken();
     if (token) {
       socket.emit('user:join', { token });
@@ -1026,6 +1027,7 @@ export function MessagesPage() {
     socket.on('dm:group-removed', onGroupRemoved);
 
     return () => {
+      releaseDmPresence();
       if (conversationId) socket.emit('dm:leave', { conversationId });
       socket.off('dm:message', onDmMessage);
       socket.off('dm:message-deleted', onDmDeleted);

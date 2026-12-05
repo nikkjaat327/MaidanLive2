@@ -40,6 +40,26 @@ jobs:
           fi
           npm run build
 
+      - name: Configure Firebase google-services.json (optional secret)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            node -e '
+              const fs = require("fs");
+              const raw = (process.env.GOOGLE_SERVICES_JSON || "").trim();
+              let decoded = raw;
+              if (!decoded.startsWith("{")) {
+                decoded = Buffer.from(raw, "base64").toString("utf8").trim();
+              }
+              JSON.parse(decoded);
+              fs.writeFileSync("android/app/google-services.json", decoded + "\n", { mode: 0o600 });
+              console.log("Configured android/app/google-services.json from GOOGLE_SERVICES_JSON secret.");
+            '
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON secret is not set; APK will build without Firebase Push Notifications."
+          fi
+
       - name: Install Capacitor Android
         run: npx cap sync android
 

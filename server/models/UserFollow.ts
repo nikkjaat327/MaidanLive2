@@ -27,6 +27,8 @@ const userFollowSchema = new Schema<IUserFollow>(
 );
 
 userFollowSchema.index({ followerUserId: 1, followingUserId: 1 }, { unique: true });
+userFollowSchema.index({ followingUserId: 1, status: 1 });
+userFollowSchema.index({ followerUserId: 1, status: 1 });
 
 const MongooseUserFollow = mongoose.model<IUserFollow>('UserFollow', userFollowSchema);
 export const UserFollow = createDualModel<IUserFollow>('userfollows', MongooseUserFollow);

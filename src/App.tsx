@@ -220,6 +220,11 @@ function AndroidBackButtonHandler() {
       }
       const now = Date.now();
       if (now - lastBackPressRef.current < 2000) {
+        try {
+          window.localStorage.removeItem("maidanlive_native_last_route");
+        } catch {
+          // Ignore storage error
+        }
         CapacitorApp.exitApp().catch(() => {});
       } else {
         lastBackPressRef.current = now;
@@ -324,11 +329,60 @@ function RequireNonBroadcasterOverlayAccess() {
   return <BroadcastOverlayConfigPage />;
 }
 
+const NATIVE_LAST_ROUTE_KEY = "maidanlive_native_last_route";
+const NATIVE_BOOT_SESSION_KEY = "maidanlive_native_boot_restored";
+
+function readRestorableNativeRoute(): string | null {
+  if (!Capacitor.isNativePlatform() || typeof window === "undefined") return null;
+  try {
+    if (window.sessionStorage.getItem(NATIVE_BOOT_SESSION_KEY) === "1") {
+      return null;
+    }
+    window.sessionStorage.setItem(NATIVE_BOOT_SESSION_KEY, "1");
+    const raw = window.localStorage.getItem(NATIVE_LAST_ROUTE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { path?: string; ts?: number };
+    if (!parsed?.path || typeof parsed.path !== "string") return null;
+    if (!parsed.path.startsWith("/") || parsed.path === "/" || parsed.path.startsWith("/login") || parsed.path.startsWith("/register")) {
+      return null;
+    }
+    if (typeof parsed.ts === "number" && Date.now() - parsed.ts > 12 * 60 * 60 * 1000) {
+      return null;
+    }
+    return parsed.path;
+  } catch {
+    return null;
+  }
+}
+
+function NativeRoutePreserver() {
+  const location = useLocation();
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || typeof window === "undefined") return;
+    const fullPath = `${location.pathname}${location.search || ""}`;
+    try {
+      if (fullPath === "/") {
+        window.localStorage.removeItem(NATIVE_LAST_ROUTE_KEY);
+      } else if (!fullPath.startsWith("/login") && !fullPath.startsWith("/register")) {
+        window.localStorage.setItem(
+          NATIVE_LAST_ROUTE_KEY,
+          JSON.stringify({ path: fullPath, ts: Date.now() })
+        );
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }, [location.pathname, location.search]);
+  return null;
+}
+
 function InitialHomeOrDefaultRoute() {
   const location = useLocation();
-  const [target] = useState<string | null>(() =>
-    shouldApplyInitialDefaultRedirect(location.pathname, location.search)
-  );
+  const [target] = useState<string | null>(() => {
+    const restored = readRestorableNativeRoute();
+    if (restored) return restored;
+    return shouldApplyInitialDefaultRedirect(location.pathname, location.search);
+  });
   if (target) {
     return <Navigate to={target} replace />;
   }
@@ -414,6 +468,7 @@ export default function App() {
                 <PullToRefreshProvider>
                   <UndoToastProvider>
                   <EnvHeadIconsSync />
+                  <NativeRoutePreserver />
                   <AndroidBackButtonHandler />
                   <NativePushRouterBridge />
 

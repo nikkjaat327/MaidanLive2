@@ -1202,15 +1202,24 @@ async function runDueSchedulesTick(): Promise<void> {
     const now = new Date();
     // 1. Settle any 'playing' schedules whose slot disappeared or expired
     const playingDocs = await BroadcastAdSchedule.find({ status: 'playing' });
-    for (const p of playingDocs) {
-      const state = await BroadcastGraphicsState.findOne({ matchId: p.matchId }).lean();
-      const stillActive = (state?.activeSlots || []).some(
-        (s: any) =>
-          (p.activeSlotInstanceId && s.instanceId === p.activeSlotInstanceId) ||
-          s.scheduleId === String(p._id)
+    if (playingDocs.length > 0) {
+      const matchIds = Array.from(new Set(playingDocs.map((p: any) => p.matchId).filter(Boolean)));
+      const states = matchIds.length
+        ? await BroadcastGraphicsState.find({ matchId: { $in: matchIds } }).lean()
+        : [];
+      const stateByMatch = new Map<string, any>(
+        states.map((st: any) => [String(st.matchId), st])
       );
-      if (!stillActive) {
-        await settleCompletedScheduleDoc(p, 'Completed live broadcast playback');
+      for (const p of playingDocs) {
+        const state = stateByMatch.get(String(p.matchId));
+        const stillActive = (state?.activeSlots || []).some(
+          (s: any) =>
+            (p.activeSlotInstanceId && s.instanceId === p.activeSlotInstanceId) ||
+            s.scheduleId === String(p._id)
+        );
+        if (!stillActive) {
+          await settleCompletedScheduleDoc(p, 'Completed live broadcast playback');
+        }
       }
     }
 
@@ -1276,6 +1285,7 @@ export async function refreshWakeUpTimer(): Promise<void> {
     wakeUpTimer = null;
     runDueSchedulesTick().catch(() => {});
   }, boundedMs);
+  wakeUpTimer.unref?.();
 }
 
 async function reconcileSchedulesOnStartup(): Promise<void> {
@@ -1328,6 +1338,7 @@ export async function initAdScheduleEngine(): Promise<void> {
   sweepInterval = setInterval(() => {
     runDueSchedulesTick().catch(() => {});
   }, 15_000);
+  sweepInterval.unref?.();
 }
 
 export function stopAdScheduleEngine(): void {

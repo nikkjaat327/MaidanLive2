@@ -34,6 +34,7 @@ import { emitBroadcastEventAnimation } from './eventAnimationDispatcher.ts';
 import {
   buildDiagPayload,
   buildInMemoryPopulatedHistory,
+  bumpScoreVersion,
   runBackgroundTask,
 } from './scoreHotPath.ts';
 
@@ -298,7 +299,7 @@ export async function handleKabaddiEventRoute(
         score.matchStatus = 'Live';
       }
       score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-      score.lastUpdatedAt = new Date();
+      bumpScoreVersion(score as any);
       await score.save({ session: session || undefined });
 
       await applyKabaddiPlayerStatDeltas({
@@ -606,7 +607,7 @@ export async function handleKabaddiClockRoute(
     }
 
     score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-    score.lastUpdatedAt = new Date();
+    bumpScoreVersion(score as any);
     await score.save();
 
     // Update stream LIVE status if match starts from UPCOMING
@@ -752,7 +753,7 @@ export async function handleKabaddiSettingsRoute(
     score.sportSpecificDetails = next as unknown as Record<string, unknown>;
     score.markModified?.('sportSpecificDetails');
     score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-    score.lastUpdatedAt = new Date();
+    bumpScoreVersion(score as any);
     await score.save();
 
     const payload = {
@@ -929,7 +930,7 @@ export async function handleKabaddiCompleteRoute(
     score.declaredAt = new Date();
     score.matchStatus = normalizedStatus === 'TIE' ? 'Tied' : 'Completed';
     score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-    score.lastUpdatedAt = new Date();
+    bumpScoreVersion(score as any);
     await score.save();
 
     let becameEnded = false;
@@ -1118,7 +1119,7 @@ export async function handleKabaddiReopenRoute(
     score.resultDescription = '';
     score.matchStatus = 'Live';
     score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-    score.lastUpdatedAt = new Date();
+    bumpScoreVersion(score as any);
     await score.save();
 
     if (stream.status === 'ENDED') {

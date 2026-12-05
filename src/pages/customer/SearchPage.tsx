@@ -27,7 +27,11 @@ import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { ListSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
-import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
+import {
+  getSocketClient,
+  retainCommunityRoom,
+  retainFeedRoom,
+} from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
@@ -134,6 +138,8 @@ export function SearchPage() {
   }, [activeQuery, searchQuery]);
 
   usePullToRefresh(refreshSearch);
+
+  useEffect(() => retainCommunityRoom(), []);
 
   useEffect(() => {
     const releaseFeed = retainFeedRoom();

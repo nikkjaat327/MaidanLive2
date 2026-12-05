@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { LiveScoreData, LiveStreamData, PlayerData } from '../../types/index.ts';
 import {
   CricketDetails,
@@ -20,7 +20,7 @@ interface CricketScorecardPanelProps {
   compact?: boolean;
 }
 
-export function CricketScorecardPanel({
+export const CricketScorecardPanel = memo(function CricketScorecardPanel({
   stream,
   score,
   players = [],
@@ -448,4 +448,4 @@ export function CricketScorecardPanel({
       )}
     </div>
   );
-}
+});

@@ -24,7 +24,7 @@ import {
   type SocialPostData,
 } from '../../services/community/communityService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
@@ -148,6 +148,7 @@ export function AdminModerationPage() {
   }, [loadSocialContent]);
 
   useEffect(() => {
+    const releaseCommunity = retainCommunityRoom();
     const socket = getSocketClient();
     const onFeedUpdated = () => {
       loadSocialContent();
@@ -157,6 +158,7 @@ export function AdminModerationPage() {
     socket.on('community:huddle:new', onFeedUpdated);
     socket.on('community:huddle:deleted', onFeedUpdated);
     return () => {
+      releaseCommunity();
       socket.off('community:post:approved', onFeedUpdated);
       socket.off('community:post:deleted', onFeedUpdated);
       socket.off('community:huddle:new', onFeedUpdated);

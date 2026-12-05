@@ -38,7 +38,7 @@ import {
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
@@ -182,6 +182,8 @@ export function UserProfilePage() {
       });
     }
   }, [identifier, customerScope, queryClient, profile?.id]);
+
+  useEffect(() => retainCommunityRoom(), []);
 
   useEffect(() => {
     const socket = getSocketClient();

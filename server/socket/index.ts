@@ -17,6 +17,8 @@ export {
   emitCommunityEvent,
   getActiveRoomViewerCount,
   getAllActiveViewerCounts,
+  getSocketMonitoringStats,
+  closeSocketServer,
   invalidateViewerVisibilityCache,
 } from '../../backend/realtime/socket.ts';
 export type { ObsAgentContext } from '../../backend/realtime/socket.ts';

@@ -24,7 +24,11 @@ import { recordActivity } from './audit.ts';
 import { dispatchMatchNotifications } from './notifications.ts';
 import { findDocByAnyId } from './mongoNormalize.ts';
 import { triggerBroadcastGraphicEvent } from '../services/broadcastGraphicsService.ts';
-import { buildInMemoryPopulatedHistory, runBackgroundTask } from './scoreHotPath.ts';
+import {
+  buildInMemoryPopulatedHistory,
+  bumpScoreVersion,
+  runBackgroundTask,
+} from './scoreHotPath.ts';
 
 export async function resolveVolleyballStream(idOrFixtureId: string, session: any = null) {
   let stream = await LiveStream.findById(idOrFixtureId).session(session);
@@ -258,7 +262,7 @@ export async function finalizeVolleyballMatchCompletion(params: {
   score.declaredAt = new Date();
   score.matchStatus = 'Completed';
   score.lastUpdatedBy = actor._id as mongoose.Types.ObjectId;
-  score.lastUpdatedAt = new Date();
+  bumpScoreVersion(score as any);
   await score.save();
 
   if (mvpPlayerId) {
@@ -513,7 +517,7 @@ export async function handleVolleyballRulesRoute(
     score.sportSpecificDetails = applied.details as unknown as Record<string, unknown>;
     score.markModified?.('sportSpecificDetails');
     score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-    score.lastUpdatedAt = new Date();
+    bumpScoreVersion(score as any);
     await score.save();
 
     const updatedSnapshot = {
@@ -735,7 +739,7 @@ export async function handleVolleyballReopenRoute(
     score.declaredAt = null;
     score.matchStatus = 'Live';
     score.lastUpdatedBy = req.user!._id as mongoose.Types.ObjectId;
-    score.lastUpdatedAt = new Date();
+    bumpScoreVersion(score as any);
     await score.save();
 
     if (stream.status === 'ENDED') {

@@ -17,7 +17,7 @@ import {
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
 import { HuddleStrip } from '../../components/community/HuddleStrip.tsx';
 import { CreateHuddleModal } from '../../components/community/CreateHuddleModal.tsx';
 import { HuddleViewerModal } from '../../components/community/HuddleViewerModal.tsx';
@@ -413,6 +413,8 @@ export function UpdatesPage() {
     window.addEventListener('maidanlive:open-composer', onOpenComposer);
     return () => window.removeEventListener('maidanlive:open-composer', onOpenComposer);
   }, [customerUser]);
+
+  useEffect(() => retainCommunityRoom(), []);
 
   // Real-time Socket.IO community updates (zero polling)
   useEffect(() => {

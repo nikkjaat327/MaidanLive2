@@ -7,7 +7,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
 import { PostCard } from './PostCard.tsx';
 import { CommentsSheetModal } from './CommentsSheetModal.tsx';
 import { ShareContentModal } from './ShareContentModal.tsx';
@@ -79,6 +79,7 @@ export function PostViewerModal({
 
   useEffect(() => {
     if (!open || !postId) return;
+    const releaseCommunity = retainCommunityRoom();
     const socket = getSocketClient();
 
     const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
@@ -127,6 +128,7 @@ export function PostViewerModal({
     socket.on('community:post:deleted', onPostDeleted);
     socket.on('community:follow-changed', onFollowChanged);
     return () => {
+      releaseCommunity();
       socket.off('community:post:liked', onPostLiked);
       socket.off('community:post:commented', onPostCommented);
       socket.off('community:post:shared', onPostShared);

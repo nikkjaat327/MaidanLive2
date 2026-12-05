@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Activity } from 'lucide-react';
 import type { LiveScoreData, LiveStreamData, ScoreHistoryItem } from '../../types/index.ts';
 import {
@@ -71,7 +71,11 @@ function classifyEventAccent(evType?: string, action?: string): string {
   return 'bg-slate-800/90 text-slate-200 border-slate-700';
 }
 
-export function RecentEventsStrip({ stream, score, history }: RecentEventsStripProps) {
+export const RecentEventsStrip = memo(function RecentEventsStrip({
+  stream,
+  score,
+  history,
+}: RecentEventsStripProps) {
   const sport = score?.sportType || stream.gameName || 'Other';
 
   const cricketInfo = useMemo(() => {
@@ -178,4 +182,4 @@ export function RecentEventsStrip({ stream, score, history }: RecentEventsStripP
       </div>
     </div>
   );
-}
+});

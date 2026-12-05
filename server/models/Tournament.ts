@@ -308,5 +308,7 @@ const tournamentSchema = new Schema<ITournament>(
   { timestamps: true }
 );
 
+tournamentSchema.index({ isPublished: 1, approvalStatus: 1, status: 1 });
+
 const MongooseTournament = mongoose.model<ITournament>('Tournament', tournamentSchema);
 export const Tournament = createDualModel<ITournament>('tournaments', MongooseTournament);

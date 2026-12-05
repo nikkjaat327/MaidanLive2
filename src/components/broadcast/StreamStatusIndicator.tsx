@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -19,6 +19,7 @@ export type StreamConnectivityStatus = 'Healthy' | 'Degraded' | 'Offline';
 export interface StreamStatusIndicatorProps {
   stream: LiveStreamData;
   socketConnected?: boolean;
+  resyncing?: boolean;
   playerSignal?: PlayerPlaybackSignal;
   variant?: 'badge' | 'detailed';
   dark?: boolean;
@@ -36,6 +37,7 @@ interface MediaMTXSocketSnapshot {
 export function deriveStreamConnectivity(params: {
   isOnline: boolean;
   socketConnected: boolean;
+  resyncing?: boolean;
   stream: LiveStreamData;
   liveSnapshot?: MediaMTXSocketSnapshot | null;
   playerSignal?: PlayerPlaybackSignal;
@@ -47,7 +49,7 @@ export function deriveStreamConnectivity(params: {
   latencyMs: number | null;
   checkedAt: string | null;
 } {
-  const { isOnline, socketConnected, stream, liveSnapshot, playerSignal } = params;
+  const { isOnline, socketConnected, resyncing = false, stream, liveSnapshot, playerSignal } = params;
   const provider =
     stream.activeStreamingProvider || stream.streamingProvider || 'youtube';
   const mediamtxPublishStatus =
@@ -112,6 +114,7 @@ export function deriveStreamConnectivity(params: {
 
     if (
       !socketConnected ||
+      resyncing ||
       playerSignal === 'buffering' ||
       playerSignal === 'reconnecting' ||
       mediamtxPublishStatus === 'IDLE' ||
@@ -119,11 +122,13 @@ export function deriveStreamConnectivity(params: {
     ) {
       const reason = !socketConnected
         ? 'Live telemetry reconnecting'
-        : playerSignal === 'reconnecting' || playerSignal === 'buffering'
-          ? 'Video stream buffering or reconnecting'
-          : latencyMs !== null && latencyMs > 2500
-            ? `High MediaMTX ingest latency (${latencyMs}ms)`
-            : 'Awaiting encoder / MediaMTX health confirmation';
+        : resyncing
+          ? 'Syncing latest score...'
+          : playerSignal === 'reconnecting' || playerSignal === 'buffering'
+            ? 'Video stream buffering or reconnecting'
+            : latencyMs !== null && latencyMs > 2500
+              ? `High MediaMTX ingest latency (${latencyMs}ms)`
+              : 'Awaiting encoder / MediaMTX health confirmation';
 
       return {
         status: 'Degraded',
@@ -160,6 +165,7 @@ export function deriveStreamConnectivity(params: {
 
   if (
     !socketConnected ||
+    resyncing ||
     playerSignal === 'buffering' ||
     playerSignal === 'reconnecting' ||
     (latencyMs !== null && latencyMs > 3000)
@@ -168,7 +174,9 @@ export function deriveStreamConnectivity(params: {
       status: 'Degraded',
       reason: !socketConnected
         ? 'Real-time score socket reconnecting'
-        : 'Video buffering or high latency',
+        : resyncing
+          ? 'Syncing latest score...'
+          : 'Video buffering or high latency',
       provider,
       mediamtxPublishStatus,
       latencyMs,
@@ -186,9 +194,10 @@ export function deriveStreamConnectivity(params: {
   };
 }
 
-export function StreamStatusIndicator({
+export const StreamStatusIndicator = memo(function StreamStatusIndicator({
   stream,
   socketConnected: socketConnectedProp,
+  resyncing = false,
   playerSignal,
   variant = 'badge',
   dark = false,
@@ -268,11 +277,12 @@ export function StreamStatusIndicator({
       deriveStreamConnectivity({
         isOnline,
         socketConnected,
+        resyncing,
         stream,
         liveSnapshot,
         playerSignal,
       }),
-    [isOnline, socketConnected, stream, liveSnapshot, playerSignal]
+    [isOnline, socketConnected, resyncing, stream, liveSnapshot, playerSignal]
   );
 
   const toneClasses =
@@ -326,7 +336,9 @@ export function StreamStatusIndicator({
         </div>
         <p className="mt-1 opacity-85">{assessment.reason}</p>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] opacity-80">
-          <span>Socket: {socketConnected ? 'Connected' : 'Reconnecting'}</span>
+          <span>
+            Socket: {!socketConnected ? 'Reconnecting' : resyncing ? 'Syncing' : 'Connected'}
+          </span>
           {assessment.provider === 'mediamtx' && (
             <span>MediaMTX Ingest: {assessment.mediamtxPublishStatus}</span>
           )}
@@ -350,7 +362,13 @@ export function StreamStatusIndicator({
       >
         <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${dotClass}`} />
         <StatusIcon className="w-3 h-3 shrink-0" />
-        <span>{assessment.status}</span>
+        <span>
+          {!socketConnected
+            ? 'Reconnecting'
+            : resyncing
+              ? 'Syncing...'
+              : assessment.status}
+        </span>
         <span className="opacity-70 hidden sm:inline">
           · {assessment.provider === 'mediamtx' ? 'MediaMTX' : 'YouTube'}
         </span>
@@ -433,4 +451,4 @@ export function StreamStatusIndicator({
       )}
     </div>
   );
-}
+});

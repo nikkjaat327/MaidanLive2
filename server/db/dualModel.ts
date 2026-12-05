@@ -5,6 +5,7 @@ import {
   applyMongoUpdate,
   generateIdString,
   serializePlainValue,
+  sqliteCount,
   sqliteDeleteById,
   sqliteDeleteMany,
   sqliteFind,
@@ -81,18 +82,11 @@ function refNameToCollection(refName: string): string {
   return map[refName] || `${refName.toLowerCase()}s`;
 }
 
-function getSchemaDefaults(schema: mongoose.Schema): Record<string, any> {
-  const defaults: Record<string, any> = {};
-  for (const [pathName, schemaType] of Object.entries(schema.paths)) {
-    if (pathName === '_id' || pathName === '__v') continue;
-    const opts = (schemaType as any)?.options || {};
-    if (opts.default !== undefined) {
-      const val = typeof opts.default === 'function' ? opts.default() : opts.default;
-      setNestedDefault(defaults, pathName, serializePlainValue(val));
-    }
-  }
-  return defaults;
-}
+const hiddenSelectFieldsCache = new WeakMap<mongoose.Schema, string[]>();
+const staticDefaultsTemplateCache = new WeakMap<
+  mongoose.Schema,
+  { staticDefaults: Record<string, any>; dynamicDefaults: Array<{ dotPath: string; fn: () => any }> }
+>();
 
 function setNestedDefault(target: Record<string, any>, dotPath: string, val: any) {
   const parts = dotPath.split('.');
@@ -107,18 +101,51 @@ function setNestedDefault(target: Record<string, any>, dotPath: string, val: any
   }
 }
 
-function getHiddenSelectFields(schema: mongoose.Schema): string[] {
-  const hidden: string[] = [];
-  for (const [pathName, schemaType] of Object.entries(schema.paths)) {
-    if ((schemaType as any)?.options?.select === false) {
-      hidden.push(pathName);
+function getSchemaDefaults(schema: mongoose.Schema): Record<string, any> {
+  let compiled = staticDefaultsTemplateCache.get(schema);
+  if (!compiled) {
+    const staticDefaults: Record<string, any> = {};
+    const dynamicDefaults: Array<{ dotPath: string; fn: () => any }> = [];
+    for (const [pathName, schemaType] of Object.entries(schema.paths)) {
+      if (pathName === '_id' || pathName === '__v') continue;
+      const opts = (schemaType as any)?.options || {};
+      if (opts.default !== undefined) {
+        if (typeof opts.default === 'function') {
+          dynamicDefaults.push({ dotPath: pathName, fn: opts.default });
+        } else {
+          setNestedDefault(staticDefaults, pathName, serializePlainValue(opts.default));
+        }
+      }
     }
+    compiled = { staticDefaults, dynamicDefaults };
+    staticDefaultsTemplateCache.set(schema, compiled);
   }
-  return hidden;
+  const defaults = structuredClone(compiled.staticDefaults);
+  for (const entry of compiled.dynamicDefaults) {
+    setNestedDefault(defaults, entry.dotPath, serializePlainValue(entry.fn()));
+  }
+  return defaults;
+}
+
+function getHiddenSelectFields(schema: mongoose.Schema): string[] {
+  let cached = hiddenSelectFieldsCache.get(schema);
+  if (!cached) {
+    cached = [];
+    for (const [pathName, schemaType] of Object.entries(schema.paths)) {
+      if ((schemaType as any)?.options?.select === false) {
+        cached.push(pathName);
+      }
+    }
+    hiddenSelectFieldsCache.set(schema, cached);
+  }
+  return cached;
 }
 
 function applySelectProjection(doc: any, selectSpec: string | undefined, hiddenFields: string[]): any {
-  const out = JSON.parse(JSON.stringify(doc));
+  if (!selectSpec && hiddenFields.length === 0) {
+    return doc;
+  }
+  const out = doc;
   const tokens = (selectSpec || '')
     .split(/\s+/)
     .map((t) => t.trim())
@@ -193,7 +220,7 @@ function getNestedValue(obj: any, dotPath: string): any {
 
 function wrapSqliteDoc(collectionName: string, rawDoc: any, schema: mongoose.Schema, isLean: boolean): any {
   if (!rawDoc) return null;
-  const plain = JSON.parse(JSON.stringify(rawDoc));
+  const plain = rawDoc;
   if (isLean) return plain;
 
   const instance: any = {
@@ -339,7 +366,7 @@ class SqliteQuery {
   async exec(): Promise<any> {
     const hiddenFields = getHiddenSelectFields(this.schema);
     if (this.mode === 'countDocuments') {
-      return sqliteFind(this.collectionName, this.queryFilter).length;
+      return sqliteCount(this.collectionName, this.queryFilter);
     }
     if (this.mode === 'findById') {
       const found = this.targetId ? sqliteFindById(this.collectionName, this.targetId) : null;

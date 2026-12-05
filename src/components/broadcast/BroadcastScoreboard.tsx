@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { BroadcastOverlayConfig, NormalizedBroadcast } from '../../types/index.ts';
 import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
 import { BroadcastTeamWing } from './BroadcastTeamWing.tsx';
@@ -71,7 +71,7 @@ function useAutoPortraitDetect(explicitMode: 'auto' | 'portrait' | 'landscape') 
   return autoPortrait;
 }
 
-export function BroadcastScoreboard({
+export const BroadcastScoreboard = memo(function BroadcastScoreboard({
   broadcast,
   compact = false,
   layoutMode = 'auto',
@@ -266,4 +266,4 @@ export function BroadcastScoreboard({
       />
     </div>
   );
-}
+});

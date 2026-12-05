@@ -29,7 +29,9 @@ import type { AuthenticatedRequest } from '../middleware/auth.ts';
 import { User } from '../models/User.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
-import { emitStreamEvent, getAllActiveViewerCounts } from '../socket/index.ts';
+import { emitStreamEvent, getAllActiveViewerCounts, getSocketMonitoringStats } from '../socket/index.ts';
+import { getDatabaseDiagnostics } from '../config/db.ts';
+import { getServerTelemetrySnapshot } from '../services/serverTelemetry.ts';
 import { syncTournamentStatuses } from '../utils/tournamentHelpers.ts';
 import {
   cleanupReplacedMediaUrl,
@@ -1631,6 +1633,37 @@ router.get(
     } catch (err) {
       console.error('[MatchHealth] Overview error:', err);
       res.status(500).json({ message: 'Failed to load match health diagnostics.' });
+    }
+  }
+);
+
+// ==================== ADMIN SERVER & REAL-TIME TELEMETRY ====================
+router.get(
+  '/admin/monitoring',
+  authenticate,
+  requireAdminPortal,
+  requireRole('SUPER_ADMIN', 'ADMIN'),
+  (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const telemetry = getServerTelemetrySnapshot();
+      const realtime = getSocketMonitoringStats();
+      const dbDiag = getDatabaseDiagnostics();
+      res.json({
+        generatedAt: new Date().toISOString(),
+        ...telemetry,
+        realtime,
+        database: {
+          engine: dbDiag.engine,
+          mongoConnected: dbDiag.mongoConnected,
+          mongoReadyState: dbDiag.mongoReadyState,
+          mongoConfigured: dbDiag.mongoConfigured,
+          totalSqliteRecords: dbDiag.totalSqliteRecords,
+          lastMongoError: dbDiag.lastMongoError,
+        },
+      });
+    } catch (err) {
+      console.error('[Monitoring] Telemetry error:', err);
+      res.status(500).json({ message: 'Failed to load server monitoring metrics.' });
     }
   }
 );

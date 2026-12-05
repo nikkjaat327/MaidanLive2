@@ -11,16 +11,28 @@ export function useSocket(streamId?: string, onReconnect?: () => void) {
 
   useEffect(() => {
     const socket = getSocketClient();
+    const mountedAtMs = Date.now();
+    let sawDisconnectSinceMount = false;
 
-    const handleConnect = () => {
-      setConnected(true);
+    const joinStreamRoom = () => {
       if (streamId) {
         socket.emit('stream:join', streamId);
       }
-      onReconnectRef.current?.();
+    };
+
+    const handleConnect = () => {
+      setConnected(true);
+      joinStreamRoom();
+      // Only trigger authoritative HTTP resync when recovering from a real disconnect
+      // or if the initial handshake took long enough (>2.5s) to risk missing live events.
+      if (sawDisconnectSinceMount || Date.now() - mountedAtMs >= 2500) {
+        sawDisconnectSinceMount = false;
+        onReconnectRef.current?.();
+      }
     };
 
     const handleDisconnect = () => {
+      sawDisconnectSinceMount = true;
       setConnected(false);
     };
 
@@ -29,9 +41,7 @@ export function useSocket(streamId?: string, onReconnect?: () => void) {
 
     if (socket.connected) {
       setConnected(true);
-      if (streamId) {
-        socket.emit('stream:join', streamId);
-      }
+      joinStreamRoom();
     }
 
     return () => {

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Activity, Award, Clock, Shield, Target } from 'lucide-react';
 import { LiveScoreData, LiveStreamData } from '../../types/index.ts';
 import {
@@ -42,7 +43,7 @@ function formatClock(mins?: number, secs?: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export function ScoreboardSummary({
+export const ScoreboardSummary = memo(function ScoreboardSummary({
   stream,
   score,
   variant = 'detail',
@@ -610,4 +611,4 @@ export function ScoreboardSummary({
       {resultBanner}
     </section>
   );
-}
+});

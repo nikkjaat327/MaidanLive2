@@ -60,6 +60,7 @@ export function LiveMatchDetailPage() {
     setHistory,
     setLoading: setScoreLoading,
     connected,
+    resyncing,
   } = useScoreboard(id, {
     skipInitialFetch: true,
     onViewerCountUpdated: (viewers, visibility) => {
@@ -312,11 +313,18 @@ export function LiveMatchDetailPage() {
     return () => window.clearInterval(timer);
   }, [id, stream?.id, stream?.status, stream?.replayPublished, wantsReplay]);
 
-  function handleJumpHighlight(sec: number) {
-    if (!isAuthenticated) return;
-    setStartSeconds(sec);
-    setJumpKey((k) => k + 1);
-  }
+  const handleJumpHighlight = useCallback(
+    (sec: number) => {
+      if (!isAuthenticated) return;
+      setStartSeconds(sec);
+      setJumpKey((k) => k + 1);
+    },
+    [isAuthenticated]
+  );
+
+  const handleOpenReport = useCallback(() => {
+    setReportOpen(true);
+  }, []);
 
   if (detailLoading) {
     return (
@@ -372,6 +380,7 @@ export function LiveMatchDetailPage() {
         score={score}
         history={history}
         connected={connected}
+        resyncing={resyncing}
         highlights={highlights}
         sponsorOverlays={sponsorOverlays}
         prefetchedDetailBundle
@@ -386,7 +395,7 @@ export function LiveMatchDetailPage() {
         isAuthenticated={isAuthenticated}
         authLoading={authLoading}
         onJumpHighlight={handleJumpHighlight}
-        onOpenReport={() => setReportOpen(true)}
+        onOpenReport={handleOpenReport}
       />
 
       <MatchReportModal

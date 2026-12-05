@@ -8,7 +8,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CreatePostModal } from '../../components/community/CreatePostModal.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
@@ -76,6 +76,7 @@ export function PostDetailPage() {
 
   useEffect(() => {
     if (!postId) return;
+    const releaseCommunity = retainCommunityRoom();
     const socket = getSocketClient();
     const postKey = queryKeys.postDetail(postId, customerScope);
     const onFollowChanged = (payload: {
@@ -129,6 +130,7 @@ export function PostDetailPage() {
     socket.on('community:post:shared', onPostShared);
     socket.on('community:post:deleted', onPostDeleted);
     return () => {
+      releaseCommunity();
       socket.off('community:follow-changed', onFollowChanged);
       socket.off('community:post:liked', onPostLiked);
       socket.off('community:post:commented', onPostCommented);

@@ -42,6 +42,7 @@ export interface ILiveScore extends Document {
   declaredAt?: Date | null;
   lastUpdatedBy?: mongoose.Types.ObjectId | null;
   lastUpdatedAt: Date;
+  version?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -88,9 +89,12 @@ const liveScoreSchema = new Schema<ILiveScore>(
     declaredAt: { type: Date, default: null },
     lastUpdatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     lastUpdatedAt: { type: Date, default: Date.now },
+    version: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true }
 );
+
+liveScoreSchema.index({ sportType: 1, lastUpdatedAt: -1 });
 
 const MongooseLiveScore = mongoose.model<ILiveScore>('LiveScore', liveScoreSchema);
 export const LiveScore = createDualModel<ILiveScore>('livescores', MongooseLiveScore);

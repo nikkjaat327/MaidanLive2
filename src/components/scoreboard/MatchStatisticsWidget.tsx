@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import { LiveScoreData, LiveStreamData, ScoreHistoryItem } from '../../types/index.ts';
 import { scoreboardService } from '../../services/scoreboard/scoreboardService.ts';
@@ -14,7 +14,7 @@ export interface MatchStatisticsWidgetProps {
   className?: string;
 }
 
-export function MatchStatisticsWidget({
+export const MatchStatisticsWidget = memo(function MatchStatisticsWidget({
   matchId,
   stream,
   score: externalScore,
@@ -209,4 +209,4 @@ export function MatchStatisticsWidget({
       />
     </section>
   );
-}
+});

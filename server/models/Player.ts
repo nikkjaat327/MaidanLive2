@@ -2,6 +2,7 @@ import mongoose, { Schema } from 'mongoose';
 import type { Document } from 'mongoose';
 import type { SportType } from './LiveStream.ts';
 import { createDualModel } from '../db/dualModel.ts';
+import { invalidateTeamRosterCache } from '../utils/scoreHotPath.ts';
 
 export interface IPlayer extends Document {
   name: string;
@@ -54,6 +55,14 @@ const playerSchema = new Schema<IPlayer>(
   },
   { timestamps: true }
 );
+
+const clearRoster = (doc: any) => {
+  invalidateTeamRosterCache(doc?.teamId ? String(doc.teamId) : undefined);
+};
+playerSchema.post('save', clearRoster);
+playerSchema.post('findOneAndUpdate', clearRoster);
+playerSchema.post('updateOne', () => invalidateTeamRosterCache());
+playerSchema.post('deleteOne', () => invalidateTeamRosterCache());
 
 const MongoosePlayer = mongoose.model<IPlayer>('Player', playerSchema);
 export const Player = createDualModel<IPlayer>('players', MongoosePlayer);

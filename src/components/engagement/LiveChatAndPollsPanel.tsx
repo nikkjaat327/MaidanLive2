@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -42,7 +42,7 @@ const EMPTY_COUNTS: FanCheerCounts = {
   TROPHY: 0,
 };
 
-export function LiveChatAndPollsPanel({
+export const LiveChatAndPollsPanel = memo(function LiveChatAndPollsPanel({
   streamId,
   chatEnabled = true,
   sport,
@@ -532,4 +532,4 @@ export function LiveChatAndPollsPanel({
       )}
     </div>
   );
-}
+});

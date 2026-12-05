@@ -6,6 +6,7 @@ import {
   recordSocketDiagEvent,
   type ScoreDiagTraceServer,
 } from '../utils/realtimeDiagnostics.ts';
+import { pickFresherScore } from '../utils/viewerCache.ts';
 import { useSocket } from './useSocket.ts';
 
 export interface ProviderSwitchEventPayload {
@@ -35,6 +36,7 @@ export function useScoreboard(
   const [score, setScore] = useState<LiveScoreData | null>(null);
   const [history, setHistory] = useState<ScoreHistoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(Boolean(streamId));
+  const [resyncing, setResyncing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const seenEventIdsRef = useRef<Set<string>>(new Set());
   const lastSequenceRef = useRef<number>(0);
@@ -48,18 +50,20 @@ export function useScoreboard(
 
   const fetchScoreAndHistory = useCallback(async () => {
     if (!streamId) return;
+    setResyncing(true);
     try {
       setError(null);
       const [scoreData, historyData] = await Promise.all([
         scoreboardService.getScore(streamId),
         scoreboardService.getScoreHistory(streamId),
       ]);
-      setScore(scoreData);
+      setScore((prev) => pickFresherScore(prev, scoreData));
       setHistory(historyData);
     } catch (err) {
       setError(extractApiError(err, 'Unable to load scoreboard.'));
     } finally {
       setLoading(false);
+      setResyncing(false);
     }
   }, [streamId]);
 
@@ -223,7 +227,7 @@ export function useScoreboard(
       if (payload.streamId !== streamId) return;
       if (!shouldAcceptEvent(payload, true)) return;
       recordSocketDiagEvent(payload, 'client');
-      setScore(payload.score);
+      setScore((prev) => pickFresherScore(prev, payload.score));
       if (payload.historyItem) {
         setHistory((prev) => {
           const updatedPrev = payload.correctedEventId
@@ -252,7 +256,9 @@ export function useScoreboard(
       if (payload.streamId !== streamId) return;
       if (!shouldAcceptEvent(payload, true)) return;
       recordSocketDiagEvent(payload, 'client');
-      setScore(payload.score);
+      setScore((prev) =>
+        pickFresherScore(prev, payload.score, { allowOlder: !payload.score?.version })
+      );
       if (!applyUndoHistory(payload)) {
         scoreboardService.getScoreHistory(streamId).then(setHistory).catch(() => {});
       }
@@ -268,7 +274,9 @@ export function useScoreboard(
     }) => {
       if (payload.streamId !== streamId) return;
       if (!shouldAcceptEvent(payload, true)) return;
-      setScore(payload.score);
+      setScore((prev) =>
+        pickFresherScore(prev, payload.score, { allowOlder: !payload.score?.version })
+      );
       if (payload.resetHistoryItem) {
         addHistoryItem(payload.resetHistoryItem);
       } else {
@@ -323,7 +331,7 @@ export function useScoreboard(
       if (payload.streamId !== streamId) return;
       if (!shouldAcceptEvent(payload, true)) return;
       recordSocketDiagEvent(payload, 'client');
-      setScore(payload.score);
+      setScore((prev) => pickFresherScore(prev, payload.score));
       if (payload.historyItem) {
         setHistory((prev) => {
           if (prev.some((h) => h._id === payload.historyItem!._id)) return prev;
@@ -407,6 +415,7 @@ export function useScoreboard(
     setHistory,
     loading,
     setLoading,
+    resyncing,
     error,
     connected,
     refetch: fetchScoreAndHistory,

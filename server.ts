@@ -12,7 +12,7 @@ import rateLimit from 'express-rate-limit';
 
 import { connectDatabase, disconnectDatabase, getDatabaseDiagnostics } from './server/config/db.ts';
 import { expressCorsOptionsDelegate } from './server/config/cors.ts';
-import { initSocketServer } from './server/socket/index.ts';
+import { closeSocketServer, initSocketServer } from './server/socket/index.ts';
 import authRoutes from './server/routes/authRoutes.ts';
 import liveStreamRoutes from './server/routes/liveStreamRoutes.ts';
 import scoreRoutes from './server/routes/scoreRoutes.ts';
@@ -40,6 +40,11 @@ import {
   initHuddleCleanupWorker,
   stopHuddleCleanupWorker,
 } from './server/services/huddleCleanupWorker.ts';
+import {
+  initServerTelemetry,
+  recordApiMetric,
+  stopServerTelemetry,
+} from './server/services/serverTelemetry.ts';
 import { ALL_GRANULAR_PERMISSIONS, User } from './server/models/User.ts';
 import { ensureExistingUsernames } from './server/utils/username.ts';
 import { backfillTeamMemberships } from './server/utils/teamMembershipBackfill.ts';
@@ -382,6 +387,7 @@ async function startServer() {
   httpServer.requestTimeout = 0;
   initObsControllerBridge();
   initSocketServer(httpServer);
+  initServerTelemetry();
   initAdScheduleEngine().catch((err) => {
     console.warn('[AdSchedule] Engine init warning:', err);
   });
@@ -470,6 +476,18 @@ async function startServer() {
   app.use('/api/auth/admin/login', authLimiter);
   app.use('/api/auth/forgot-password', authLimiter);
   app.use('/api', apiLimiter);
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health' && req.query.lite === '1') {
+      next();
+      return;
+    }
+    const startNs = process.hrtime.bigint();
+    res.on('finish', () => {
+      const durationMs = Number(process.hrtime.bigint() - startNs) / 1_000_000;
+      recordApiMetric(durationMs, res.statusCode);
+    });
+    next();
+  });
 
   let cachedHealthDiag: { at: number; value: ReturnType<typeof getDatabaseDiagnostics> | null } = {
     at: 0,
@@ -727,21 +745,22 @@ export class ErrorOverlay extends HTMLElement {}
       })
     );
 
+    const cachedDistHtml = fs.existsSync(distIndex) ? fs.readFileSync(distIndex, 'utf8') : null;
+
     // 4. Strictly 404 missing static extensions or /assets/* (never return index.html)
     app.get('*', async (req, res) => {
       if (req.path.startsWith('/assets/') || STATIC_FILE_EXT_RE.test(req.path)) {
         res.status(404).send('Static resource not found.');
         return;
       }
-      if (fs.existsSync(distIndex)) {
+      if (cachedDistHtml) {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         try {
-          const rawHtml = fs.readFileSync(distIndex, 'utf8');
           const baseUrl = resolvePublicBaseUrl(req);
           const meta = await resolveShareMetadata(req, baseUrl);
-          res.type('text/html').send(injectMetaIntoHtml(rawHtml, meta));
+          res.type('text/html').send(injectMetaIntoHtml(cachedDistHtml, meta));
         } catch {
-          res.sendFile(distIndex);
+          res.type('text/html').send(cachedDistHtml);
         }
       } else {
         res.status(404).send('Build output not found.');
@@ -765,10 +784,33 @@ export class ErrorOverlay extends HTMLElement {}
     );
   });
 
+  let lastMemoryWarnAt = 0;
+  const memoryWatchTimer = setInterval(() => {
+    const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+    const now = Date.now();
+    if (rssMb >= 400 && now - lastMemoryWarnAt > 5 * 60_000) {
+      lastMemoryWarnAt = now;
+      console.warn(`[Memory] High RSS usage detected: ${rssMb} MB`);
+    }
+  }, 60_000);
+  memoryWatchTimer.unref?.();
+
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearInterval(memoryWatchTimer);
+    stopServerTelemetry();
     stopAdScheduleEngine();
     stopHuddleCleanupWorker();
-    httpServer.close();
+    await closeSocketServer();
+    await new Promise<void>((resolve) => {
+      try {
+        httpServer.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
     await disconnectDatabase();
     process.exit(0);
   };

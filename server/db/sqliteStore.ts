@@ -6,9 +6,22 @@ import {
   coerceDocFieldsForMongo,
   getSchemaMetaForCollection,
 } from '../utils/mongoNormalize.ts';
+import { invalidateTeamRosterCache } from '../utils/scoreHotPath.ts';
 
 let sqliteDb: DatabaseSync | null = null;
 let resolvedDbPath = '/data/maidanlive.db';
+
+interface CachedStatements {
+  listCollection: ReturnType<DatabaseSync['prepare']>;
+  getById: ReturnType<DatabaseSync['prepare']>;
+  upsert: ReturnType<DatabaseSync['prepare']>;
+  deleteById: ReturnType<DatabaseSync['prepare']>;
+  collectionStats: ReturnType<DatabaseSync['prepare']>;
+  allDocs: ReturnType<DatabaseSync['prepare']>;
+}
+
+let cachedStmts: CachedStatements | null = null;
+const collectionDocsCache = new Map<string, Map<string, any>>();
 
 const KNOWN_COLLECTIONS = [
   'users',
@@ -125,8 +138,28 @@ export function getSqliteDb(): DatabaseSync {
     sqliteDb
       .prepare('INSERT OR IGNORE INTO db_meta (key, value) VALUES (?, ?)')
       .run('initialized_at', now);
+
+    cachedStmts = {
+      listCollection: sqliteDb.prepare('SELECT data FROM documents WHERE collection = ?'),
+      getById: sqliteDb.prepare('SELECT data FROM documents WHERE collection = ? AND id = ?'),
+      upsert: sqliteDb.prepare(
+        `INSERT INTO documents (collection, id, data, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(collection, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+      ),
+      deleteById: sqliteDb.prepare('DELETE FROM documents WHERE collection = ? AND id = ?'),
+      collectionStats: sqliteDb.prepare(
+        'SELECT collection, COUNT(*) as cnt FROM documents GROUP BY collection'
+      ),
+      allDocs: sqliteDb.prepare('SELECT collection, id, data FROM documents'),
+    };
   }
   return sqliteDb;
+}
+
+function getStatements(): CachedStatements {
+  getSqliteDb();
+  return cachedStmts!;
 }
 
 export function getSqliteFilePath(): string {
@@ -134,6 +167,8 @@ export function getSqliteFilePath(): string {
 }
 
 export function closeSqliteDb(): void {
+  cachedStmts = null;
+  collectionDocsCache.clear();
   if (sqliteDb) {
     try {
       sqliteDb.close();
@@ -355,7 +390,7 @@ export function applyMongoUpdate(
   isInsert = false,
   query: Record<string, any> = {}
 ): any {
-  const clone = JSON.parse(JSON.stringify(doc));
+  const clone = structuredClone(doc);
   const hasOperators = Object.keys(update).some((k) => k.startsWith('$'));
 
   if (!hasOperators) {
@@ -453,30 +488,101 @@ export function serializePlainValue(val: any): any {
   return val;
 }
 
+function getCollectionMap(collection: string): Map<string, any> {
+  getSqliteDb();
+  let colMap = collectionDocsCache.get(collection);
+  if (colMap) return colMap;
+
+  const stmts = getStatements();
+  const rows = stmts.listCollection.all(collection) as Array<{ data: string }>;
+  colMap = new Map<string, any>();
+  for (const r of rows) {
+    const parsed = JSON.parse(r.data);
+    if (parsed && parsed._id != null) {
+      colMap.set(String(parsed._id), parsed);
+    }
+  }
+  collectionDocsCache.set(collection, colMap);
+  return colMap;
+}
+
+function tryExtractDirectIdQuery(query: Record<string, any>): string | null {
+  if (!query || typeof query !== 'object') return null;
+  const keys = Object.keys(query);
+  if (keys.length !== 1 || keys[0] !== '_id') return null;
+  const raw = query._id;
+  if (typeof raw === 'string' && raw) return raw;
+  if (raw && typeof raw === 'object' && typeof raw.toHexString === 'function') {
+    return raw.toHexString();
+  }
+  return null;
+}
+
 export function sqliteListAll(collection: string): any[] {
-  const db = getSqliteDb();
-  const rows = db
-    .prepare('SELECT data FROM documents WHERE collection = ?')
-    .all(collection) as Array<{ data: string }>;
-  return rows.map((r) => JSON.parse(r.data));
+  const colMap = getCollectionMap(collection);
+  const out: any[] = [];
+  for (const doc of colMap.values()) {
+    out.push(structuredClone(doc));
+  }
+  return out;
 }
 
 export function sqliteFind(collection: string, query: Record<string, any> = {}): any[] {
-  const all = sqliteListAll(collection);
-  return all.filter((doc) => matchesMongoQuery(doc, query));
+  const directId = tryExtractDirectIdQuery(query);
+  if (directId !== null) {
+    const doc = sqliteFindById(collection, directId);
+    return doc ? [doc] : [];
+  }
+  const colMap = getCollectionMap(collection);
+  if (!query || Object.keys(query).length === 0) {
+    const all: any[] = [];
+    for (const doc of colMap.values()) {
+      all.push(structuredClone(doc));
+    }
+    return all;
+  }
+  const matched: any[] = [];
+  for (const doc of colMap.values()) {
+    if (matchesMongoQuery(doc, query)) {
+      matched.push(structuredClone(doc));
+    }
+  }
+  return matched;
+}
+
+export function sqliteCount(collection: string, query: Record<string, any> = {}): number {
+  const directId = tryExtractDirectIdQuery(query);
+  if (directId !== null) {
+    const colMap = collectionDocsCache.get(collection);
+    if (colMap) return colMap.has(directId) ? 1 : 0;
+    const row = getStatements().getById.get(collection, directId) as { data: string } | undefined;
+    return row ? 1 : 0;
+  }
+  const colMap = getCollectionMap(collection);
+  if (!query || Object.keys(query).length === 0) {
+    return colMap.size;
+  }
+  let count = 0;
+  for (const doc of colMap.values()) {
+    if (matchesMongoQuery(doc, query)) count += 1;
+  }
+  return count;
 }
 
 export function sqliteFindById(collection: string, id: string): any | null {
   if (!id) return null;
-  const db = getSqliteDb();
-  const row = db
-    .prepare('SELECT data FROM documents WHERE collection = ? AND id = ?')
-    .get(collection, String(id)) as { data: string } | undefined;
+  const key = String(id);
+  const cachedMap = collectionDocsCache.get(collection);
+  if (cachedMap) {
+    const hit = cachedMap.get(key);
+    return hit ? structuredClone(hit) : null;
+  }
+  const row = getStatements().getById.get(collection, key) as { data: string } | undefined;
   return row ? JSON.parse(row.data) : null;
 }
 
 export function sqliteUpsert(collection: string, doc: any): any {
-  const db = getSqliteDb();
+  const stmts = getStatements();
   const now = new Date().toISOString();
   const plain = serializePlainValue(doc);
   const id = String(plain._id || plain.id || generateIdString());
@@ -484,11 +590,15 @@ export function sqliteUpsert(collection: string, doc: any): any {
   if (!plain.createdAt) plain.createdAt = now;
   plain.updatedAt = now;
 
-  db.prepare(
-    `INSERT INTO documents (collection, id, data, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(collection, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
-  ).run(collection, id, JSON.stringify(plain), String(plain.createdAt), now);
+  stmts.upsert.run(collection, id, JSON.stringify(plain), String(plain.createdAt), now);
+
+  const cachedMap = collectionDocsCache.get(collection);
+  if (cachedMap) {
+    cachedMap.set(id, structuredClone(plain));
+  }
+  if (collection === 'players') {
+    invalidateTeamRosterCache(plain.teamId ? String(plain.teamId) : undefined);
+  }
 
   return plain;
 }
@@ -496,27 +606,40 @@ export function sqliteUpsert(collection: string, doc: any): any {
 export function sqliteDeleteById(collection: string, id: string): any | null {
   const existing = sqliteFindById(collection, id);
   if (!existing) return null;
-  const db = getSqliteDb();
-  db.prepare('DELETE FROM documents WHERE collection = ? AND id = ?').run(collection, String(id));
+  const key = String(id);
+  getStatements().deleteById.run(collection, key);
+  const cachedMap = collectionDocsCache.get(collection);
+  if (cachedMap) {
+    cachedMap.delete(key);
+  }
+  if (collection === 'players') {
+    invalidateTeamRosterCache(existing.teamId ? String(existing.teamId) : undefined);
+  }
   return existing;
 }
 
 export function sqliteDeleteMany(collection: string, query: Record<string, any> = {}): number {
-  const matches = sqliteFind(collection, query);
-  if (matches.length === 0) return 0;
-  const db = getSqliteDb();
-  const stmt = db.prepare('DELETE FROM documents WHERE collection = ? AND id = ?');
-  for (const m of matches) {
-    stmt.run(collection, String(m._id));
+  const colMap = getCollectionMap(collection);
+  const idsToDelete: string[] = [];
+  for (const [id, doc] of colMap.entries()) {
+    if (matchesMongoQuery(doc, query)) {
+      idsToDelete.push(id);
+    }
   }
-  return matches.length;
+  if (idsToDelete.length === 0) return 0;
+  const delStmt = getStatements().deleteById;
+  for (const id of idsToDelete) {
+    delStmt.run(collection, id);
+    colMap.delete(id);
+  }
+  if (collection === 'players') {
+    invalidateTeamRosterCache();
+  }
+  return idsToDelete.length;
 }
 
 export function getSqliteCollectionStats(): Record<string, number> {
-  const db = getSqliteDb();
-  const rows = db
-    .prepare('SELECT collection, COUNT(*) as cnt FROM documents GROUP BY collection')
-    .all() as Array<{ collection: string; cnt: number }>;
+  const rows = getStatements().collectionStats.all() as Array<{ collection: string; cnt: number }>;
   const counts: Record<string, number> = {};
   for (const col of KNOWN_COLLECTIONS) counts[col] = 0;
   for (const r of rows) {
@@ -529,10 +652,7 @@ export async function syncSqliteToMongo(): Promise<{ syncedCollections: number; 
   if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
     return { syncedCollections: 0, syncedRecords: 0 };
   }
-  const db = getSqliteDb();
-  const rows = db
-    .prepare('SELECT collection, id, data FROM documents')
-    .all() as Array<{ collection: string; id: string; data: string }>;
+  const rows = getStatements().allDocs.all() as Array<{ collection: string; id: string; data: string }>;
 
   if (rows.length === 0) return { syncedCollections: 0, syncedRecords: 0 };
 
