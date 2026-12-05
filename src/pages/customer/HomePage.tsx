@@ -122,16 +122,31 @@ export function HomePage() {
     }
   }, [sponsorsQuery.data]);
 
+  const refetchRef = useRef({
+    streams: streamsQuery.refetch,
+    replays: replaysQuery.refetch,
+    tournaments: tournamentsQuery.refetch,
+    sponsors: sponsorsQuery.refetch,
+    following: followingQuery.refetch,
+  });
+  refetchRef.current = {
+    streams: streamsQuery.refetch,
+    replays: replaysQuery.refetch,
+    tournaments: tournamentsQuery.refetch,
+    sponsors: sponsorsQuery.refetch,
+    following: followingQuery.refetch,
+  };
+
   const loadData = useCallback(async () => {
     setErrorDismissed(false);
     await Promise.all([
-      streamsQuery.refetch(),
-      isAuthenticated ? replaysQuery.refetch() : Promise.resolve(),
-      tournamentsQuery.refetch(),
-      sponsorsQuery.refetch(),
-      customerUser ? followingQuery.refetch() : Promise.resolve(),
+      refetchRef.current.streams(),
+      isAuthenticated ? refetchRef.current.replays() : Promise.resolve(),
+      refetchRef.current.tournaments(),
+      refetchRef.current.sponsors(),
+      customerUser ? refetchRef.current.following() : Promise.resolve(),
     ]);
-  }, [streamsQuery, replaysQuery, tournamentsQuery, sponsorsQuery, followingQuery, isAuthenticated, customerUser]);
+  }, [isAuthenticated, customerUser]);
 
   usePullToRefresh(loadData);
   useScrollRestoration('home_page', { ready: !loading });
@@ -143,7 +158,7 @@ export function HomePage() {
 
     const handleConnect = () => {
       if (hasConnectedOnce) {
-        void streamsQuery.refetch();
+        void refetchRef.current.streams();
       }
       hasConnectedOnce = true;
     };
@@ -153,7 +168,7 @@ export function HomePage() {
       releaseFeed();
       socket.off('connect', handleConnect);
     };
-  }, [streamsQuery]);
+  }, []);
 
   const availableLocations = Array.from(
     new Set(

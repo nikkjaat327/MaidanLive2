@@ -267,7 +267,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setCustomerUser(null);
         setUnreadNotifications(0);
       } else if (e.key === CUSTOMER_USER_CACHE_KEY) {
-        setCustomerUser(e.newValue ? (JSON.parse(e.newValue) as AuthUser) : null);
+        try {
+          setCustomerUser(e.newValue ? (JSON.parse(e.newValue) as AuthUser) : null);
+        } catch {
+          setCustomerUser(null);
+        }
       } else if (e.key === CUSTOMER_TOKEN_KEY && e.newValue && !customerUserRef.current) {
         refreshCustomer();
       }
@@ -278,7 +282,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAdminUser(null);
         setAdminUnreadNotifications(0);
       } else if (e.key === ADMIN_USER_CACHE_KEY) {
-        setAdminUser(e.newValue ? (JSON.parse(e.newValue) as AuthUser) : null);
+        try {
+          setAdminUser(e.newValue ? (JSON.parse(e.newValue) as AuthUser) : null);
+        } catch {
+          setAdminUser(null);
+        }
       } else if (e.key === ADMIN_TOKEN_KEY && e.newValue && !adminUserRef.current) {
         refreshAdmin();
       }

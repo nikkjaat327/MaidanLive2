@@ -20,6 +20,7 @@ export interface MaidanNativePermissionSnapshot {
   photos: NativePermissionStateValue;
   location: NativePermissionStateValue;
   locationServicesEnabled: boolean;
+  pushConfigured?: boolean;
   sdkInt: number;
   requested?: string;
   status?: NativePermissionStateValue;
@@ -32,6 +33,7 @@ export interface SaveDownloadResult {
 }
 
 export interface MaidanNativePluginInterface {
+  isPushConfigured(): Promise<{ configured: boolean }>;
   getAllPermissionStatuses(): Promise<MaidanNativePermissionSnapshot>;
   requestPermission(options: {
     permission: NativePermissionKey;

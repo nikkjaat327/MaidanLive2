@@ -6,6 +6,7 @@ import {
   adminApi,
   customerApi,
 } from '../api/httpClient.ts';
+import { MaidanNative } from '../native/maidanNativePlugin.ts';
 import { requestPermission } from '../native/permissionService.ts';
 import { resolveNotificationTarget } from '../../utils/notificationNav.ts';
 import type { NotificationData } from '../../types/index.ts';
@@ -20,6 +21,36 @@ let nativeTokenCache: string | null =
 let listenersInitialized = false;
 let activeNavHandler: ((path: string) => void) | null = null;
 let activeHandles: PluginListenerHandle[] = [];
+let nativePushConfiguredPromise: Promise<boolean> | null = null;
+
+/**
+ * Checks whether the native Android APK has Firebase configured (`google_app_id`
+ * from `android/app/google-services.json`). Calling `@capacitor/push-notifications`
+ * `register()` without it throws `IllegalStateException: Default FirebaseApp is
+ * not initialized` inside Capacitor's background Bridge thread and terminates the app.
+ */
+export async function isNativePushConfigured(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
+  if (!Capacitor.isPluginAvailable('PushNotifications')) return false;
+  if (Capacitor.getPlatform() !== 'android') return true;
+
+  if (!nativePushConfiguredPromise) {
+    nativePushConfiguredPromise = (async () => {
+      try {
+        const res = await MaidanNative.isPushConfigured();
+        return Boolean(res?.configured);
+      } catch {
+        try {
+          const snap = await MaidanNative.getAllPermissionStatuses();
+          return Boolean(snap?.pushConfigured);
+        } catch {
+          return false;
+        }
+      }
+    })();
+  }
+  return nativePushConfiguredPromise;
+}
 
 function getPushApi(portal?: 'customer' | 'admin') {
   if (portal === 'admin') return adminApi;
@@ -54,6 +85,7 @@ export function getCachedNativeFcmToken(): string | null {
 
 export async function ensureAndroidNotificationChannels(): Promise<void> {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  if (!Capacitor.isPluginAvailable('PushNotifications')) return;
   if (channelsEnsured) return;
   channelsEnsured = true;
 
@@ -95,9 +127,13 @@ export async function ensureAndroidNotificationChannels(): Promise<void> {
     },
   ];
 
-  await Promise.all(
-    channels.map((ch) => PushNotifications.createChannel(ch).catch(() => {}))
-  );
+  try {
+    await Promise.all(
+      channels.map((ch) => PushNotifications.createChannel(ch).catch(() => {}))
+    );
+  } catch {
+    // Non-fatal if notification channels cannot be initialized on OEM ROMs
+  }
 }
 
 async function sendNativeTokenToBackend(
@@ -143,76 +179,85 @@ export function initializeNativePushListeners(
     };
   }
   listenersInitialized = true;
+  let disposed = false;
 
   void ensureAndroidNotificationChannels();
 
-  Promise.all([
-    PushNotifications.addListener('registration', (token) => {
-      const value = String(token?.value || '').trim();
-      if (!value) return;
-      saveNativeFcmToken(value);
-      void sendNativeTokenToBackend(value, undefined, true);
-    }),
-    PushNotifications.addListener('registrationError', (err) => {
-      if (import.meta.env.DEV) {
-        console.warn('[NativePush] Registration error:', err);
-      }
-    }),
-    PushNotifications.addListener('pushNotificationReceived', (notification) => {
-      const data = (notification?.data || {}) as Record<string, string>;
-      window.dispatchEvent(
-        new CustomEvent('maidanlive:notification', {
-          detail: {
-            portal: String(data.url || '').startsWith('/admin') ? 'admin' : 'customer',
-            notification: {
-              id: notification.id || `fcm-${Date.now()}`,
-              title: notification.title || data.title || 'MaidanLive',
-              message: notification.body || data.body || '',
-              link: data.url || '/notifications',
-              type: (data.type as any) || 'MATCH_LIVE',
-              entityType: data.entityType || 'Notification',
-              entityId: data.entityId || '',
-              createdAt: new Date().toISOString(),
-              isRead: false,
-            } satisfies NotificationData,
-          },
-        })
-      );
-    }),
-    PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
-      const data = (action?.notification?.data || {}) as Record<string, string>;
-      const rawUrl = String(data.url || '').trim();
-      const portal: 'admin' | 'customer' = rawUrl.startsWith('/admin') ? 'admin' : 'customer';
-      const target = rawUrl.startsWith('/')
-        ? rawUrl
-        : resolveNotificationTarget(
-            {
-              id: action.notification?.id || '',
-              type: (data.type as any) || 'MATCH_LIVE',
-              title: action.notification?.title || '',
-              message: action.notification?.body || '',
-              entityType: data.entityType || 'Notification',
-              entityId: data.entityId || '',
-              link: rawUrl,
-              metadata: data,
-              isRead: false,
-              createdAt: new Date().toISOString(),
+  void (async () => {
+    const pushConfigured = await isNativePushConfigured();
+    if (!pushConfigured || disposed) return;
+
+    const handles = await Promise.all([
+      PushNotifications.addListener('registration', (token) => {
+        const value = String(token?.value || '').trim();
+        if (!value) return;
+        saveNativeFcmToken(value);
+        void sendNativeTokenToBackend(value, undefined, true);
+      }),
+      PushNotifications.addListener('registrationError', (err) => {
+        if (import.meta.env.DEV) {
+          console.warn('[NativePush] Registration error:', err);
+        }
+      }),
+      PushNotifications.addListener('pushNotificationReceived', (notification) => {
+        const data = (notification?.data || {}) as Record<string, string>;
+        window.dispatchEvent(
+          new CustomEvent('maidanlive:notification', {
+            detail: {
+              portal: String(data.url || '').startsWith('/admin') ? 'admin' : 'customer',
+              notification: {
+                id: notification.id || `fcm-${Date.now()}`,
+                title: notification.title || data.title || 'MaidanLive',
+                message: notification.body || data.body || '',
+                link: data.url || '/notifications',
+                type: (data.type as any) || 'MATCH_LIVE',
+                entityType: data.entityType || 'Notification',
+                entityId: data.entityId || '',
+                createdAt: new Date().toISOString(),
+                isRead: false,
+              } satisfies NotificationData,
             },
-            portal
-          );
-      if (activeNavHandler) {
-        activeNavHandler(target || '/notifications');
-      } else {
-        window.location.assign(target || '/notifications');
-      }
-    }),
-  ])
-    .then((handles) => {
-      activeHandles = handles;
-    })
-    .catch(() => {});
+          })
+        );
+      }),
+      PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+        const data = (action?.notification?.data || {}) as Record<string, string>;
+        const rawUrl = String(data.url || '').trim();
+        const portal: 'admin' | 'customer' = rawUrl.startsWith('/admin') ? 'admin' : 'customer';
+        const target = rawUrl.startsWith('/')
+          ? rawUrl
+          : resolveNotificationTarget(
+              {
+                id: action.notification?.id || '',
+                type: (data.type as any) || 'MATCH_LIVE',
+                title: action.notification?.title || '',
+                message: action.notification?.body || '',
+                entityType: data.entityType || 'Notification',
+                entityId: data.entityId || '',
+                link: rawUrl,
+                metadata: data,
+                isRead: false,
+                createdAt: new Date().toISOString(),
+              },
+              portal
+            );
+        if (activeNavHandler) {
+          activeNavHandler(target || '/notifications');
+        } else {
+          window.location.assign(target || '/notifications');
+        }
+      }),
+    ]);
+
+    if (disposed) {
+      handles.forEach((h) => h.remove().catch(() => {}));
+      return;
+    }
+    activeHandles = handles;
+  })().catch(() => {});
 
   return () => {
+    disposed = true;
     if (activeNavHandler === onNavigate) activeNavHandler = null;
     listenersInitialized = false;
     activeHandles.forEach((h) => h.remove().catch(() => {}));
@@ -227,6 +272,12 @@ export async function syncNativePushRegistration(
   if (!Capacitor.isNativePlatform()) return false;
   try {
     await ensureAndroidNotificationChannels();
+
+    const pushConfigured = await isNativePushConfigured();
+    if (!pushConfigured) {
+      return false;
+    }
+
     let perm = await PushNotifications.checkPermissions();
     if (perm.receive !== 'granted' && options?.requestIfNeeded) {
       await requestPermission('notifications');
@@ -318,7 +369,7 @@ export async function subscribeToWebPush(
       await ensureAndroidNotificationChannels();
       const { status } = await requestPermission('notifications');
       let receiveStatus = status;
-      if (receiveStatus !== 'granted') {
+      if (receiveStatus !== 'granted' && Capacitor.isPluginAvailable('PushNotifications')) {
         const capPerm = await PushNotifications.requestPermissions();
         receiveStatus = capPerm.receive === 'granted' ? 'granted' : 'denied';
       }
@@ -327,6 +378,16 @@ export async function subscribeToWebPush(
           ok: false,
           platform: 'android',
           reason: 'Notification permission denied. Enable Notifications in App Settings.',
+        };
+      }
+
+      const pushConfigured = await isNativePushConfigured();
+      if (!pushConfigured) {
+        return {
+          ok: false,
+          platform: 'android',
+          reason:
+            'Push notifications require Firebase configuration (android/app/google-services.json) in the APK build.',
         };
       }
 
@@ -342,9 +403,11 @@ export async function subscribeToWebPush(
       }
 
       await new Promise<void>((resolve, reject) => {
+        let settled = false;
         let regHandle: PluginListenerHandle | null = null;
         let errHandle: PluginListenerHandle | null = null;
         const cleanup = () => {
+          settled = true;
           regHandle?.remove().catch(() => {});
           errHandle?.remove().catch(() => {});
         };
@@ -383,6 +446,11 @@ export async function subscribeToWebPush(
           }),
         ])
           .then(([rH, eH]) => {
+            if (settled) {
+              rH.remove().catch(() => {});
+              eH.remove().catch(() => {});
+              return;
+            }
             regHandle = rH;
             errHandle = eH;
             return PushNotifications.register();

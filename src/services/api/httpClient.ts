@@ -1,4 +1,5 @@
 import axios, { AxiosHeaders } from 'axios';
+import { Capacitor } from '@capacitor/core';
 
 export const ADMIN_TOKEN_KEY = 'maidanlive_admin_token';
 export const CUSTOMER_TOKEN_KEY = 'maidanlive_customer_token';
@@ -77,8 +78,12 @@ function clearPortalStorage(tokenKey: string, refreshKey: string, portal: 'admin
 }
 
 async function runWithCrossTabLock<T>(lockName: string, fn: () => Promise<T>): Promise<T> {
-  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-    return navigator.locks.request(lockName, fn);
+  if (!Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && navigator.locks?.request) {
+    try {
+      return await navigator.locks.request(lockName, fn);
+    } catch {
+      return fn();
+    }
   }
   return fn();
 }

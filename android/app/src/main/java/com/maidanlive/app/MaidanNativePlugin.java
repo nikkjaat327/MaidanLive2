@@ -48,31 +48,59 @@ import java.io.OutputStream;
 )
 public class MaidanNativePlugin extends Plugin {
 
-    private String resolveSinglePermissionState(String permissionName) {
-        Context ctx = getContext();
-        if (ContextCompat.checkSelfPermission(ctx, permissionName) == PackageManager.PERMISSION_GRANTED) {
-            return "granted";
+    private boolean isPushConfiguredInternal() {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return false;
+            int resId = ctx.getResources().getIdentifier("google_app_id", "string", ctx.getPackageName());
+            if (resId == 0) return false;
+            String appId = ctx.getString(resId);
+            return appId != null && !appId.trim().isEmpty();
+        } catch (Exception e) {
+            return false;
         }
-        if (getActivity() != null && ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), permissionName)) {
-            return "prompt-with-rationale";
+    }
+
+    private String resolveSinglePermissionState(String permissionName) {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return "prompt";
+            if (ContextCompat.checkSelfPermission(ctx, permissionName) == PackageManager.PERMISSION_GRANTED) {
+                return "granted";
+            }
+            if (getActivity() != null && ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), permissionName)) {
+                return "prompt-with-rationale";
+            }
+        } catch (Exception ignored) {
+            // Fall back safely to prompt
         }
         return "prompt";
     }
 
     private String resolveNotificationsState() {
-        Context ctx = getContext();
-        boolean systemEnabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            int perm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS);
-            if (perm == PackageManager.PERMISSION_GRANTED) {
-                return systemEnabled ? "granted" : "denied";
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return "prompt";
+            boolean systemEnabled = true;
+            try {
+                systemEnabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
+            } catch (Exception ignored) {
+                systemEnabled = true;
             }
-            if (getActivity() != null && ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), Manifest.permission.POST_NOTIFICATIONS)) {
-                return "prompt-with-rationale";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                int perm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS);
+                if (perm == PackageManager.PERMISSION_GRANTED) {
+                    return systemEnabled ? "granted" : "denied";
+                }
+                if (getActivity() != null && ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), Manifest.permission.POST_NOTIFICATIONS)) {
+                    return "prompt-with-rationale";
+                }
+                return "prompt";
             }
+            return systemEnabled ? "granted" : "denied";
+        } catch (Exception ignored) {
             return "prompt";
         }
-        return systemEnabled ? "granted" : "denied";
     }
 
     private String resolvePhotosState() {
@@ -83,21 +111,28 @@ public class MaidanNativePlugin extends Plugin {
     }
 
     private String resolveLocationState() {
-        Context ctx = getContext();
-        boolean fine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-        boolean coarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-        if (fine || coarse) {
-            return "granted";
-        }
-        if (getActivity() != null && ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), Manifest.permission.ACCESS_FINE_LOCATION)) {
-            return "prompt-with-rationale";
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return "prompt";
+            boolean fine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+            boolean coarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+            if (fine || coarse) {
+                return "granted";
+            }
+            if (getActivity() != null && ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), Manifest.permission.ACCESS_FINE_LOCATION)) {
+                return "prompt-with-rationale";
+            }
+        } catch (Exception ignored) {
+            // Fall back safely to prompt
         }
         return "prompt";
     }
 
     private boolean isLocationServicesEnabled() {
         try {
-            LocationManager lm = (LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE);
+            Context ctx = getContext();
+            if (ctx == null) return false;
+            LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
             if (lm == null) return false;
             boolean gps = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
             boolean net = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
@@ -115,87 +150,112 @@ public class MaidanNativePlugin extends Plugin {
         result.put("photos", resolvePhotosState());
         result.put("location", resolveLocationState());
         result.put("locationServicesEnabled", isLocationServicesEnabled());
+        result.put("pushConfigured", isPushConfiguredInternal());
         result.put("sdkInt", Build.VERSION.SDK_INT);
         return result;
     }
 
     @PluginMethod
+    public void isPushConfigured(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("configured", isPushConfiguredInternal());
+        call.resolve(out);
+    }
+
+    @PluginMethod
     public void getAllPermissionStatuses(PluginCall call) {
-        call.resolve(buildStatusSnapshot());
+        try {
+            call.resolve(buildStatusSnapshot());
+        } catch (Exception e) {
+            call.reject("Unable to read permission statuses", e);
+        }
     }
 
     @PluginMethod
     public void requestPermission(PluginCall call) {
-        String key = call.getString("permission", "");
-        if ("camera".equals(key)) {
-            requestPermissionForAlias("camera", call, "onPermissionResult");
-            return;
-        }
-        if ("microphone".equals(key)) {
-            requestPermissionForAlias("microphone", call, "onPermissionResult");
-            return;
-        }
-        if ("location".equals(key)) {
-            requestPermissionForAlias("location", call, "onPermissionResult");
-            return;
-        }
-        if ("notifications".equals(key)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                requestPermissionForAlias("notifications", call, "onPermissionResult");
-            } else {
-                JSObject res = buildStatusSnapshot();
-                res.put("requested", key);
-                res.put("status", resolveNotificationsState());
-                call.resolve(res);
+        try {
+            String key = call.getString("permission", "");
+            if ("camera".equals(key)) {
+                requestPermissionForAlias("camera", call, "onPermissionResult");
+                return;
             }
-            return;
-        }
-        if ("photos".equals(key)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                requestPermissionForAlias("photos33", call, "onPermissionResult");
-            } else {
-                requestPermissionForAlias("photosLegacy", call, "onPermissionResult");
+            if ("microphone".equals(key)) {
+                requestPermissionForAlias("microphone", call, "onPermissionResult");
+                return;
             }
-            return;
+            if ("location".equals(key)) {
+                requestPermissionForAlias("location", call, "onPermissionResult");
+                return;
+            }
+            if ("notifications".equals(key)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    requestPermissionForAlias("notifications", call, "onPermissionResult");
+                } else {
+                    JSObject res = buildStatusSnapshot();
+                    res.put("requested", key);
+                    res.put("status", resolveNotificationsState());
+                    call.resolve(res);
+                }
+                return;
+            }
+            if ("photos".equals(key)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    requestPermissionForAlias("photos33", call, "onPermissionResult");
+                } else {
+                    requestPermissionForAlias("photosLegacy", call, "onPermissionResult");
+                }
+                return;
+            }
+            call.reject("Unsupported permission key: " + key);
+        } catch (Exception e) {
+            call.reject("Permission request failed", e);
         }
-        call.reject("Unsupported permission key: " + key);
     }
 
     @PermissionCallback
     private void onPermissionResult(PluginCall call) {
-        String key = call.getString("permission", "");
-        JSObject snapshot = buildStatusSnapshot();
-        String status = snapshot.getString(key, "prompt");
+        try {
+            String key = call.getString("permission", "");
+            JSObject snapshot = buildStatusSnapshot();
+            String status = snapshot.getString(key, "prompt");
 
-        if ("camera".equals(key) && getPermissionState("camera") == PermissionState.DENIED) {
-            status = "denied";
-        } else if ("microphone".equals(key) && getPermissionState("microphone") == PermissionState.DENIED) {
-            status = "denied";
-        } else if ("location".equals(key) && getPermissionState("location") == PermissionState.DENIED) {
-            status = "denied";
-        } else if ("notifications".equals(key) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && getPermissionState("notifications") == PermissionState.DENIED) {
-            status = "denied";
-        } else if ("photos".equals(key)) {
-            String alias = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "photos33" : "photosLegacy";
-            if (getPermissionState(alias) == PermissionState.DENIED) {
+            if ("camera".equals(key) && getPermissionState("camera") == PermissionState.DENIED) {
                 status = "denied";
+            } else if ("microphone".equals(key) && getPermissionState("microphone") == PermissionState.DENIED) {
+                status = "denied";
+            } else if ("location".equals(key) && getPermissionState("location") == PermissionState.DENIED) {
+                status = "denied";
+            } else if ("notifications".equals(key) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && getPermissionState("notifications") == PermissionState.DENIED) {
+                status = "denied";
+            } else if ("photos".equals(key)) {
+                String alias = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "photos33" : "photosLegacy";
+                if (getPermissionState(alias) == PermissionState.DENIED) {
+                    status = "denied";
+                }
             }
-        }
 
-        snapshot.put(key, status);
-        snapshot.put("requested", key);
-        snapshot.put("status", status);
-        call.resolve(snapshot);
+            snapshot.put(key, status);
+            snapshot.put("requested", key);
+            snapshot.put("status", status);
+            call.resolve(snapshot);
+        } catch (Exception e) {
+            call.reject("Failed to process permission callback", e);
+        }
     }
 
     @PluginMethod
     public void openAppSettings(PluginCall call) {
         try {
+            Context ctx = getContext();
+            if (ctx == null) {
+                call.reject("Context unavailable");
+                return;
+            }
             Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            Uri uri = Uri.fromParts("package", getContext().getPackageName(), null);
+            Uri uri = Uri.fromParts("package", ctx.getPackageName(), null);
             intent.setData(uri);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(intent);
+            ctx.startActivity(intent);
             JSObject out = new JSObject();
             out.put("opened", true);
             call.resolve(out);
@@ -207,9 +267,14 @@ public class MaidanNativePlugin extends Plugin {
     @PluginMethod
     public void openLocationSettings(PluginCall call) {
         try {
+            Context ctx = getContext();
+            if (ctx == null) {
+                call.reject("Context unavailable");
+                return;
+            }
             Intent intent = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(intent);
+            ctx.startActivity(intent);
             JSObject out = new JSObject();
             out.put("opened", true);
             call.resolve(out);

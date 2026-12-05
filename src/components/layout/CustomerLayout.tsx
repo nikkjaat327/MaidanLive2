@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -202,6 +203,7 @@ export function CustomerLayout() {
   }, []);
 
   useEffect(() => {
+    if (Capacitor.isNativePlatform()) return;
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
     let cancelled = false;
 

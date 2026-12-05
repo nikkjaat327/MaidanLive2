@@ -169,6 +169,8 @@ const CameraCompanionPage = lazyNamed(() => import("./pages/broadcast/CameraComp
 function AndroidBackButtonHandler() {
   const navigate = useNavigate();
   const location = useLocation();
+  const pathnameRef = useRef(location.pathname);
+  pathnameRef.current = location.pathname;
   const [exitHintVisible, setExitHintVisible] = useState(false);
   const lastBackPressRef = useRef<number>(0);
   const hintTimerRef = useRef<number | null>(null);
@@ -178,7 +180,8 @@ function AndroidBackButtonHandler() {
       return;
     }
 
-    let listenerHandle: any;
+    let cancelled = false;
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
 
     CapacitorApp.addListener("backButton", () => {
       if (document.documentElement.dataset.fullscreenDrawerOpen === "true") {
@@ -205,7 +208,7 @@ function AndroidBackButtonHandler() {
         window.dispatchEvent(new CustomEvent("maidanlive:close-modal-overlay"));
         return;
       }
-      if (location.pathname !== "/") {
+      if (pathnameRef.current !== "/") {
         const historyIdx =
           typeof window.history.state?.idx === "number" ? window.history.state.idx : 0;
         if (historyIdx > 0) {
@@ -217,7 +220,7 @@ function AndroidBackButtonHandler() {
       }
       const now = Date.now();
       if (now - lastBackPressRef.current < 2000) {
-        CapacitorApp.exitApp();
+        CapacitorApp.exitApp().catch(() => {});
       } else {
         lastBackPressRef.current = now;
         setExitHintVisible(true);
@@ -228,17 +231,24 @@ function AndroidBackButtonHandler() {
           setExitHintVisible(false);
         }, 2000);
       }
-    }).then((handle) => {
-      listenerHandle = handle;
-    });
+    })
+      .then((handle) => {
+        if (cancelled) {
+          handle.remove().catch(() => {});
+          return;
+        }
+        listenerHandle = handle;
+      })
+      .catch(() => {});
 
     return () => {
-      listenerHandle?.remove();
+      cancelled = true;
+      listenerHandle?.remove().catch(() => {});
       if (hintTimerRef.current) {
         window.clearTimeout(hintTimerRef.current);
       }
     };
-  }, [navigate, location.pathname]);
+  }, [navigate]);
 
   if (!exitHintVisible) return null;
 

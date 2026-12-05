@@ -68,7 +68,9 @@ export async function checkAllPermissions(): Promise<AppPermissionSnapshot> {
     } catch {
       // Fallback to individual Capacitor plugins if custom plugin binary is not yet synced
       const [pushPerm, camPerm, geoPerm] = await Promise.all([
-        PushNotifications.checkPermissions().catch(() => ({ receive: 'prompt' })),
+        Capacitor.isPluginAvailable('PushNotifications')
+          ? PushNotifications.checkPermissions().catch(() => ({ receive: 'prompt' }))
+          : Promise.resolve({ receive: 'prompt' }),
         Camera.checkPermissions().catch(() => ({ camera: 'prompt', photos: 'prompt' })),
         Geolocation.checkPermissions().catch(() => ({ location: 'prompt', coarseLocation: 'prompt' })),
       ]);
@@ -149,7 +151,7 @@ export async function requestPermission(
       };
     } catch {
       // Plugin fallback via official Capacitor plugins
-      if (key === 'notifications') {
+      if (key === 'notifications' && Capacitor.isPluginAvailable('PushNotifications')) {
         await PushNotifications.requestPermissions().catch(() => null);
       } else if (key === 'camera' || key === 'photos') {
         await Camera.requestPermissions({ permissions: [key] }).catch(() => null);
@@ -230,6 +232,7 @@ export function subscribePermissionRefresh(onRefresh: () => void): () => void {
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('focus', onFocus);
 
+  let disposed = false;
   let appStateHandle: { remove: () => Promise<void> } | null = null;
   let resumeHandle: { remove: () => Promise<void> } | null = null;
 
@@ -238,6 +241,10 @@ export function subscribePermissionRefresh(onRefresh: () => void): () => void {
       if (isActive) onRefresh();
     })
       .then((h) => {
+        if (disposed) {
+          h.remove().catch(() => {});
+          return;
+        }
         appStateHandle = h;
       })
       .catch(() => {});
@@ -246,12 +253,17 @@ export function subscribePermissionRefresh(onRefresh: () => void): () => void {
       onRefresh();
     })
       .then((h) => {
+        if (disposed) {
+          h.remove().catch(() => {});
+          return;
+        }
         resumeHandle = h;
       })
       .catch(() => {});
   }
 
   return () => {
+    disposed = true;
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('focus', onFocus);
     appStateHandle?.remove().catch(() => {});
