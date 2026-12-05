@@ -41,6 +41,13 @@ import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import {
+  getPreferredCity,
+  matchesPreferredCity,
+  onPreferredCityChange,
+  setPreferredCity,
+  sortNearMeFirst,
+} from '../../utils/locationPref.ts';
 
 const FACILITY_FILTERS = [
   { key: 'gymFitnessArea', label: 'Gym' },
@@ -111,6 +118,11 @@ export function AcademyDirectoryPage() {
   const [maxFee, setMaxFee] = useState('');
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [sort, setSort] = useState<'recent' | 'alpha' | 'location'>('recent');
+  const [preferredCity, setPreferredCityState] = useState<string>(() => getPreferredCity());
+
+  useEffect(() => {
+    return onPreferredCityChange((next) => setPreferredCityState(next));
+  }, []);
 
   // Compare & Share Modals
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -169,9 +181,9 @@ export function AcademyDirectoryPage() {
   }, [shareAcademy]);
 
   const displayedAcademies = useMemo(() => {
-    if (!savedOnly) return academies;
-    return academies.filter((ac) => bookmarkedIds.includes(ac.id));
-  }, [academies, savedOnly, bookmarkedIds]);
+    const base = !savedOnly ? academies : academies.filter((ac) => bookmarkedIds.includes(ac.id));
+    return sortNearMeFirst(base, (ac) => `${ac.city || ''} ${ac.state || ''}`, preferredCity);
+  }, [academies, savedOnly, bookmarkedIds, preferredCity]);
 
   const compareAcademies = useMemo(
     () => academies.filter((a) => compareIds.includes(a.id)),
@@ -333,6 +345,33 @@ export function AcademyDirectoryPage() {
               <span>Saved ({bookmarkedIds.length})</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const targetCity = preferredCity || customerUser?.city?.trim() || '';
+              if (!targetCity) {
+                setShowFilters(true);
+                return;
+              }
+              if (city.trim().toLowerCase() === targetCity.toLowerCase()) {
+                setCity('');
+              } else {
+                setCity(targetCity);
+              }
+              setPage(1);
+            }}
+            className={`inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors ${
+              preferredCity && city.trim().toLowerCase() === preferredCity.toLowerCase()
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : preferredCity
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <MapPin className="w-4 h-4" />
+            <span>{preferredCity ? `Near Me: ${preferredCity}` : 'Near Me'}</span>
+          </button>
         </div>
 
         {/* Expanded Filter Matrix */}
@@ -343,7 +382,9 @@ export function AcademyDirectoryPage() {
                 type="text"
                 value={city}
                 onChange={(e) => {
-                  setCity(e.target.value);
+                  const val = e.target.value;
+                  setCity(val);
+                  if (val.trim()) setPreferredCity(val.trim());
                   setPage(1);
                 }}
                 placeholder="City (e.g., Pune)"
@@ -568,6 +609,12 @@ export function AcademyDirectoryPage() {
                           <span className="truncate">
                             {[ac.city, ac.state].filter(Boolean).join(', ')}
                           </span>
+                          {preferredCity &&
+                            matchesPreferredCity(`${ac.city || ''} ${ac.state || ''}`, preferredCity) && (
+                              <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
+                                Near You
+                              </span>
+                            )}
                         </a>
                       </div>
 
@@ -784,16 +831,16 @@ export function AcademyDirectoryPage() {
                 {copiedLink ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedLink ? 'Link Copied!' : 'Copy Academy Link'}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const msg = `Check out ${shareAcademy.name} (${shareAcademy.city}, ${shareAcademy.state}) on MaidanLive: ${buildAcademyUrl(shareAcademy.id)}`;
-                  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
-                }}
-                className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(
+                  `Check out ${shareAcademy.name} (${shareAcademy.city}, ${shareAcademy.state}) on MaidanLive: ${buildAcademyUrl(shareAcademy.id)}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center justify-center"
               >
                 Share on WhatsApp
-              </button>
+              </a>
             </div>
           </div>
         )}

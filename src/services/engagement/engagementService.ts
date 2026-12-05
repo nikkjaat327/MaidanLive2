@@ -7,6 +7,7 @@ import {
   TeamData,
   TournamentData,
 } from '../../types/index.ts';
+import type { SocialPostData } from '../community/communityService.ts';
 import { adminApi, customerApi, getViewerApi, publicApi } from '../api/httpClient.ts';
 
 export interface FollowingFeedPayload {
@@ -58,6 +59,17 @@ export const engagementService = {
 
   async deleteHighlight(highlightId: string): Promise<void> {
     await adminApi.delete(`/highlights/${highlightId}`);
+  },
+
+  async publishHighlightToCommunity(
+    highlightId: string,
+    payload?: { caption?: string; location?: string }
+  ): Promise<{ post: SocialPostData; alreadyPublished?: boolean }> {
+    const { data } = await adminApi.post<{ post: SocialPostData; alreadyPublished?: boolean }>(
+      `/highlights/${encodeURIComponent(highlightId)}/publish-community`,
+      payload || {}
+    );
+    return data;
   },
 
   // Live Match Chat
@@ -138,6 +150,24 @@ export const engagementService = {
 
   async closePoll(pollId: string): Promise<PollData> {
     const { data } = await adminApi.patch<{ poll: PollData }>(`/polls/${pollId}/close`);
+    return data.poll;
+  },
+
+  async getPredictionPoll(streamId: string): Promise<PollData | null> {
+    const { data } = await getViewerApi().get<{ poll: PollData | null }>(
+      `/live/${encodeURIComponent(streamId)}/prediction-poll`
+    );
+    return data.poll;
+  },
+
+  async votePredictionPoll(
+    streamId: string,
+    choice: { optionId?: string; side?: 'A' | 'B' }
+  ): Promise<PollData> {
+    const { data } = await customerApi.post<{ poll: PollData }>(
+      `/live/${encodeURIComponent(streamId)}/prediction-poll/vote`,
+      choice
+    );
     return data.poll;
   },
 

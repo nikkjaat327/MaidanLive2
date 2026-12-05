@@ -15,7 +15,7 @@ export type SocialPostCategory =
   | 'GENERAL';
 
 export interface SocialMediaItem {
-  type: 'image' | 'video';
+  type: 'image' | 'video' | 'audio';
   url: string;
   publicId?: string;
   resourceType?: string;
@@ -135,8 +135,9 @@ function authClientOrPublic(isLoggedIn: boolean) {
 export const communityService = {
   async uploadMedia(
     file: File,
-    context: 'post' | 'huddle' | 'chat' | 'avatar' = 'post',
-    durationSeconds?: number
+    context: 'post' | 'huddle' | 'chat' | 'chat_audio' | 'avatar' = 'post',
+    durationSeconds?: number,
+    onUploadProgress?: (percent: number) => void
   ): Promise<SocialMediaItem> {
     const formData = new FormData();
     formData.append('file', file);
@@ -147,8 +148,21 @@ export const communityService = {
     const { data } = await customerApi.post<{ media: SocialMediaItem }>(
       '/community/media/upload',
       formData,
-      { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 }
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 90000,
+        onUploadProgress: onUploadProgress
+          ? (ev) => {
+              const total = ev.total || file.size || 0;
+              if (total > 0) {
+                const pct = Math.min(99, Math.max(1, Math.round((ev.loaded / total) * 100)));
+                onUploadProgress(pct);
+              }
+            }
+          : undefined,
+      }
     );
+    onUploadProgress?.(100);
     return data.media;
   },
 
@@ -939,6 +953,7 @@ export type DirectMessageType =
   | 'text'
   | 'image'
   | 'video'
+  | 'audio'
   | 'shared_huddle'
   | 'shared_post'
   | 'group_invite'
@@ -1127,6 +1142,7 @@ export interface DirectMessageItem {
   clientTempId?: string;
   _optimisticStatus?: 'sending' | 'failed';
   _optimisticError?: string;
+  _uploadProgress?: number;
 }
 
 export interface PublicUserProfile {

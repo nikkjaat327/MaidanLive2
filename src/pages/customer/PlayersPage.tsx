@@ -26,6 +26,7 @@ export function PlayersPage() {
   const [verifiedSearch, setVerifiedSearch] = useState('');
   const [verifiedSport, setVerifiedSport] = useState('');
   const [verifiedCity, setVerifiedCity] = useState('');
+  const [verifiedAvailability, setVerifiedAvailability] = useState('');
 
   const [search, setSearch] = useState('');
   const [sportFilter, setSportFilter] = useState('');
@@ -45,6 +46,7 @@ export function PlayersPage() {
     ...(verifiedSearch.trim() ? { search: verifiedSearch.trim() } : {}),
     ...(verifiedSport ? { sport: verifiedSport } : {}),
     ...(verifiedCity.trim() ? { city: verifiedCity.trim() } : {}),
+    ...(verifiedAvailability ? { availability: verifiedAvailability } : {}),
     limit: 36,
   });
 
@@ -172,6 +174,17 @@ export function PlayersPage() {
                 </option>
               ))}
             </select>
+            <select
+              value={verifiedAvailability}
+              onChange={(e) => setVerifiedAvailability(e.target.value)}
+              aria-label="Filter by player availability"
+              className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+            >
+              <option value="">All Availability</option>
+              <option value="AVAILABLE">Available (Teams / Trials)</option>
+              <option value="OPEN_TO_JOIN">Open to Join Team</option>
+              <option value="LOOKING_FOR_TRIALS">Looking for Trials</option>
+            </select>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2.5">
@@ -255,6 +268,19 @@ export function PlayersPage() {
                         {vp.isMinor && (
                           <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-semibold">
                             {vp.ageGroupLabel}
+                          </span>
+                        )}
+                        {vp.availabilityStatus && vp.availabilityStatus !== 'NONE' && (
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                              vp.availabilityStatus === 'OPEN_TO_JOIN'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {vp.availabilityStatus === 'OPEN_TO_JOIN'
+                              ? 'Open to Join'
+                              : 'Looking for Trials'}
                           </span>
                         )}
                       </div>

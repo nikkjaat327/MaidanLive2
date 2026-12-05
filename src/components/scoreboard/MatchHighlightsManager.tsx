@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { BookmarkPlus, Clock, Edit3, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BookmarkPlus, CheckCircle2, Clock, Edit3, Loader2, Megaphone, Trash2 } from 'lucide-react';
 import { MatchHighlightData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -35,6 +36,8 @@ export function MatchHighlightsManager({
   const [teamSide, setTeamSide] = useState<'A' | 'B' | ''>('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [publishNotice, setPublishNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: FormEvent) {
@@ -90,6 +93,25 @@ export function MatchHighlightsManager({
     }
   }
 
+  async function handlePublishToUpdates(h: MatchHighlightData) {
+    try {
+      setPublishingId(h.id);
+      setError(null);
+      setPublishNotice(null);
+      const res = await engagementService.publishHighlightToCommunity(h.id);
+      setPublishNotice(
+        res.alreadyPublished
+          ? `Already published to Community Updates (${h.eventType}).`
+          : `"${h.eventType}" highlight posted live to Community Updates.`
+      );
+      onRefresh();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to post highlight to Community Updates.'));
+    } finally {
+      setPublishingId(null);
+    }
+  }
+
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -105,6 +127,19 @@ export function MatchHighlightsManager({
       {error && (
         <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
           {error}
+        </div>
+      )}
+
+      {publishNotice && (
+        <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between gap-2">
+          <span>{publishNotice}</span>
+          <button
+            type="button"
+            onClick={() => setPublishNotice(null)}
+            className="text-emerald-700 font-semibold hover:underline"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -170,13 +205,13 @@ export function MatchHighlightsManager({
       </form>
 
       {highlights.length > 0 && (
-        <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto border border-slate-100 rounded-lg">
+        <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto border border-slate-100 rounded-lg">
           {highlights.map((h) => (
             <div
               key={h.id}
-              className="px-3 py-2 flex items-center justify-between gap-2 text-xs hover:bg-slate-50"
+              className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-slate-50"
             >
-              <div className="min-w-0 flex items-center gap-2">
+              <div className="min-w-0 flex items-center gap-2 flex-1">
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 text-white font-mono text-[11px] shrink-0">
                   <Clock className="w-3 h-3 text-emerald-400" />
                   {formatTimestamp(h.videoTimestampSeconds)}
@@ -185,7 +220,32 @@ export function MatchHighlightsManager({
                 {h.playerName && <span className="text-slate-600">· {h.playerName}</span>}
                 {h.description && <span className="text-slate-500 truncate">— {h.description}</span>}
               </div>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                {h.publishedPostId ? (
+                  <Link
+                    to={`/updates/${h.publishedPostId}`}
+                    className="min-h-[28px] inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-100"
+                    title="View published highlight post in Updates"
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Posted ✓</span>
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={publishingId === h.id}
+                    onClick={() => void handlePublishToUpdates(h)}
+                    className="min-h-[28px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-50 border border-orange-200 text-[#C2410C] hover:bg-[#EA580C] hover:text-white text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                    title="Publish highlight card directly to Community Updates feed"
+                  >
+                    {publishingId === h.id ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Megaphone className="w-3 h-3" />
+                    )}
+                    <span>{publishingId === h.id ? 'Posting...' : 'Post to Updates'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => startEdit(h)}

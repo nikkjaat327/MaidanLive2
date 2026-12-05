@@ -33,6 +33,7 @@ import socialProfileRoutes from './server/routes/socialProfileRoutes.ts';
 import directChatRoutes from './server/routes/directChatRoutes.ts';
 import teamSocialRoutes from './server/routes/teamSocialRoutes.ts';
 import socialModerationRoutes from './server/routes/socialModerationRoutes.ts';
+import pushRoutes from './server/routes/pushRoutes.ts';
 import { initObsControllerBridge } from './server/services/obsControllerService.ts';
 import { initAdScheduleEngine, stopAdScheduleEngine } from './server/services/broadcastAdScheduleService.ts';
 import {
@@ -556,6 +557,7 @@ async function startServer() {
   app.use('/api', socialProfileRoutes);
   app.use('/api', directChatRoutes);
   app.use('/api', socialModerationRoutes);
+  app.use('/api', pushRoutes);
 
   // API 404 handler (never return index.html for unknown /api routes)
   app.use('/api', (_req, res) => {
@@ -699,7 +701,7 @@ export class ErrorOverlay extends HTMLElement {}
     });
 
     // 2. Service worker & manifest must NEVER be cached stale
-    app.get(['/sw.js', '/registerSW.js'], (req, res) => {
+    app.get(['/sw.js', '/registerSW.js', '/push-sw.js'], (req, res) => {
       const target = path.join(distDir, req.path.replace(/^\/+/, ''));
       if (!fs.existsSync(target)) {
         res.status(404).send('Service worker not found.');

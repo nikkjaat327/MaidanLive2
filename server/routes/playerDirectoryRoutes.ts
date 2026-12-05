@@ -217,6 +217,8 @@ function sanitizePublicPlayerProfile(
     },
     isVerifiedPlayer: profile.approvalStatus === 'APPROVED' && Boolean(profile.uniquePlayerId),
     approvedAt: profile.approvedAt || null,
+    availabilityStatus: profile.availabilityStatus || 'NONE',
+    availabilityNote: profile.availabilityNote || '',
     sports: sports.map((s) => ({
       id: s._id.toString(),
       sportName: s.sportName,
@@ -1234,6 +1236,52 @@ router.patch(
   }
 );
 
+router.patch(
+  '/player-profiles/me/availability',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const profile = await PlayerProfile.findOne({ userId: req.user!._id });
+      if (!profile) {
+        res.status(404).json({ message: 'Player profile not found.' });
+        return;
+      }
+
+      const rawStatus = String(req.body?.availabilityStatus || '').trim().toUpperCase();
+      const allowedStatuses = ['NONE', 'OPEN_TO_JOIN', 'LOOKING_FOR_TRIALS'];
+      if (!allowedStatuses.includes(rawStatus)) {
+        res.status(400).json({
+          message: 'Availability status must be NONE, OPEN_TO_JOIN, or LOOKING_FOR_TRIALS.',
+        });
+        return;
+      }
+
+      const nextStatus = rawStatus as 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
+      const nextNote =
+        nextStatus === 'NONE'
+          ? ''
+          : sanitizeText(
+              req.body?.availabilityNote !== undefined
+                ? req.body.availabilityNote
+                : profile.availabilityNote,
+              160
+            );
+
+      profile.availabilityStatus = nextStatus;
+      profile.availabilityNote = nextNote;
+      await profile.save();
+
+      res.json({
+        availabilityStatus: profile.availabilityStatus,
+        availabilityNote: profile.availabilityNote,
+      });
+    } catch (err) {
+      console.error('[PlayerAvailability] Error:', err);
+      res.status(500).json({ message: 'Failed to update player availability.' });
+    }
+  }
+);
+
 router.post(
   '/player-profiles/me/identity-retention',
   authenticate,
@@ -1359,6 +1407,7 @@ router.get('/player-profiles/public', async (req: Request, res: Response) => {
     const sport = String(req.query.sport || '').trim().toLowerCase();
     const city = String(req.query.city || '').trim().toLowerCase();
     const state = String(req.query.state || '').trim().toLowerCase();
+    const availability = String(req.query.availability || '').trim().toUpperCase();
     const page = Math.max(1, Number(req.query.page || 1));
     const limit = Math.min(48, Math.max(1, Number(req.query.limit || 20)));
 
@@ -1410,6 +1459,13 @@ router.get('/player-profiles/public', async (req: Request, res: Response) => {
       }
       if (state && !String(p.state || '').toLowerCase().includes(state)) {
         return false;
+      }
+      if (availability && availability !== 'ALL') {
+        if (availability === 'AVAILABLE') {
+          if (!p.availabilityStatus || p.availabilityStatus === 'NONE') return false;
+        } else if (String(p.availabilityStatus || 'NONE').toUpperCase() !== availability) {
+          return false;
+        }
       }
       if (search) {
         const hay = [

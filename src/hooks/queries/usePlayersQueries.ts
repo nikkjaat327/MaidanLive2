@@ -37,6 +37,7 @@ export function useVerifiedPlayersListQuery(
     sport?: string;
     city?: string;
     state?: string;
+    availability?: string;
     page?: number;
     limit?: number;
   },

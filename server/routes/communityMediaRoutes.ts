@@ -28,7 +28,21 @@ const ALLOWED_IMAGE_MIMES = new Set([
   'image/avif',
 ]);
 const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/webm',
+  'audio/ogg',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/m4a',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/aac',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/weba',
+]);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 35 * 1024 * 1024;
 
 const uploadLimiter = rateLimit({
@@ -44,11 +58,17 @@ const upload = multer({
   limits: { fileSize: MAX_VIDEO_BYTES },
 });
 
-function resolveCommunityMime(file: Express.Multer.File): string {
+function resolveCommunityMime(file: Express.Multer.File, rawContext = 'post'): string {
   const raw = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
+  if (rawContext === 'chat_audio') {
+    if (raw === 'video/webm' || raw === 'audio/webm') return 'audio/webm';
+    if (raw === 'video/mp4' || raw === 'audio/mp4' || raw === 'audio/x-m4a') return 'audio/mp4';
+  }
   if (raw === 'image/pjpeg' || raw === 'image/jpg') return 'image/jpeg';
   if (raw === 'image/x-png') return 'image/png';
-  if (ALLOWED_IMAGE_MIMES.has(raw) || ALLOWED_VIDEO_MIMES.has(raw)) return raw;
+  if (ALLOWED_IMAGE_MIMES.has(raw) || ALLOWED_VIDEO_MIMES.has(raw) || ALLOWED_AUDIO_MIMES.has(raw)) {
+    return raw;
+  }
 
   const lowerName = String(file.originalname || '').toLowerCase();
   if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
@@ -57,8 +77,18 @@ function resolveCommunityMime(file: Express.Multer.File): string {
   if (lowerName.endsWith('.heic')) return 'image/heic';
   if (lowerName.endsWith('.heif')) return 'image/heif';
   if (lowerName.endsWith('.avif')) return 'image/avif';
-  if (lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v')) return 'video/mp4';
-  if (lowerName.endsWith('.webm')) return 'video/webm';
+  if (lowerName.endsWith('.mp3')) return 'audio/mpeg';
+  if (lowerName.endsWith('.m4a')) return 'audio/mp4';
+  if (lowerName.endsWith('.aac')) return 'audio/aac';
+  if (lowerName.endsWith('.ogg')) return 'audio/ogg';
+  if (lowerName.endsWith('.wav')) return 'audio/wav';
+  if (lowerName.endsWith('.weba')) return 'audio/webm';
+  if (lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v')) {
+    return rawContext === 'chat_audio' ? 'audio/mp4' : 'video/mp4';
+  }
+  if (lowerName.endsWith('.webm')) {
+    return rawContext === 'chat_audio' ? 'audio/webm' : 'video/webm';
+  }
   if (lowerName.endsWith('.mov')) return 'video/quicktime';
   return raw;
 }
@@ -84,6 +114,18 @@ function getContentTypeForFile(fileName: string): string {
       return 'video/mp4';
     case '.webm':
       return 'video/webm';
+    case '.weba':
+      return 'audio/webm';
+    case '.mp3':
+      return 'audio/mpeg';
+    case '.m4a':
+      return 'audio/mp4';
+    case '.aac':
+      return 'audio/aac';
+    case '.ogg':
+      return 'audio/ogg';
+    case '.wav':
+      return 'audio/wav';
     case '.mov':
       return 'video/quicktime';
     default:
@@ -104,13 +146,16 @@ router.post(
         return;
       }
 
-      const mime = resolveCommunityMime(file);
+      const rawContext = String(req.body.context || 'post').trim().toLowerCase();
+      const mime = resolveCommunityMime(file, rawContext);
       const isImage = ALLOWED_IMAGE_MIMES.has(mime);
       const isVideo = ALLOWED_VIDEO_MIMES.has(mime);
+      const isAudio = ALLOWED_AUDIO_MIMES.has(mime);
 
-      if (!isImage && !isVideo) {
+      if (!isImage && !isVideo && !isAudio) {
         res.status(400).json({
-          message: 'Unsupported format. Allowed: JPG, PNG, WEBP images or MP4, WEBM, MOV videos.',
+          message:
+            'Unsupported format. Allowed: JPG, PNG, WEBP images, MP4, WEBM, MOV videos, or WEBM/M4A/MP3/OGG voice audio.',
         });
         return;
       }
@@ -120,24 +165,30 @@ router.post(
         return;
       }
 
+      if (isAudio && file.buffer.length > MAX_AUDIO_BYTES) {
+        res.status(400).json({ message: 'Voice note size must be 10 MB or smaller.' });
+        return;
+      }
+
       if (isVideo && file.buffer.length > MAX_VIDEO_BYTES) {
         res.status(400).json({ message: 'Video size must be 35 MB or smaller.' });
         return;
       }
 
-      const rawContext = String(req.body.context || 'post').trim().toLowerCase();
       const folder =
         rawContext === 'huddle'
           ? isVideo
             ? 'maidanlive/community/huddles/videos'
             : 'maidanlive/community/huddles/images'
-          : rawContext === 'chat'
-            ? 'maidanlive/community/chat'
-            : rawContext === 'avatar'
-              ? 'maidanlive/community/avatars'
-              : isVideo
-                ? 'maidanlive/community/posts/videos'
-                : 'maidanlive/community/posts/images';
+          : rawContext === 'chat_audio' || isAudio
+            ? 'maidanlive/community/chat/audio'
+            : rawContext === 'chat'
+              ? 'maidanlive/community/chat'
+              : rawContext === 'avatar'
+                ? 'maidanlive/community/avatars'
+                : isVideo
+                  ? 'maidanlive/community/posts/videos'
+                  : 'maidanlive/community/posts/images';
 
       let verifiedDurationSeconds: number | null = null;
       if (isVideo) {
@@ -159,11 +210,19 @@ router.post(
           return;
         }
         verifiedDurationSeconds = durationCheck.durationSeconds;
+      } else if (isAudio) {
+        const clientDurRaw = req.body.durationSeconds;
+        const parsedDur =
+          clientDurRaw !== undefined && clientDurRaw !== '' ? Number(clientDurRaw) : NaN;
+        if (Number.isFinite(parsedDur) && parsedDur >= 0 && parsedDur <= 300) {
+          verifiedDurationSeconds = Number(parsedDur.toFixed(2));
+        }
       }
 
       const stored = await storeCommunityMediaBuffer({
         buffer: file.buffer,
-        fileName: file.originalname || (isVideo ? 'clip.mp4' : 'photo.jpg'),
+        fileName:
+          file.originalname || (isAudio ? 'voice-note.webm' : isVideo ? 'clip.mp4' : 'photo.jpg'),
         mimeType: mime,
         folder,
       });
@@ -192,12 +251,12 @@ router.post(
 
       res.status(201).json({
         media: {
-          type: isVideo ? 'video' : 'image',
+          type: isAudio ? 'audio' : isVideo ? 'video' : 'image',
           url: stored.url,
           publicId: stored.publicId,
-          resourceType: stored.resourceType,
-          thumbnailUrl: stored.thumbnailUrl || '',
-          durationSeconds: isVideo ? finalDuration : null,
+          resourceType: isAudio ? 'audio' : stored.resourceType,
+          thumbnailUrl: isAudio ? '' : stored.thumbnailUrl || '',
+          durationSeconds: isVideo || isAudio ? finalDuration : null,
           width: stored.width ?? null,
           height: stored.height ?? null,
           version: Date.now(),

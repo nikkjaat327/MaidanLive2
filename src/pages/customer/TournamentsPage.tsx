@@ -47,6 +47,13 @@ import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import {
+  getPreferredCity,
+  matchesPreferredCity,
+  onPreferredCityChange,
+  setPreferredCity,
+  sortNearMeFirst,
+} from '../../utils/locationPref.ts';
 
 export function TournamentsPage() {
   const isOnline = useOnlineStatus();
@@ -91,6 +98,15 @@ export function TournamentsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
   const [regFilter, setRegFilter] = useState('');
+  const [preferredCity, setPreferredCityState] = useState<string>(() => getPreferredCity());
+  const [nearMeOnly, setNearMeOnly] = useState(false);
+
+  useEffect(() => {
+    return onPreferredCityChange((next) => {
+      setPreferredCityState(next);
+      if (!next) setNearMeOnly(false);
+    });
+  }, []);
 
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [editingApplication, setEditingApplication] = useState<TournamentData | null>(null);
@@ -265,10 +281,13 @@ export function TournamentsPage() {
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return tournaments.filter((t) => {
+    const list = tournaments.filter((t) => {
       if (sportFilter && t.sportType !== sportFilter) return false;
       if (statusFilter && t.status !== statusFilter) return false;
       if (locationFilter && (t.location || '').trim() !== locationFilter) return false;
+      if (nearMeOnly && preferredCity && !matchesPreferredCity(t.location, preferredCity)) {
+        return false;
+      }
       if (regFilter === 'open' && !(t.registrationOpen && t.status !== 'COMPLETED')) return false;
       if (regFilter === 'closed' && t.registrationOpen && t.status !== 'COMPLETED') return false;
       if (q) {
@@ -277,7 +296,8 @@ export function TournamentsPage() {
       }
       return true;
     });
-  }, [tournaments, searchTerm, sportFilter, statusFilter, locationFilter, regFilter]);
+    return sortNearMeFirst(list, (t) => t.location, preferredCity);
+  }, [tournaments, searchTerm, sportFilter, statusFilter, locationFilter, regFilter, nearMeOnly, preferredCity]);
 
   const pendingAppsCount = myApplications.filter(
     (a) => a.approvalStatus === 'PENDING_VERIFICATION' || a.approvalStatus === 'UNDER_REVIEW'
@@ -665,6 +685,46 @@ export function TournamentsPage() {
             </select>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (preferredCity) {
+                    setNearMeOnly((v) => !v);
+                  } else if (customerUser?.city?.trim()) {
+                    setPreferredCity(customerUser.city.trim());
+                    setNearMeOnly(true);
+                  }
+                }}
+                className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold transition-colors ${
+                  nearMeOnly && preferredCity
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : preferredCity
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-white text-slate-700 border-slate-200'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>
+                  {preferredCity
+                    ? nearMeOnly
+                      ? `Near Me Only: ${preferredCity}`
+                      : `Near Me First (${preferredCity})`
+                    : 'Near Me'}
+                </span>
+              </button>
+              <input
+                type="text"
+                value={preferredCity}
+                onChange={(e) => setPreferredCity(e.target.value)}
+                placeholder="Your city (e.g. Pune)"
+                aria-label="Your preferred city for Near Me sorting"
+                className="min-h-[36px] px-3 py-1 text-xs bg-white border border-slate-300 rounded-lg w-40"
+              />
+            </div>
+          </div>
+
           {loading ? (
             <CardGridSkeleton count={6} />
           ) : !isOnline && tournaments.length === 0 ? (
@@ -748,6 +808,11 @@ export function TournamentsPage() {
                           <span className="inline-flex items-center gap-1">
                             <MapPin className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{t.location}</span>
+                            {preferredCity && matchesPreferredCity(t.location, preferredCity) && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
+                                Near You
+                              </span>
+                            )}
                           </span>
                         )}
                         {t.startDate && (

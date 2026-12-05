@@ -7,6 +7,7 @@ import { ImagePlaceholder } from '../common/ImagePlaceholder.tsx';
 import { MatchStatusBadge } from '../common/MatchStatusBadge.tsx';
 import { ShareButton } from '../common/ShareButton.tsx';
 import { ShareCardPayload } from '../common/ShareCardModal.tsx';
+import { MatchPredictionCard } from './MatchPredictionCard.tsx';
 import { formatCricketOvers, getCricketCreaseSummary, computeCricketChaseState, normalizeCricketDetails } from '../../utils/cricketScoring.ts';
 import { buildMatchUrl } from '../../utils/shareUrl.ts';
 import { useMatchReminders, useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
@@ -214,8 +215,14 @@ export const StreamCard = memo(function StreamCard({
         ? 'border-l-4 border-l-amber-400'
         : '';
 
+  const showPredictionCard =
+    !useReplayThumbnail &&
+    stream.status !== 'ENDED' &&
+    Boolean(stream.teamAName && stream.teamBName) &&
+    !spoilerProtected;
+
   const content = (
-    <article className={`group bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-slate-300 transition-colors flex flex-col h-full ${statusBorderClass}`}>
+    <article className="group flex flex-col flex-1">
       <div className="relative aspect-video bg-[#111827] overflow-hidden">
         {isLocked ? (
           <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-[#111827] text-slate-300">
@@ -460,15 +467,18 @@ export const StreamCard = memo(function StreamCard({
       </div>
     ) : null;
 
+  const cardShellClass = `relative h-full bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-slate-300 transition-colors flex flex-col ${statusBorderClass}`;
+
   if (to) {
     return (
-      <div className="relative h-full">
+      <div className={cardShellClass}>
         <Link
           to={to}
-          className="block h-full focus-visible:outline-2 focus-visible:outline-emerald-600 rounded-xl"
+          className="flex flex-col flex-1 focus-visible:outline-2 focus-visible:outline-emerald-600"
         >
           {content}
         </Link>
+        {showPredictionCard && <MatchPredictionCard stream={stream} compact />}
         {shareOverlay}
       </div>
     );
@@ -476,22 +486,24 @@ export const StreamCard = memo(function StreamCard({
 
   if (onSelect) {
     return (
-      <div className="relative h-full">
+      <div className={cardShellClass}>
         <button
           type="button"
           onClick={onSelect}
-          className="block w-full text-left h-full focus-visible:outline-2 focus-visible:outline-emerald-600 rounded-xl"
+          className="flex flex-col flex-1 w-full text-left focus-visible:outline-2 focus-visible:outline-emerald-600"
         >
           {content}
         </button>
+        {showPredictionCard && <MatchPredictionCard stream={stream} compact />}
         {shareOverlay}
       </div>
     );
   }
 
   return (
-    <div className="relative h-full">
+    <div className={cardShellClass}>
       {content}
+      {showPredictionCard && <MatchPredictionCard stream={stream} compact />}
       {shareOverlay}
     </div>
   );

@@ -62,6 +62,7 @@ export default defineConfig(({ mode }) => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'push-sw.js',
         ],
         manifest: {
           id: '/',
@@ -99,6 +100,7 @@ export default defineConfig(({ mode }) => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
+          importScripts: ['/push-sw.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           navigateFallbackDenylist: [/^\/api\//, /^\/socket\.io\//, /^\/broadcast\/overlay\/view\//],
           runtimeCaching: [

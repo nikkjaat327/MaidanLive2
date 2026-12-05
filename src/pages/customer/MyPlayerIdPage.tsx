@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Award,
   Building2,
+  CalendarCheck2,
   CheckCircle2,
   Clock,
   Edit3,
@@ -59,9 +60,19 @@ export function MyPlayerIdPage() {
   const loading = Boolean(customerUser) && myProfileQuery.isLoading && !data;
   const [shareOpen, setShareOpen] = useState(false);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
+  const [savingAvailability, setSavingAvailability] = useState(false);
+  const [availabilityStatus, setAvailabilityStatus] = useState<'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS'>('NONE');
+  const [availabilityNote, setAvailabilityNote] = useState('');
   const [requestingDeletion, setRequestingDeletion] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profile) {
+      setAvailabilityStatus(profile.availabilityStatus || 'NONE');
+      setAvailabilityNote(profile.availabilityNote || '');
+    }
+  }, [profile]);
 
   const queryError =
     error ||
@@ -152,6 +163,45 @@ export function MyPlayerIdPage() {
       setError(extractApiError(err, 'Unable to update privacy settings.'));
     } finally {
       setSavingPrivacy(false);
+    }
+  };
+
+  const handleSaveAvailability = async (
+    nextStatus: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS' = availabilityStatus,
+    nextNote: string = availabilityNote
+  ) => {
+    setSavingAvailability(true);
+    setError(null);
+    try {
+      const updated = await playerProfileService.updateMyAvailability({
+        availabilityStatus: nextStatus,
+        availabilityNote: nextNote.trim(),
+      });
+      setAvailabilityStatus(updated.availabilityStatus);
+      setAvailabilityNote(updated.availabilityNote || '');
+      queryClient.setQueryData(queryKeys.myPlayerProfile(customerScope), (prev: any) =>
+        prev?.profile
+          ? {
+              ...prev,
+              profile: {
+                ...prev.profile,
+                availabilityStatus: updated.availabilityStatus,
+                availabilityNote: updated.availabilityNote || '',
+              },
+            }
+          : prev
+      );
+      if (publicIdentifier) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.verifiedPlayerDetail(publicIdentifier),
+        });
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playersRoot });
+      setSuccess('Player availability badge updated.');
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to update availability status.'));
+    } finally {
+      setSavingAvailability(false);
     }
   };
 
@@ -253,6 +303,84 @@ export function MyPlayerIdPage() {
               <ExternalLink className="w-4 h-4" />
             </Link>
           )}
+        </div>
+      </section>
+
+      {/* Team & Trial Availability Toggle */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarCheck2 className="w-5 h-5 text-[#EA580C]" />
+            <div>
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                Match &amp; Trial Availability
+              </h3>
+              <p className="text-xs text-slate-500">
+                Let local captains, clubs, and academies see if you are available to join matches or trials.
+              </p>
+            </div>
+          </div>
+          {availabilityStatus !== 'NONE' && (
+            <span
+              className={`px-2.5 py-1 rounded-md text-xs font-bold border ${
+                availabilityStatus === 'OPEN_TO_JOIN'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {availabilityStatus === 'OPEN_TO_JOIN' ? 'Open to Join Team' : 'Looking for Trials'}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {(
+            [
+              { value: 'OPEN_TO_JOIN', label: 'Open to Join Team', hint: 'Available for local squads & tournaments' },
+              { value: 'LOOKING_FOR_TRIALS', label: 'Looking for Trials', hint: 'Seeking club / academy selection trials' },
+              { value: 'NONE', label: 'Not Available', hint: 'Hide availability badge from directory' },
+            ] as const
+          ).map((opt) => {
+            const active = availabilityStatus === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={savingAvailability}
+                onClick={() => {
+                  setAvailabilityStatus(opt.value);
+                  void handleSaveAvailability(opt.value, availabilityNote);
+                }}
+                className={`min-h-[48px] text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#EA580C] bg-orange-50/70 text-slate-900'
+                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <p className="text-xs font-bold">{opt.label}</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{opt.hint}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            maxLength={160}
+            value={availabilityNote}
+            onChange={(e) => setAvailabilityNote(e.target.value)}
+            placeholder="Optional note (e.g. Available weekends · Fast bowler / Raider)"
+            className="flex-1 min-h-[40px] px-3 py-2 text-xs border border-slate-300 rounded-lg"
+          />
+          <button
+            type="button"
+            disabled={savingAvailability}
+            onClick={() => void handleSaveAvailability()}
+            className="min-h-[40px] px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+          >
+            {savingAvailability ? 'Saving...' : 'Save Note'}
+          </button>
         </div>
       </section>
 

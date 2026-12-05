@@ -40,6 +40,13 @@ import { useReplaysListQuery, useStreamsListQuery } from '../../hooks/queries/us
 import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
 import { useFollowingFeedQuery, useSponsorsQuery } from '../../hooks/queries/useEngagementQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import {
+  getPreferredCity,
+  matchesPreferredCity,
+  onPreferredCityChange,
+  setPreferredCity,
+  sortNearMeFirst,
+} from '../../utils/locationPref.ts';
 
 export function HomePage() {
   const { t } = useLanguage();
@@ -60,12 +67,28 @@ export function HomePage() {
 
   const [selectedSport, setSelectedSport] = useState<string>('ALL');
   const [locationFilter, setLocationFilter] = useState<string>('ALL');
+  const [preferredCity, setPreferredCityState] = useState<string>(() => getPreferredCity());
+  const [cityPickerOpen, setCityPickerOpen] = useState(false);
+  const [cityInput, setCityInput] = useState<string>(() => getPreferredCity());
   const [recentMatches, setRecentMatches] = useState<RecentMatchEntry[]>(() =>
     recentlyWatchedStore.getMatches()
   );
   const [errorDismissed, setErrorDismissed] = useState(false);
   const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
   const trackedSponsorsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    return onPreferredCityChange((nextCity) => {
+      setPreferredCityState(nextCity);
+      setCityInput(nextCity);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!preferredCity && customerUser?.city?.trim()) {
+      setPreferredCity(customerUser.city.trim());
+    }
+  }, [preferredCity, customerUser?.city]);
 
   const streamsQuery = useStreamsListQuery();
   const replaysQuery = useReplaysListQuery(false, '', isAuthenticated);
@@ -167,19 +190,29 @@ export function HomePage() {
     return sportMatch && locMatch;
   };
 
-  const liveNow = streams.filter((s) => s.status === 'LIVE' && filterItem(s));
-  const upcoming = streams.filter((s) => s.status === 'UPCOMING' && filterItem(s));
+  const liveNow = sortNearMeFirst(
+    streams.filter((s) => s.status === 'LIVE' && filterItem(s)),
+    (s) => s.location,
+    preferredCity
+  );
+  const upcoming = sortNearMeFirst(
+    streams.filter((s) => s.status === 'UPCOMING' && filterItem(s)),
+    (s) => s.location,
+    preferredCity
+  );
   const completed = streams.filter((s) => s.status === 'ENDED' && filterItem(s)).slice(0, 6);
   const filteredReplays = replays.filter(filterItem).slice(0, 6);
 
   const todayStr = new Date().toDateString();
-  const todaysMatches = streams
-    .filter((s) => {
+  const todaysMatches = sortNearMeFirst(
+    streams.filter((s) => {
       if (!filterItem(s)) return false;
       const d = s.matchDate || s.startedAt;
       return d ? new Date(d).toDateString() === todayStr : s.status === 'LIVE';
-    })
-    .slice(0, 4);
+    }),
+    (s) => s.location,
+    preferredCity
+  ).slice(0, 4);
 
   const streamByIdMap = new Map(streams.map((s) => [s.id || s._id, s]));
   const visibleFollowedTicker = followedMatches
@@ -190,14 +223,16 @@ export function HomePage() {
     .filter(filterItem)
     .slice(0, 8);
 
-  const featuredTournaments = tournaments
-    .filter(
+  const featuredTournaments = sortNearMeFirst(
+    tournaments.filter(
       (tour) =>
         (selectedSport === 'ALL' || tour.sportType === selectedSport) &&
         (locationFilter === 'ALL' ||
           (tour.location || '').toLowerCase().includes(locationFilter.toLowerCase()))
-    )
-    .slice(0, 3);
+    ),
+    (tour) => tour.location,
+    preferredCity
+  ).slice(0, 3);
 
   return (
     <div className="space-y-8 pb-10">
@@ -282,9 +317,21 @@ export function HomePage() {
             ))}
           </div>
 
-          {availableLocations.length > 0 && (
-            <div className="flex items-center gap-2 shrink-0">
-              <MapPin className="w-4 h-4 text-slate-400" />
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCityPickerOpen((v) => !v)}
+              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                preferredCity
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#EA580C]" />
+              <span>{preferredCity ? `Near Me: ${preferredCity}` : 'Set Near Me City'}</span>
+            </button>
+
+            {availableLocations.length > 0 && (
               <select
                 value={locationFilter}
                 onChange={(e) => setLocationFilter(e.target.value)}
@@ -298,9 +345,47 @@ export function HomePage() {
                   </option>
                 ))}
               </select>
-            </div>
-          )}
+            )}
+          </div>
         </div>
+
+        {cityPickerOpen && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPreferredCity(cityInput);
+              setCityPickerOpen(false);
+            }}
+            className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs"
+          >
+            <span className="font-semibold text-slate-700">Prioritize matches &amp; grounds near:</span>
+            <input
+              type="text"
+              value={cityInput}
+              onChange={(e) => setCityInput(e.target.value)}
+              placeholder="Enter city (e.g. Meerut, Pune, Muzaffarnagar)"
+              className="min-h-[38px] px-3 py-1.5 border border-slate-300 rounded-lg text-xs flex-1 min-w-[180px]"
+            />
+            <button
+              type="submit"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white font-semibold hover:bg-orange-700 cursor-pointer"
+            >
+              Save City
+            </button>
+            {preferredCity && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPreferredCity('');
+                  setCityPickerOpen(false);
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </form>
+        )}
 
         {/* Followed Teams Live & Next Up Ticker */}
         {visibleFollowedTicker.length > 0 ? (
@@ -501,9 +586,16 @@ export function HomePage() {
                     <h3 className="font-display text-base font-bold text-slate-900 line-clamp-1">
                       {tour.name}
                     </h3>
-                    <p className="text-xs text-slate-500 truncate">
-                      {tour.location || 'Local Ground'}
-                      {tour.prizeMoney ? ` · Prize: ${tour.prizeMoney}` : ''}
+                    <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
+                      <span className="truncate">
+                        {tour.location || 'Local Ground'}
+                        {tour.prizeMoney ? ` · Prize: ${tour.prizeMoney}` : ''}
+                      </span>
+                      {preferredCity && matchesPreferredCity(tour.location, preferredCity) && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
+                          Near You
+                        </span>
+                      )}
                     </p>
                   </div>
                 </Link>

@@ -10,8 +10,10 @@ import { Player } from '../models/Player.ts';
 import { Tournament } from '../models/Tournament.ts';
 import { LiveScore } from '../models/LiveScore.ts';
 import { User } from '../models/User.ts';
+import { SocialPost } from '../models/SocialPost.ts';
 import {
   authenticate,
+  optionalAuthenticate,
   canManageStream,
   canModerateChat,
   requireAdminPortal,
@@ -19,7 +21,8 @@ import {
 import type { AuthenticatedRequest } from '../middleware/auth.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
-import { emitStreamEvent } from '../socket/index.ts';
+import { emitCommunityEvent, emitStreamEvent } from '../socket/index.ts';
+import { hydratePosts } from './communityRoutes.ts';
 import { isStreamVisibleToPublic } from '../utils/streamVisibility.ts';
 
 const router = Router();
@@ -228,6 +231,177 @@ router.delete(
     } catch (err) {
       console.error('[Highlights] Delete error:', err);
       res.status(500).json({ message: 'Failed to delete highlight.' });
+    }
+  }
+);
+
+router.post(
+  '/highlights/:highlightId/publish-community',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { highlightId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(highlightId)) {
+        res.status(400).json({ message: 'Invalid highlight ID.' });
+        return;
+      }
+
+      const highlight: any = await MatchHighlight.findById(highlightId);
+      if (!highlight) {
+        res.status(404).json({ message: 'Highlight not found.' });
+        return;
+      }
+
+      const streamId = highlight.liveStreamId.toString();
+      const allowed = await canManageStream(req.user!, streamId, 'score');
+      if (!allowed) {
+        res.status(403).json({
+          message: 'Forbidden: Not authorized to publish this highlight to Updates.',
+        });
+        return;
+      }
+
+      if (highlight.publishedPostId && mongoose.Types.ObjectId.isValid(String(highlight.publishedPostId))) {
+        const existingPost: any = await SocialPost.findOne({
+          _id: highlight.publishedPostId,
+          isDeleted: { $ne: true },
+        }).lean();
+        if (existingPost) {
+          const [hydratedExisting] = await hydratePosts([existingPost], req.user!._id.toString());
+          res.json({
+            post: hydratedExisting,
+            highlight: {
+              ...(highlight.toObject ? highlight.toObject() : highlight),
+              id: highlight._id.toString(),
+            },
+            alreadyPublished: true,
+          });
+          return;
+        }
+      }
+
+      const stream: any = await LiveStream.findById(streamId).lean();
+      if (!stream) {
+        res.status(404).json({ message: 'Associated match stream not found.' });
+        return;
+      }
+
+      const secs = Math.max(0, Math.floor(Number(highlight.videoTimestampSeconds || 0)));
+      const mm = Math.floor(secs / 60);
+      const ss = String(secs % 60).padStart(2, '0');
+      const matchLabel =
+        stream.matchTitle ||
+        `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
+
+      const teamTag =
+        highlight.teamSide === 'A'
+          ? stream.teamAName
+          : highlight.teamSide === 'B'
+            ? stream.teamBName
+            : '';
+
+      const customCaption = sanitizeText(req.body?.caption, 1800);
+      const captionLines = [
+        `[${highlight.eventType}] ${highlight.playerName ? `${highlight.playerName} · ` : ''}${teamTag ? `(${teamTag}) · ` : ''}${matchLabel}`,
+        highlight.description ? highlight.description : '',
+        `Key Moment at ${mm}:${ss}`,
+      ].filter(Boolean);
+
+      const finalCaption = customCaption || captionLines.join('\n\n').slice(0, 2100);
+      const ytId =
+        typeof stream.youtubeVideoId === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(stream.youtubeVideoId.trim())
+          ? stream.youtubeVideoId.trim()
+          : '';
+      const ytThumb = ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : '';
+
+      const hashtags = Array.from(
+        new Set(
+          [stream.gameName, highlight.eventType, 'MaidanLive', 'Highlight']
+            .map((v) => String(v || '').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase())
+            .filter((v) => v.length >= 2)
+        )
+      ).slice(0, 10);
+
+      const postDoc: any = await SocialPost.create({
+        authorUserId: req.user!._id,
+        category: 'MATCH_MEDIA',
+        sportType: stream.gameName || 'Other',
+        caption: finalCaption,
+        location: sanitizeText(req.body?.location || '', 140),
+        mediaItems: ytThumb
+          ? [
+              {
+                type: 'image',
+                url: ytThumb,
+                publicId: '',
+                resourceType: 'image',
+                thumbnailUrl: ytThumb,
+                durationSeconds: null,
+                width: 480,
+                height: 360,
+              },
+            ]
+          : [],
+        linkedTournamentId: stream.tournamentId || null,
+        linkedTeamId:
+          highlight.teamSide === 'A'
+            ? stream.teamAId || null
+            : highlight.teamSide === 'B'
+              ? stream.teamBId || null
+              : null,
+        linkedPlayerId: highlight.playerId || null,
+        tournamentMeta: {
+          pamphletTitle: `Match Highlight · ${highlight.eventType}`,
+          scheduleSummary: `/live/${streamId}?t=${secs}`,
+          registrationNote: matchLabel,
+          matchDate: stream.matchDate || '',
+          city: '',
+        },
+        hashtags,
+        approvalStatus: 'APPROVED',
+        reviewedBy: req.user!._id,
+        reviewedAt: new Date(),
+      });
+
+      highlight.publishedPostId = postDoc._id;
+      highlight.updatedBy = req.user!._id;
+      highlight.auditTrail.push({
+        action: 'UPDATED',
+        actorId: req.user!._id as mongoose.Types.ObjectId,
+        actorName: req.user!.name,
+        at: new Date(),
+        note: `Published to Community Updates (Post ${postDoc._id.toString()})`,
+      });
+      await highlight.save();
+
+      const plainPost = postDoc.toObject ? postDoc.toObject() : postDoc;
+      const [hydratedPost] = await hydratePosts([plainPost], req.user!._id.toString());
+      const highlightPayload = {
+        ...(highlight.toObject ? highlight.toObject() : highlight),
+        id: highlight._id.toString(),
+      };
+
+      await recordActivity(
+        req.user!,
+        'PUBLISH_HIGHLIGHT_TO_COMMUNITY',
+        'MatchHighlight',
+        highlightId,
+        `Post ${postDoc._id.toString()}`
+      );
+      emitCommunityEvent('community:post:approved', {
+        postId: postDoc._id.toString(),
+        post: hydratedPost,
+      });
+      emitStreamEvent(streamId, 'highlight:updated', {
+        streamId,
+        highlight: highlightPayload,
+      });
+
+      res.status(201).json({ post: hydratedPost, highlight: highlightPayload });
+    } catch (err) {
+      console.error('[Highlights] Publish community error:', err);
+      res.status(500).json({ message: 'Failed to publish highlight to Community Updates.' });
     }
   }
 );
@@ -684,21 +858,181 @@ router.patch(
       poll.status = 'CLOSED';
       await poll.save();
 
-      const payload = {
-        id: poll._id.toString(),
-        liveStreamId: streamId,
-        question: poll.question,
-        options: poll.options,
-        status: poll.status,
-        totalVotes: poll.options.reduce((acc, o) => acc + (o.votes || 0), 0),
-        voters: poll.voters,
-        createdAt: poll.createdAt,
-      };
+      const payload = serializePollPayload(poll.toObject ? poll.toObject() : poll, req.user!._id.toString());
       emitStreamEvent(streamId, 'poll:updated', { streamId, poll: payload });
       res.json({ poll: payload });
     } catch (err) {
       console.error('[Polls] Close error:', err);
       res.status(500).json({ message: 'Failed to close poll.' });
+    }
+  }
+);
+
+export function serializePollPayload(p: any, viewerUserId = '') {
+  if (!p) return null;
+  const voters = Array.isArray(p.voters) ? p.voters : [];
+  const viewerVote = viewerUserId
+    ? voters.find((v: any) => String(v?.userId) === String(viewerUserId))
+    : null;
+  return {
+    id: String(p._id || p.id),
+    liveStreamId: String(p.liveStreamId),
+    question: p.question,
+    options: Array.isArray(p.options) ? p.options : [],
+    status: p.status || 'OPEN',
+    isPredictionPoll: Boolean(p.isPredictionPoll),
+    totalVotes: (Array.isArray(p.options) ? p.options : []).reduce(
+      (acc: number, o: any) => acc + Number(o?.votes || 0),
+      0
+    ),
+    voterUserIds: voters.map((v: any) => String(v.userId)),
+    voters,
+    userVotedOptionId: viewerVote ? String(viewerVote.optionId) : null,
+    createdAt: p.createdAt,
+  };
+}
+
+export async function buildPredictionPollMap(
+  streamIds: Array<mongoose.Types.ObjectId | string>,
+  viewerUserId = ''
+): Promise<Map<string, any>> {
+  const result = new Map<string, any>();
+  if (!streamIds.length) return result;
+  const polls = await Poll.find({
+    liveStreamId: { $in: streamIds },
+    isPredictionPoll: true,
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  for (const p of polls) {
+    const sid = String(p.liveStreamId);
+    if (!result.has(sid)) {
+      result.set(sid, serializePollPayload(p, viewerUserId));
+    }
+  }
+  return result;
+}
+
+async function ensurePredictionPollForStream(stream: any, fallbackUserId?: any) {
+  const streamId = stream._id;
+  const existing = await Poll.findOne({
+    liveStreamId: streamId,
+    isPredictionPoll: true,
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+  if (existing) return existing;
+
+  const teamALabel = sanitizeText(stream.teamAName, 120) || 'Team A';
+  const teamBLabel = sanitizeText(stream.teamBName, 120) || 'Team B';
+  const creatorId = stream.createdBy || fallbackUserId || stream._id;
+
+  const created = await Poll.create({
+    liveStreamId: streamId,
+    question: `Who will win? ${teamALabel} vs ${teamBLabel}`,
+    options: [
+      { id: 'opt_team_a', label: teamALabel, votes: 0 },
+      { id: 'opt_team_b', label: teamBLabel, votes: 0 },
+    ],
+    voters: [],
+    status: stream.status === 'ENDED' ? 'CLOSED' : 'OPEN',
+    isPredictionPoll: true,
+    createdBy: creatorId,
+  });
+  return created.toObject ? created.toObject() : created;
+}
+
+router.get(
+  '/live/:id/prediction-poll',
+  optionalAuthenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid stream ID.' });
+        return;
+      }
+      const stream: any = await LiveStream.findById(id).lean();
+      if (!stream) {
+        res.status(404).json({ message: 'Match stream not found.' });
+        return;
+      }
+      const pollDoc = await ensurePredictionPollForStream(stream, req.user?._id);
+      res.json({
+        poll: serializePollPayload(pollDoc, req.user?._id ? String(req.user._id) : ''),
+      });
+    } catch (err) {
+      console.error('[PredictionPoll] Get error:', err);
+      res.status(500).json({ message: 'Failed to load match prediction poll.' });
+    }
+  }
+);
+
+router.post(
+  '/live/:id/prediction-poll/vote',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid stream ID.' });
+        return;
+      }
+      const stream: any = await LiveStream.findById(id).lean();
+      if (!stream) {
+        res.status(404).json({ message: 'Match stream not found.' });
+        return;
+      }
+
+      const pollDoc: any = await ensurePredictionPollForStream(stream, req.user!._id);
+      if (pollDoc.status !== 'OPEN') {
+        res.status(400).json({ message: 'Prediction voting is closed for this match.' });
+        return;
+      }
+
+      const side = String(req.body?.side || '').trim().toUpperCase();
+      let optionId =
+        typeof req.body?.optionId === 'string' ? req.body.optionId.trim() : '';
+      if (!optionId && side === 'A') {
+        optionId = pollDoc.options?.[0]?.id || 'opt_team_a';
+      } else if (!optionId && side === 'B') {
+        optionId = pollDoc.options?.[1]?.id || 'opt_team_b';
+      }
+
+      const optionExists = (pollDoc.options || []).some((o: any) => o.id === optionId);
+      if (!optionId || !optionExists) {
+        res.status(400).json({ message: 'Valid prediction choice is required.' });
+        return;
+      }
+
+      const updated = await Poll.findOneAndUpdate(
+        {
+          _id: pollDoc._id,
+          status: 'OPEN',
+          'voters.userId': { $ne: req.user!._id },
+          'options.id': optionId,
+        },
+        {
+          $inc: { 'options.$.votes': 1 },
+          $push: {
+            voters: { userId: req.user!._id, optionId, votedAt: new Date() },
+          },
+        },
+        { new: true }
+      ).lean();
+
+      if (!updated) {
+        res.status(409).json({ message: 'You have already submitted your match prediction.' });
+        return;
+      }
+
+      const payload = serializePollPayload(updated, req.user!._id.toString());
+      emitStreamEvent(id, 'poll:updated', { streamId: id, poll: payload });
+      res.json({ poll: payload });
+    } catch (err) {
+      console.error('[PredictionPoll] Vote error:', err);
+      res.status(500).json({ message: 'Failed to submit prediction vote.' });
     }
   }
 );

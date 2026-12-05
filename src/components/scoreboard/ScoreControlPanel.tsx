@@ -47,6 +47,7 @@ import {
 } from '../../utils/commentaryFeed.ts';
 import { OfflineScoreQueueItem } from '../../utils/offlineScoreQueue.ts';
 import { offlineScoreService } from '../../services/scoreboard/offlineScoreService.ts';
+import { PendingSyncQueueDrawer } from './PendingSyncQueueDrawer.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import {
   CricketDetails,
@@ -167,6 +168,7 @@ export function ScoreControlPanel({
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
+  const [syncQueueDrawerOpen, setSyncQueueDrawerOpen] = useState(false);
 
   const { adminUser } = useAuth();
   const sport: SportOption = score?.sportType || (stream.gameName as SportOption) || 'Other';
@@ -891,6 +893,8 @@ export function ScoreControlPanel({
       {/* Offline Queue & Connectivity Sync Bar */}
       <div
         className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
+          queuedItems.length > 0 || !isOnline ? 'sticky top-14 z-20 shadow-sm ' : ''
+        }${
           !isOnline
             ? 'bg-amber-50 border-amber-300 text-amber-950'
             : conflictItems.length > 0
@@ -907,13 +911,14 @@ export function ScoreControlPanel({
             ) : (
               <CloudOff className="w-4 h-4 text-amber-700" />
             )}
-            <span>{isOnline ? 'Connected · Live Sync Ready' : 'Offline Mode · Caching in IndexedDB'}</span>
-          </span>
-          {queuedItems.length > 0 && (
-            <span className="font-mono font-bold tabular-nums">
-              · {queuedItems.length} cached update{queuedItems.length === 1 ? '' : 's'}
+            <span>
+              {queuedItems.length > 0
+                ? `${queuedItems.length} event${queuedItems.length === 1 ? '' : 's'} waiting to sync — Safe to keep scoring`
+                : isOnline
+                  ? 'Connected · Live Sync Ready'
+                  : 'Offline Mode · Safe to keep scoring locally'}
             </span>
-          )}
+          </span>
           {lastSyncError && isOnline && queuedItems.length > 0 && (
             <span className="text-amber-800 font-medium">· {lastSyncError}</span>
           )}
@@ -923,17 +928,26 @@ export function ScoreControlPanel({
             </span>
           )}
         </div>
-        {queuedItems.length > 0 && (
+        {(queuedItems.length > 0 || !isOnline) && (
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={!isOnline || syncingQueue}
-              onClick={() => syncOfflineQueue(false)}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 disabled:opacity-50"
+              onClick={() => setSyncQueueDrawerOpen(true)}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 font-semibold hover:bg-slate-50 cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
-              <span>{syncingQueue ? 'Syncing...' : 'Sync Now'}</span>
+              <span>View Queue ({queuedItems.length})</span>
             </button>
+            {queuedItems.length > 0 && (
+              <button
+                type="button"
+                disabled={!isOnline || syncingQueue}
+                onClick={() => syncOfflineQueue(false)}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
+                <span>{syncingQueue ? 'Syncing...' : 'Sync Now'}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1745,6 +1759,18 @@ export function ScoreControlPanel({
           </div>
         </form>
       </Modal>
+
+      <PendingSyncQueueDrawer
+        open={syncQueueDrawerOpen}
+        onClose={() => setSyncQueueDrawerOpen(false)}
+        streamId={stream.id}
+        isOnline={isOnline}
+        items={queuedItems}
+        syncing={syncingQueue}
+        lastSyncedAt={lastSyncedAt}
+        lastSyncError={lastSyncError}
+        onSyncNow={syncOfflineQueue}
+      />
     </div>
   );
 }

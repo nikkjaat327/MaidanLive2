@@ -109,7 +109,10 @@ export function PostCard({
   useOutsideClick(menuRef, menuOpen, () => setMenuOpen(false));
 
   const isOwner = Boolean(customerUser && customerUser.id === post.authorUserId);
-  const mediaList = post.mediaItems || [];
+  const mediaList = (post.mediaItems || []).filter(
+    (m): m is typeof m & { type: 'image' | 'video' } =>
+      m.type === 'image' || m.type === 'video'
+  );
   const currentMedia = mediaList[mediaIdx] || null;
   const imageMediaItems = mediaList
     .filter((m) => m.type === 'image')

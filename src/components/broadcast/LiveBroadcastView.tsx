@@ -20,6 +20,7 @@ import {
   MapPin,
   Maximize2,
   Minimize2,
+  PictureInPicture2,
   Radio,
   Rewind,
   SlidersHorizontal,
@@ -78,6 +79,7 @@ import { CricketScorecardPanel } from '../scoreboard/CricketScorecardPanel.tsx';
 import { MatchStatusBadge } from '../common/MatchStatusBadge.tsx';
 import { StartingSoonGraphic } from '../streaming/StartingSoonGraphic.tsx';
 import { SponsorOverlayBanner } from '../streaming/SponsorOverlayBanner.tsx';
+import { MatchPredictionCard } from '../streaming/MatchPredictionCard.tsx';
 import { LiveChatAndPollsPanel } from '../engagement/LiveChatAndPollsPanel.tsx';
 import { LiveFanCheerBar } from '../engagement/LiveFanCheerBar.tsx';
 import { ShareButton } from '../common/ShareButton.tsx';
@@ -119,6 +121,10 @@ import { useImmersivePlayer } from '../../hooks/useImmersivePlayer.ts';
 import { extractRecentImportantEvent } from '../../utils/mediaPlayerUtils.ts';
 import { QuickMatchSwitcherModal } from './QuickMatchSwitcherModal.tsx';
 import { useMatchReminders, useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
+import {
+  useFloatingCustomerPlayer,
+  type FloatingCustomerStreamPayload,
+} from '../../context/FloatingCustomerPlayerContext.tsx';
 
 interface LiveBroadcastViewProps {
   stream: LiveStreamData;
@@ -792,6 +798,95 @@ export function LiveBroadcastView({
       ? broadcast.replayVideoId
       : broadcast.youtubeVideoId;
   const wakeLockSupported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+
+  const {
+    floatingStream,
+    dismissedStreamId,
+    openFloatingPlayer,
+    updateFloatingPlayer,
+  } = useFloatingCustomerPlayer();
+
+  const floatingPayload = useMemo<FloatingCustomerStreamPayload | null>(() => {
+    const provider = wantsReplay && broadcast.replayPublished ? 'youtube' : broadcast.activeProvider;
+    const validFeed =
+      provider === 'mediamtx'
+        ? Boolean(broadcast.mediamtxPlaybackUrl || broadcast.mediamtxWebrtcUrl)
+        : /^[a-zA-Z0-9_-]{11}$/.test((activeVideoId || '').trim());
+    if (!broadcast.id || !validFeed) return null;
+    const scoreSummary = `${broadcast.teamA.shortName || broadcast.teamA.name} ${broadcast.teamA.primaryText} vs ${broadcast.teamB.shortName || broadcast.teamB.name} ${broadcast.teamB.primaryText}`;
+    return {
+      id: broadcast.id,
+      title: broadcast.title,
+      sport: broadcast.sport,
+      status: broadcast.status,
+      provider,
+      youtubeVideoId: activeVideoId,
+      mediamtxPlaybackUrl: broadcast.mediamtxPlaybackUrl,
+      mediamtxWebrtcUrl: broadcast.mediamtxWebrtcUrl,
+      scoreSummary,
+    };
+  }, [
+    broadcast.id,
+    broadcast.title,
+    broadcast.sport,
+    broadcast.status,
+    broadcast.activeProvider,
+    broadcast.mediamtxPlaybackUrl,
+    broadcast.mediamtxWebrtcUrl,
+    broadcast.teamA.shortName,
+    broadcast.teamA.name,
+    broadcast.teamA.primaryText,
+    broadcast.teamB.shortName,
+    broadcast.teamB.name,
+    broadcast.teamB.primaryText,
+    activeVideoId,
+    wantsReplay,
+    broadcast.replayPublished,
+  ]);
+
+  const floatingSyncRef = useRef<{
+    payload: FloatingCustomerStreamPayload | null;
+    canFloat: boolean;
+    dismissedId: string | null;
+    activeFloatingId: string | null;
+    updateFn: (p: FloatingCustomerStreamPayload) => void;
+  }>({
+    payload: null,
+    canFloat: false,
+    dismissedId: null,
+    activeFloatingId: null,
+    updateFn: updateFloatingPlayer,
+  });
+
+  const canAutoFloatNow = Boolean(
+    canPlayVideo &&
+      !videoDisabled &&
+      floatingPayload &&
+      (broadcast.status === 'LIVE' || playbackState.playing || floatingStream?.id === broadcast.id)
+  );
+
+  floatingSyncRef.current = {
+    payload: floatingPayload,
+    canFloat: canAutoFloatNow,
+    dismissedId: dismissedStreamId,
+    activeFloatingId: floatingStream?.id || null,
+    updateFn: updateFloatingPlayer,
+  };
+
+  useEffect(() => {
+    if (floatingStream?.id === broadcast.id && floatingPayload && canPlayVideo && !videoDisabled) {
+      updateFloatingPlayer(floatingPayload);
+    }
+  }, [floatingStream?.id, broadcast.id, floatingPayload, canPlayVideo, videoDisabled, updateFloatingPlayer]);
+
+  useEffect(() => {
+    return () => {
+      const st = floatingSyncRef.current;
+      if (st.canFloat && st.payload && st.dismissedId !== st.payload.id) {
+        st.updateFn(st.payload);
+      }
+    };
+  }, [broadcast.id]);
 
   useEffect(() => {
     try {
@@ -2017,6 +2112,19 @@ export function LiveBroadcastView({
                   <span>{matchReminded ? 'Alert On' : 'Remind Me'}</span>
                 </button>
               )}
+              {canPlayVideo && !videoDisabled && floatingPayload && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    openFloatingPlayer(floatingPayload);
+                    navigate('/');
+                  }}
+                  className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                >
+                  <PictureInPicture2 className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>Mini-Player</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSwitcherOpen(true)}
@@ -2142,6 +2250,11 @@ export function LiveBroadcastView({
             )}
           </div>
         </div>
+
+        {/* Fan Prediction Poll Card */}
+        {stream.status !== 'ENDED' && stream.teamAName && stream.teamBName && (
+          <MatchPredictionCard stream={stream} />
+        )}
 
         {/* Active Players Overview Card (Cricket) */}
         {broadcast.sport === 'Cricket' && (

@@ -76,6 +76,7 @@ function refNameToCollection(refName: string): string {
     TeamMembership: 'teammemberships',
     TeamInvitation: 'teaminvitations',
     ContentReport: 'contentreports',
+    PushSubscription: 'pushsubscriptions',
   };
   return map[refName] || `${refName.toLowerCase()}s`;
 }
@@ -467,7 +468,7 @@ export function createDualModel<T extends mongoose.Document>(
         const existing = matches[0] || null;
         if (!existing && !options.upsert) return null;
         const base = existing || buildNewDocData(query);
-        const updated = applyMongoUpdate(base, update, !existing);
+        const updated = applyMongoUpdate(base, update, !existing, query);
         const saved = sqliteUpsert(collectionName, updated);
         const populated = populateDocFields(saved, populates, schema);
         return wrapSqliteDoc(collectionName, populated, schema, leanFlag);
@@ -494,20 +495,20 @@ export function createDualModel<T extends mongoose.Document>(
       if (matches.length === 0) {
         if (options?.upsert) {
           const base = buildNewDocData(query);
-          const updated = applyMongoUpdate(base, update, true);
+          const updated = applyMongoUpdate(base, update, true, query);
           sqliteUpsert(collectionName, updated);
           return { matchedCount: 0, modifiedCount: 0, upsertedCount: 1 };
         }
         return { matchedCount: 0, modifiedCount: 0 };
       }
-      const updated = applyMongoUpdate(matches[0], update, false);
+      const updated = applyMongoUpdate(matches[0], update, false, query);
       sqliteUpsert(collectionName, updated);
       return { matchedCount: 1, modifiedCount: 1 };
     },
     async updateMany(query: Record<string, any>, update: Record<string, any>) {
       const matches = sqliteFind(collectionName, query);
       for (const m of matches) {
-        const updated = applyMongoUpdate(m, update, false);
+        const updated = applyMongoUpdate(m, update, false, query);
         sqliteUpsert(collectionName, updated);
       }
       return { matchedCount: matches.length, modifiedCount: matches.length };

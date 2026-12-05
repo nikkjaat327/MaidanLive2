@@ -4,6 +4,7 @@ import type { INotification } from '../models/Notification.ts';
 import { User } from '../models/User.ts';
 import { Tournament } from '../models/Tournament.ts';
 import { emitUserNotification } from '../socket/index.ts';
+import { sendWebPushToUser } from './webPush.ts';
 
 type NotificationType = INotification['type'];
 
@@ -116,6 +117,13 @@ export async function notifyUser(params: {
     ).lean();
     if (doc) {
       emitUserNotification(uid, { ...doc, id: doc._id.toString() });
+      void sendWebPushToUser(uid, {
+        title: params.title,
+        body: params.message,
+        url: params.link || '/notifications',
+        tag: params.dedupeKey,
+        data: { entityType: params.entityType, entityId: params.entityId, type: params.type },
+      });
     }
   } catch (err) {
     console.error('[Notifications] notifyUser error:', err);
@@ -266,6 +274,13 @@ export async function dispatchMatchNotifications(params: {
               emitUserNotification(uid, {
                 ...doc,
                 id: doc._id.toString(),
+              });
+              void sendWebPushToUser(uid, {
+                title: safeTitle,
+                body: safeMessage,
+                url: params.link || '/notifications',
+                tag: params.dedupeKey,
+                data: { entityType: params.entityType, entityId: params.entityId, type: params.type },
               });
             }
           } catch {

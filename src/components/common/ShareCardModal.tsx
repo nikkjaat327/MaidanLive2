@@ -850,20 +850,39 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
 
         const infoY = boxY + 465;
         if (card.type === 'MATCH_RESULT' || (card.type === 'REPLAY' && card.resultText)) {
+          const cardH = card.winnerName || (card.type === 'MATCH_RESULT' && card.mvpName) ? 148 : 124;
           ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
-          ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
-          drawRoundedRect(ctx, 96, infoY, W - 192, 130, 22);
+          ctx.strokeStyle = 'rgba(16, 185, 129, 0.5)';
+          drawRoundedRect(ctx, 96, infoY, W - 192, cardH, 22);
           ctx.fill();
           ctx.stroke();
 
-          ctx.fillStyle = '#6EE7B7';
-          ctx.font = '700 30px system-ui, -apple-system, sans-serif';
-          wrapText(ctx, card.resultText || 'Match Completed', 132, infoY + 55, W - 264, 40, 2);
+          if (card.winnerName) {
+            ctx.fillStyle = '#34D399';
+            ctx.font = '800 20px system-ui, -apple-system, sans-serif';
+            ctx.fillText(`OFFICIAL WINNER · ${card.winnerName.toUpperCase().slice(0, 32)}`, 132, infoY + 40);
+          }
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 30px system-ui, -apple-system, sans-serif';
+          wrapText(
+            ctx,
+            card.resultText || 'Match Completed',
+            132,
+            card.winnerName ? infoY + 80 : infoY + 52,
+            W - 264,
+            38,
+            2
+          );
 
           if (card.type === 'MATCH_RESULT' && card.mvpName) {
             ctx.fillStyle = '#FDE68A';
-            ctx.font = '700 24px system-ui, -apple-system, sans-serif';
-            ctx.fillText(`Player of the Match: ${card.mvpName}`, 132, infoY + 104);
+            ctx.font = '700 23px system-ui, -apple-system, sans-serif';
+            ctx.fillText(
+              `Player of the Match: ${card.mvpName}`,
+              132,
+              infoY + cardH - 22
+            );
           }
         } else if (card.type === 'UPCOMING_MATCH') {
           const scheduleInfo = [card.scheduledText, card.venueName ? `Venue: ${card.venueName}` : '']

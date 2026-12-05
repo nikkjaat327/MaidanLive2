@@ -56,11 +56,22 @@ function extForMime(mime: string, fallbackName = ''): string {
   if (lower.includes('jpeg') || lower.includes('jpg')) return '.jpg';
   if (lower.includes('png')) return '.png';
   if (lower.includes('webp')) return '.webp';
+  if (lower.includes('mp4') && lower.startsWith('audio/')) return '.m4a';
   if (lower.includes('mp4')) return '.mp4';
+  if (lower.includes('webm') && lower.startsWith('audio/')) return '.weba';
   if (lower.includes('webm')) return '.webm';
   if (lower.includes('quicktime')) return '.mov';
+  if (lower.includes('mpeg') || lower.includes('mp3')) return '.mp3';
+  if (lower.includes('m4a')) return '.m4a';
+  if (lower.includes('aac')) return '.aac';
+  if (lower.includes('ogg')) return '.ogg';
+  if (lower.includes('wav')) return '.wav';
   const ext = path.extname(fallbackName || '').toLowerCase();
-  if (['.jpg', '.jpeg', '.png', '.webp', '.mp4', '.webm', '.mov'].includes(ext)) {
+  if (
+    ['.jpg', '.jpeg', '.png', '.webp', '.mp4', '.webm', '.mov', '.mp3', '.m4a', '.aac', '.ogg', '.wav', '.weba'].includes(
+      ext
+    )
+  ) {
     return ext;
   }
   return '.bin';
@@ -74,13 +85,15 @@ export async function storeCommunityMediaBuffer(params: {
 }): Promise<{
   url: string;
   publicId: string;
-  resourceType: 'image' | 'video';
+  resourceType: 'image' | 'video' | 'audio';
   thumbnailUrl: string;
   duration?: number;
   width?: number;
   height?: number;
 }> {
-  const isVideo = params.mimeType.toLowerCase().startsWith('video/');
+  const lowerMime = params.mimeType.toLowerCase();
+  const isAudio = lowerMime.startsWith('audio/');
+  const isVideo = lowerMime.startsWith('video/');
 
   if (isCloudinaryConfigured()) {
     const uploaded = await uploadBufferToCloudinary({
@@ -92,8 +105,8 @@ export async function storeCommunityMediaBuffer(params: {
     return {
       url: normalizeCloudinaryHttps(uploaded.optimizedUrl || uploaded.url),
       publicId: uploaded.publicId,
-      resourceType: uploaded.resourceType === 'video' ? 'video' : 'image',
-      thumbnailUrl: normalizeCloudinaryHttps(uploaded.thumbnailUrl || ''),
+      resourceType: isAudio ? 'audio' : uploaded.resourceType === 'video' ? 'video' : 'image',
+      thumbnailUrl: isAudio ? '' : normalizeCloudinaryHttps(uploaded.thumbnailUrl || ''),
       duration: uploaded.duration,
       width: uploaded.width,
       height: uploaded.height,
@@ -110,7 +123,7 @@ export async function storeCommunityMediaBuffer(params: {
   return {
     url: `/api/community/media/files/${safeName}`,
     publicId: `local:${safeName}`,
-    resourceType: isVideo ? 'video' : 'image',
+    resourceType: isAudio ? 'audio' : isVideo ? 'video' : 'image',
     thumbnailUrl: '',
   };
 }
@@ -196,11 +209,12 @@ export async function deleteStoredCommunityMedia(params: {
   const parsedFromUrl = url ? extractCloudinaryMetaFromUrl(url) : null;
   const effectivePublicId = publicId || parsedFromUrl?.publicId || '';
   if (effectivePublicId && isCloudinaryConfigured()) {
-    const isVideo =
+    const isVideoOrAudio =
       params.resourceType === 'video' ||
+      params.resourceType === 'audio' ||
       parsedFromUrl?.resourceType === 'video' ||
       url.includes('/video/upload/');
-    const rType: 'image' | 'video' | 'raw' = isVideo ? 'video' : 'image';
+    const rType: 'image' | 'video' | 'raw' = isVideoOrAudio ? 'video' : 'image';
     return deleteFromCloudinary(effectivePublicId, rType);
   }
 

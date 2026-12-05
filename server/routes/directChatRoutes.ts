@@ -28,6 +28,7 @@ import {
   isUserOnline,
 } from '../socket/index.ts';
 import { notifyUser } from '../utils/notifications.ts';
+import { sendWebPushToUser } from '../utils/webPush.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
 import {
@@ -43,7 +44,7 @@ async function cleanupDirectMessagesMedia(
 ): Promise<void> {
   const mediaMsgs = messages.filter(
     (m) =>
-      (m.messageType === 'image' || m.messageType === 'video') &&
+      (m.messageType === 'image' || m.messageType === 'video' || m.messageType === 'audio') &&
       (String(m.mediaUrl || '').trim() || String(m.mediaPublicId || '').trim())
   );
   if (mediaMsgs.length === 0) return;
@@ -70,7 +71,8 @@ async function cleanupDirectMessagesMedia(
       await deleteStoredCommunityMedia({
         url,
         publicId,
-        resourceType: m.messageType === 'video' ? 'video' : 'image',
+        resourceType:
+          m.messageType === 'video' ? 'video' : m.messageType === 'audio' ? 'audio' : 'image',
       }).catch(() => false);
     })
   );
@@ -147,6 +149,8 @@ function messageSummaryLabel(msg: { messageType?: string; text?: string }, forRe
       return forReply ? 'Photo' : 'Sent a photo';
     case 'video':
       return forReply ? 'Short video' : 'Sent a short video';
+    case 'audio':
+      return forReply ? 'Voice note' : 'Sent a voice note';
     case 'shared_huddle':
       return 'Shared a Huddle';
     case 'shared_post':
@@ -1044,7 +1048,7 @@ router.post('/messages/conversations/:id/decline-request', authenticate, async (
     }
     const msgsToClean: any[] = await DirectMessage.find({
       conversationId: convId,
-      messageType: { $in: ['image', 'video'] },
+      messageType: { $in: ['image', 'video', 'audio'] },
     })
       .select('_id messageType mediaUrl mediaPublicId')
       .lean();
@@ -1788,7 +1792,7 @@ router.post('/messages/conversations/:id/group/leave', authenticate, async (req:
       const inviteeIds = idStrings(conv.invitedUserIds);
       const msgsToClean: any[] = await DirectMessage.find({
         conversationId: convId,
-        messageType: { $in: ['image', 'video'] },
+        messageType: { $in: ['image', 'video', 'audio'] },
       })
         .select('_id messageType mediaUrl mediaPublicId')
         .lean();
@@ -1903,7 +1907,7 @@ router.delete('/messages/conversations/:id/group', authenticate, async (req: Aut
     );
     const msgsToClean: any[] = await DirectMessage.find({
       conversationId: convId,
-      messageType: { $in: ['image', 'video'] },
+      messageType: { $in: ['image', 'video', 'audio'] },
     })
       .select('_id messageType mediaUrl mediaPublicId')
       .lean();
@@ -2322,6 +2326,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       'text',
       'image',
       'video',
+      'audio',
       'shared_huddle',
       'shared_post',
       'group_invite',
@@ -2337,7 +2342,8 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       rawClientTempId && /^[a-zA-Z0-9._:-]{1,80}$/.test(rawClientTempId)
         ? rawClientTempId
         : undefined;
-    const isMediaType = messageType === 'image' || messageType === 'video';
+    const isMediaType =
+      messageType === 'image' || messageType === 'video' || messageType === 'audio';
     const isSharedType =
       messageType === 'shared_huddle' ||
       messageType === 'shared_post' ||
@@ -2436,7 +2442,13 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
     const summaryText =
       text ||
       sharedSummary ||
-      (messageType === 'image' ? 'Sent a photo' : messageType === 'video' ? 'Sent a short video' : '');
+      (messageType === 'image'
+        ? 'Sent a photo'
+        : messageType === 'video'
+          ? 'Sent a short video'
+          : messageType === 'audio'
+            ? 'Sent a voice note'
+            : '');
 
     const prevUnread = { ...(conv.unreadByUser || {}) };
     const prevMarkedUnread = { ...(conv.markedUnreadByUser || {}) };
@@ -2499,6 +2511,38 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
     );
 
     await emitUnreadUpdates(recipientIds);
+
+    for (const rid of recipientIds) {
+      if (isUserInDmConversation(rid, convId)) continue;
+      if (mutedUserIds.includes(rid) || archivedUserIds.includes(rid)) continue;
+      void (async () => {
+        try {
+          const targetUser: any = await User.findById(rid)
+            .select('isActive notificationPreferences')
+            .lean();
+          if (
+            !targetUser ||
+            !targetUser.isActive ||
+            targetUser.notificationPreferences?.directMessages === false ||
+            targetUser.notificationPreferences?.browserPushEnabled === false
+          ) {
+            return;
+          }
+          await sendWebPushToUser(rid, {
+            title: isGroup
+              ? `${me?.name || 'Member'} in ${conv.groupName || 'Sports Group'}`
+              : me?.name || 'New Message',
+            body: conv.lastMessageText || 'Sent a new message',
+            url: `/messages?conversation=${encodeURIComponent(convId)}`,
+            tag: `dm-${msg._id.toString()}-${rid}`,
+            data: { entityType: 'DirectConversation', entityId: convId, type: 'DIRECT_MESSAGE' },
+          });
+        } catch {
+          // Non-critical push delivery failure
+        }
+      })();
+    }
+
     res.status(201).json({ message: messagePayload });
   } catch (err) {
     console.error('[DirectChat] Send message error:', err);
@@ -2553,7 +2597,11 @@ router.delete(
           mediaPublicId: msg.mediaPublicId,
         };
         await DirectMessage.deleteOne({ _id: messageId });
-        if (msgSnapshot.messageType === 'image' || msgSnapshot.messageType === 'video') {
+        if (
+          msgSnapshot.messageType === 'image' ||
+          msgSnapshot.messageType === 'video' ||
+          msgSnapshot.messageType === 'audio'
+        ) {
           void cleanupDirectMessagesMedia([msgSnapshot], [messageId]);
         }
 
@@ -2617,7 +2665,11 @@ router.delete(
           mediaPublicId: msg.mediaPublicId,
         };
         await DirectMessage.deleteOne({ _id: messageId });
-        if (msgSnapshot.messageType === 'image' || msgSnapshot.messageType === 'video') {
+        if (
+          msgSnapshot.messageType === 'image' ||
+          msgSnapshot.messageType === 'video' ||
+          msgSnapshot.messageType === 'audio'
+        ) {
           void cleanupDirectMessagesMedia([msgSnapshot], [messageId]);
         }
       } else if (!prevDeletedFor.includes(meId)) {

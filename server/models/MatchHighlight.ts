@@ -18,6 +18,7 @@ export interface IMatchHighlight extends Document {
   teamSide: 'A' | 'B' | '';
   playerId?: mongoose.Types.ObjectId | null;
   playerName: string;
+  publishedPostId?: mongoose.Types.ObjectId | null;
   createdBy: mongoose.Types.ObjectId;
   updatedBy?: mongoose.Types.ObjectId | null;
   auditTrail: IMatchHighlightAudit[];
@@ -39,6 +40,7 @@ const matchHighlightSchema = new Schema<IMatchHighlight>(
     teamSide: { type: String, enum: ['A', 'B', ''], default: '' },
     playerId: { type: Schema.Types.ObjectId, ref: 'Player', default: null },
     playerName: { type: String, trim: true, default: '', maxlength: 120 },
+    publishedPostId: { type: Schema.Types.ObjectId, ref: 'SocialPost', default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     auditTrail: [

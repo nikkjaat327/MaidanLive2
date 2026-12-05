@@ -1,11 +1,13 @@
-import { useMemo } from 'react';
-import { Award, Clock, Play, Sparkles, Trophy } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Award, Clock, Play, Share2, Sparkles, Trophy } from 'lucide-react';
 import type {
   MatchHighlightData,
   NormalizedBroadcast,
   ScoreHistoryItem,
 } from '../../types/index.ts';
 import { TeamAvatar } from '../common/TeamAvatar.tsx';
+import { ShareCardModal } from '../common/ShareCardModal.tsx';
+import { buildMatchUrl } from '../../utils/shareUrl.ts';
 import { formatTimestamp } from '../scoreboard/MatchHighlightsManager.tsx';
 
 interface PostMatchSummaryHeroProps {
@@ -27,6 +29,8 @@ export function PostMatchSummaryHero({
   onJumpHighlight,
   onWatchReplay,
 }: PostMatchSummaryHeroProps) {
+  const [shareCardOpen, setShareCardOpen] = useState(false);
+
   const isCompletedOrEnded =
     broadcast.status === 'ENDED' || Boolean(broadcast.resultDeclared);
 
@@ -52,8 +56,12 @@ export function PostMatchSummaryHero({
   if (!isCompletedOrEnded) return null;
 
   const mvpDisplay = broadcast.mvpName || topScorerName;
+  const resultHeadline =
+    broadcast.resultBannerText ||
+    (broadcast.winnerName ? `${broadcast.winnerName} Won the Match` : 'Match Concluded');
 
   return (
+    <>
     <section
       aria-label="Post-Match Summary"
       className="rounded-xl bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 border border-amber-500/35 p-4 sm:p-5 text-white shadow-xl space-y-4"
@@ -65,23 +73,31 @@ export function PostMatchSummaryHero({
             <span>Final Match Summary</span>
           </div>
           <h2 className="font-display text-base sm:text-xl font-extrabold text-white">
-            {broadcast.resultBannerText ||
-              (broadcast.winnerName
-                ? `${broadcast.winnerName} Won the Match`
-                : 'Match Concluded')}
+            {resultHeadline}
           </h2>
         </div>
 
-        {broadcast.replayPublished && onWatchReplay && (
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={onWatchReplay}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-xs font-bold text-white cursor-pointer"
+            onClick={() => setShareCardOpen(true)}
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold text-white cursor-pointer transition-colors"
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            <span>Watch Full Replay</span>
+            <Share2 className="w-3.5 h-3.5 text-amber-300" />
+            <span>Share Result Card</span>
           </button>
-        )}
+
+          {broadcast.replayPublished && onWatchReplay && (
+            <button
+              type="button"
+              onClick={onWatchReplay}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-xs font-bold text-white cursor-pointer transition-colors"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>Watch Full Replay</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Final Score Card Comparison */}
@@ -181,5 +197,29 @@ export function PostMatchSummaryHero({
         )}
       </div>
     </section>
+
+    <ShareCardModal
+      open={shareCardOpen}
+      onClose={() => setShareCardOpen(false)}
+      card={{
+        type: 'MATCH_RESULT',
+        title: broadcast.title,
+        sport: broadcast.sport,
+        tournamentName: broadcast.tournamentName || undefined,
+        resultText: resultHeadline,
+        winnerName: broadcast.winnerName || undefined,
+        mvpName: mvpDisplay || undefined,
+        teamAName: broadcast.teamA.name,
+        teamBName: broadcast.teamB.name,
+        teamAScore: broadcast.teamA.primaryText,
+        teamBScore: broadcast.teamB.primaryText,
+        teamASecondary: broadcast.teamA.secondaryText || undefined,
+        teamBSecondary: broadcast.teamB.secondaryText || undefined,
+        teamALogo: broadcast.teamA.logoUrl || undefined,
+        teamBLogo: broadcast.teamB.logoUrl || undefined,
+        shareUrl: buildMatchUrl(broadcast.id),
+      }}
+    />
+    </>
   );
 }

@@ -266,6 +266,7 @@ export interface LiveStreamData {
   createdAt: string;
   updatedAt: string;
   score?: LiveScoreData | null;
+  predictionPoll?: PollData | null;
 }
 
 export interface NormalizedBroadcast {
@@ -743,6 +744,7 @@ export interface MatchHighlightData {
   teamSide?: 'A' | 'B' | '';
   playerId?: string | null;
   playerName?: string;
+  publishedPostId?: string | null;
   createdBy?: { _id: string; name: string } | string;
   createdAt: string;
   updatedAt?: string;
@@ -831,6 +833,7 @@ export interface PollData {
   totalVotes: number;
   userVotedOptionId?: string | null;
   status: 'OPEN' | 'CLOSED';
+  isPredictionPoll?: boolean;
   createdAt: string;
 }
 
@@ -1249,6 +1252,8 @@ export interface PlayerProfileData {
     allowPublicSearch: boolean;
   };
   linkedAcademyIds?: string[];
+  availabilityStatus?: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
+  availabilityNote?: string;
   approvalStatus: PlayerApprovalStatus;
   adminRemarks?: string;
   rejectionReason?: string;
@@ -1289,6 +1294,8 @@ export interface PublicPlayerProfileData {
     showAcademyAffiliations: boolean;
   };
   isVerifiedPlayer: boolean;
+  availabilityStatus?: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
+  availabilityNote?: string;
   approvedAt?: string | null;
   sports: PlayerSportEntry[];
   verifiedAchievements: Array<{

@@ -19,12 +19,14 @@ import { AdminThemeProvider } from "./context/AdminThemeContext.tsx";
 import { CustomerThemeProvider } from "./context/CustomerThemeContext.tsx";
 import { LiveMonitorProvider } from "./context/LiveMonitorContext.tsx";
 import { BroadcastPreviewProvider } from "./context/BroadcastPreviewContext.tsx";
+import { FloatingCustomerPlayerProvider } from "./context/FloatingCustomerPlayerContext.tsx";
 import { PullToRefreshProvider } from "./context/PullToRefreshContext.tsx";
 
 import { RouteErrorBoundary } from "./components/common/RouteErrorBoundary.tsx";
 import { ApprovalCelebrationOverlay } from "./components/common/ApprovalCelebrationOverlay.tsx";
 import { GlobalLiveMonitor } from "./components/streaming/GlobalLiveMonitor.tsx";
 import { FloatingYouTubePreviewWindow } from "./components/streaming/FloatingYouTubePreviewWindow.tsx";
+import { FloatingCustomerPlayer } from "./components/streaming/FloatingCustomerPlayer.tsx";
 import { FloatingScoreboardLogoPreview } from "./components/broadcast/FloatingScoreboardLogoPreview.tsx";
 
 import { offlineScoreService } from "./services/scoreboard/offlineScoreService.ts";
@@ -353,6 +355,7 @@ export default function App() {
           <AuthProvider>
           <LiveMonitorProvider>
             <BroadcastPreviewProvider>
+              <FloatingCustomerPlayerProvider>
               <BrowserRouter>
                 <PullToRefreshProvider>
                   <EnvHeadIconsSync />
@@ -608,8 +611,10 @@ export default function App() {
                   <GlobalLiveMonitor />
                   <FloatingScoreboardLogoPreview />
                   <FloatingYouTubePreviewWindow />
+                  <FloatingCustomerPlayer />
                 </PullToRefreshProvider>
               </BrowserRouter>
+              </FloatingCustomerPlayerProvider>
             </BroadcastPreviewProvider>
           </LiveMonitorProvider>
         </AuthProvider>

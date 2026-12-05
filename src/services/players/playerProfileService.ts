@@ -107,6 +107,14 @@ export const playerProfileService = {
     return data;
   },
 
+  async updateMyAvailability(payload: {
+    availabilityStatus: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
+    availabilityNote?: string;
+  }): Promise<{ availabilityStatus: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS'; availabilityNote: string }> {
+    const { data } = await customerApi.patch('/player-profiles/me/availability', payload);
+    return data;
+  },
+
   async requestIdentityDeletion() {
     const { data } = await customerApi.post('/player-profiles/me/identity-retention');
     return data;
@@ -117,6 +125,7 @@ export const playerProfileService = {
     sport?: string;
     city?: string;
     state?: string;
+    availability?: string;
     page?: number;
     limit?: number;
   }): Promise<{

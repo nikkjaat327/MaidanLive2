@@ -8,6 +8,7 @@ export type DirectMessageType =
   | 'text'
   | 'image'
   | 'video'
+  | 'audio'
   | 'shared_huddle'
   | 'shared_post'
   | 'group_invite'
@@ -123,7 +124,7 @@ const directConversationSchema = new Schema<IDirectConversation>(
     lastMessageText: { type: String, trim: true, default: '', maxlength: 300 },
     lastMessageType: {
       type: String,
-      enum: ['text', 'image', 'video', 'shared_huddle', 'shared_post', 'group_invite', 'system'],
+      enum: ['text', 'image', 'video', 'audio', 'shared_huddle', 'shared_post', 'group_invite', 'system'],
       default: 'text',
     },
     lastMessageSenderId: {
@@ -211,7 +212,7 @@ const directMessageSchema = new Schema<IDirectMessage>(
     },
     messageType: {
       type: String,
-      enum: ['text', 'image', 'video', 'shared_huddle', 'shared_post', 'group_invite', 'system'],
+      enum: ['text', 'image', 'video', 'audio', 'shared_huddle', 'shared_post', 'group_invite', 'system'],
       default: 'text',
     },
     text: { type: String, trim: true, default: '', maxlength: 2000 },

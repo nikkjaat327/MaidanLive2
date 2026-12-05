@@ -96,6 +96,7 @@ import {
 } from '../socket/index.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { dispatchMatchNotifications } from '../utils/notifications.ts';
+import { buildPredictionPollMap, serializePollPayload } from './engagementRoutes.ts';
 
 const router = Router();
 
@@ -250,16 +251,24 @@ function dedupeByObjectId(items: any[]): any[] {
 async function attachScoresToStreams(
   streams: any[],
   isAdminViewer = false,
-  isAuthenticated = false
+  isAuthenticated = false,
+  viewerUserId = ''
 ) {
   if (streams.length === 0) return [];
   const ids = streams.map((s) => s._id);
-  const scores = await LiveScore.find({ liveStreamId: { $in: ids } }).lean();
+  const [scores, predictionMap] = await Promise.all([
+    LiveScore.find({ liveStreamId: { $in: ids } }).lean(),
+    buildPredictionPollMap(ids, viewerUserId),
+  ]);
   const scoreMap = new Map(scores.map((sc) => [sc.liveStreamId.toString(), sc]));
   return streams.map((s) => {
+    const sid = s._id.toString();
     const formatted = formatPublicStream(
       s,
-      { score: scoreMap.get(s._id.toString()) || null },
+      {
+        score: scoreMap.get(sid) || null,
+        predictionPoll: predictionMap.get(sid) || null,
+      },
       isAdminViewer
     );
     return isAuthenticated ? formatted : redactPlaybackForUnauthenticated(formatted);
@@ -733,7 +742,8 @@ router.get('/', optionalAuthenticate, async (req: AuthenticatedRequest, res: Res
     ]);
 
     const streams = isAdminViewer ? rawStreams : rawStreams.filter(isStreamVisibleToPublic);
-    const enriched = await attachScoresToStreams(streams, isAdminViewer, Boolean(req.user));
+    const viewerUid = req.user?._id ? String(req.user._id) : '';
+    const enriched = await attachScoresToStreams(streams, isAdminViewer, Boolean(req.user), viewerUid);
     res.json({ streams: enriched, total, page, limit });
   } catch (err) {
     console.error('[LiveStream] List error:', err);
@@ -754,7 +764,8 @@ router.get('/active', optionalAuthenticate, async (req: AuthenticatedRequest, re
       req.user && req.authPortal === 'admin' && ADMIN_PORTAL_ROLES.includes(req.user.role)
     );
     const streams = rawStreams.filter(isStreamVisibleToPublic);
-    const enriched = await attachScoresToStreams(streams, isAdminViewer, Boolean(req.user));
+    const viewerUid = req.user?._id ? String(req.user._id) : '';
+    const enriched = await attachScoresToStreams(streams, isAdminViewer, Boolean(req.user), viewerUid);
     res.json({ streams: enriched });
   } catch (err) {
     console.error('[LiveStream] Active error:', err);
@@ -777,7 +788,8 @@ router.get('/history', optionalAuthenticate, async (req: AuthenticatedRequest, r
       .limit(100)
       .lean();
     const streams = isAdminViewer ? rawStreams : rawStreams.filter(isStreamVisibleToPublic);
-    const enriched = await attachScoresToStreams(streams, isAdminViewer, Boolean(req.user));
+    const viewerUid = req.user?._id ? String(req.user._id) : '';
+    const enriched = await attachScoresToStreams(streams, isAdminViewer, Boolean(req.user), viewerUid);
     res.json({ streams: enriched });
   } catch (err) {
     console.error('[LiveStream] History error:', err);
@@ -808,7 +820,8 @@ router.get('/replays', authenticate, async (req: AuthenticatedRequest, res: Resp
       .sort({ endedAt: -1, updatedAt: -1 })
       .limit(100)
       .lean();
-    const enriched = await attachScoresToStreams(streams, isAdminViewer, true);
+    const viewerUid = req.user?._id ? String(req.user._id) : '';
+    const enriched = await attachScoresToStreams(streams, isAdminViewer, true, viewerUid);
     res.json({ replays: enriched });
   } catch (err) {
     console.error('[LiveStream] Replays error:', err);
@@ -863,6 +876,7 @@ router.get('/:id/detail', optionalAuthenticate, async (req: AuthenticatedRequest
       teamAPlayersRaw,
       teamBPlayersRaw,
       fixturesRaw,
+      predictionPollRaw,
     ] = await Promise.all([
       LiveScore.findOne({ liveStreamId: stream._id }).lean(),
       stream.venueId ? Venue.findById(stream.venueId).lean() : Promise.resolve(null),
@@ -902,13 +916,18 @@ router.get('/:id/detail', optionalAuthenticate, async (req: AuthenticatedRequest
             .sort({ roundNumber: 1, matchNumber: 1 })
             .lean()
         : Promise.resolve([]),
+      Poll.findOne({ liveStreamId: stream._id, isPredictionPoll: true })
+        .sort({ createdAt: -1 })
+        .lean(),
     ]);
 
+    const viewerUid = req.user?._id ? String(req.user._id) : '';
     const formatted = formatPublicStream(
       stream,
       {
         score: score || null,
         venue: venue ? { ...venue, id: venue._id.toString() } : null,
+        predictionPoll: serializePollPayload(predictionPollRaw, viewerUid),
       },
       isAdminViewer
     );

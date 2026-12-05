@@ -49,6 +49,19 @@ interface PendingPostMediaItem {
   durationSeconds?: number;
 }
 
+const POST_DRAFT_STORAGE_KEY = 'maidanlive_post_draft_v1';
+
+interface SavedPostDraft {
+  category?: SocialPostCategory;
+  sportType?: string;
+  caption?: string;
+  location?: string;
+  pamphletTitle?: string;
+  scheduleSummary?: string;
+  registrationNote?: string;
+  updatedAt?: number;
+}
+
 export function CreatePostModal({
   open,
   editingPost,
@@ -76,6 +89,8 @@ export function CreatePostModal({
   const [pendingTrimVideo, setPendingTrimVideo] = useState<File | null>(null);
   const [preparingMedia, setPreparingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const pendingMediaRef = useRef<PendingPostMediaItem[]>([]);
@@ -101,12 +116,15 @@ export function CreatePostModal({
         clearPendingMediaUrls(pendingMediaRef.current);
         setPendingMedia([]);
       }
+      setUploadProgress(null);
       return;
     }
     setStep('edit');
     setCropQueue([]);
     setPendingTrimVideo(null);
     setError(null);
+    setUploadProgress(null);
+    setDraftRestored(false);
     clearPendingMediaUrls(pendingMediaRef.current);
     setPendingMedia([]);
     if (editingPost) {
@@ -123,24 +141,109 @@ export function CreatePostModal({
       setScheduleSummary(editingPost.tournamentMeta?.scheduleSummary || '');
       setRegistrationNote(editingPost.tournamentMeta?.registrationNote || '');
     } else {
-      setCategory('SPORTS_POST');
-      setSportType(customerUser?.favoriteSport || '');
-      setCaption('');
-      setLocation(customerUser?.city || '');
+      let restored: SavedPostDraft | null = null;
+      try {
+        const raw = localStorage.getItem(POST_DRAFT_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as SavedPostDraft;
+          if (
+            parsed &&
+            (parsed.caption?.trim() ||
+              parsed.pamphletTitle?.trim() ||
+              parsed.scheduleSummary?.trim() ||
+              parsed.registrationNote?.trim())
+          ) {
+            restored = parsed;
+          }
+        }
+      } catch {
+        restored = null;
+      }
+
+      if (restored) {
+        setCategory(restored.category || 'SPORTS_POST');
+        setSportType(restored.sportType ?? customerUser?.favoriteSport ?? '');
+        setCaption(restored.caption || '');
+        setLocation(restored.location ?? customerUser?.city ?? '');
+        setPamphletTitle(restored.pamphletTitle || '');
+        setScheduleSummary(restored.scheduleSummary || '');
+        setRegistrationNote(restored.registrationNote || '');
+        setDraftRestored(true);
+      } else {
+        setCategory('SPORTS_POST');
+        setSportType(customerUser?.favoriteSport || '');
+        setCaption('');
+        setLocation(customerUser?.city || '');
+        setPamphletTitle('');
+        setScheduleSummary('');
+        setRegistrationNote('');
+      }
       setMediaItems([]);
       setLinkedTournamentId('');
       setLinkedAcademyId('');
       setLinkedTeamId('');
       setLinkedPlayerId('');
-      setPamphletTitle('');
-      setScheduleSummary('');
-      setRegistrationNote('');
     }
     communityService
       .getEntityOptions()
       .then(setOptions)
       .catch(() => {});
   }, [open, editingPost?.id]);
+
+  useEffect(() => {
+    if (!open || editingPost) return;
+    const hasDraftText = Boolean(
+      caption.trim() ||
+        pamphletTitle.trim() ||
+        scheduleSummary.trim() ||
+        registrationNote.trim()
+    );
+    try {
+      if (!hasDraftText) {
+        localStorage.removeItem(POST_DRAFT_STORAGE_KEY);
+      } else {
+        const payload: SavedPostDraft = {
+          category,
+          sportType,
+          caption,
+          location,
+          pamphletTitle,
+          scheduleSummary,
+          registrationNote,
+          updatedAt: Date.now(),
+        };
+        localStorage.setItem(POST_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [
+    open,
+    editingPost,
+    category,
+    sportType,
+    caption,
+    location,
+    pamphletTitle,
+    scheduleSummary,
+    registrationNote,
+  ]);
+
+  function handleDiscardDraft() {
+    try {
+      localStorage.removeItem(POST_DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setDraftRestored(false);
+    setCategory('SPORTS_POST');
+    setSportType(customerUser?.favoriteSport || '');
+    setCaption('');
+    setLocation(customerUser?.city || '');
+    setPamphletTitle('');
+    setScheduleSummary('');
+    setRegistrationNote('');
+  }
 
   if (!open) return null;
 
@@ -255,13 +358,19 @@ export function CreatePostModal({
     try {
       setSubmitting(true);
       setError(null);
+      setUploadProgress(pendingMedia.length > 0 ? 1 : null);
 
       const uploadedItems: SocialMediaItem[] = [];
-      for (const item of pendingMedia) {
+      for (let i = 0; i < pendingMedia.length; i += 1) {
+        const item = pendingMedia[i];
         const uploaded = await communityService.uploadMedia(
           item.file,
           'post',
-          item.durationSeconds
+          item.durationSeconds,
+          (pct) => {
+            const overall = Math.round(((i + pct / 100) / pendingMedia.length) * 100);
+            setUploadProgress(overall);
+          }
         );
         uploadedItems.push(uploaded);
       }
@@ -283,16 +392,6 @@ export function CreatePostModal({
         setPendingMedia([]);
         onSaved(updated, 'edit');
       } else {
-        const uploadedItems: SocialMediaItem[] = [];
-        for (const item of pendingMedia) {
-          const uploaded = await communityService.uploadMedia(
-            item.file,
-            'post',
-            item.durationSeconds
-          );
-          uploadedItems.push(uploaded);
-        }
-
         const created = await communityService.createPost({
           category,
           sportType,
@@ -308,6 +407,12 @@ export function CreatePostModal({
               ? { pamphletTitle, scheduleSummary, registrationNote }
               : undefined,
         });
+        try {
+          localStorage.removeItem(POST_DRAFT_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+        setDraftRestored(false);
         clearPendingMediaUrls(pendingMedia);
         setPendingMedia([]);
         onSaved(created, 'create');
@@ -317,6 +422,7 @@ export function CreatePostModal({
       setError(extractApiError(err, 'Unable to publish post.'));
     } finally {
       setSubmitting(false);
+      setUploadProgress(null);
     }
   }
 
@@ -439,6 +545,34 @@ export function CreatePostModal({
           {error && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
               {error}
+            </div>
+          )}
+
+          {draftRestored && !editingPost && (
+            <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-2">
+              <span className="font-semibold">Draft restored</span>
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="font-bold text-[#EA580C] hover:underline cursor-pointer"
+              >
+                Discard draft
+              </button>
+            </div>
+          )}
+
+          {submitting && uploadProgress !== null && (
+            <div className="p-3 rounded-xl bg-orange-50 border border-orange-200 space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-bold text-[#EA580C]">
+                <span>Uploading media...</span>
+                <span className="font-mono tabular-nums">{uploadProgress}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-orange-200/70 overflow-hidden">
+                <div
+                  className="h-full bg-[#EA580C] transition-all duration-150"
+                  style={{ width: `${Math.min(100, Math.max(0, uploadProgress))}%` }}
+                />
+              </div>
             </div>
           )}
 
@@ -726,7 +860,11 @@ export function CreatePostModal({
         <div className="px-4 pt-3 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] border-t border-slate-200 bg-slate-50 sm:rounded-b-2xl flex flex-wrap items-center justify-between gap-2 shrink-0">
           {!editingPost ? (
             <p className="text-[11px] text-slate-500">
-              {submitting ? 'Uploading media & publishing live...' : 'Updates publish live immediately on MaidanLive.'}
+              {submitting
+                ? uploadProgress !== null
+                  ? `Uploading media (${uploadProgress}%) & publishing live...`
+                  : 'Publishing live...'
+                : 'Drafts save automatically · Publishes live immediately.'}
             </p>
           ) : (
             <span />

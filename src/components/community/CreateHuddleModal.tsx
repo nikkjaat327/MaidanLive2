@@ -48,6 +48,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
 
   const [preparing, setPreparing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const previewUrlRef = useRef('');
@@ -88,6 +89,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
     setTeamId('');
     setPendingCropFile(null);
     setPendingTrimFile(null);
+    setUploadProgress(null);
     setError(null);
 
     customerApi
@@ -222,6 +224,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
     try {
       setSubmitting(true);
       setError(null);
+      setUploadProgress(mode !== 'text' ? 1 : null);
       let uploadedUrl: string | undefined;
       let uploadedPublicId: string | undefined;
       let uploadedThumb: string | undefined;
@@ -233,7 +236,8 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
         const uploaded = await communityService.uploadMedia(
           pendingFile,
           'huddle',
-          mode === 'video' ? (durationSeconds ?? undefined) : undefined
+          mode === 'video' ? (durationSeconds ?? undefined) : undefined,
+          (pct) => setUploadProgress(pct)
         );
         uploadedUrl = uploaded.url;
         uploadedPublicId = uploaded.publicId || '';
@@ -273,6 +277,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
       setError(extractApiError(err, 'Failed to publish Huddle.'));
     } finally {
       setSubmitting(false);
+      setUploadProgress(null);
     }
   }
 
@@ -329,9 +334,30 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
             )}
 
             {(preparing || submitting) && (
-              <div className="p-4 rounded-2xl bg-orange-50 border border-orange-200 flex items-center justify-center gap-2.5 text-xs font-bold text-[#EA580C]">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>{submitting ? 'Uploading media & publishing Huddle...' : 'Preparing Huddle photo...'}</span>
+              <div className="p-3.5 rounded-2xl bg-orange-50 border border-orange-200 space-y-2 text-xs font-bold text-[#EA580C]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span>
+                      {submitting
+                        ? uploadProgress !== null
+                          ? 'Uploading Huddle media...'
+                          : 'Publishing Huddle...'
+                        : 'Preparing Huddle photo...'}
+                    </span>
+                  </span>
+                  {submitting && uploadProgress !== null && (
+                    <span className="font-mono tabular-nums">{uploadProgress}%</span>
+                  )}
+                </div>
+                {submitting && uploadProgress !== null && (
+                  <div className="w-full h-2 rounded-full bg-orange-200/70 overflow-hidden">
+                    <div
+                      className="h-full bg-[#EA580C] transition-all duration-150"
+                      style={{ width: `${Math.min(100, Math.max(0, uploadProgress))}%` }}
+                    />
+                  </div>
+                )}
               </div>
             )}
 

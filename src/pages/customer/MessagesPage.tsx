@@ -11,6 +11,7 @@ import {
   Camera,
   Check,
   CheckCheck,
+  ChevronDown,
   Clock,
   Copy,
   Crown,
@@ -25,7 +26,9 @@ import {
   Mail,
   MailOpen,
   MessageCircle,
+  Mic,
   MoreVertical,
+  Pause,
   Pin,
   PinOff,
   Play,
@@ -137,6 +140,148 @@ function formatShortTime(iso: string): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function getLocalDateKey(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function formatDateSeparator(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+  const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yestKey = `${yest.getFullYear()}-${yest.getMonth()}-${yest.getDate()}`;
+  const targetKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  if (targetKey === todayKey) return 'Today';
+  if (targetKey === yestKey) return 'Yesterday';
+  return d.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
+  });
+}
+
+function formatDurationMmSs(seconds?: number | null): string {
+  const total = Math.max(0, Math.round(Number(seconds || 0)));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function AudioVoiceBubble({
+  src,
+  durationSeconds,
+  isMine,
+  allowTransientBlob,
+}: {
+  src: string;
+  durationSeconds?: number | null;
+  isMine: boolean;
+  allowTransientBlob?: boolean;
+}) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [currentSec, setCurrentSec] = useState(0);
+  const [totalSec, setTotalSec] = useState<number>(durationSeconds || 0);
+  const resolvedSrc = allowTransientBlob || src.startsWith('blob:') ? src : resolveApiMediaUrl(src);
+
+  useEffect(() => {
+    setTotalSec(durationSeconds || 0);
+    setCurrentSec(0);
+    setPlaying(false);
+  }, [resolvedSrc, durationSeconds]);
+
+  function togglePlay(e: React.MouseEvent) {
+    e.stopPropagation();
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (playing) {
+      audio.pause();
+      setPlaying(false);
+    } else {
+      audio
+        .play()
+        .then(() => setPlaying(true))
+        .catch(() => setPlaying(false));
+    }
+  }
+
+  function handleSeek(e: React.MouseEvent<HTMLDivElement>) {
+    e.stopPropagation();
+    const audio = audioRef.current;
+    const dur = totalSec || audio?.duration || 0;
+    if (!audio || !Number.isFinite(dur) || dur <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) : 0;
+    audio.currentTime = ratio * dur;
+    setCurrentSec(audio.currentTime);
+  }
+
+  const effectiveTotal = totalSec > 0 ? totalSec : 1;
+  const pct = Math.min(100, Math.max(0, (currentSec / effectiveTotal) * 100));
+
+  return (
+    <div className="px-3 py-2.5 min-w-[216px] sm:min-w-[244px] flex items-center gap-2.5">
+      <audio
+        ref={audioRef}
+        src={resolvedSrc}
+        preload="metadata"
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setTotalSec(d);
+        }}
+        onTimeUpdate={(e) => setCurrentSec(e.currentTarget.currentTime || 0)}
+        onEnded={() => {
+          setPlaying(false);
+          setCurrentSec(0);
+        }}
+        onPause={() => setPlaying(false)}
+      />
+      <button
+        type="button"
+        onClick={togglePlay}
+        aria-label={playing ? 'Pause voice note' : 'Play voice note'}
+        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition active:scale-95 cursor-pointer ${
+          isMine
+            ? 'bg-[#EA580C] text-white hover:bg-orange-600'
+            : 'bg-slate-900 text-white hover:bg-slate-800'
+        }`}
+      >
+        {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5 fill-current" />}
+      </button>
+      <div className="flex-1 min-w-0 space-y-1">
+        <div
+          onClick={handleSeek}
+          role="slider"
+          aria-label="Voice note progress"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(effectiveTotal)}
+          aria-valuenow={Math.round(currentSec)}
+          tabIndex={0}
+          className={`h-2 rounded-full overflow-hidden cursor-pointer ${
+            isMine ? 'bg-white/20' : 'bg-slate-200'
+          }`}
+        >
+          <div
+            className="h-full bg-[#EA580C] transition-[width] duration-75"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+        <div
+          className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${
+            isMine ? 'text-slate-300' : 'text-slate-500'
+          }`}
+        >
+          <span>{playing || currentSec > 0 ? formatDurationMmSs(currentSec) : 'Voice note'}</span>
+          <span>{formatDurationMmSs(totalSec)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function formatPresenceStatus(
   peer: { isOnline?: boolean; lastSeenAt?: string | null; username?: string } | null | undefined,
   isTyping = false
@@ -234,11 +379,29 @@ export function MessagesPage() {
   const [textInput, setTextInput] = useState('');
   const [replyingTo, setReplyingTo] = useState<DirectMessageItem | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [unreadNewMsgsCount, setUnreadNewMsgsCount] = useState(0);
+  const [swipeReplyOffset, setSwipeReplyOffset] = useState<{ id: string; dx: number } | null>(null);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const pendingSendPayloadsRef = useRef<
     Map<string, Parameters<typeof communityService.sendDirectMessage>[1]>
   >(new Map());
+  const bubbleSwipeRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    triggered: boolean;
+    lockedAxis: 'x' | 'y' | null;
+  } | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+  const recordStartMsRef = useRef<number>(0);
+  const sendRecordedAudioRef = useRef(false);
 
   const [pendingImageFile, setPendingImageFile] = useState<File | null>(null);
   const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null);
@@ -500,8 +663,44 @@ export function MessagesPage() {
     });
   }, [conversationId, customerUser?.id, customerScope, queryClient]);
 
+  const stopVoiceRecorderStreams = useCallback(() => {
+    if (recordTimerRef.current) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    sendRecordedAudioRef.current = false;
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    mediaRecorderRef.current = null;
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    audioChunksRef.current = [];
+    setRecordingVoice(false);
+    setRecordingSeconds(0);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopVoiceRecorderStreams();
+    };
+  }, [stopVoiceRecorderStreams]);
+
   // Seed & sync selected conversation messages from React Query cache
   useEffect(() => {
+    stopVoiceRecorderStreams();
+    setShowScrollToBottom(false);
+    setUnreadNewMsgsCount(0);
+    setSwipeReplyOffset(null);
+    bubbleSwipeRef.current = null;
+
     if (!conversationId || !customerUser) {
       initialThreadScrollPendingRef.current = false;
       stickToBottomRef.current = true;
@@ -509,6 +708,7 @@ export function MessagesPage() {
       setMessages([]);
       setLoadingMsgs(false);
       setReplyingTo(null);
+      setTextInput('');
       setHeaderMenuOpen(false);
       setGroupInfoOpen(false);
       setTypingUserName(null);
@@ -523,6 +723,13 @@ export function MessagesPage() {
     setHeaderMenuOpen(false);
     setGroupInfoOpen(false);
 
+    try {
+      const savedDraft = localStorage.getItem(`maidanlive_chat_draft:${conversationId}`) || '';
+      setTextInput(savedDraft);
+    } catch {
+      setTextInput('');
+    }
+
     const cached = queryClient.getQueryData<ConversationMessagesCache>(
       queryKeys.conversationMessages(conversationId, customerScope)
     );
@@ -535,7 +742,7 @@ export function MessagesPage() {
       setMessages([]);
       setLoadingMsgs(true);
     }
-  }, [conversationId, customerUser?.id, customerScope, queryClient]);
+  }, [conversationId, customerUser?.id, customerScope, queryClient, stopVoiceRecorderStreams]);
 
   useEffect(() => {
     if (!conversationId || !customerUser) return;
@@ -628,6 +835,9 @@ export function MessagesPage() {
       if (!payload?.message || !payload.conversationId) return;
       const msg = payload.message;
       if (msg.conversationId === conversationId) {
+        if (!stickToBottomRef.current && msg.senderUserId !== customerUser.id) {
+          setUnreadNewMsgsCount((prevCount) => prevCount + 1);
+        }
         setMessages((prev) => reconcileIncomingMessage(prev, msg));
         if (msg.senderUserId !== customerUser.id) {
           communityService.markConversationSeen(conversationId).catch(() => {});
@@ -1001,10 +1211,17 @@ export function MessagesPage() {
     pendingSendPayloadsRef.current.set(clientTempId, payload);
 
     setTextInput('');
+    try {
+      localStorage.removeItem(`maidanlive_chat_draft:${conversationId}`);
+    } catch {
+      // ignore
+    }
     setReplyingTo(null);
     emitTyping(false);
     setError(null);
     stickToBottomRef.current = true;
+    setShowScrollToBottom(false);
+    setUnreadNewMsgsCount(0);
     hapticLight();
     setMessages((prev) => [...prev, optimisticMsg]);
     applyOptimisticConversationPreview(conversationId, textToSend, 'text', nowIso);
@@ -1020,6 +1237,11 @@ export function MessagesPage() {
       setMessages((prev) => prev.filter((item) => item.id !== m.id));
       if (m.messageType === 'text' && m.text) {
         setTextInput(m.text);
+        try {
+          localStorage.setItem(`maidanlive_chat_draft:${conversationId}`, m.text);
+        } catch {
+          // ignore
+        }
       }
       return;
     }
@@ -1089,9 +1311,12 @@ export function MessagesPage() {
       seenAt: null,
       createdAt: nowIso,
       _optimisticStatus: 'sending',
+      _uploadProgress: 1,
     };
 
     stickToBottomRef.current = true;
+    setShowScrollToBottom(false);
+    setUnreadNewMsgsCount(0);
     hapticLight();
     setMessages((prev) => [...prev, optimisticMediaMsg]);
     applyOptimisticConversationPreview(
@@ -1104,7 +1329,20 @@ export function MessagesPage() {
     try {
       const finalFile =
         expected === 'image' ? await normalizeImageFileForUpload(file, 1440, 0.86) : file;
-      const uploaded = await communityService.uploadMedia(finalFile, 'chat', duration);
+      const uploaded = await communityService.uploadMedia(
+        finalFile,
+        'chat',
+        duration,
+        (pct) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === clientTempId || m.clientTempId === clientTempId
+                ? { ...m, _uploadProgress: pct }
+                : m
+            )
+          );
+        }
+      );
       const sendPayload: Parameters<typeof communityService.sendDirectMessage>[1] = {
         messageType: expected,
         mediaUrl: uploaded.url,
@@ -1145,6 +1383,215 @@ export function MessagesPage() {
     } finally {
       setUploadingMedia(false);
     }
+  }
+
+  async function uploadAndSendVoiceNote(audioFile: File, durationSec: number) {
+    if (!conversationId || !customerUser) return;
+    setError(null);
+    setUploadingMedia(true);
+
+    const targetConvId = conversationId;
+    const replyTarget = replyingTo;
+    setReplyingTo(null);
+    const clientTempId = makeClientTempId();
+    const nowIso = new Date().toISOString();
+    const localBlobUrl = URL.createObjectURL(audioFile);
+
+    const optimisticAudioMsg: DirectMessageItem = {
+      id: clientTempId,
+      clientTempId,
+      conversationId: targetConvId,
+      senderUserId: customerUser.id,
+      sender: {
+        id: customerUser.id,
+        name: customerUser.name,
+        username: customerUser.username || '',
+        avatarUrl: customerUser.avatarUrl || '',
+      },
+      recipientUserId: activeConv?.peer?.id || null,
+      messageType: 'audio',
+      text: '',
+      mediaUrl: localBlobUrl,
+      thumbnailUrl: '',
+      durationSeconds: durationSec,
+      replyTo: replyTarget
+        ? {
+            id: replyTarget.id,
+            senderUserId: replyTarget.senderUserId,
+            senderName:
+              replyTarget.senderUserId === customerUser.id
+                ? customerUser.name
+                : replyTarget.sender?.name || activeConv?.peer?.name || 'Member',
+            messageType: replyTarget.messageType,
+            text: replyTarget.text || replyTarget.messageType,
+          }
+        : null,
+      reactions: [],
+      deliveredAt: null,
+      seenAt: null,
+      createdAt: nowIso,
+      _optimisticStatus: 'sending',
+      _uploadProgress: 1,
+    };
+
+    stickToBottomRef.current = true;
+    setShowScrollToBottom(false);
+    setUnreadNewMsgsCount(0);
+    hapticLight();
+    setMessages((prev) => [...prev, optimisticAudioMsg]);
+    applyOptimisticConversationPreview(targetConvId, 'Sent a voice note', 'audio', nowIso);
+
+    try {
+      const uploaded = await communityService.uploadMedia(
+        audioFile,
+        'chat_audio',
+        durationSec,
+        (pct) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === clientTempId || m.clientTempId === clientTempId
+                ? { ...m, _uploadProgress: pct }
+                : m
+            )
+          );
+        }
+      );
+      const sendPayload: Parameters<typeof communityService.sendDirectMessage>[1] = {
+        messageType: 'audio',
+        mediaUrl: uploaded.url,
+        mediaPublicId: uploaded.publicId || '',
+        durationSeconds: uploaded.durationSeconds ?? durationSec,
+        replyToMessageId: replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
+        clientTempId,
+      };
+      pendingSendPayloadsRef.current.set(clientTempId, sendPayload);
+      const msg = await communityService.sendDirectMessage(targetConvId, sendPayload);
+      pendingSendPayloadsRef.current.delete(clientTempId);
+      setMessages((prev) => reconcileIncomingMessage(prev, msg));
+      queryClient.setQueryData<ConversationMessagesCache>(
+        queryKeys.conversationMessages(targetConvId, customerScope),
+        (curr) =>
+          curr
+            ? {
+                ...curr,
+                messages: reconcileIncomingMessage(curr.messages || [], msg),
+              }
+            : curr
+      );
+      window.setTimeout(() => {
+        URL.revokeObjectURL(localBlobUrl);
+      }, 2000);
+      loadConversations();
+    } catch (err) {
+      const errMsg = extractApiError(err, 'Failed to send voice note.');
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === clientTempId || m.clientTempId === clientTempId
+            ? { ...m, _optimisticStatus: 'failed', _optimisticError: errMsg }
+            : m
+        )
+      );
+      setError(errMsg);
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
+  async function startVoiceRecording() {
+    if (!conversationId || recordingVoice || uploadingMedia) return;
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setError('Voice recording is not supported in this browser.');
+      return;
+    }
+    try {
+      setError(null);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      const chosenMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? candidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+          : '';
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
+
+      mediaStreamRef.current = stream;
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+      sendRecordedAudioRef.current = false;
+      recordStartMsRef.current = Date.now();
+      setRecordingSeconds(0);
+      setRecordingVoice(true);
+      hapticLight();
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const shouldSend = sendRecordedAudioRef.current;
+        sendRecordedAudioRef.current = false;
+        const mime = recorder.mimeType || chosenMime || 'audio/webm';
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+        stream.getTracks().forEach((t) => t.stop());
+        if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+        if (mediaRecorderRef.current === recorder) mediaRecorderRef.current = null;
+        if (recordTimerRef.current) {
+          window.clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        setRecordingVoice(false);
+        const elapsedSec = Math.max(1, Math.round((Date.now() - recordStartMsRef.current) / 1000));
+        setRecordingSeconds(0);
+
+        if (!shouldSend || chunks.length === 0) return;
+        const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(chunks, { type: mime });
+        if (blob.size < 250) return;
+        const audioFile = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime });
+        void uploadAndSendVoiceNote(audioFile, Math.min(120, elapsedSec));
+      };
+
+      recorder.start(250);
+      recordTimerRef.current = window.setInterval(() => {
+        const secs = Math.floor((Date.now() - recordStartMsRef.current) / 1000);
+        setRecordingSeconds(secs);
+        if (secs >= 120) {
+          sendRecordedAudioRef.current = true;
+          try {
+            recorder.stop();
+          } catch {
+            // ignore
+          }
+        }
+      }, 250);
+    } catch {
+      setError('Microphone permission is required to record a voice note.');
+      stopVoiceRecorderStreams();
+    }
+  }
+
+  function cancelVoiceRecording() {
+    hapticLight();
+    stopVoiceRecorderStreams();
+  }
+
+  function stopAndSendVoiceRecording() {
+    const rec = mediaRecorderRef.current;
+    if (!rec || rec.state === 'inactive') {
+      stopVoiceRecorderStreams();
+      return;
+    }
+    sendRecordedAudioRef.current = true;
+    hapticLight();
+    rec.stop();
   }
 
   async function handleSendMedia(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
@@ -2184,109 +2631,215 @@ export function MessagesPage() {
               )}
 
               {/* Messages Feed */}
-              <div
-                ref={messagesListRef}
-                onScroll={() => {
-                  const el = messagesListRef.current;
-                  if (!el) return;
-                  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-                  stickToBottomRef.current = distanceFromBottom < 120;
-                }}
-                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-3"
-              >
-                {loadingMsgs ? (
-                  <div className="flex justify-center py-10">
-                    <Loader2 className="w-6 h-6 animate-spin text-[#EA580C]" />
-                  </div>
-                ) : messages.length === 0 ? (
-                  <p className="text-xs text-slate-500 text-center py-10">
-                    Say hello to start chatting!
-                  </p>
-                ) : (
-                  messages.map((m) => {
-                    if (m.messageType === 'system') {
-                      return (
-                        <div key={m.id} className="flex justify-center py-1">
-                          <span className="px-3 py-1 rounded-full bg-slate-200/80 text-slate-700 text-[11px] font-medium text-center max-w-[85%]">
-                            {m.text}
-                          </span>
-                        </div>
-                      );
+              <div className="relative flex-1 min-h-0 flex flex-col">
+                <div
+                  ref={messagesListRef}
+                  onScroll={() => {
+                    const el = messagesListRef.current;
+                    if (!el) return;
+                    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                    const nearBottom = distanceFromBottom < 120;
+                    stickToBottomRef.current = nearBottom;
+                    setShowScrollToBottom(!nearBottom);
+                    if (nearBottom) {
+                      setUnreadNewMsgsCount(0);
                     }
-
-                    const isMine = m.senderUserId === customerUser.id;
-                    const isGroupMsg = activeConv?.conversationType === 'group';
-                    const reactions = m.reactions || [];
-                    const huddlePayload =
-                      m.messageType === 'shared_huddle' && m.sharedPayload
-                        ? (m.sharedPayload as SharedHuddlePayload)
-                        : null;
-                    const postPayload =
-                      m.messageType === 'shared_post' && m.sharedPayload
-                        ? (m.sharedPayload as SharedPostPayload)
-                        : null;
-                    const groupInvitePayload =
-                      m.messageType === 'group_invite' && m.sharedPayload
-                        ? (m.sharedPayload as GroupInvitePayload)
-                        : null;
-
-                    const huddleAspect = huddlePayload
-                      ? huddlePayload.aspectRatio ||
-                        (huddlePayload.mediaType === 'text'
-                          ? '9:16'
-                          : huddlePayload.mediaWidth && huddlePayload.mediaHeight
-                            ? huddlePayload.mediaHeight > huddlePayload.mediaWidth * 1.35
-                              ? '9:16'
-                              : huddlePayload.mediaWidth > huddlePayload.mediaHeight * 1.35
-                                ? '16:9'
-                                : huddlePayload.mediaHeight > huddlePayload.mediaWidth
-                                  ? '4:5'
-                                  : '1:1'
-                            : '9:16')
-                      : '9:16';
-
-                    const huddleSizeClass =
-                      huddleAspect === '9:16'
-                        ? 'w-[152px] sm:w-[172px] aspect-[9/16]'
-                        : huddleAspect === '4:5'
-                          ? 'w-[176px] sm:w-[196px] aspect-[4/5]'
-                          : huddleAspect === '1:1'
-                            ? 'w-[186px] sm:w-[208px] aspect-square'
-                            : 'w-[228px] sm:w-[256px] aspect-video';
-
-                    const postLeadMedia = postPayload?.mediaItems?.[0];
-
-                    return (
-                      <div
-                        key={m.id}
-                        className={`cv-chat-msg flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-                      >
+                  }}
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-3"
+                >
+                  {loadingMsgs ? (
+                    <div className="space-y-3 py-2 animate-pulse" aria-label="Loading messages">
+                      {[
+                        { mine: false, w: 'w-48' },
+                        { mine: true, w: 'w-56' },
+                        { mine: false, w: 'w-64' },
+                        { mine: true, w: 'w-40' },
+                        { mine: false, w: 'w-52' },
+                        { mine: true, w: 'w-60' },
+                      ].map((sk, idx) => (
                         <div
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            if (m._optimisticStatus) return;
-                            setMsgActionTarget(m);
-                          }}
-                          onTouchStart={(e) => {
-                            if (m._optimisticStatus) return;
-                            if (e.touches.length === 1) {
-                              const t = e.touches[0];
-                              startLongPress(t.clientX, t.clientY, () => setMsgActionTarget(m));
-                            }
-                          }}
-                          onTouchMove={(e) => {
-                            if (e.touches.length === 1) {
-                              moveLongPress(e.touches[0].clientX, e.touches[0].clientY);
-                            }
-                          }}
-                          onTouchEnd={clearLongPressTimer}
-                          onTouchCancel={clearLongPressTimer}
-                          className={`max-w-[82%] sm:max-w-[70%] rounded-2xl overflow-hidden shadow-xs select-none transition ${
-                            isMine
-                              ? 'bg-slate-900 text-white rounded-br-sm'
-                              : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'
-                          } ${m._optimisticStatus === 'failed' ? 'ring-1 ring-red-400' : ''}`}
+                          key={idx}
+                          className={`flex ${sk.mine ? 'justify-end' : 'justify-start'}`}
                         >
+                          <div
+                            className={`h-11 ${sk.w} rounded-2xl ${
+                              sk.mine ? 'bg-slate-300/80 rounded-br-sm' : 'bg-slate-200/80 rounded-bl-sm'
+                            }`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : messages.length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-10">
+                      Say hello to start chatting!
+                    </p>
+                  ) : (
+                    messages.map((m, idx) => {
+                      const prevDateKey = idx > 0 ? getLocalDateKey(messages[idx - 1].createdAt) : '';
+                      const currDateKey = getLocalDateKey(m.createdAt);
+                      const showDateSeparator =
+                        Boolean(currDateKey) && (idx === 0 || prevDateKey !== currDateKey);
+                      const datePillLabel = showDateSeparator ? formatDateSeparator(m.createdAt) : '';
+
+                      if (m.messageType === 'system') {
+                        return (
+                          <React.Fragment key={m.id}>
+                            {showDateSeparator && datePillLabel && (
+                              <div className="flex justify-center py-1.5">
+                                <span className="px-3 py-0.5 rounded-full bg-slate-200/85 text-slate-600 text-[11px] font-semibold">
+                                  {datePillLabel}
+                                </span>
+                              </div>
+                            )}
+                            <div className="flex justify-center py-1">
+                              <span className="px-3 py-1 rounded-full bg-slate-200/80 text-slate-700 text-[11px] font-medium text-center max-w-[85%]">
+                                {m.text}
+                              </span>
+                            </div>
+                          </React.Fragment>
+                        );
+                      }
+
+                      const isMine = m.senderUserId === customerUser.id;
+                      const isGroupMsg = activeConv?.conversationType === 'group';
+                      const reactions = m.reactions || [];
+                      const swipeDx = swipeReplyOffset?.id === m.id ? swipeReplyOffset.dx : 0;
+                      const huddlePayload =
+                        m.messageType === 'shared_huddle' && m.sharedPayload
+                          ? (m.sharedPayload as SharedHuddlePayload)
+                          : null;
+                      const postPayload =
+                        m.messageType === 'shared_post' && m.sharedPayload
+                          ? (m.sharedPayload as SharedPostPayload)
+                          : null;
+                      const groupInvitePayload =
+                        m.messageType === 'group_invite' && m.sharedPayload
+                          ? (m.sharedPayload as GroupInvitePayload)
+                          : null;
+
+                      const huddleAspect = huddlePayload
+                        ? huddlePayload.aspectRatio ||
+                          (huddlePayload.mediaType === 'text'
+                            ? '9:16'
+                            : huddlePayload.mediaWidth && huddlePayload.mediaHeight
+                              ? huddlePayload.mediaHeight > huddlePayload.mediaWidth * 1.35
+                                ? '9:16'
+                                : huddlePayload.mediaWidth > huddlePayload.mediaHeight * 1.35
+                                  ? '16:9'
+                                  : huddlePayload.mediaHeight > huddlePayload.mediaWidth
+                                    ? '4:5'
+                                    : '1:1'
+                              : '9:16')
+                        : '9:16';
+
+                      const huddleSizeClass =
+                        huddleAspect === '9:16'
+                          ? 'w-[152px] sm:w-[172px] aspect-[9/16]'
+                          : huddleAspect === '4:5'
+                            ? 'w-[176px] sm:w-[196px] aspect-[4/5]'
+                            : huddleAspect === '1:1'
+                              ? 'w-[186px] sm:w-[208px] aspect-square'
+                              : 'w-[228px] sm:w-[256px] aspect-video';
+
+                      const postLeadMedia = postPayload?.mediaItems?.[0];
+
+                      return (
+                        <React.Fragment key={m.id}>
+                          {showDateSeparator && datePillLabel && (
+                            <div className="flex justify-center py-1.5">
+                              <span className="px-3 py-0.5 rounded-full bg-slate-200/85 text-slate-600 text-[11px] font-semibold">
+                                {datePillLabel}
+                              </span>
+                            </div>
+                          )}
+                          <div
+                            className={`cv-chat-msg relative flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                          >
+                            {swipeDx > 8 && (
+                              <span
+                                aria-hidden="true"
+                                style={{ opacity: Math.min(1, swipeDx / 48) }}
+                                className={`pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center transition ${
+                                  swipeDx >= 48
+                                    ? 'bg-[#EA580C] text-white shadow-sm'
+                                    : 'bg-slate-200 text-slate-600'
+                                }`}
+                              >
+                                <Reply className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                            <div
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                if (m._optimisticStatus) return;
+                                setMsgActionTarget(m);
+                              }}
+                              onTouchStart={(e) => {
+                                e.stopPropagation();
+                                if (m._optimisticStatus) return;
+                                if (e.touches.length === 1) {
+                                  const t = e.touches[0];
+                                  bubbleSwipeRef.current = {
+                                    id: m.id,
+                                    startX: t.clientX,
+                                    startY: t.clientY,
+                                    triggered: false,
+                                    lockedAxis: null,
+                                  };
+                                  startLongPress(t.clientX, t.clientY, () => setMsgActionTarget(m));
+                                }
+                              }}
+                              onTouchMove={(e) => {
+                                e.stopPropagation();
+                                if (e.touches.length !== 1) return;
+                                const t = e.touches[0];
+                                moveLongPress(t.clientX, t.clientY);
+                                const bs = bubbleSwipeRef.current;
+                                if (!bs || bs.id !== m.id || m._optimisticStatus) return;
+                                const dx = t.clientX - bs.startX;
+                                const dy = t.clientY - bs.startY;
+                                if (!bs.lockedAxis && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+                                  bs.lockedAxis =
+                                    dx > 6 && Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+                                }
+                                if (bs.lockedAxis === 'x') {
+                                  clearLongPressTimer();
+                                  const clamped = Math.min(72, Math.max(0, dx));
+                                  setSwipeReplyOffset({ id: m.id, dx: clamped });
+                                  if (clamped >= 48 && !bs.triggered) {
+                                    bs.triggered = true;
+                                    hapticLight();
+                                  }
+                                }
+                              }}
+                              onTouchEnd={(e) => {
+                                e.stopPropagation();
+                                clearLongPressTimer();
+                                const bs = bubbleSwipeRef.current;
+                                if (bs && bs.id === m.id && bs.triggered && !m._optimisticStatus) {
+                                  setReplyingTo(m);
+                                  window.setTimeout(() => textInputRef.current?.focus(), 60);
+                                }
+                                bubbleSwipeRef.current = null;
+                                setSwipeReplyOffset(null);
+                              }}
+                              onTouchCancel={(e) => {
+                                e.stopPropagation();
+                                clearLongPressTimer();
+                                bubbleSwipeRef.current = null;
+                                setSwipeReplyOffset(null);
+                              }}
+                              style={
+                                swipeDx > 0
+                                  ? { transform: `translateX(${swipeDx}px)`, transition: 'none' }
+                                  : undefined
+                              }
+                              className={`max-w-[82%] sm:max-w-[70%] rounded-2xl overflow-hidden shadow-xs select-none transition ${
+                                isMine
+                                  ? 'bg-slate-900 text-white rounded-br-sm'
+                                  : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'
+                              } ${m._optimisticStatus === 'failed' ? 'ring-1 ring-red-400' : ''}`}
+                            >
                           {isGroupMsg && !isMine && m.sender?.name && (
                             <p className="px-3 pt-2 text-[11px] font-bold text-[#EA580C] truncate">
                               {m.sender.name}
@@ -2603,10 +3156,24 @@ export function MessagesPage() {
                                 imgClassName="max-h-72 w-full object-cover"
                               />
                               {m._optimisticStatus === 'sending' && (
-                                <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1">
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                  <span>Sending</span>
-                                </span>
+                                <>
+                                  <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-semibold inline-flex items-center gap-1 tabular-nums">
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                    <span>
+                                      {typeof m._uploadProgress === 'number'
+                                        ? `${m._uploadProgress}%`
+                                        : 'Sending'}
+                                    </span>
+                                  </span>
+                                  {typeof m._uploadProgress === 'number' && (
+                                    <span className="absolute inset-x-0 bottom-0 h-1 bg-black/30">
+                                      <span
+                                        className="block h-full bg-[#EA580C] transition-[width] duration-150"
+                                        style={{ width: `${m._uploadProgress}%` }}
+                                      />
+                                    </span>
+                                  )}
+                                </>
                               )}
                             </button>
                           )}
@@ -2620,11 +3187,47 @@ export function MessagesPage() {
                                 className="w-64 sm:w-72 aspect-video"
                               />
                               {m._optimisticStatus === 'sending' && (
-                                <span className="pointer-events-none absolute bottom-3 right-2 z-10 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1">
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                  <span>Sending</span>
-                                </span>
+                                <>
+                                  <span className="pointer-events-none absolute bottom-3 right-2 z-10 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-semibold inline-flex items-center gap-1 tabular-nums">
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                    <span>
+                                      {typeof m._uploadProgress === 'number'
+                                        ? `${m._uploadProgress}%`
+                                        : 'Sending'}
+                                    </span>
+                                  </span>
+                                  {typeof m._uploadProgress === 'number' && (
+                                    <span className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-1 bg-black/30">
+                                      <span
+                                        className="block h-full bg-[#EA580C] transition-[width] duration-150"
+                                        style={{ width: `${m._uploadProgress}%` }}
+                                      />
+                                    </span>
+                                  )}
+                                </>
                               )}
+                            </div>
+                          )}
+                          {m.messageType === 'audio' && m.mediaUrl && (
+                            <div className="relative">
+                              <AudioVoiceBubble
+                                src={m.mediaUrl}
+                                durationSeconds={m.durationSeconds}
+                                isMine={isMine}
+                                allowTransientBlob={Boolean(m._optimisticStatus)}
+                              />
+                              {m._optimisticStatus === 'sending' &&
+                                typeof m._uploadProgress === 'number' && (
+                                  <div className="px-3 pb-1 flex items-center gap-2 text-[10px] font-mono text-orange-300">
+                                    <div className="flex-1 h-1 rounded-full bg-white/20 overflow-hidden">
+                                      <div
+                                        className="h-full bg-[#EA580C] transition-[width] duration-150"
+                                        style={{ width: `${m._uploadProgress}%` }}
+                                      />
+                                    </div>
+                                    <span>{m._uploadProgress}%</span>
+                                  </div>
+                                )}
                             </div>
                           )}
                           {m.text && (
@@ -2679,27 +3282,48 @@ export function MessagesPage() {
                           </div>
                         </div>
 
-                        {reactions.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setMsgActionTarget(m)}
-                            className="-mt-2 mx-2 px-2 py-0.5 rounded-full bg-white border border-slate-200 shadow-xs text-xs flex items-center gap-1 z-10"
-                          >
-                            {Array.from(new Set(reactions.map((r) => r.emoji))).map((em) => (
-                              <span key={em}>{em}</span>
-                            ))}
-                            {reactions.length > 1 && (
-                              <span className="text-[10px] font-bold text-slate-600">
-                                {reactions.length}
-                              </span>
-                            )}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })
+                          {reactions.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setMsgActionTarget(m)}
+                              className="-mt-2 mx-2 px-2 py-0.5 rounded-full bg-white border border-slate-200 shadow-xs text-xs flex items-center gap-1 z-10"
+                            >
+                              {Array.from(new Set(reactions.map((r) => r.emoji))).map((em) => (
+                                <span key={em}>{em}</span>
+                              ))}
+                              {reactions.length > 1 && (
+                                <span className="text-[10px] font-bold text-slate-600">
+                                  {reactions.length}
+                                </span>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                        </React.Fragment>
+                      );
+                    })
+                  )}
+                  <div ref={messagesEndRef} />
+                </div>
+
+                {showScrollToBottom && !loadingMsgs && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stickToBottomRef.current = true;
+                      setUnreadNewMsgsCount(0);
+                      setShowScrollToBottom(false);
+                      scrollToLatestMessage(false);
+                    }}
+                    aria-label="Scroll to latest messages"
+                    className="absolute bottom-3 right-3 z-20 min-h-[40px] px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-lg border border-slate-700 inline-flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                  >
+                    <ChevronDown className="w-4 h-4 text-[#EA580C]" />
+                    {unreadNewMsgsCount > 0 && (
+                      <span className="font-mono tabular-nums">{unreadNewMsgsCount} new</span>
+                    )}
+                  </button>
                 )}
-                <div ref={messagesEndRef} />
               </div>
 
               {/* Composer (blocked while group invite pending or admins-only for non-admin) */}
@@ -2734,7 +3358,9 @@ export function MessagesPage() {
                                   ? 'Group Invite'
                                   : replyingTo.messageType === 'image'
                                     ? 'Photo'
-                                    : 'Short video')}
+                                    : replyingTo.messageType === 'audio'
+                                      ? 'Voice note'
+                                      : 'Short video')}
                         </p>
                       </div>
                       <button
@@ -2748,62 +3374,117 @@ export function MessagesPage() {
                     </div>
                   )}
 
-                  <form
-                    onSubmit={handleSendText}
-                    className="px-3 pt-2.5 flex items-center gap-2"
-                  >
-                    <label
-                      title="Send photo"
-                      className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+                  {recordingVoice ? (
+                    <div className="px-3 pt-2.5 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={cancelVoiceRecording}
+                        aria-label="Cancel voice recording"
+                        className="min-h-[42px] min-w-[42px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                      <div className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-red-50/70 border border-red-200 flex items-center justify-between text-xs font-semibold text-red-700">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
+                          <span>Recording voice note...</span>
+                        </span>
+                        <span className="font-mono tabular-nums font-bold">
+                          {formatDurationMmSs(recordingSeconds)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={stopAndSendVoiceRecording}
+                        aria-label="Send voice note"
+                        className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-bold inline-flex items-center justify-center hover:bg-orange-700 active:scale-95 transition cursor-pointer"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={handleSendText}
+                      className="px-3 pt-2.5 flex items-center gap-2"
                     >
-                      <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                      <label
+                        title="Send photo"
+                        className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={uploadingMedia}
+                          onChange={(e) => handleSendMedia(e, 'image')}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <label
+                        title="Send short video (≤ 15s)"
+                        className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <Film className="w-4 h-4 text-[#EA580C]" />
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm,video/quicktime"
+                          disabled={uploadingMedia}
+                          onChange={(e) => handleSendMedia(e, 'video')}
+                          className="hidden"
+                        />
+                      </label>
+
                       <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploadingMedia}
-                        onChange={(e) => handleSendMedia(e, 'image')}
-                        className="hidden"
+                        ref={textInputRef}
+                        type="text"
+                        value={textInput}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTextInput(val);
+                          if (conversationId) {
+                            try {
+                              if (val.trim()) {
+                                localStorage.setItem(`maidanlive_chat_draft:${conversationId}`, val);
+                              } else {
+                                localStorage.removeItem(`maidanlive_chat_draft:${conversationId}`);
+                              }
+                            } catch {
+                              // ignore
+                            }
+                          }
+                          emitTyping(true);
+                          if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+                          typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
+                        }}
+                        maxLength={2000}
+                        placeholder="Message..."
+                        className="flex-1 min-h-[42px] px-3.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
                       />
-                    </label>
 
-                    <label
-                      title="Send short video (≤ 15s)"
-                      className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
-                    >
-                      <Film className="w-4 h-4 text-[#EA580C]" />
-                      <input
-                        type="file"
-                        accept="video/mp4,video/webm,video/quicktime"
-                        disabled={uploadingMedia}
-                        onChange={(e) => handleSendMedia(e, 'video')}
-                        className="hidden"
-                      />
-                    </label>
-
-                    <input
-                      ref={textInputRef}
-                      type="text"
-                      value={textInput}
-                      onChange={(e) => {
-                        setTextInput(e.target.value);
-                        emitTyping(true);
-                        if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
-                        typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
-                      }}
-                      maxLength={2000}
-                      placeholder="Message..."
-                      className="flex-1 min-h-[42px] px-3.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-                    />
-
-                    <button
-                      type="submit"
-                      disabled={!textInput.trim()}
-                      aria-label="Send message"
-                      className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-bold inline-flex items-center justify-center hover:bg-orange-700 active:scale-95 transition disabled:opacity-50"
-                    >
-                      <Send className="w-4 h-4" />
-                    </button>
-                  </form>
+                      {textInput.trim() || typeof MediaRecorder === 'undefined' ? (
+                        <button
+                          type="submit"
+                          disabled={!textInput.trim()}
+                          aria-label="Send message"
+                          className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] text-white font-bold inline-flex items-center justify-center hover:bg-orange-700 active:scale-95 transition disabled:opacity-50"
+                        >
+                          <Send className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={uploadingMedia}
+                          onClick={startVoiceRecording}
+                          aria-label="Record voice note"
+                          title="Record voice note"
+                          className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-[#EA580C] inline-flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                        >
+                          <Mic className="w-4 h-4" />
+                        </button>
+                      )}
+                    </form>
+                  )}
                 </div>
               )}
             </>

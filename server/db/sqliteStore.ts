@@ -73,6 +73,7 @@ const KNOWN_COLLECTIONS = [
   'teammemberships',
   'teaminvitations',
   'contentreports',
+  'pushsubscriptions',
 ];
 
 export function resolveSqliteDbPath(): string {
@@ -151,9 +152,22 @@ function getByPath(obj: any, dotPath: string): any {
   if (!obj || typeof obj !== 'object') return undefined;
   if (Object.prototype.hasOwnProperty.call(obj, dotPath)) return obj[dotPath];
   const parts = dotPath.split('.');
-  let cur = obj;
-  for (const part of parts) {
+  let cur: any = obj;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
     if (cur == null || typeof cur !== 'object') return undefined;
+    if (Array.isArray(cur) && !/^\d+$/.test(part)) {
+      const remaining = parts.slice(i).join('.');
+      const collected: any[] = [];
+      for (const item of cur) {
+        if (item && typeof item === 'object') {
+          const val = getByPath(item, remaining);
+          if (Array.isArray(val)) collected.push(...val);
+          else if (val !== undefined) collected.push(val);
+        }
+      }
+      return collected;
+    }
     cur = cur[part];
   }
   return cur;
@@ -164,8 +178,13 @@ function setByPath(obj: any, dotPath: string, value: any): void {
   let cur = obj;
   for (let i = 0; i < parts.length - 1; i++) {
     const key = parts[i];
+    const nextIsIndex = /^\d+$/.test(parts[i + 1]);
+    if (nextIsIndex && Array.isArray(cur[key])) {
+      cur = cur[key];
+      continue;
+    }
     if (!cur[key] || typeof cur[key] !== 'object' || Array.isArray(cur[key])) {
-      cur[key] = {};
+      cur[key] = nextIsIndex ? [] : {};
     }
     cur = cur[key];
   }
@@ -249,7 +268,11 @@ function matchScalar(actual: any, expected: any): boolean {
       } else if (op === '$regex') {
         const flags = typeof expected.$options === 'string' ? expected.$options : 'i';
         const rx = opVal instanceof RegExp ? opVal : new RegExp(String(opVal), flags);
-        if (actual == null || !rx.test(String(actual))) return false;
+        if (Array.isArray(actual)) {
+          if (!actual.some((item) => item != null && rx.test(String(item)))) return false;
+        } else if (actual == null || !rx.test(String(actual))) {
+          return false;
+        }
       }
     }
     return true;
@@ -297,7 +320,41 @@ export function matchesMongoQuery(doc: any, query: Record<string, any> = {}): bo
   return true;
 }
 
-export function applyMongoUpdate(doc: any, update: Record<string, any>, isInsert = false): any {
+function resolvePositionalPath(
+  clone: any,
+  dotPath: string,
+  query: Record<string, any>
+): string {
+  if (!dotPath.includes('.$.')) return dotPath;
+  const idxMarker = dotPath.indexOf('.$.');
+  const arrPath = dotPath.slice(0, idxMarker);
+  const restPath = dotPath.slice(idxMarker + 3);
+  const arr = getByPath(clone, arrPath);
+  if (!Array.isArray(arr)) return '';
+
+  const prefix = `${arrPath}.`;
+  const elemFilters = Object.entries(query || {}).filter(
+    ([qKey]) => qKey.startsWith(prefix) && !qKey.slice(prefix.length).includes('.')
+  );
+  if (elemFilters.length === 0) return '';
+
+  const matchIdx = arr.findIndex((item) => {
+    if (!item || typeof item !== 'object') return false;
+    return elemFilters.every(([qKey, qVal]) => {
+      const subField = qKey.slice(prefix.length);
+      return matchScalar(getByPath(item, subField), qVal);
+    });
+  });
+  if (matchIdx < 0) return '';
+  return `${arrPath}.${matchIdx}.${restPath}`;
+}
+
+export function applyMongoUpdate(
+  doc: any,
+  update: Record<string, any>,
+  isInsert = false,
+  query: Record<string, any> = {}
+): any {
   const clone = JSON.parse(JSON.stringify(doc));
   const hasOperators = Object.keys(update).some((k) => k.startsWith('$'));
 
@@ -317,20 +374,24 @@ export function applyMongoUpdate(doc: any, update: Record<string, any>, isInsert
 
   if (update.$set && typeof update.$set === 'object') {
     for (const [k, v] of Object.entries(update.$set)) {
-      setByPath(clone, k, serializePlainValue(v));
+      const targetKey = resolvePositionalPath(clone, k, query);
+      if (targetKey) setByPath(clone, targetKey, serializePlainValue(v));
     }
   }
 
   if (update.$unset && typeof update.$unset === 'object') {
     for (const k of Object.keys(update.$unset)) {
-      deleteByPath(clone, k);
+      const targetKey = resolvePositionalPath(clone, k, query);
+      if (targetKey) deleteByPath(clone, targetKey);
     }
   }
 
   if (update.$inc && typeof update.$inc === 'object') {
     for (const [k, delta] of Object.entries(update.$inc)) {
-      const current = Number(getByPath(clone, k) || 0);
-      setByPath(clone, k, current + Number(delta || 0));
+      const targetKey = resolvePositionalPath(clone, k, query);
+      if (!targetKey) continue;
+      const current = Number(getByPath(clone, targetKey) || 0);
+      setByPath(clone, targetKey, current + Number(delta || 0));
     }
   }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
+  ArrowUp,
   Check,
   Loader2,
   Plus,
@@ -128,6 +129,11 @@ export function UpdatesPage() {
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [pendingNewPosts, setPendingNewPosts] = useState<SocialPostData[]>([]);
+
+  useEffect(() => {
+    setPendingNewPosts([]);
+  }, [tab, sportFilter, sort]);
 
   function showToast(msg: string) {
     setToastMsg(msg);
@@ -292,6 +298,30 @@ export function UpdatesPage() {
     });
   }, [queryClient, customerScope, feedFilters]);
 
+  const applyPendingUpdates = useCallback(() => {
+    setPendingNewPosts((queued) => {
+      if (queued.length > 0) {
+        for (let i = queued.length - 1; i >= 0; i -= 1) {
+          prependPostToActiveFeed(queued[i]);
+        }
+      }
+      return [];
+    });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [prependPostToActiveFeed]);
+
+  useEffect(() => {
+    const onRefreshUpdates = () => {
+      applyPendingUpdates();
+      void loadHuddles();
+      void reloadPosts();
+    };
+    window.addEventListener('maidanlive:refresh-updates', onRefreshUpdates);
+    return () => window.removeEventListener('maidanlive:refresh-updates', onRefreshUpdates);
+  }, [applyPendingUpdates, loadHuddles, reloadPosts]);
+
   const deepLinkHuddleId = searchParams.get('huddle');
   useEffect(() => {
     if (!deepLinkHuddleId || loadingHuddles) return;
@@ -383,6 +413,15 @@ export function UpdatesPage() {
           return;
         }
       }
+      if (typeof window !== 'undefined' && window.scrollY > 220) {
+        setPendingNewPosts((prev) => {
+          if (prev.some((p) => p.id === incoming.id) || posts.some((p) => p.id === incoming.id)) {
+            return prev;
+          }
+          return [incoming, ...prev];
+        });
+        return;
+      }
       prependPostToActiveFeed(incoming);
     };
 
@@ -465,6 +504,7 @@ export function UpdatesPage() {
     const onPostDeleted = (payload: { postId?: string }) => {
       if (!payload?.postId) return;
       updatePostsInCache((prev) => prev.filter((p) => p.id !== payload.postId));
+      setPendingNewPosts((prev) => prev.filter((p) => p.id !== payload.postId));
     };
 
     socket.on('community:post:approved', onPostApproved);
@@ -672,6 +712,23 @@ export function UpdatesPage() {
 
   return (
     <div className="max-w-3xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3.5">
+      {pendingNewPosts.length > 0 && (
+        <div className="fixed top-16 md:top-20 left-1/2 -translate-x-1/2 z-30">
+          <button
+            type="button"
+            onClick={applyPendingUpdates}
+            className="min-h-[40px] px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xl border border-slate-700 inline-flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+          >
+            <ArrowUp className="w-3.5 h-3.5 text-[#EA580C]" />
+            <span>
+              {pendingNewPosts.length === 1
+                ? '1 New update'
+                : `${pendingNewPosts.length} New updates`}
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* 24h Huddles Strip */}
       <HuddleStrip
         groups={huddleGroups}

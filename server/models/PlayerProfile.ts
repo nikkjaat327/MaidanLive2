@@ -86,6 +86,8 @@ export interface IPlayerProfile extends Document {
     showAcademyAffiliations: boolean;
     allowPublicSearch: boolean;
   };
+  availabilityStatus: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
+  availabilityNote: string;
   linkedAcademyIds: mongoose.Types.ObjectId[];
   approvalStatus: PlayerApprovalStatus;
   approvalCycle: number;
@@ -189,6 +191,13 @@ const playerProfileSchema = new Schema<IPlayerProfile>(
       showAcademyAffiliations: { type: Boolean, default: true },
       allowPublicSearch: { type: Boolean, default: true },
     },
+    availabilityStatus: {
+      type: String,
+      enum: ['NONE', 'OPEN_TO_JOIN', 'LOOKING_FOR_TRIALS'],
+      default: 'NONE',
+      index: true,
+    },
+    availabilityNote: { type: String, trim: true, default: '', maxlength: 160 },
     linkedAcademyIds: [{ type: Schema.Types.ObjectId, ref: 'Academy' }],
     approvalStatus: {
       type: String,

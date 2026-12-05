@@ -116,6 +116,19 @@ export function VerifiedPlayerProfilePage() {
                   Youth Athlete ({player.ageGroupLabel})
                 </span>
               )}
+              {player.availabilityStatus && player.availabilityStatus !== 'NONE' && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold ${
+                    player.availabilityStatus === 'OPEN_TO_JOIN'
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                  }`}
+                >
+                  {player.availabilityStatus === 'OPEN_TO_JOIN'
+                    ? 'Open to Join Team'
+                    : 'Looking for Trials'}
+                </span>
+              )}
             </div>
 
             <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight truncate">
@@ -143,6 +156,13 @@ export function VerifiedPlayerProfilePage() {
                 </span>
               )}
             </div>
+            {player.availabilityStatus &&
+              player.availabilityStatus !== 'NONE' &&
+              player.availabilityNote && (
+                <p className="text-xs text-emerald-200/95 bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 inline-block">
+                  {player.availabilityNote}
+                </p>
+              )}
           </div>
         </div>
       </section>

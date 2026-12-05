@@ -898,7 +898,13 @@ export function CustomerLayout() {
           <NavLink
             to="/"
             end
-            onClick={() => markInitialDefaultTabHandled()}
+            onClick={(e) => {
+              markInitialDefaultTabHandled();
+              if (location.pathname === '/') {
+                e.preventDefault();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }}
             className={({ isActive }) =>
               `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
                 isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
@@ -913,7 +919,14 @@ export function CustomerLayout() {
             to="/updates"
             onPointerEnter={() => prefetchRoute('/updates')}
             onTouchStart={() => prefetchRoute('/updates')}
-            onClick={() => markInitialDefaultTabHandled()}
+            onClick={(e) => {
+              markInitialDefaultTabHandled();
+              if (location.pathname === '/updates') {
+                e.preventDefault();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                window.dispatchEvent(new CustomEvent('maidanlive:refresh-updates'));
+              }
+            }}
             className={({ isActive }) =>
               `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
                 isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
