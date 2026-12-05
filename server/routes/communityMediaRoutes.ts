@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit';
 import { authenticate, type AuthenticatedRequest } from '../middleware/auth.ts';
 import {
   deleteStoredCommunityMedia,
+  loadCommunityMediaFallbackFromDb,
   resolveSafeCommunityMediaPath,
   storeCommunityMediaBuffer,
 } from '../services/communityMediaStorage.ts';
@@ -225,6 +226,7 @@ router.post(
           file.originalname || (isAudio ? 'voice-note.webm' : isVideo ? 'clip.mp4' : 'photo.jpg'),
         mimeType: mime,
         folder,
+        ownerUserId: req.user?._id ? String(req.user._id) : null,
       });
 
       if (
@@ -273,8 +275,8 @@ router.post(
   }
 );
 
-// Range-supporting local media stream endpoint with immutable cache headers (used when Cloudinary is not configured)
-router.get('/community/media/files/:fileName', (req: Request, res: Response) => {
+// Range-supporting media stream endpoint with DB fallback & immutable cache headers
+router.get('/community/media/files/:fileName', async (req: Request, res: Response) => {
   try {
     const fileName = String(req.params.fileName || '').trim();
     const fullPath = resolveSafeCommunityMediaPath(fileName);
@@ -283,15 +285,60 @@ router.get('/community/media/files/:fileName', (req: Request, res: Response) => 
       return;
     }
 
-    if (!fs.existsSync(fullPath)) {
+    if (fs.existsSync(fullPath)) {
+      const stat = fs.statSync(fullPath);
+      const total = stat.size;
+      const etag = `"ml-${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+      const contentType = getContentTypeForFile(fileName);
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('ETag', etag);
+      res.setHeader('Last-Modified', stat.mtime.toUTCString());
+
+      const range = req.headers.range;
+      if (!range && req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+
+      if (range) {
+        const parts = range.replace(/bytes=/, '').split('-');
+        const start = parseInt(parts[0], 10);
+        const end = parts[1] ? Math.min(total - 1, parseInt(parts[1], 10)) : total - 1;
+        if (Number.isNaN(start) || start < 0 || start >= total || end < start) {
+          res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+          return;
+        }
+        const chunkSize = end - start + 1;
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', chunkSize);
+        fs.createReadStream(fullPath, { start, end }).pipe(res);
+        return;
+      }
+
+      res.setHeader('Content-Length', total);
+      fs.createReadStream(fullPath).pipe(res);
+      return;
+    }
+
+    const dbFallback = await loadCommunityMediaFallbackFromDb(fileName);
+    if (!dbFallback) {
       res.status(404).json({ message: 'Media file not found or expired.' });
       return;
     }
 
-    const stat = fs.statSync(fullPath);
-    const total = stat.size;
-    const etag = `"ml-${stat.size}-${Math.floor(stat.mtimeMs)}"`;
-    const contentType = getContentTypeForFile(fileName);
+    const { buffer, mimeType, updatedAt } = dbFallback;
+    const total = buffer.length;
+    const etag = `"ml-${total}-${Math.floor(updatedAt.getTime())}"`;
+    const contentType = mimeType && mimeType !== 'application/octet-stream'
+      ? mimeType
+      : getContentTypeForFile(fileName);
 
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -300,7 +347,7 @@ router.get('/community/media/files/:fileName', (req: Request, res: Response) => 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('ETag', etag);
-    res.setHeader('Last-Modified', stat.mtime.toUTCString());
+    res.setHeader('Last-Modified', updatedAt.toUTCString());
 
     const range = req.headers.range;
     if (!range && req.headers['if-none-match'] === etag) {
@@ -320,12 +367,12 @@ router.get('/community/media/files/:fileName', (req: Request, res: Response) => 
       res.status(206);
       res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
       res.setHeader('Content-Length', chunkSize);
-      fs.createReadStream(fullPath, { start, end }).pipe(res);
+      res.end(buffer.subarray(start, end + 1));
       return;
     }
 
     res.setHeader('Content-Length', total);
-    fs.createReadStream(fullPath).pipe(res);
+    res.end(buffer);
   } catch (err) {
     console.error('[CommunityMedia] Stream error:', err);
     res.status(500).json({ message: 'Failed to serve media file.' });

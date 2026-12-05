@@ -164,10 +164,11 @@ export async function isMediaUrlStillReferenced(params: {
   }
 
   // 2. Sub-array / nested field checks (portable across both MongoDB and SQLite dualModel)
-  const [posts, academies, registrations] = await Promise.all([
+  const [posts, academies, registrations, tournamentsWithGallery] = await Promise.all([
     SocialPost.find({ isDeleted: false }).select('mediaItems').lean(),
     Academy.find({}).select('logoUrl coverImageUrl images hostelDetails').lean(),
     TournamentRegistration.find({}).select('teamLogoUrl roster').lean(),
+    Tournament.find({}).select('galleryImages').lean(),
   ]);
 
   for (const post of posts as any[]) {
@@ -214,6 +215,14 @@ export async function isMediaUrlStillReferenced(params: {
           localFileName
         )
       ) {
+        return true;
+      }
+    }
+  }
+
+  for (const tour of tournamentsWithGallery as any[]) {
+    for (const urlItem of tour?.galleryImages || []) {
+      if (matchesTarget(urlItem, '', targetUrls, targetPublicIds, localFileName)) {
         return true;
       }
     }
@@ -295,12 +304,31 @@ export async function normalizeBrokenMediaUrlsMigration(): Promise<{
   }
 
   // Tournaments
-  const tournaments = await Tournament.find({}).select('logoUrl').lean();
+  const tournaments = await Tournament.find({}).select('logoUrl galleryImages').lean();
   for (const tour of tournaments as any[]) {
     const r = normalizeStoredField(tour.logoUrl);
+    const update: Record<string, any> = {};
     if (r.changed) {
-      await Tournament.updateOne({ _id: tour._id }, { $set: { logoUrl: r.nextValue } });
+      update.logoUrl = r.nextValue;
       track(r);
+    }
+    if (Array.isArray(tour.galleryImages)) {
+      const nextGallery: string[] = [];
+      let galleryChanged = false;
+      for (const gUrl of tour.galleryImages) {
+        const rg = normalizeStoredField(gUrl);
+        if (rg.changed) {
+          galleryChanged = true;
+          track(rg);
+        }
+        if (rg.nextValue) nextGallery.push(rg.nextValue);
+      }
+      if (galleryChanged) {
+        update.galleryImages = nextGallery.slice(0, 3);
+      }
+    }
+    if (Object.keys(update).length > 0) {
+      await Tournament.updateOne({ _id: tour._id }, { $set: update });
     }
   }
 

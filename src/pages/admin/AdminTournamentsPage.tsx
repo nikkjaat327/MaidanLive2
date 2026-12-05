@@ -83,6 +83,7 @@ function createInitialWizardForm(): TournamentWizardFormState {
     refundPolicy: '',
     paymentInstructions: '',
     logoUrl: '',
+    galleryImages: [],
     venueId: '',
     location: '',
     googleMapsUrl: '',
@@ -288,6 +289,7 @@ export function AdminTournamentsPage() {
       refundPolicy: t.refundPolicy || '',
       paymentInstructions: t.paymentInstructions || '',
       logoUrl: t.logoUrl || '',
+      galleryImages: Array.isArray(t.galleryImages) ? t.galleryImages.slice(0, 3) : [],
       venueId:
         typeof t.venueId === 'object' && t.venueId
           ? t.venueId.id || t.venueId._id || ''
@@ -563,6 +565,7 @@ export function AdminTournamentsPage() {
         paymentInstructions:
           wizardForm.paymentMode !== 'NONE' ? wizardForm.paymentInstructions.trim() : '',
         logoUrl: wizardForm.logoUrl.trim(),
+        galleryImages: (wizardForm.galleryImages || []).slice(0, 3),
         venueId: wizardForm.venueId || null,
         location: wizardForm.location.trim(),
         googleMapsUrl: cleanMaps,

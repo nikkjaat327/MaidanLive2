@@ -282,9 +282,15 @@ export function MediaGalleryCarousel({
     }
   };
 
+  const isolateHorizontalSwipe = !disableSwipe && items.length > 1;
+
   return (
     <div
       ref={containerRef}
+      data-no-swipe={isolateHorizontalSwipe ? 'true' : undefined}
+      onTouchStart={isolateHorizontalSwipe ? (e) => e.stopPropagation() : undefined}
+      onTouchMove={isolateHorizontalSwipe ? (e) => e.stopPropagation() : undefined}
+      onTouchEnd={isolateHorizontalSwipe ? (e) => e.stopPropagation() : undefined}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointerDrag}

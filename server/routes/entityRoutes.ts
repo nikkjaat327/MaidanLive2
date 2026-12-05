@@ -59,6 +59,7 @@ import {
   NON_PUBLIC_APPROVAL_STATUSES,
   resolveTournamentPaymentInput,
   sanitizeCustomAwardFields,
+  sanitizeTournamentGalleryImages,
   sanitizeTournamentPrizes,
   stripPrivateTournamentFields,
   syncSingleTournamentStatus,
@@ -415,11 +416,33 @@ router.get('/tournaments', optionalAuthenticate, async (req: AuthenticatedReques
       }
       return isTournamentPubliclyVisible(t);
     });
+    const venueIds = Array.from(
+      new Set(
+        tournaments
+          .map((t: any) => (t.venueId ? String(t.venueId) : ''))
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      )
+    );
+    const linkedVenues = venueIds.length
+      ? await Venue.find({ _id: { $in: venueIds } })
+          .select('latitude longitude city state')
+          .lean()
+      : [];
+    const venueCoordMap = new Map<string, { latitude?: number | null; longitude?: number | null }>(
+      linkedVenues.map((v: any) => [String(v._id), { latitude: v.latitude ?? null, longitude: v.longitude ?? null }])
+    );
+
     res.json({
-      tournaments: tournaments.map((t) => ({
-        ...stripPrivateTournamentFields(t),
-        id: t._id.toString(),
-      })),
+      tournaments: tournaments.map((t) => {
+        const vCoord = t.venueId ? venueCoordMap.get(String(t.venueId)) : undefined;
+        return {
+          ...stripPrivateTournamentFields(t),
+          id: t._id.toString(),
+          ...(vCoord?.latitude != null && vCoord?.longitude != null
+            ? { latitude: vCoord.latitude, longitude: vCoord.longitude }
+            : {}),
+        };
+      }),
     });
   } catch (err) {
     console.error('[Tournaments] List error:', err);
@@ -664,6 +687,7 @@ router.post(
         sportType,
         format,
         logoUrl: sanitizeImageUrl(req.body.logoUrl),
+        galleryImages: sanitizeTournamentGalleryImages(req.body.galleryImages),
         location,
         googleMapsUrl: mapsCheck.url,
         venueId,
@@ -829,6 +853,9 @@ router.patch(
       }
       const prevTournamentLogoUrl = String(tournament.logoUrl || '');
       if (req.body.logoUrl !== undefined) tournament.logoUrl = sanitizeImageUrl(req.body.logoUrl);
+      if (req.body.galleryImages !== undefined) {
+        tournament.galleryImages = sanitizeTournamentGalleryImages(req.body.galleryImages);
+      }
       if (req.body.location !== undefined) tournament.location = sanitizeText(req.body.location, 160);
       if (req.body.venueId !== undefined) {
         if (req.body.venueId && mongoose.Types.ObjectId.isValid(req.body.venueId)) {

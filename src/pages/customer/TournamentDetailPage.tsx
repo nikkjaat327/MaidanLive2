@@ -74,6 +74,7 @@ import { DocumentUploadField } from '../../components/common/DocumentUploadField
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import { PlayerPhotoUploadField } from '../../components/common/PlayerPhotoUploadField.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
+import { AutoScrollPhotoGallery } from '../../components/common/AutoScrollPhotoGallery.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTournamentUrl } from '../../utils/shareUrl.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
@@ -1445,6 +1446,7 @@ export function TournamentDetailPage() {
 
             <ShareButton
               compact
+              cardOnly
               title={tournament.name}
               text={`${tournament.sportType} Tournament${tournament.location ? ` · ${tournament.location}` : ''} on MaidanLive`}
               url={buildTournamentUrl(tournament.id)}
@@ -1466,6 +1468,18 @@ export function TournamentDetailPage() {
             />
           </div>
         </div>
+
+        {tournament.galleryImages && tournament.galleryImages.length > 0 && (
+          <AutoScrollPhotoGallery
+            images={tournament.galleryImages}
+            title={tournament.name}
+            imageVariant="tournament"
+            aspectClassName="aspect-video max-h-[380px] rounded-2xl"
+            showThumbnails
+            showFullSizeButton
+            autoAdvanceMs={2000}
+          />
+        )}
 
         {tournament.description && (
           <p className="text-sm text-slate-600 max-w-3xl leading-relaxed">

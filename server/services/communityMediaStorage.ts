@@ -8,6 +8,9 @@ import {
   uploadBufferToCloudinary,
 } from '../services/cloudinaryService.ts';
 import { isMediaUrlStillReferenced } from './mediaReferenceService.ts';
+import { StoredFile } from '../models/StoredFile.ts';
+
+const MAX_DB_MEDIA_FALLBACK_BYTES = 14 * 1024 * 1024;
 
 let resolvedMediaDir: string | null = null;
 
@@ -82,6 +85,7 @@ export async function storeCommunityMediaBuffer(params: {
   fileName: string;
   mimeType: string;
   folder: string;
+  ownerUserId?: string | null;
 }): Promise<{
   url: string;
   publicId: string;
@@ -96,35 +100,111 @@ export async function storeCommunityMediaBuffer(params: {
   const isVideo = lowerMime.startsWith('video/');
 
   if (isCloudinaryConfigured()) {
-    const uploaded = await uploadBufferToCloudinary({
-      buffer: params.buffer,
-      fileName: params.fileName,
-      mimeType: params.mimeType,
-      folder: params.folder,
-    });
-    return {
-      url: normalizeCloudinaryHttps(uploaded.optimizedUrl || uploaded.url),
-      publicId: uploaded.publicId,
-      resourceType: isAudio ? 'audio' : uploaded.resourceType === 'video' ? 'video' : 'image',
-      thumbnailUrl: isAudio ? '' : normalizeCloudinaryHttps(uploaded.thumbnailUrl || ''),
-      duration: uploaded.duration,
-      width: uploaded.width,
-      height: uploaded.height,
-    };
+    try {
+      const uploaded = await uploadBufferToCloudinary({
+        buffer: params.buffer,
+        fileName: params.fileName,
+        mimeType: params.mimeType,
+        folder: params.folder,
+      });
+      return {
+        url: normalizeCloudinaryHttps(uploaded.optimizedUrl || uploaded.url),
+        publicId: uploaded.publicId,
+        resourceType: isAudio ? 'audio' : uploaded.resourceType === 'video' ? 'video' : 'image',
+        thumbnailUrl: isAudio ? '' : normalizeCloudinaryHttps(uploaded.thumbnailUrl || ''),
+        duration: uploaded.duration,
+        width: uploaded.width,
+        height: uploaded.height,
+      };
+    } catch (cloudErr) {
+      console.warn('[CommunityMedia] Cloudinary upload failed, falling back to DB/disk store:', cloudErr);
+    }
   }
 
-  // Local persistent directory fallback (never store large binary/blob strings in entity documents)
-  const dir = resolveCommunityMediaDir();
+  // Persistent database + local disk fallback so uploaded images/DPs work across devices and instances
   const ext = extForMime(params.mimeType, params.fileName);
   const safeName = `ml_${Date.now()}_${crypto.randomBytes(6).toString('hex')}${ext}`;
-  const fullPath = path.resolve(dir, safeName);
-  fs.writeFileSync(fullPath, params.buffer);
+  const fullPath = resolveSafeCommunityMediaPath(safeName);
+  let diskOk = false;
+  if (fullPath) {
+    try {
+      fs.writeFileSync(fullPath, params.buffer);
+      diskOk = true;
+    } catch (fsErr) {
+      console.warn('[CommunityMedia] Disk write warning:', fsErr);
+    }
+  }
+
+  let dbOk = false;
+  if (params.buffer.length <= MAX_DB_MEDIA_FALLBACK_BYTES) {
+    try {
+      await StoredFile.create({
+        ownerUserId: params.ownerUserId || null,
+        purpose: 'COMMUNITY_MEDIA',
+        source: 'DEVICE',
+        isRestricted: false,
+        fileName: safeName,
+        mimeType: params.mimeType || 'application/octet-stream',
+        sizeBytes: params.buffer.length,
+        dataBase64: params.buffer.toString('base64'),
+      });
+      dbOk = true;
+    } catch (dbErr) {
+      console.warn('[CommunityMedia] DB fallback write warning:', dbErr);
+    }
+  }
+
+  if (!diskOk && !dbOk) {
+    throw new Error('Unable to persist uploaded media file.');
+  }
 
   return {
     url: `/api/community/media/files/${safeName}`,
     publicId: `local:${safeName}`,
     resourceType: isAudio ? 'audio' : isVideo ? 'video' : 'image',
     thumbnailUrl: '',
+  };
+}
+
+export async function loadCommunityMediaFallbackFromDb(fileName: string): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+  updatedAt: Date;
+} | null> {
+  const cleanName = String(fileName || '').trim();
+  if (!cleanName || !/^[a-zA-Z0-9._-]+$/.test(cleanName) || cleanName.includes('..')) {
+    return null;
+  }
+  const doc: any = await StoredFile.findOne({
+    fileName: cleanName,
+    purpose: 'COMMUNITY_MEDIA',
+  })
+    .select('+dataBase64')
+    .lean();
+
+  if (!doc || !doc.dataBase64) {
+    return null;
+  }
+
+  const buffer = Buffer.from(String(doc.dataBase64), 'base64');
+  if (!buffer.length) return null;
+
+  // Warm local disk cache best-effort
+  const fullPath = resolveSafeCommunityMediaPath(cleanName);
+  if (fullPath) {
+    try {
+      if (!fs.existsSync(fullPath)) {
+        fs.writeFileSync(fullPath, buffer);
+      }
+    } catch {
+      // ignore disk warm failure
+    }
+  }
+
+  return {
+    buffer,
+    mimeType: String(doc.mimeType || 'application/octet-stream'),
+    updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date(),
   };
 }
 
@@ -199,6 +279,7 @@ export async function deleteStoredCommunityMedia(params: {
       if (fs.existsSync(targetPath)) {
         fs.unlinkSync(targetPath);
       }
+      await StoredFile.deleteMany({ fileName, purpose: 'COMMUNITY_MEDIA' }).catch(() => {});
       return true;
     } catch (err) {
       console.warn('[CommunityMedia] Local file delete error:', err);

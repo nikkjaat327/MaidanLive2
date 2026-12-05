@@ -8,6 +8,8 @@ interface ShareButtonProps {
   url?: string;
   compact?: boolean;
   variant?: 'default' | 'card-icon';
+  cardOnly?: boolean;
+  iconLabel?: string;
   shareCard?: ShareCardPayload;
 }
 
@@ -17,6 +19,8 @@ export function ShareButton({
   url,
   compact = false,
   variant = 'default',
+  cardOnly = false,
+  iconLabel,
   shareCard,
 }: ShareButtonProps) {
   const [copied, setCopied] = useState(false);
@@ -76,15 +80,26 @@ export function ShareButton({
         <button
           type="button"
           onClick={handleOpenCard}
-          aria-label={`Share ${title}`}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-white text-[11px] font-semibold transition-colors shadow-sm whitespace-nowrap"
+          aria-label={`${iconLabel || 'Share'} ${title}`}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-white text-[11px] font-semibold transition-colors shadow-sm whitespace-nowrap"
         >
           {shareCard ? (
             <Award className="w-3 h-3 text-orange-400" />
           ) : (
             <Share2 className="w-3 h-3 text-orange-400" />
           )}
-          <span>Share</span>
+          <span>{iconLabel || 'Share'}</span>
+        </button>
+      ) : cardOnly && shareCard ? (
+        <button
+          type="button"
+          onClick={handleOpenCard}
+          className={`${
+            compact ? 'min-h-[34px] px-3 py-1.5 text-xs' : 'min-h-[36px] px-3.5 py-1.5 text-xs'
+          } inline-flex items-center gap-1.5 font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap`}
+        >
+          <Award className="w-3.5 h-3.5 text-orange-400" />
+          <span>Share Card</span>
         </button>
       ) : (
         <div

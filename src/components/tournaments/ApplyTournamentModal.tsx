@@ -33,6 +33,7 @@ import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.
 import { Modal } from '../common/Modal.tsx';
 import { FeedbackBanner } from '../common/FeedbackBanner.tsx';
 import { DocumentUploadField } from '../common/DocumentUploadField.tsx';
+import { TournamentGalleryUploadField } from '../common/TournamentGalleryUploadField.tsx';
 
 type ApplyStepIndex = 0 | 1 | 2 | 3;
 
@@ -71,6 +72,7 @@ export function ApplyTournamentModal({
   const [season, setSeason] = useState('');
   const [organizerName, setOrganizerName] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
+  const [galleryImages, setGalleryImages] = useState<string[]>([]);
   const [description, setDescription] = useState('');
 
   // Step 2: Format, Dates & Venue
@@ -138,6 +140,11 @@ export function ApplyTournamentModal({
       setSeason(initialApplication.season || '');
       setOrganizerName(initialApplication.organizerName || defaultApplicantName || '');
       setLogoUrl(initialApplication.logoUrl || '');
+      setGalleryImages(
+        Array.isArray(initialApplication.galleryImages)
+          ? initialApplication.galleryImages.slice(0, 3)
+          : []
+      );
       setDescription(initialApplication.description || '');
 
       setFormat(initialApplication.format || 'KNOCKOUT');
@@ -207,6 +214,7 @@ export function ApplyTournamentModal({
       setSeason('');
       setOrganizerName(defaultApplicantName || '');
       setLogoUrl('');
+      setGalleryImages([]);
       setDescription('');
 
       setFormat('KNOCKOUT');
@@ -376,6 +384,7 @@ export function ApplyTournamentModal({
       season: season.trim(),
       organizerName: organizerName.trim(),
       logoUrl: logoUrl.trim(),
+      galleryImages: galleryImages.slice(0, 3),
       description: description.trim(),
 
       format,
@@ -565,6 +574,15 @@ export function ApplyTournamentModal({
                 onChange={(e) => setLogoUrl(e.target.value)}
                 placeholder="https://..."
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <TournamentGalleryUploadField
+                images={galleryImages}
+                onChange={setGalleryImages}
+                portal="customer"
+                maxCount={3}
               />
             </div>
 

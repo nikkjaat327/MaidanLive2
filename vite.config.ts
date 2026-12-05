@@ -118,7 +118,7 @@ export default defineConfig(({ mode }) => {
               handler: 'CacheFirst',
               options: {
                 cacheName: 'community-media-files',
-                cacheableResponse: { statuses: [0, 200] },
+                cacheableResponse: { statuses: [200] },
                 expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 30 },
               },
             },

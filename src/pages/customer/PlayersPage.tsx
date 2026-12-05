@@ -10,6 +10,7 @@ import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { NearMeControl } from '../../components/common/NearMeControl.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import {
   useMyPlayerSummaryQuery,
@@ -17,6 +18,13 @@ import {
   useVerifiedPlayersListQuery,
 } from '../../hooks/queries/usePlayersQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { formatDistanceKm } from '../../utils/geoDistance.ts';
+import {
+  isNearMeActivePref,
+  matchesPreferredCity,
+  useNearMePreference,
+  useNearMeRanked,
+} from '../../utils/locationPref.ts';
 
 export function PlayersPage() {
   const isOnline = useOnlineStatus();
@@ -31,6 +39,8 @@ export function PlayersPage() {
   const [search, setSearch] = useState('');
   const [sportFilter, setSportFilter] = useState('');
   const [dismissedError, setDismissedError] = useState(false);
+  const nearMePref = useNearMePreference();
+  const isNearMeActive = isNearMeActivePref(nearMePref);
 
   const summaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
   const mySummary =
@@ -47,7 +57,7 @@ export function PlayersPage() {
     ...(verifiedSport ? { sport: verifiedSport } : {}),
     ...(verifiedCity.trim() ? { city: verifiedCity.trim() } : {}),
     ...(verifiedAvailability ? { availability: verifiedAvailability } : {}),
-    limit: 36,
+    limit: isNearMeActive ? 48 : 36,
   });
 
   const rosterQuery = usePlayersListQuery({
@@ -56,6 +66,9 @@ export function PlayersPage() {
   });
 
   const verifiedPlayers = verifiedQuery.data?.players || [];
+  const rankedVerifiedEntries = useNearMeRanked(verifiedPlayers, nearMePref, (vp) => ({
+    locationText: [vp.city, vp.state].filter(Boolean).join(', '),
+  })).ranked;
   const verifiedTotal = verifiedQuery.data?.total || 0;
   const verifiedLoading = verifiedQuery.isPending && !verifiedQuery.data;
   const players = rosterQuery.data || [];
@@ -185,6 +198,7 @@ export function PlayersPage() {
               <option value="OPEN_TO_JOIN">Open to Join Team</option>
               <option value="LOOKING_FOR_TRIALS">Looking for Trials</option>
             </select>
+            <NearMeControl defaultCityHint={customerUser?.city || ''} />
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2.5">
@@ -219,16 +233,16 @@ export function PlayersPage() {
       {activeTab === 'verified' ? (
         verifiedLoading ? (
           <CardGridSkeleton count={6} />
-        ) : !isOnline && verifiedPlayers.length === 0 ? (
+        ) : !isOnline && rankedVerifiedEntries.length === 0 ? (
           <OfflineState onRetry={() => setVerifiedSearch((s) => s)} />
-        ) : error && verifiedPlayers.length === 0 ? (
+        ) : error && rankedVerifiedEntries.length === 0 ? (
           <ErrorState message={error} onRetry={() => setVerifiedSearch((s) => s)} />
-        ) : verifiedPlayers.length === 0 ? (
+        ) : rankedVerifiedEntries.length === 0 ? (
           <EmptyState
             variant="teams"
             icon={<ShieldCheck className="w-6 h-6" />}
             title="No verified players matched"
-            description="Adjust your search filters or be the first athlete to earn an official MaidanLive Player ID."
+            description="Adjust your search, city, or Near Me radius filters — or register to earn an official MaidanLive Player ID."
             action={
               <Link
                 to="/players/register"
@@ -241,8 +255,15 @@ export function PlayersPage() {
           />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {verifiedPlayers.map((vp) => {
+            {rankedVerifiedEntries.map(({ item: vp, distanceKm }) => {
               const playerTargetId = vp.uniquePlayerId || vp.id;
+              const locLabel = [vp.city, vp.state].filter(Boolean).join(', ');
+              const distanceBadge =
+                distanceKm !== null
+                  ? `${formatDistanceKm(distanceKm)} away`
+                  : nearMePref.city && matchesPreferredCity(locLabel, nearMePref.city)
+                    ? 'Near You'
+                    : '';
               return (
                 <Link
                   key={vp.id}
@@ -288,11 +309,14 @@ export function PlayersPage() {
                         {vp.fullName}
                       </h2>
                       {(vp.city || vp.state) && (
-                        <p className="inline-flex items-center gap-1 text-xs text-slate-500 truncate">
+                        <p className="inline-flex items-center gap-1 text-xs text-slate-500 truncate max-w-full">
                           <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                          <span className="truncate">
-                            {[vp.city, vp.state].filter(Boolean).join(', ')}
-                          </span>
+                          <span className="truncate">{locLabel}</span>
+                          {distanceBadge && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
+                              {distanceBadge}
+                            </span>
+                          )}
                         </p>
                       )}
                     </div>

@@ -9,11 +9,13 @@ export type StoredFilePurpose =
   | 'ACHIEVEMENT_PROOF'
   | 'ACADEMY_IDENTITY_DOC'
   | 'ACADEMY_IMAGE'
-  | 'PLAYER_AVATAR';
+  | 'PLAYER_AVATAR'
+  | 'TOURNAMENT_IMAGE'
+  | 'COMMUNITY_MEDIA';
 export type StoredFileSource = 'DEVICE' | 'GOOGLE_DRIVE';
 
 export interface IStoredFile extends Document {
-  ownerUserId: mongoose.Types.ObjectId;
+  ownerUserId?: mongoose.Types.ObjectId | null;
   tournamentId?: mongoose.Types.ObjectId | null;
   registrationId?: mongoose.Types.ObjectId | null;
   purpose: StoredFilePurpose;
@@ -33,7 +35,7 @@ export interface IStoredFile extends Document {
 
 const storedFileSchema = new Schema<IStoredFile>(
   {
-    ownerUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    ownerUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     tournamentId: { type: Schema.Types.ObjectId, ref: 'Tournament', default: null, index: true },
     registrationId: {
       type: Schema.Types.ObjectId,
@@ -51,6 +53,8 @@ const storedFileSchema = new Schema<IStoredFile>(
         'ACADEMY_IDENTITY_DOC',
         'ACADEMY_IMAGE',
         'PLAYER_AVATAR',
+        'TOURNAMENT_IMAGE',
+        'COMMUNITY_MEDIA',
       ],
       default: 'VERIFICATION_DOC',
       index: true,

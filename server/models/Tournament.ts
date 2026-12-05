@@ -73,6 +73,7 @@ export interface ITournament extends Document {
   sportType: SportType;
   format: TournamentFormat;
   logoUrl: string;
+  galleryImages?: string[];
   location: string;
   googleMapsUrl: string;
   venueId?: mongoose.Types.ObjectId | null;
@@ -162,6 +163,7 @@ const tournamentSchema = new Schema<ITournament>(
       default: 'LEAGUE',
     },
     logoUrl: { type: String, trim: true, default: '' },
+    galleryImages: { type: [String], default: [] },
     location: { type: String, trim: true, default: '', maxlength: 160 },
     googleMapsUrl: { type: String, trim: true, default: '', maxlength: 600 },
     venueId: { type: Schema.Types.ObjectId, ref: 'Venue', default: null },

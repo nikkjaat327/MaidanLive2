@@ -10,6 +10,7 @@ import { ShareCardPayload } from '../common/ShareCardModal.tsx';
 import { MatchPredictionCard } from './MatchPredictionCard.tsx';
 import { formatCricketOvers, getCricketCreaseSummary, computeCricketChaseState, normalizeCricketDetails } from '../../utils/cricketScoring.ts';
 import { buildMatchUrl } from '../../utils/shareUrl.ts';
+import { formatDistanceKm } from '../../utils/geoDistance.ts';
 import { useMatchReminders, useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 
 interface StreamCardProps {
@@ -18,6 +19,7 @@ interface StreamCardProps {
   onSelect?: () => void;
   useReplayThumbnail?: boolean;
   showShare?: boolean;
+  distanceKm?: number | null;
 }
 
 export const StreamCard = memo(function StreamCard({
@@ -26,6 +28,7 @@ export const StreamCard = memo(function StreamCard({
   onSelect,
   useReplayThumbnail = false,
   showShare = true,
+  distanceKm = null,
 }: StreamCardProps) {
   const [scorePulseKey, setScorePulseKey] = useState(0);
   const [revealedSpoiler, setRevealedSpoiler] = useState(false);
@@ -296,14 +299,19 @@ export const StreamCard = memo(function StreamCard({
 
       <div className="p-4 flex-1 flex flex-col justify-between gap-3">
         <div>
-          {metaParts.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mb-1.5">
+          {(metaParts.length > 0 || distanceKm !== null) && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 mb-1.5">
               {metaParts.map((part, idx) => (
                 <span key={idx} className="inline-flex items-center gap-2">
                   {idx > 0 && <span aria-hidden="true">·</span>}
                   <span>{part}</span>
                 </span>
               ))}
+              {distanceKm !== null && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
+                  {formatDistanceKm(distanceKm)} away
+                </span>
+              )}
             </div>
           )}
 

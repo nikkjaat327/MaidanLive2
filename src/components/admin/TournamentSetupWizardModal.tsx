@@ -22,6 +22,7 @@ import type {
 } from '../../types/index.ts';
 import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
 import { Modal } from '../common/Modal.tsx';
+import { TournamentGalleryUploadField } from '../common/TournamentGalleryUploadField.tsx';
 
 export type WizardStepIndex = 0 | 1 | 2 | 3;
 
@@ -52,6 +53,7 @@ export interface TournamentWizardFormState {
   refundPolicy: string;
   paymentInstructions: string;
   logoUrl: string;
+  galleryImages: string[];
   venueId: string;
   location: string;
   googleMapsUrl: string;
@@ -464,6 +466,15 @@ export function TournamentSetupWizardModal({
                   onChange={(e) => update('logoUrl', e.target.value)}
                   placeholder="https://..."
                   className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <TournamentGalleryUploadField
+                  images={form.galleryImages || []}
+                  onChange={(next) => update('galleryImages', next)}
+                  portal="admin"
+                  maxCount={3}
                 />
               </div>
 

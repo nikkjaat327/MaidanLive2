@@ -40,6 +40,8 @@ import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
+import { AutoScrollPhotoGallery } from '../../components/common/AutoScrollPhotoGallery.tsx';
+import { NearMeControl } from '../../components/common/NearMeControl.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import { ApplyTournamentModal } from '../../components/tournaments/ApplyTournamentModal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
@@ -47,12 +49,12 @@ import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { formatDistanceKm } from '../../utils/geoDistance.ts';
 import {
-  getPreferredCity,
+  isNearMeActivePref,
   matchesPreferredCity,
-  onPreferredCityChange,
-  setPreferredCity,
-  sortNearMeFirst,
+  useNearMePreference,
+  useNearMeRanked,
 } from '../../utils/locationPref.ts';
 
 export function TournamentsPage() {
@@ -98,15 +100,8 @@ export function TournamentsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
   const [regFilter, setRegFilter] = useState('');
-  const [preferredCity, setPreferredCityState] = useState<string>(() => getPreferredCity());
-  const [nearMeOnly, setNearMeOnly] = useState(false);
-
-  useEffect(() => {
-    return onPreferredCityChange((next) => {
-      setPreferredCityState(next);
-      if (!next) setNearMeOnly(false);
-    });
-  }, []);
+  const nearMePref = useNearMePreference();
+  const isNearMeActive = isNearMeActivePref(nearMePref);
 
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [editingApplication, setEditingApplication] = useState<TournamentData | null>(null);
@@ -279,15 +274,12 @@ export function TournamentsPage() {
     return Array.from(set).sort();
   }, [tournaments]);
 
-  const filtered = useMemo(() => {
+  const filteredBase = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    const list = tournaments.filter((t) => {
+    return tournaments.filter((t) => {
       if (sportFilter && t.sportType !== sportFilter) return false;
       if (statusFilter && t.status !== statusFilter) return false;
       if (locationFilter && (t.location || '').trim() !== locationFilter) return false;
-      if (nearMeOnly && preferredCity && !matchesPreferredCity(t.location, preferredCity)) {
-        return false;
-      }
       if (regFilter === 'open' && !(t.registrationOpen && t.status !== 'COMPLETED')) return false;
       if (regFilter === 'closed' && t.registrationOpen && t.status !== 'COMPLETED') return false;
       if (q) {
@@ -296,8 +288,15 @@ export function TournamentsPage() {
       }
       return true;
     });
-    return sortNearMeFirst(list, (t) => t.location, preferredCity);
-  }, [tournaments, searchTerm, sportFilter, statusFilter, locationFilter, regFilter, nearMeOnly, preferredCity]);
+  }, [tournaments, searchTerm, sportFilter, statusFilter, locationFilter, regFilter]);
+
+  const nearMeResult = useNearMeRanked(filteredBase, nearMePref, (t) => ({
+    lat: t.latitude,
+    lng: t.longitude,
+    googleMapsUrl: t.googleMapsUrl,
+    locationText: t.location,
+  }));
+  const filteredEntries = nearMeResult.ranked;
 
   const pendingAppsCount = myApplications.filter(
     (a) => a.approvalStatus === 'PENDING_VERIFICATION' || a.approvalStatus === 'UNDER_REVIEW'
@@ -687,41 +686,13 @@ export function TournamentsPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (preferredCity) {
-                    setNearMeOnly((v) => !v);
-                  } else if (customerUser?.city?.trim()) {
-                    setPreferredCity(customerUser.city.trim());
-                    setNearMeOnly(true);
-                  }
-                }}
-                className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold transition-colors ${
-                  nearMeOnly && preferredCity
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : preferredCity
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                      : 'bg-white text-slate-700 border-slate-200'
-                }`}
-              >
-                <MapPin className="w-3.5 h-3.5" />
-                <span>
-                  {preferredCity
-                    ? nearMeOnly
-                      ? `Near Me Only: ${preferredCity}`
-                      : `Near Me First (${preferredCity})`
-                    : 'Near Me'}
+              <NearMeControl compact defaultCityHint={customerUser?.city || ''} />
+              {isNearMeActive && (
+                <span className="text-[11px] text-slate-500">
+                  Sorted nearest to farthest
+                  {nearMePref.radiusKm ? ` within ${nearMePref.radiusKm} km` : ''}
                 </span>
-              </button>
-              <input
-                type="text"
-                value={preferredCity}
-                onChange={(e) => setPreferredCity(e.target.value)}
-                placeholder="Your city (e.g. Pune)"
-                aria-label="Your preferred city for Near Me sorting"
-                className="min-h-[36px] px-3 py-1 text-xs bg-white border border-slate-300 rounded-lg w-40"
-              />
+              )}
             </div>
           </div>
 
@@ -731,7 +702,7 @@ export function TournamentsPage() {
             <OfflineState onRetry={() => void loadPublicTournaments()} />
           ) : queryError && tournaments.length === 0 ? (
             <ErrorState message={queryError} onRetry={() => void loadPublicTournaments()} />
-          ) : filtered.length === 0 ? (
+          ) : filteredEntries.length === 0 ? (
             <EmptyState
               variant="tournaments"
               icon={<Trophy className="w-6 h-6" />}
@@ -739,12 +710,12 @@ export function TournamentsPage() {
               description={
                 tournaments.length === 0
                   ? 'Tournaments verified and published on MaidanLive will appear here with linked match broadcasts and teams.'
-                  : 'Try adjusting your sport, status, location, or search filter.'
+                  : 'Try adjusting your sport, status, location, Near Me radius, or search filter.'
               }
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filtered.map((t) => {
+              {filteredEntries.map(({ item: t, distanceKm }) => {
                 const firstPrizeSummary =
                   t.prizes?.first?.amount?.trim() ||
                   t.prizes?.first?.label?.trim() ||
@@ -756,12 +727,32 @@ export function TournamentsPage() {
                     }`
                   : undefined;
                 const shareUrl = buildTournamentUrl(t.id);
+                const hasGallery = Boolean(t.galleryImages && t.galleryImages.length > 0);
+                const distanceBadge =
+                  distanceKm !== null
+                    ? `${formatDistanceKm(distanceKm)} away`
+                    : nearMePref.city && matchesPreferredCity(t.location, nearMePref.city)
+                      ? 'Near You'
+                      : '';
 
                 return (
                   <div
                     key={t.id}
-                    className="bg-white border border-slate-200 rounded-xl hover:border-slate-300 transition-colors flex flex-col justify-between"
+                    className="bg-white border border-slate-200 rounded-xl hover:border-slate-300 transition-colors flex flex-col justify-between overflow-hidden"
                   >
+                    {hasGallery && (
+                      <AutoScrollPhotoGallery
+                        images={t.galleryImages!}
+                        title={t.name}
+                        imageVariant="tournament"
+                        aspectClassName="aspect-video"
+                        containerClassName="border-b border-slate-100"
+                        showThumbnails={false}
+                        showFullSizeButton
+                        autoAdvanceMs={2000}
+                      />
+                    )}
+
                     <Link to={`/tournaments/${t.id}`} className="p-5 pb-4 flex-1 flex items-start gap-3.5">
                       <ImagePlaceholder
                         src={t.logoUrl}
@@ -805,12 +796,12 @@ export function TournamentsPage() {
                     <div className="px-5 py-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                         {t.location && (
-                          <span className="inline-flex items-center gap-1">
+                          <span className="inline-flex items-center gap-1 min-w-0">
                             <MapPin className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{t.location}</span>
-                            {preferredCity && matchesPreferredCity(t.location, preferredCity) && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
-                                Near You
+                            {distanceBadge && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
+                                {distanceBadge}
                               </span>
                             )}
                           </span>
@@ -843,6 +834,7 @@ export function TournamentsPage() {
                         )}
                         <ShareButton
                           variant="card-icon"
+                          iconLabel="Share Card"
                           title={t.name}
                           text={`${t.sportType} Tournament on MaidanLive`}
                           url={shareUrl}

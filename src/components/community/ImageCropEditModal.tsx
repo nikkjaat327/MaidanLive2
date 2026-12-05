@@ -283,17 +283,25 @@ export function ImageCropEditModal({
         el.src = imgUrl;
       });
 
+      const realW = img.naturalWidth || naturalSize.w || 1;
+      const realH = img.naturalHeight || naturalSize.h || 1;
+      const isSwapped = rotation % 180 !== 0;
+      const effRotatedW = isSwapped ? realH : realW;
+      const effRotatedH = isSwapped ? realW : realH;
+      const opt = ASPECT_OPTIONS.find((o) => o.key === aspectKey);
+      const effTargetRatio = opt?.ratio || effRotatedW / Math.max(1, effRotatedH);
+
       const stageW = parseFloat(stageStyle.width) || 320;
       const stageH = parseFloat(stageStyle.height) || 320;
 
       const maxOutSide = 1440;
       const outW =
-        targetRatio >= 1
+        effTargetRatio >= 1
           ? maxOutSide
-          : Math.max(320, Math.round(maxOutSide * targetRatio));
+          : Math.max(320, Math.round(maxOutSide * effTargetRatio));
       const outH =
-        targetRatio >= 1
-          ? Math.max(320, Math.round(maxOutSide / targetRatio))
+        effTargetRatio >= 1
+          ? Math.max(320, Math.round(maxOutSide / effTargetRatio))
           : maxOutSide;
 
       const canvas = document.createElement('canvas');
@@ -304,16 +312,22 @@ export function ImageCropEditModal({
 
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, outW, outH);
-      ctx.filter = cssFilter;
+      if (cssFilter !== 'brightness(100%) contrast(100%) saturate(100%) sepia(0%) grayscale(0%)') {
+        try {
+          ctx.filter = cssFilter;
+        } catch {
+          // ignore on browsers without canvas filter support
+        }
+      }
 
-      const baseScale = Math.max(stageW / rotatedDims.w, stageH / rotatedDims.h);
+      const baseScale = Math.max(stageW / effRotatedW, stageH / effRotatedH);
       const scaleToOut = outW / stageW;
 
       ctx.save();
       ctx.translate(outW / 2 + pan.x * scaleToOut, outH / 2 + pan.y * scaleToOut);
       ctx.rotate((rotation * Math.PI) / 180);
       ctx.scale((flipX ? -1 : 1) * zoom * baseScale * scaleToOut, zoom * baseScale * scaleToOut);
-      ctx.drawImage(img, -naturalSize.w / 2, -naturalSize.h / 2, naturalSize.w, naturalSize.h);
+      ctx.drawImage(img, -realW / 2, -realH / 2, realW, realH);
       ctx.restore();
 
       const blob = await new Promise<Blob | null>((resolve) =>

@@ -9,7 +9,6 @@ import {
   Heart,
   History,
   Lock,
-  MapPin,
   PlaySquare,
   Radio,
   Trophy,
@@ -31,6 +30,7 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { PWAInstallButton } from '../../components/common/PWAInstallButton.tsx';
+import { NearMeControl } from '../../components/common/NearMeControl.tsx';
 import { RecentMatchEntry, recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
 import { MatchStatusBadge } from '../../components/common/MatchStatusBadge.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
@@ -40,12 +40,11 @@ import { useReplaysListQuery, useStreamsListQuery } from '../../hooks/queries/us
 import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
 import { useFollowingFeedQuery, useSponsorsQuery } from '../../hooks/queries/useEngagementQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { formatDistanceKm } from '../../utils/geoDistance.ts';
 import {
-  getPreferredCity,
   matchesPreferredCity,
-  onPreferredCityChange,
-  setPreferredCity,
-  sortNearMeFirst,
+  useNearMePreference,
+  useNearMeRanked,
 } from '../../utils/locationPref.ts';
 
 export function HomePage() {
@@ -67,28 +66,13 @@ export function HomePage() {
 
   const [selectedSport, setSelectedSport] = useState<string>('ALL');
   const [locationFilter, setLocationFilter] = useState<string>('ALL');
-  const [preferredCity, setPreferredCityState] = useState<string>(() => getPreferredCity());
-  const [cityPickerOpen, setCityPickerOpen] = useState(false);
-  const [cityInput, setCityInput] = useState<string>(() => getPreferredCity());
+  const nearMePref = useNearMePreference();
   const [recentMatches, setRecentMatches] = useState<RecentMatchEntry[]>(() =>
     recentlyWatchedStore.getMatches()
   );
   const [errorDismissed, setErrorDismissed] = useState(false);
   const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
   const trackedSponsorsRef = useRef<Set<string>>(new Set());
-
-  useEffect(() => {
-    return onPreferredCityChange((nextCity) => {
-      setPreferredCityState(nextCity);
-      setCityInput(nextCity);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!preferredCity && customerUser?.city?.trim()) {
-      setPreferredCity(customerUser.city.trim());
-    }
-  }, [preferredCity, customerUser?.city]);
 
   const streamsQuery = useStreamsListQuery();
   const replaysQuery = useReplaysListQuery(false, '', isAuthenticated);
@@ -179,40 +163,81 @@ export function HomePage() {
     )
   ).slice(0, 8);
 
-  const filterItem = (item: LiveStreamData) => {
-    const sportMatch =
-      selectedSport === 'ALL' ||
-      item.gameName === selectedSport ||
-      item.score?.sportType === selectedSport;
-    const locMatch =
-      locationFilter === 'ALL' ||
-      (item.location || '').toLowerCase().includes(locationFilter.toLowerCase());
-    return sportMatch && locMatch;
-  };
-
-  const liveNow = sortNearMeFirst(
-    streams.filter((s) => s.status === 'LIVE' && filterItem(s)),
-    (s) => s.location,
-    preferredCity
+  const filterItem = useCallback(
+    (item: LiveStreamData) => {
+      const sportMatch =
+        selectedSport === 'ALL' ||
+        item.gameName === selectedSport ||
+        item.score?.sportType === selectedSport;
+      const locMatch =
+        locationFilter === 'ALL' ||
+        (item.location || '').toLowerCase().includes(locationFilter.toLowerCase());
+      return sportMatch && locMatch;
+    },
+    [selectedSport, locationFilter]
   );
-  const upcoming = sortNearMeFirst(
-    streams.filter((s) => s.status === 'UPCOMING' && filterItem(s)),
-    (s) => s.location,
-    preferredCity
-  );
-  const completed = streams.filter((s) => s.status === 'ENDED' && filterItem(s)).slice(0, 6);
-  const filteredReplays = replays.filter(filterItem).slice(0, 6);
 
-  const todayStr = new Date().toDateString();
-  const todaysMatches = sortNearMeFirst(
-    streams.filter((s) => {
+  const getStreamGeoTarget = useCallback((s: LiveStreamData) => {
+    const venueObj = typeof s.venueId === 'object' && s.venueId ? s.venueId : null;
+    return {
+      lat: venueObj?.latitude ?? null,
+      lng: venueObj?.longitude ?? null,
+      locationText: s.location || (venueObj ? `${venueObj.name} ${venueObj.city}` : ''),
+    };
+  }, []);
+
+  const getTournamentGeoTarget = useCallback((tour: any) => ({
+    lat: tour.latitude ?? null,
+    lng: tour.longitude ?? null,
+    googleMapsUrl: tour.googleMapsUrl ?? null,
+    locationText: tour.location ?? '',
+  }), []);
+
+  const liveNowBase = useMemo(
+    () => streams.filter((s) => s.status === 'LIVE' && filterItem(s)),
+    [streams, filterItem]
+  );
+  const upcomingBase = useMemo(
+    () => streams.filter((s) => s.status === 'UPCOMING' && filterItem(s)),
+    [streams, filterItem]
+  );
+  const completedBase = useMemo(
+    () => streams.filter((s) => s.status === 'ENDED' && filterItem(s)),
+    [streams, filterItem]
+  );
+  const replaysBase = useMemo(
+    () => replays.filter(filterItem),
+    [replays, filterItem]
+  );
+  const todaysBase = useMemo(() => {
+    const todayStr = new Date().toDateString();
+    return streams.filter((s) => {
       if (!filterItem(s)) return false;
       const d = s.matchDate || s.startedAt;
       return d ? new Date(d).toDateString() === todayStr : s.status === 'LIVE';
-    }),
-    (s) => s.location,
-    preferredCity
-  ).slice(0, 4);
+    });
+  }, [streams, filterItem]);
+  const featuredTournamentsBase = useMemo(
+    () =>
+      tournaments.filter(
+        (tour) =>
+          (selectedSport === 'ALL' || tour.sportType === selectedSport) &&
+          (locationFilter === 'ALL' ||
+            (tour.location || '').toLowerCase().includes(locationFilter.toLowerCase()))
+      ),
+    [tournaments, selectedSport, locationFilter]
+  );
+
+  const liveNow = useNearMeRanked(liveNowBase, nearMePref, getStreamGeoTarget).ranked;
+  const upcoming = useNearMeRanked(upcomingBase, nearMePref, getStreamGeoTarget).ranked;
+  const completed = useNearMeRanked(completedBase, nearMePref, getStreamGeoTarget).ranked.slice(0, 6);
+  const filteredReplays = useNearMeRanked(replaysBase, nearMePref, getStreamGeoTarget).ranked.slice(0, 6);
+  const todaysMatches = useNearMeRanked(todaysBase, nearMePref, getStreamGeoTarget).ranked.slice(0, 4);
+  const featuredTournaments = useNearMeRanked(
+    featuredTournamentsBase,
+    nearMePref,
+    getTournamentGeoTarget
+  ).ranked.slice(0, 3);
 
   const streamByIdMap = new Map(streams.map((s) => [s.id || s._id, s]));
   const visibleFollowedTicker = followedMatches
@@ -222,17 +247,6 @@ export function HomePage() {
     })
     .filter(filterItem)
     .slice(0, 8);
-
-  const featuredTournaments = sortNearMeFirst(
-    tournaments.filter(
-      (tour) =>
-        (selectedSport === 'ALL' || tour.sportType === selectedSport) &&
-        (locationFilter === 'ALL' ||
-          (tour.location || '').toLowerCase().includes(locationFilter.toLowerCase()))
-    ),
-    (tour) => tour.location,
-    preferredCity
-  ).slice(0, 3);
 
   return (
     <div className="space-y-8 pb-10">
@@ -318,18 +332,7 @@ export function HomePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setCityPickerOpen((v) => !v)}
-              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                preferredCity
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <MapPin className="w-3.5 h-3.5 text-[#EA580C]" />
-              <span>{preferredCity ? `Near Me: ${preferredCity}` : 'Set Near Me City'}</span>
-            </button>
+            <NearMeControl defaultCityHint={customerUser?.city || ''} />
 
             {availableLocations.length > 0 && (
               <select
@@ -348,44 +351,6 @@ export function HomePage() {
             )}
           </div>
         </div>
-
-        {cityPickerOpen && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setPreferredCity(cityInput);
-              setCityPickerOpen(false);
-            }}
-            className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs"
-          >
-            <span className="font-semibold text-slate-700">Prioritize matches &amp; grounds near:</span>
-            <input
-              type="text"
-              value={cityInput}
-              onChange={(e) => setCityInput(e.target.value)}
-              placeholder="Enter city (e.g. Meerut, Pune, Muzaffarnagar)"
-              className="min-h-[38px] px-3 py-1.5 border border-slate-300 rounded-lg text-xs flex-1 min-w-[180px]"
-            />
-            <button
-              type="submit"
-              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white font-semibold hover:bg-orange-700 cursor-pointer"
-            >
-              Save City
-            </button>
-            {preferredCity && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPreferredCity('');
-                  setCityPickerOpen(false);
-                }}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200 cursor-pointer"
-              >
-                Clear
-              </button>
-            )}
-          </form>
-        )}
 
         {/* Followed Teams Live & Next Up Ticker */}
         {visibleFollowedTicker.length > 0 ? (
@@ -507,7 +472,7 @@ export function HomePage() {
               </Link>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-              {todaysMatches.map((m) => (
+              {todaysMatches.map(({ item: m, distanceKm }) => (
                 <Link
                   key={`today-${m.id}`}
                   to={`/live/${m.id}`}
@@ -517,7 +482,14 @@ export function HomePage() {
                     <span className="text-[11px] font-bold text-slate-600 uppercase">
                       {m.gameName || 'Match'}
                     </span>
-                    <MatchStatusBadge stream={m} score={m.score} compact />
+                    <div className="flex items-center gap-1.5">
+                      {distanceKm !== null && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums">
+                          {formatDistanceKm(distanceKm)}
+                        </span>
+                      )}
+                      <MatchStatusBadge stream={m} score={m.score} compact />
+                    </div>
                   </div>
                   <p className="text-sm font-semibold text-slate-900 truncate">
                     {m.matchTitle || `${m.teamAName || 'Team A'} vs ${m.teamBName || 'Team B'}`}
@@ -566,40 +538,48 @@ export function HomePage() {
               </Link>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {featuredTournaments.map((tour) => (
-                <Link
-                  key={tour.id}
-                  to={`/tournaments/${tour.id}`}
-                  className="bg-white border border-slate-200 rounded-xl p-4 hover:border-slate-300 transition-colors flex items-center gap-3.5"
-                >
-                  <ImagePlaceholder
-                    src={tour.logoUrl}
-                    alt={tour.name}
-                    variant="tournament"
-                    className="w-12 h-12 rounded-xl border border-slate-200 shrink-0"
-                  />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-[#EA580C] uppercase">{tour.sportType}</span>
-                      <span className="font-semibold text-slate-600">{tour.status}</span>
-                    </div>
-                    <h3 className="font-display text-base font-bold text-slate-900 line-clamp-1">
-                      {tour.name}
-                    </h3>
-                    <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
-                      <span className="truncate">
-                        {tour.location || 'Local Ground'}
-                        {tour.prizeMoney ? ` · Prize: ${tour.prizeMoney}` : ''}
-                      </span>
-                      {preferredCity && matchesPreferredCity(tour.location, preferredCity) && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
-                          Near You
+              {featuredTournaments.map(({ item: tour, distanceKm }) => {
+                const badgeText =
+                  distanceKm !== null
+                    ? `${formatDistanceKm(distanceKm)} away`
+                    : nearMePref.city && matchesPreferredCity(tour.location, nearMePref.city)
+                      ? 'Near You'
+                      : '';
+                return (
+                  <Link
+                    key={tour.id}
+                    to={`/tournaments/${tour.id}`}
+                    className="bg-white border border-slate-200 rounded-xl p-4 hover:border-slate-300 transition-colors flex items-center gap-3.5"
+                  >
+                    <ImagePlaceholder
+                      src={tour.logoUrl}
+                      alt={tour.name}
+                      variant="tournament"
+                      className="w-12 h-12 rounded-xl border border-slate-200 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-[#EA580C] uppercase">{tour.sportType}</span>
+                        <span className="font-semibold text-slate-600">{tour.status}</span>
+                      </div>
+                      <h3 className="font-display text-base font-bold text-slate-900 line-clamp-1">
+                        {tour.name}
+                      </h3>
+                      <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
+                        <span className="truncate">
+                          {tour.location || 'Local Ground'}
+                          {tour.prizeMoney ? ` · Prize: ${tour.prizeMoney}` : ''}
                         </span>
-                      )}
-                    </p>
-                  </div>
-                </Link>
-              ))}
+                        {badgeText && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
+                            {badgeText}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
           </section>
         )}
@@ -649,8 +629,13 @@ export function HomePage() {
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {liveNow.map((stream) => (
-                <StreamCard key={stream.id} stream={stream} to={`/live/${stream.id}`} />
+              {liveNow.map(({ item: stream, distanceKm }) => (
+                <StreamCard
+                  key={stream.id}
+                  stream={stream}
+                  to={`/live/${stream.id}`}
+                  distanceKm={distanceKm}
+                />
               ))}
             </div>
           )}
@@ -717,8 +702,13 @@ export function HomePage() {
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {upcoming.map((stream) => (
-                <StreamCard key={stream.id} stream={stream} to={`/live/${stream.id}`} />
+              {upcoming.map(({ item: stream, distanceKm }) => (
+                <StreamCard
+                  key={stream.id}
+                  stream={stream}
+                  to={`/live/${stream.id}`}
+                  distanceKm={distanceKm}
+                />
               ))}
             </div>
           )}
@@ -741,8 +731,13 @@ export function HomePage() {
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {completed.map((stream) => (
-                <StreamCard key={stream.id} stream={stream} to={`/live/${stream.id}`} />
+              {completed.map(({ item: stream, distanceKm }) => (
+                <StreamCard
+                  key={stream.id}
+                  stream={stream}
+                  to={`/live/${stream.id}`}
+                  distanceKm={distanceKm}
+                />
               ))}
             </div>
           )}
@@ -814,12 +809,13 @@ export function HomePage() {
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filteredReplays.map((stream) => (
+              {filteredReplays.map(({ item: stream, distanceKm }) => (
                 <StreamCard
                   key={stream.id}
                   stream={stream}
                   to={`/live/${stream.id}?mode=replay`}
                   useReplayThumbnail
+                  distanceKm={distanceKm}
                 />
               ))}
             </div>

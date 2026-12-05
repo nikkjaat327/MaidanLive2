@@ -1,30 +1,201 @@
-const PREFERRED_CITY_KEY = 'maidanlive_preferred_city';
-const CITY_CHANGE_EVENT = 'maidanlive:preferred-city-changed';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  calculateDistanceKm,
+  extractCoordsFromMapsUrl,
+  geocodePlaceAsync,
+  isValidLatLng,
+  lookupLocalCoords,
+  subscribeGeocodeUpdates,
+  type LatLng,
+} from './geoDistance.ts';
 
-export function getPreferredCity(): string {
-  if (typeof window === 'undefined') return '';
+const PREFERRED_CITY_KEY = 'maidanlive_preferred_city';
+const NEAR_ME_PREF_KEY = 'maidanlive_near_me_pref_v1';
+const CITY_CHANGE_EVENT = 'maidanlive:preferred-city-changed';
+const NEAR_ME_CHANGE_EVENT = 'maidanlive:near-me-changed';
+
+export interface NearMePreference {
+  city: string;
+  lat: number | null;
+  lng: number | null;
+  radiusKm: number | null;
+  useCurrentLocation: boolean;
+}
+
+export interface NearMeTarget {
+  lat?: number | null;
+  lng?: number | null;
+  googleMapsUrl?: string | null;
+  locationText?: string | null;
+}
+
+export interface RankedNearMeItem<T> {
+  item: T;
+  distanceKm: number | null;
+}
+
+function sanitizeRadius(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.round(n * 10) / 10;
+}
+
+function readStoredPref(): NearMePreference {
+  if (typeof window === 'undefined') {
+    return { city: '', lat: null, lng: null, radiusKm: null, useCurrentLocation: false };
+  }
   try {
-    return (window.localStorage.getItem(PREFERRED_CITY_KEY) || '').trim();
+    const raw = window.localStorage.getItem(NEAR_ME_PREF_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<NearMePreference>;
+      const lat = typeof parsed.lat === 'number' && Number.isFinite(parsed.lat) ? parsed.lat : null;
+      const lng = typeof parsed.lng === 'number' && Number.isFinite(parsed.lng) ? parsed.lng : null;
+      return {
+        city: String(parsed.city || '').trim(),
+        lat: isValidLatLng(lat, lng) ? lat : null,
+        lng: isValidLatLng(lat, lng) ? lng : null,
+        radiusKm: sanitizeRadius(parsed.radiusKm),
+        useCurrentLocation: Boolean(parsed.useCurrentLocation && isValidLatLng(lat, lng)),
+      };
+    }
+    const legacyCity = (window.localStorage.getItem(PREFERRED_CITY_KEY) || '').trim();
+    const localCoords = legacyCity ? lookupLocalCoords(legacyCity) : null;
+    return {
+      city: legacyCity,
+      lat: localCoords?.lat ?? null,
+      lng: localCoords?.lng ?? null,
+      radiusKm: null,
+      useCurrentLocation: false,
+    };
   } catch {
-    return '';
+    return { city: '', lat: null, lng: null, radiusKm: null, useCurrentLocation: false };
   }
 }
 
-export function setPreferredCity(city: string): string {
-  const normalized = String(city || '').trim();
+export function getNearMePreference(): NearMePreference {
+  return readStoredPref();
+}
+
+export function isNearMeActivePref(pref: NearMePreference): boolean {
+  return Boolean(
+    pref.city.trim() ||
+      isValidLatLng(pref.lat, pref.lng) ||
+      (pref.radiusKm !== null && pref.radiusKm > 0)
+  );
+}
+
+export function setNearMePreference(nextPartial: Partial<NearMePreference>): NearMePreference {
+  const current = readStoredPref();
+  const mergedCity =
+    nextPartial.city !== undefined ? String(nextPartial.city || '').trim() : current.city;
+  let lat = nextPartial.lat !== undefined ? nextPartial.lat : current.lat;
+  let lng = nextPartial.lng !== undefined ? nextPartial.lng : current.lng;
+  const useCurrentLocation =
+    nextPartial.useCurrentLocation !== undefined
+      ? nextPartial.useCurrentLocation
+      : current.useCurrentLocation;
+  const radiusKm =
+    nextPartial.radiusKm !== undefined ? sanitizeRadius(nextPartial.radiusKm) : current.radiusKm;
+
+  if (!isValidLatLng(lat, lng)) {
+    const local = mergedCity ? lookupLocalCoords(mergedCity) : null;
+    lat = local?.lat ?? null;
+    lng = local?.lng ?? null;
+  }
+
+  const next: NearMePreference = {
+    city: mergedCity,
+    lat: isValidLatLng(lat, lng) ? lat : null,
+    lng: isValidLatLng(lat, lng) ? lng : null,
+    radiusKm,
+    useCurrentLocation: Boolean(useCurrentLocation && isValidLatLng(lat, lng)),
+  };
+
   if (typeof window !== 'undefined') {
     try {
-      if (normalized) {
-        window.localStorage.setItem(PREFERRED_CITY_KEY, normalized);
+      if (isNearMeActivePref(next)) {
+        window.localStorage.setItem(NEAR_ME_PREF_KEY, JSON.stringify(next));
+      } else {
+        window.localStorage.removeItem(NEAR_ME_PREF_KEY);
+      }
+      if (next.city) {
+        window.localStorage.setItem(PREFERRED_CITY_KEY, next.city);
       } else {
         window.localStorage.removeItem(PREFERRED_CITY_KEY);
       }
-      window.dispatchEvent(new CustomEvent(CITY_CHANGE_EVENT, { detail: { city: normalized } }));
+      window.dispatchEvent(new CustomEvent(NEAR_ME_CHANGE_EVENT, { detail: next }));
+      window.dispatchEvent(new CustomEvent(CITY_CHANGE_EVENT, { detail: { city: next.city } }));
     } catch {
-      // Ignore storage failures
+      // ignore storage errors
     }
   }
-  return normalized;
+  return next;
+}
+
+export function clearNearMePreference(): NearMePreference {
+  const empty: NearMePreference = {
+    city: '',
+    lat: null,
+    lng: null,
+    radiusKm: null,
+    useCurrentLocation: false,
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(NEAR_ME_PREF_KEY);
+      window.localStorage.removeItem(PREFERRED_CITY_KEY);
+      window.dispatchEvent(new CustomEvent(NEAR_ME_CHANGE_EVENT, { detail: empty }));
+      window.dispatchEvent(new CustomEvent(CITY_CHANGE_EVENT, { detail: { city: '' } }));
+    } catch {
+      // ignore
+    }
+  }
+  return empty;
+}
+
+export function onNearMePreferenceChange(listener: (pref: NearMePreference) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (ev: Event) => {
+    const custom = ev as CustomEvent<NearMePreference>;
+    listener(custom.detail || readStoredPref());
+  };
+  const storageHandler = (ev: StorageEvent) => {
+    if (ev.key === NEAR_ME_PREF_KEY || ev.key === PREFERRED_CITY_KEY) {
+      listener(readStoredPref());
+    }
+  };
+  window.addEventListener(NEAR_ME_CHANGE_EVENT, handler);
+  window.addEventListener('storage', storageHandler);
+  return () => {
+    window.removeEventListener(NEAR_ME_CHANGE_EVENT, handler);
+    window.removeEventListener('storage', storageHandler);
+  };
+}
+
+export function useNearMePreference(): NearMePreference {
+  const [pref, setPref] = useState<NearMePreference>(() => getNearMePreference());
+  useEffect(() => {
+    return onNearMePreferenceChange((next) => setPref(next));
+  }, []);
+  return pref;
+}
+
+// Legacy helpers preserved for compatibility
+export function getPreferredCity(): string {
+  return readStoredPref().city;
+}
+
+export function setPreferredCity(city: string): string {
+  const clean = String(city || '').trim();
+  const local = clean ? lookupLocalCoords(clean) : null;
+  const res = setNearMePreference({
+    city: clean,
+    lat: local?.lat ?? null,
+    lng: local?.lng ?? null,
+    useCurrentLocation: false,
+  });
+  return res.city;
 }
 
 export function onPreferredCityChange(listener: (city: string) => void): () => void {
@@ -34,8 +205,8 @@ export function onPreferredCityChange(listener: (city: string) => void): () => v
     listener((custom.detail?.city ?? getPreferredCity()).trim());
   };
   const storageHandler = (ev: StorageEvent) => {
-    if (ev.key === PREFERRED_CITY_KEY) {
-      listener((ev.newValue || '').trim());
+    if (ev.key === PREFERRED_CITY_KEY || ev.key === NEAR_ME_PREF_KEY) {
+      listener(getPreferredCity());
     }
   };
   window.addEventListener(CITY_CHANGE_EVENT, handler);
@@ -69,4 +240,152 @@ export function sortNearMeFirst<T>(
     const bMatch = matchesPreferredCity(getLocation(b), city) ? 1 : 0;
     return bMatch - aMatch;
   });
+}
+
+function resolveTargetCoords(target: NearMeTarget): LatLng | null {
+  if (isValidLatLng(target.lat, target.lng)) {
+    return { lat: target.lat!, lng: target.lng! };
+  }
+  const fromMap = extractCoordsFromMapsUrl(target.googleMapsUrl);
+  if (fromMap) return fromMap;
+  if (target.locationText) {
+    return lookupLocalCoords(target.locationText);
+  }
+  return null;
+}
+
+export function rankAndFilterNearMe<T>(
+  items: T[],
+  pref: NearMePreference,
+  getTarget: (item: T) => NearMeTarget
+): {
+  ranked: RankedNearMeItem<T>[];
+  originCoords: LatLng | null;
+  isNearMeActive: boolean;
+  missingLocations: string[];
+} {
+  const originCoords: LatLng | null = isValidLatLng(pref.lat, pref.lng)
+    ? { lat: pref.lat!, lng: pref.lng! }
+    : pref.city
+      ? lookupLocalCoords(pref.city)
+      : null;
+
+  const isNearMeActive = Boolean(originCoords || pref.city.trim());
+  const missingSet = new Set<string>();
+
+  if (!isNearMeActive) {
+    return {
+      ranked: items.map((item) => ({ item, distanceKm: null })),
+      originCoords: null,
+      isNearMeActive: false,
+      missingLocations: [],
+    };
+  }
+
+  const cityQuery = pref.city.trim();
+  const radiusLimit = pref.radiusKm !== null && pref.radiusKm > 0 ? pref.radiusKm : null;
+
+  const evaluated = items.map((item, idx) => {
+    const target = getTarget(item);
+    const coords = resolveTargetCoords(target);
+    if (!coords && target.locationText?.trim()) {
+      missingSet.add(target.locationText.trim());
+    }
+    let distanceKm: number | null = null;
+    if (originCoords && coords) {
+      distanceKm = calculateDistanceKm(originCoords, coords);
+    }
+    const textMatch = Boolean(
+      !pref.useCurrentLocation &&
+        cityQuery &&
+        matchesPreferredCity(target.locationText, cityQuery)
+    );
+    return { item, distanceKm, textMatch, idx };
+  });
+
+  const filtered =
+    radiusLimit !== null
+      ? evaluated.filter((entry) => {
+          if (entry.distanceKm !== null) {
+            return entry.distanceKm <= radiusLimit;
+          }
+          // When GPS / origin coords are unavailable, fallback to city text match if city typed
+          if (!originCoords && entry.textMatch) {
+            return true;
+          }
+          return false;
+        })
+      : evaluated;
+
+  filtered.sort((a, b) => {
+    if (a.distanceKm !== null && b.distanceKm !== null) {
+      if (a.distanceKm !== b.distanceKm) return a.distanceKm - b.distanceKm;
+      return a.idx - b.idx;
+    }
+    if (a.distanceKm !== null) return -1;
+    if (b.distanceKm !== null) return 1;
+    if (a.textMatch !== b.textMatch) return a.textMatch ? -1 : 1;
+    return a.idx - b.idx;
+  });
+
+  return {
+    ranked: filtered.map((e) => ({ item: e.item, distanceKm: e.distanceKm })),
+    originCoords,
+    isNearMeActive,
+    missingLocations: Array.from(missingSet),
+  };
+}
+
+export function useNearMeRanked<T>(
+  items: T[],
+  pref: NearMePreference,
+  getTarget: (item: T) => NearMeTarget
+) {
+  const [geoRev, setGeoRev] = useState(0);
+
+  useEffect(() => {
+    return subscribeGeocodeUpdates(() => {
+      setGeoRev((r) => r + 1);
+    });
+  }, []);
+
+  // Resolve origin city asynchronously if user entered a town/village not in built-in dict
+  useEffect(() => {
+    if (!pref.city || isValidLatLng(pref.lat, pref.lng)) return;
+    let active = true;
+    void geocodePlaceAsync(pref.city).then((coords) => {
+      if (!active || !coords) return;
+      const latest = getNearMePreference();
+      if (latest.city.toLowerCase() === pref.city.toLowerCase() && !isValidLatLng(latest.lat, latest.lng)) {
+        setNearMePreference({ lat: coords.lat, lng: coords.lng });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [pref.city, pref.lat, pref.lng]);
+
+  const result = useMemo(
+    () => rankAndFilterNearMe(items, pref, getTarget),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, pref, geoRev]
+  );
+
+  // Best-effort background geocode of item locations missing coordinates while Near Me is active
+  useEffect(() => {
+    if (!result.isNearMeActive || result.missingLocations.length === 0) return;
+    let cancelled = false;
+    const queue = result.missingLocations.slice(0, 12);
+    void (async () => {
+      for (const loc of queue) {
+        if (cancelled) break;
+        await geocodePlaceAsync(loc);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [result.isNearMeActive, result.missingLocations]);
+
+  return result;
 }

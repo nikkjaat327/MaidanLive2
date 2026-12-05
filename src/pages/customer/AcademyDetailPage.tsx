@@ -519,7 +519,7 @@ export function AcademyDetailPage() {
             )}
           </div>
           {gallery.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto pb-1">
+            <div data-no-swipe="true" className="flex gap-2 overflow-x-auto pb-1">
               {gallery.map((img, i) => (
                 <button
                   key={i}

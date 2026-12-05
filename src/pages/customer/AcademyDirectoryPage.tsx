@@ -40,13 +40,15 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
+import { NearMeControl } from '../../components/common/NearMeControl.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { formatDistanceKm } from '../../utils/geoDistance.ts';
 import {
-  getPreferredCity,
+  isNearMeActivePref,
   matchesPreferredCity,
-  onPreferredCityChange,
   setPreferredCity,
-  sortNearMeFirst,
+  useNearMePreference,
+  useNearMeRanked,
 } from '../../utils/locationPref.ts';
 
 const FACILITY_FILTERS = [
@@ -118,11 +120,8 @@ export function AcademyDirectoryPage() {
   const [maxFee, setMaxFee] = useState('');
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [sort, setSort] = useState<'recent' | 'alpha' | 'location'>('recent');
-  const [preferredCity, setPreferredCityState] = useState<string>(() => getPreferredCity());
-
-  useEffect(() => {
-    return onPreferredCityChange((next) => setPreferredCityState(next));
-  }, []);
+  const nearMePref = useNearMePreference();
+  const isNearMeActive = isNearMeActivePref(nearMePref);
 
   // Compare & Share Modals
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -146,8 +145,8 @@ export function AcademyDirectoryPage() {
     ...(maxFee.trim() && Number(maxFee) > 0 ? { maxFee: Number(maxFee) } : {}),
     ...(selectedFacilities.length ? { facilities: selectedFacilities } : {}),
     sort,
-    page,
-    limit: 18,
+    page: isNearMeActive ? 1 : page,
+    limit: isNearMeActive ? 48 : 18,
   });
 
   const academies = academiesQuery.data?.academies || [];
@@ -180,10 +179,17 @@ export function AcademyDirectoryPage() {
       .catch(() => setShareQrUrl(''));
   }, [shareAcademy]);
 
-  const displayedAcademies = useMemo(() => {
-    const base = !savedOnly ? academies : academies.filter((ac) => bookmarkedIds.includes(ac.id));
-    return sortNearMeFirst(base, (ac) => `${ac.city || ''} ${ac.state || ''}`, preferredCity);
-  }, [academies, savedOnly, bookmarkedIds, preferredCity]);
+  const baseAcademies = useMemo(
+    () => (!savedOnly ? academies : academies.filter((ac) => bookmarkedIds.includes(ac.id))),
+    [academies, savedOnly, bookmarkedIds]
+  );
+
+  const displayedEntries = useNearMeRanked(baseAcademies, nearMePref, (ac) => ({
+    lat: ac.latitude ?? null,
+    lng: ac.longitude ?? null,
+    googleMapsUrl: ac.googleMapsUrl ?? null,
+    locationText: [ac.city, ac.state].filter(Boolean).join(', '),
+  })).ranked;
 
   const compareAcademies = useMemo(
     () => academies.filter((a) => compareIds.includes(a.id)),
@@ -346,32 +352,10 @@ export function AcademyDirectoryPage() {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              const targetCity = preferredCity || customerUser?.city?.trim() || '';
-              if (!targetCity) {
-                setShowFilters(true);
-                return;
-              }
-              if (city.trim().toLowerCase() === targetCity.toLowerCase()) {
-                setCity('');
-              } else {
-                setCity(targetCity);
-              }
-              setPage(1);
-            }}
-            className={`inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors ${
-              preferredCity && city.trim().toLowerCase() === preferredCity.toLowerCase()
-                ? 'bg-emerald-600 text-white border-emerald-600'
-                : preferredCity
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-            }`}
-          >
-            <MapPin className="w-4 h-4" />
-            <span>{preferredCity ? `Near Me: ${preferredCity}` : 'Near Me'}</span>
-          </button>
+          <NearMeControl
+            defaultCityHint={customerUser?.city || ''}
+            onChange={() => setPage(1)}
+          />
         </div>
 
         {/* Expanded Filter Matrix */}
@@ -524,16 +508,16 @@ export function AcademyDirectoryPage() {
       {/* Directory Grid */}
       {loading ? (
         <CardGridSkeleton count={6} />
-      ) : !isOnline && displayedAcademies.length === 0 ? (
+      ) : !isOnline && displayedEntries.length === 0 ? (
         <OfflineState onRetry={() => setPage((p) => p)} />
-      ) : error && displayedAcademies.length === 0 ? (
+      ) : error && displayedEntries.length === 0 ? (
         <ErrorState message={error} onRetry={() => setPage((p) => p)} />
-      ) : displayedAcademies.length === 0 ? (
+      ) : displayedEntries.length === 0 ? (
         <EmptyState
           variant="teams"
           icon={<Building2 className="w-6 h-6" />}
           title="No verified academies found"
-          description="Try broadening your location/sport filters or register your sports academy."
+          description="Try broadening your location, Near Me radius, or sport filters — or register your sports academy."
           action={
             <Link
               to="/academies/register"
@@ -546,18 +530,33 @@ export function AcademyDirectoryPage() {
         />
       ) : (
         <>
-          <div className="text-xs text-slate-500 font-medium">
-            Showing <span className="font-bold text-slate-800 tabular-nums">{displayedAcademies.length}</span> of{' '}
-            <span className="tabular-nums">{total}</span> verified sports academies
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 font-medium">
+            <span>
+              Showing <span className="font-bold text-slate-800 tabular-nums">{displayedEntries.length}</span> of{' '}
+              <span className="tabular-nums">{total}</span> verified sports academies
+            </span>
+            {isNearMeActive && (
+              <span>
+                Sorted nearest to farthest
+                {nearMePref.radiusKm ? ` within ${nearMePref.radiusKm} km` : ''}
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {displayedAcademies.map((ac) => {
+            {displayedEntries.map(({ item: ac, distanceKm }) => {
               const coverSrc = resolveApiMediaUrl(
                 ac.coverImageUrl || ac.images?.[0]?.url || ac.logoUrl || ''
               );
               const isBookmarked = bookmarkedIds.includes(ac.id);
               const isCompared = compareIds.includes(ac.id);
+              const distanceBadge =
+                distanceKm !== null
+                  ? `${formatDistanceKm(distanceKm)} away`
+                  : nearMePref.city &&
+                      matchesPreferredCity(`${ac.city || ''} ${ac.state || ''}`, nearMePref.city)
+                    ? 'Near You'
+                    : '';
 
               return (
                 <article
@@ -609,12 +608,11 @@ export function AcademyDirectoryPage() {
                           <span className="truncate">
                             {[ac.city, ac.state].filter(Boolean).join(', ')}
                           </span>
-                          {preferredCity &&
-                            matchesPreferredCity(`${ac.city || ''} ${ac.state || ''}`, preferredCity) && (
-                              <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
-                                Near You
-                              </span>
-                            )}
+                          {distanceBadge && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
+                              {distanceBadge}
+                            </span>
+                          )}
                         </a>
                       </div>
 

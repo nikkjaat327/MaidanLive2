@@ -651,6 +651,22 @@ export function computeTournamentOrganiserDiffs(
     pushScalarDiff(diffs, 'prizes.third', '3rd Prize', 'Prizes', formatTier(bp.third), formatTier(ap.third), updatedAt);
   }
 
+  if (Array.isArray(a.galleryImages)) {
+    const bImgs = Array.isArray(b.galleryImages) ? b.galleryImages : [];
+    const aImgs = a.galleryImages;
+    if (JSON.stringify(bImgs) !== JSON.stringify(aImgs)) {
+      pushScalarDiff(
+        diffs,
+        'galleryImages',
+        'Tournament Photos',
+        'Media',
+        `${bImgs.length} photo(s)`,
+        `${aImgs.length} photo(s)`,
+        updatedAt
+      );
+    }
+  }
+
   return diffs;
 }
 

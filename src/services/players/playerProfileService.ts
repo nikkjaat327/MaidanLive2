@@ -42,11 +42,16 @@ export interface PlayerRegistrationPayload {
 }
 
 export const playerProfileService = {
-  async uploadPublicImage(file: File, purpose: 'PLAYER_AVATAR' | 'ACADEMY_IMAGE' = 'PLAYER_AVATAR') {
+  async uploadPublicImage(
+    file: File,
+    purpose: 'PLAYER_AVATAR' | 'ACADEMY_IMAGE' | 'TOURNAMENT_IMAGE' = 'PLAYER_AVATAR',
+    portal: 'customer' | 'admin' = 'customer'
+  ) {
     const fd = new FormData();
     fd.append('file', file);
     fd.append('purpose', purpose);
-    const { data } = await customerApi.post<{
+    const client = portal === 'admin' ? adminApi : customerApi;
+    const { data } = await client.post<{
       fileId: string;
       url: string;
       fileName: string;

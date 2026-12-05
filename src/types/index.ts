@@ -444,8 +444,11 @@ export interface TournamentData {
   sportType: SportOption;
   format?: TournamentFormat;
   logoUrl?: string;
+  galleryImages?: string[];
   location: string;
   googleMapsUrl?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   venueId?: string | VenueData | null;
   startDate?: string | null;
   endDate?: string | null;
@@ -1426,6 +1429,8 @@ export interface AcademyData {
   country: string;
   fullAddress: string;
   googleMapsUrl?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   websiteUrl?: string;
   socialLinks?: {
     instagram?: string;

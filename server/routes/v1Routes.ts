@@ -60,6 +60,7 @@ import {
 import {
   resolveTournamentPaymentInput,
   sanitizeCustomAwardFields,
+  sanitizeTournamentGalleryImages,
   sanitizeTournamentPrizes,
   stripPrivateTournamentFields,
   syncSingleTournamentStatus,
@@ -1076,6 +1077,7 @@ function serializeTournamentApplication(
     statusChangedByName: t.statusChangedByName || '',
     statusChangedAt: t.statusChangedAt || null,
     statusHistory: Array.isArray(t.statusHistory) ? t.statusHistory : [],
+    galleryImages: Array.isArray(t.galleryImages) ? t.galleryImages : [],
     customAwardFields: Array.isArray(t.customAwardFields) ? t.customAwardFields : [],
   };
   if (!includeAdminDiffs) {
@@ -1137,7 +1139,7 @@ router.post(
 
       if (req.body.aadhaarDocFileId && mongoose.Types.ObjectId.isValid(req.body.aadhaarDocFileId)) {
         const storedAadhaar = await StoredFile.findById(req.body.aadhaarDocFileId);
-        if (!storedAadhaar || storedAadhaar.ownerUserId.toString() !== req.user!._id.toString()) {
+        if (!storedAadhaar || storedAadhaar.ownerUserId?.toString() !== req.user!._id.toString()) {
           res.status(400).json({ message: 'Uploaded Aadhaar document was not found or belongs to another user.' });
           return;
         }
@@ -1185,7 +1187,7 @@ router.post(
           const storedFeeProof = await StoredFile.findById(req.body.creationFeeProofFileId);
           if (
             !storedFeeProof ||
-            storedFeeProof.ownerUserId.toString() !== req.user!._id.toString()
+            storedFeeProof.ownerUserId?.toString() !== req.user!._id.toString()
           ) {
             res.status(400).json({
               message: 'Uploaded payment proof was not found or belongs to another user.',
@@ -1237,6 +1239,7 @@ router.post(
         sportType,
         format,
         logoUrl: sanitizeImageUrl(req.body.logoUrl),
+        galleryImages: sanitizeTournamentGalleryImages(req.body.galleryImages),
         venueId,
         location,
         googleMapsUrl: mapsCheck.url,
@@ -1471,6 +1474,9 @@ router.patch(
       if (req.body.logoUrl !== undefined) {
         tournament.logoUrl = sanitizeImageUrl(req.body.logoUrl);
       }
+      if (req.body.galleryImages !== undefined) {
+        tournament.galleryImages = sanitizeTournamentGalleryImages(req.body.galleryImages);
+      }
       if (req.body.venueId !== undefined) {
         if (req.body.venueId && mongoose.Types.ObjectId.isValid(req.body.venueId)) {
           const venue = await Venue.findById(req.body.venueId);
@@ -1551,7 +1557,7 @@ router.patch(
 
       if (req.body.aadhaarDocFileId && mongoose.Types.ObjectId.isValid(req.body.aadhaarDocFileId)) {
         const stored = await StoredFile.findById(req.body.aadhaarDocFileId);
-        if (stored && stored.ownerUserId.toString() === req.user!._id.toString()) {
+        if (stored && stored.ownerUserId?.toString() === req.user!._id.toString()) {
           tournament.aadhaarDocFileId = stored._id as mongoose.Types.ObjectId;
           tournament.aadhaarDocMeta = {
             fileId: stored._id.toString(),
@@ -1594,7 +1600,7 @@ router.patch(
         mongoose.Types.ObjectId.isValid(req.body.creationFeeProofFileId)
       ) {
         const storedProof = await StoredFile.findById(req.body.creationFeeProofFileId);
-        if (storedProof && storedProof.ownerUserId.toString() === req.user!._id.toString()) {
+        if (storedProof && storedProof.ownerUserId?.toString() === req.user!._id.toString()) {
           tournament.creationFeeProofFileId = storedProof._id as mongoose.Types.ObjectId;
           tournament.creationFeeProofMeta = {
             fileId: storedProof._id.toString(),
@@ -2094,7 +2100,7 @@ router.post(
       let resolvedVerificationDocUrl = sanitizeImageUrl(req.body.verificationDocUrl);
       if (req.body.verificationDocId && mongoose.Types.ObjectId.isValid(req.body.verificationDocId)) {
         const stored = await StoredFile.findById(req.body.verificationDocId);
-        if (stored && stored.ownerUserId.toString() === req.user!._id.toString()) {
+        if (stored && stored.ownerUserId?.toString() === req.user!._id.toString()) {
           verificationDocId = stored._id as mongoose.Types.ObjectId;
           verificationDocMeta = {
             fileId: stored._id.toString(),
@@ -2384,7 +2390,7 @@ router.patch(
       if (req.body.verificationDocId !== undefined) {
         if (req.body.verificationDocId && mongoose.Types.ObjectId.isValid(req.body.verificationDocId)) {
           const stored = await StoredFile.findById(req.body.verificationDocId);
-          if (stored && stored.ownerUserId.toString() === req.user!._id.toString()) {
+          if (stored && stored.ownerUserId?.toString() === req.user!._id.toString()) {
             reg.verificationDocId = stored._id as mongoose.Types.ObjectId;
             reg.verificationDocMeta = {
               fileId: stored._id.toString(),
@@ -2667,7 +2673,7 @@ router.post(
 
       if (req.body?.storedFileId && mongoose.Types.ObjectId.isValid(req.body.storedFileId)) {
         const existingStored = await StoredFile.findById(req.body.storedFileId);
-        if (!existingStored || existingStored.ownerUserId.toString() !== req.user!._id.toString()) {
+        if (!existingStored || existingStored.ownerUserId?.toString() !== req.user!._id.toString()) {
           res.status(404).json({ message: 'Referenced payment proof file not found.' });
           return;
         }

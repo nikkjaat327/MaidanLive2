@@ -14,11 +14,17 @@ import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { MatchStatusBadge } from '../../components/common/MatchStatusBadge.tsx';
+import { NearMeControl } from '../../components/common/NearMeControl.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { getCachedViewerData, setCachedViewerData } from '../../utils/viewerCache.ts';
 import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
 import { useFollowingFeedQuery } from '../../hooks/queries/useEngagementQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import {
+  isNearMeActivePref,
+  useNearMePreference,
+  useNearMeRanked,
+} from '../../utils/locationPref.ts';
 
 export function LiveStreamsPage() {
   const isOnline = useOnlineStatus();
@@ -30,6 +36,8 @@ export function LiveStreamsPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'LIVE' | 'UPCOMING' | 'ENDED'>('ALL');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
+  const nearMePref = useNearMePreference();
+  const isNearMeActive = isNearMeActivePref(nearMePref);
 
   const [errorDismissed, setErrorDismissed] = useState(false);
 
@@ -87,18 +95,33 @@ export function LiveStreamsPage() {
     };
   }, [streamsQuery]);
 
-  const filtered = streams.filter((s) => {
-    if (statusFilter !== 'ALL' && s.status !== statusFilter) return false;
-    if (sportFilter !== 'ALL' && s.gameName !== sportFilter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const hay = [s.matchTitle, s.teamAName, s.teamBName, s.tournamentName, s.location, s.gameName]
-        .join(' ')
-        .toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  const filteredBase = useMemo(
+    () =>
+      streams.filter((s) => {
+        if (statusFilter !== 'ALL' && s.status !== statusFilter) return false;
+        if (sportFilter !== 'ALL' && s.gameName !== sportFilter) return false;
+        if (search.trim()) {
+          const q = search.toLowerCase();
+          const hay = [s.matchTitle, s.teamAName, s.teamBName, s.tournamentName, s.location, s.gameName]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }),
+    [streams, statusFilter, sportFilter, search]
+  );
+
+  const getStreamGeoTarget = useCallback((s: LiveStreamData) => {
+    const venueObj = typeof s.venueId === 'object' && s.venueId ? s.venueId : null;
+    return {
+      lat: venueObj?.latitude ?? null,
+      lng: venueObj?.longitude ?? null,
+      locationText: s.location || (venueObj ? `${venueObj.name} ${venueObj.city}` : ''),
+    };
+  }, []);
+
+  const filteredEntries = useNearMeRanked(filteredBase, nearMePref, getStreamGeoTarget).ranked;
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
@@ -160,21 +183,29 @@ export function LiveStreamsPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto max-w-full">
-          {(['ALL', 'LIVE', 'UPCOMING', 'ENDED'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                statusFilter === st
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {st === 'ALL' ? 'All Streams' : st === 'LIVE' ? 'Live Now' : st === 'UPCOMING' ? 'Upcoming' : 'Ended'}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2.5 max-w-full">
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto max-w-full">
+            {(['ALL', 'LIVE', 'UPCOMING', 'ENDED'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  statusFilter === st
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {st === 'ALL' ? 'All Streams' : st === 'LIVE' ? 'Live Now' : st === 'UPCOMING' ? 'Upcoming' : 'Ended'}
+              </button>
+            ))}
+          </div>
+          <NearMeControl compact defaultCityHint={customerUser?.city || ''} />
+          {isNearMeActive && (
+            <span className="text-[11px] text-slate-500">
+              Sorted near to far{nearMePref.radiusKm ? ` · ${nearMePref.radiusKm} km` : ''}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto max-w-full">
@@ -239,17 +270,22 @@ export function LiveStreamsPage() {
         <OfflineState onRetry={() => void fetchStreams()} />
       ) : error && streams.length === 0 ? (
         <ErrorState message={error} onRetry={() => void fetchStreams()} />
-      ) : filtered.length === 0 ? (
+      ) : filteredEntries.length === 0 ? (
         <EmptyState
           variant="matches"
           icon={<Radio className="w-6 h-6" />}
           title="No streams match your filters"
-          description="Try clearing your search query or switching to All Streams."
+          description="Try clearing your search query, Near Me radius, or switching to All Streams."
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filtered.map((stream) => (
-            <StreamCard key={stream.id} stream={stream} to={`/live/${stream.id}`} />
+          {filteredEntries.map(({ item: stream, distanceKm }) => (
+            <StreamCard
+              key={stream.id}
+              stream={stream}
+              to={`/live/${stream.id}`}
+              distanceKm={distanceKm}
+            />
           ))}
         </div>
       )}

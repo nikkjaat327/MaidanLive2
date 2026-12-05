@@ -1,4 +1,4 @@
-import { sanitizeText } from './sanitize.ts';
+import { sanitizeImageUrl, sanitizeText } from './sanitize.ts';
 import {
   resolveEffectiveTournamentStatus,
   type TournamentLifecycleStatus,
@@ -35,6 +35,21 @@ export function isTournamentPublisher(
   const applicantId = extractRefId(tournament.applicantUserId);
   const createdById = extractRefId(tournament.createdBy);
   return Boolean((applicantId && applicantId === uid) || (createdById && createdById === uid));
+}
+
+export function sanitizeTournamentGalleryImages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const rawUrl = typeof item === 'string' ? item : (item as any)?.url;
+    const clean = sanitizeImageUrl(rawUrl);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 3) break;
+  }
+  return out;
 }
 
 export function sanitizeTournamentPrizes(raw: unknown) {

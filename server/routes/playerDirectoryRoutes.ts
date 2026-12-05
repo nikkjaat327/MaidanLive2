@@ -275,7 +275,11 @@ router.post(
       }
       const purposeRaw = String(req.body?.purpose || 'ACADEMY_IMAGE').toUpperCase();
       const purpose: StoredFilePurpose =
-        purposeRaw === 'PLAYER_AVATAR' ? 'PLAYER_AVATAR' : 'ACADEMY_IMAGE';
+        purposeRaw === 'PLAYER_AVATAR'
+          ? 'PLAYER_AVATAR'
+          : purposeRaw === 'TOURNAMENT_IMAGE'
+            ? 'TOURNAMENT_IMAGE'
+            : 'ACADEMY_IMAGE';
 
       let url = '';
       let cloudinaryPublicId = '';
@@ -285,7 +289,12 @@ router.post(
             buffer: file.buffer,
             fileName: file.originalname || 'image.jpg',
             mimeType: mime,
-            folder: purpose === 'PLAYER_AVATAR' ? 'maidanlive/player-profiles' : 'maidanlive/academies',
+            folder:
+              purpose === 'PLAYER_AVATAR'
+                ? 'maidanlive/player-profiles'
+                : purpose === 'TOURNAMENT_IMAGE'
+                  ? 'maidanlive/tournaments'
+                  : 'maidanlive/academies',
           });
           url = (uploaded.optimizedUrl || uploaded.url || '').replace(/^http:\/\//i, 'https://');
           cloudinaryPublicId = uploaded.publicId;
