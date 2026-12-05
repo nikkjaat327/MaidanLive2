@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, Check, Copy, Download, Share2 } from 'lucide-react';
+import { Award, Check, Copy, Download, Send, Share2 } from 'lucide-react';
 import { TournamentPrizesConfig } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 import { Modal } from './Modal.tsx';
 
 export type ShareCardPayload =
@@ -121,6 +122,7 @@ interface ShareCardModalProps {
   open: boolean;
   onClose: () => void;
   card: ShareCardPayload;
+  onSendInChat?: () => void;
 }
 
 function drawRoundedRect(
@@ -354,8 +356,11 @@ function getShareSummaryText(card: ShareCardPayload): string {
   }
 }
 
-export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
+export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardModalProps) {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [cardFormat, setCardFormat] = useState<'standard' | 'status_9_16'>('standard');
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [rendering, setRendering] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -429,8 +434,10 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
 
       if (!active) return;
 
+      const isVerticalStatus = cardFormat === 'status_9_16';
       const W = 1080;
-      const H = 1350;
+      const H = isVerticalStatus ? 1920 : 1350;
+      const topShift = isVerticalStatus ? 92 : 0;
       canvas.width = W;
       canvas.height = H;
 
@@ -443,11 +450,23 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
       ctx.fillRect(0, 0, W, H);
 
       // Subtle stadium accent glow
-      const glow = ctx.createRadialGradient(W * 0.85, 160, 20, W * 0.85, 160, 480);
-      glow.addColorStop(0, 'rgba(234, 88, 12, 0.25)');
+      const glow = ctx.createRadialGradient(W * 0.85, 160 + topShift, 20, W * 0.85, 160 + topShift, 520);
+      glow.addColorStop(0, 'rgba(234, 88, 12, 0.28)');
       glow.addColorStop(1, 'rgba(234, 88, 12, 0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, W, H);
+
+      if (isVerticalStatus) {
+        const bottomGlow = ctx.createRadialGradient(W * 0.2, H - 360, 20, W * 0.2, H - 360, 480);
+        bottomGlow.addColorStop(0, 'rgba(16, 185, 129, 0.16)');
+        bottomGlow.addColorStop(1, 'rgba(16, 185, 129, 0)');
+        ctx.fillStyle = bottomGlow;
+        ctx.fillRect(0, 0, W, H);
+
+        // Top stadium accent bar for 9:16 WhatsApp Status framing
+        ctx.fillStyle = '#EA580C';
+        ctx.fillRect(0, 0, W, 12);
+      }
 
       // Outer border card frame
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
@@ -458,14 +477,20 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
       // Top Brand Header
       ctx.fillStyle = '#EA580C';
       ctx.beginPath();
-      ctx.arc(108, 124, 14, 0, Math.PI * 2);
+      ctx.arc(108, 124 + topShift * 0.45, 14, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '800 40px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText('MaidanLive', 138, 138);
+      ctx.fillText('MaidanLive', 138, 138 + topShift * 0.45);
+
+      if (isVerticalStatus) {
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+        ctx.fillText('OFFICIAL STORY POSTER · WHATSAPP & REELS', 138, 174 + topShift * 0.45);
+      }
 
       // Card Type Badge
       const badgeLabel =
@@ -514,7 +539,7 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
       if (card.type === 'TOURNAMENT') {
         const hasLogo = Boolean(logoImg);
         if (hasLogo && logoImg) {
-          drawCircularAvatar(ctx, logoImg, card.title, 152, 268, 56, '#1E293B', 'rgba(249,115,22,0.5)');
+          drawCircularAvatar(ctx, logoImg, card.title, 152, 268 + topShift, 56, '#1E293B', 'rgba(249,115,22,0.5)');
         }
         const headerX = hasLogo ? 236 : 96;
         const headerW = W - headerX - 96;
@@ -528,14 +553,16 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
         ]
           .filter(Boolean)
           .join(' · ');
-        ctx.fillText(subMeta, headerX, 240);
+        ctx.fillText(subMeta, headerX, 240 + topShift);
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = '800 50px system-ui, -apple-system, sans-serif';
-        const afterTitleY = wrapText(ctx, card.title, headerX, 312, headerW, 62, 2);
+        ctx.font = isVerticalStatus
+          ? '800 56px system-ui, -apple-system, sans-serif'
+          : '800 50px system-ui, -apple-system, sans-serif';
+        const afterTitleY = wrapText(ctx, card.title, headerX, 312 + topShift, headerW, 66, 2);
 
         // Meta strip (Location / Dates / Teams)
-        const metaRowY = Math.max(415, afterTitleY + 18);
+        const metaRowY = Math.max(415 + topShift, afterTitleY + (isVerticalStatus ? 36 : 18));
         const metaItems = [
           card.location ? `Ground: ${card.location}` : '',
           card.datesText ? `Dates: ${card.datesText}` : '',
@@ -778,13 +805,15 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
         ctx.fillStyle = '#F97316';
         ctx.font = '700 28px system-ui, -apple-system, sans-serif';
         const subHeader = [card.sport.toUpperCase(), card.tournamentName].filter(Boolean).join(' · ');
-        ctx.fillText(subHeader, 96, 240);
+        ctx.fillText(subHeader, 96, 240 + topShift);
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = '800 50px system-ui, -apple-system, sans-serif';
-        const afterTitleY = wrapText(ctx, card.title, 96, 315, W - 192, 64, 2);
+        ctx.font = isVerticalStatus
+          ? '800 58px system-ui, -apple-system, sans-serif'
+          : '800 50px system-ui, -apple-system, sans-serif';
+        const afterTitleY = wrapText(ctx, card.title, 96, 315 + topShift, W - 192, 68, 2);
 
-        const boxY = Math.max(430, afterTitleY + 25);
+        const boxY = Math.max(430 + (isVerticalStatus ? 160 : 0), afterTitleY + (isVerticalStatus ? 80 : 25));
         ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
         ctx.lineWidth = 2;
@@ -977,7 +1006,7 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
       }
 
       // Bottom Branded CTA Footer Section (Always prints full web app / entity link)
-      const footerY = H - 252;
+      const footerY = isVerticalStatus ? H - 300 : H - 252;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.lineWidth = 2;
@@ -1022,13 +1051,15 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
     return () => {
       active = false;
     };
-  }, [open, card, shareUrl]);
+  }, [open, card, shareUrl, cardFormat]);
 
   function handleDownloadPng() {
     if (!previewUrl) return;
     const link = document.createElement('a');
     link.href = previewUrl;
-    link.download = `maidanlive-${card.type.toLowerCase()}.png`;
+    link.download = `maidanlive-${card.type.toLowerCase()}${
+      cardFormat === 'status_9_16' ? '-status-9x16' : ''
+    }.png`;
     link.click();
   }
 
@@ -1080,25 +1111,61 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
     <Modal
       open={open}
       onClose={onClose}
-      title="Shareable Sports Card"
-      subtitle="Download or share this MaidanLive card on WhatsApp or social feeds."
+      title={isHi ? 'शेयर करने योग्य स्पोर्ट्स कार्ड' : 'Shareable Sports Card'}
+      subtitle={
+        isHi
+          ? 'व्हाट्सएप स्टेटस, स्टोरी या चैट के लिए HD कार्ड डाउनलोड या शेयर करें।'
+          : 'Download or share this MaidanLive card on WhatsApp Status, Stories, or chats.'
+      }
       maxWidthClass="max-w-lg"
       zIndexClass="z-[100]"
     >
       <div className="space-y-4">
         <canvas ref={canvasRef} className="hidden" />
 
-        <div className="bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center min-h-[280px]">
+        {/* Format Switcher: Standard vs 9:16 WhatsApp Status Poster */}
+        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setCardFormat('standard')}
+            aria-pressed={cardFormat === 'standard'}
+            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+              cardFormat === 'standard'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {isHi ? 'स्टैंडर्ड कार्ड (4:5)' : 'Standard Card (4:5)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setCardFormat('status_9_16')}
+            aria-pressed={cardFormat === 'status_9_16'}
+            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+              cardFormat === 'status_9_16'
+                ? 'bg-[#EA580C] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {isHi ? 'व्हाट्सएप स्टेटस (9:16)' : 'WhatsApp Status (9:16)'}
+          </button>
+        </div>
+
+        <div className="bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center min-h-[280px] p-2">
           {rendering || !previewUrl ? (
             <div className="py-16 text-xs text-slate-400 inline-flex items-center gap-2">
               <Award className="w-4 h-4 animate-pulse text-orange-400" />
-              <span>Generating HD sports card...</span>
+              <span>{isHi ? 'HD स्पोर्ट्स कार्ड बन रहा है...' : 'Generating HD sports card...'}</span>
             </div>
           ) : (
             <img
               src={previewUrl}
               alt="MaidanLive Share Card"
-              className="w-full max-h-[460px] object-contain"
+              className={`object-contain mx-auto ${
+                cardFormat === 'status_9_16'
+                  ? 'aspect-[9/16] max-h-[56vh] w-auto rounded-lg'
+                  : 'w-full max-h-[460px]'
+              }`}
             />
           )}
         </div>
@@ -1111,7 +1178,7 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
             className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
-            <span>Download PNG</span>
+            <span>{isHi ? 'PNG डाउनलोड करें' : 'Download PNG'}</span>
           </button>
 
           <button
@@ -1120,7 +1187,7 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
             className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700"
           >
             <Share2 className="w-4 h-4" />
-            <span>Share Image / Link</span>
+            <span>{isHi ? 'इमेज / लिंक शेयर करें' : 'Share Image / Link'}</span>
           </button>
 
           <a
@@ -1129,7 +1196,7 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
             rel="noopener noreferrer"
             className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
           >
-            <span>WhatsApp Link</span>
+            <span>{isHi ? 'व्हाट्सएप लिंक' : 'WhatsApp Link'}</span>
           </a>
 
           <button
@@ -1138,8 +1205,30 @@ export function ShareCardModal({ open, onClose, card }: ShareCardModalProps) {
             className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-200"
           >
             {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-            <span>{copied ? 'Link Copied' : 'Copy Share Link'}</span>
+            <span>
+              {copied
+                ? isHi
+                  ? 'लिंक कॉपी हुआ'
+                  : 'Link Copied'
+                : isHi
+                  ? 'लिंक कॉपी करें'
+                  : 'Copy Share Link'}
+            </span>
           </button>
+
+          {onSendInChat && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onSendInChat();
+              }}
+              className="col-span-2 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C] text-xs font-bold hover:bg-orange-100"
+            >
+              <Send className="w-4 h-4" />
+              <span>{isHi ? 'सीधे चैट / ग्रुप में भेजें' : 'Forward Directly in Chat'}</span>
+            </button>
+          )}
         </div>
       </div>
     </Modal>

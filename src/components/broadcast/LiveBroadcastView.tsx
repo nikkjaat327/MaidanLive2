@@ -120,7 +120,13 @@ import { BroadcastEventAnimationLayer } from '../obs/BroadcastEventAnimationLaye
 import { useImmersivePlayer } from '../../hooks/useImmersivePlayer.ts';
 import { extractRecentImportantEvent } from '../../utils/mediaPlayerUtils.ts';
 import { QuickMatchSwitcherModal } from './QuickMatchSwitcherModal.tsx';
-import { useMatchReminders, useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
+import { ShareContentModal } from '../community/ShareContentModal.tsx';
+import {
+  getLowDataModePreference,
+  useLowDataMode,
+  useMatchReminders,
+  useSpoilerFreeMode,
+} from '../../utils/viewerPreferences.ts';
 import {
   useFloatingCustomerPlayer,
   type FloatingCustomerStreamPayload,
@@ -191,7 +197,8 @@ export function LiveBroadcastView({
   onJumpHighlight,
   onOpenReport,
 }: LiveBroadcastViewProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isHi = language === 'hi';
   const location = useLocation();
   const navigate = useNavigate();
   const { customerUser, adminUser, updateCustomerUser } = useAuth();
@@ -348,8 +355,16 @@ export function LiveBroadcastView({
   });
 
   const [showUpcomingPreview, setShowUpcomingPreview] = useState(false);
-  const [lowDataMode, setLowDataMode] = useState(false);
-  const [videoDisabled, setVideoDisabled] = useState(false);
+  const { lowDataMode, setLowDataMode } = useLowDataMode();
+  const [videoDisabled, setVideoDisabled] = useState<boolean>(() => getLowDataModePreference());
+  const toggleScoreOnlyMode = useCallback(
+    (force?: boolean) => {
+      const next = typeof force === 'boolean' ? force : !videoDisabled;
+      setVideoDisabled(next);
+      setLowDataMode(next);
+    },
+    [setLowDataMode, videoDisabled]
+  );
   const [playerSignal, setPlayerSignal] = useState<PlayerPlaybackSignal>('ok');
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const wakeLockRef = useRef<any>(null);
@@ -358,6 +373,7 @@ export function LiveBroadcastView({
   const [isScrolledPastStage, setIsScrolledPastStage] = useState(false);
   const [miniDismissed, setMiniDismissed] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [chatShareOpen, setChatShareOpen] = useState(false);
   const [revealedSpoiler, setRevealedSpoiler] = useState(false);
   const { spoilerFree } = useSpoilerFreeMode();
   const { isReminded, toggleReminder } = useMatchReminders();
@@ -1168,7 +1184,12 @@ export function LiveBroadcastView({
     <div className="space-y-4">
       {/* 1. PERSISTENT VIDEO STAGE (NEVER REMOUNTS ON ORIENTATION / FULLSCREEN / MINI-PLAYER / SCORE TOGGLE) */}
       <div className="bg-slate-950 sm:rounded-xl overflow-hidden border border-slate-800 shadow-lg">
-        <div ref={stageSentinelRef} className="relative w-full aspect-video bg-slate-950">
+        <div
+          ref={stageSentinelRef}
+          className={`relative w-full bg-slate-950 transition-all ${
+            videoDisabled ? 'min-h-[176px] sm:min-h-[205px]' : 'aspect-video'
+          }`}
+        >
           {showDockedMiniPlayer && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-300 text-xs px-4 text-center bg-slate-950">
               <Radio className="w-5 h-5 text-[#EA580C]" />
@@ -1269,7 +1290,7 @@ export function LiveBroadcastView({
                   videoDisabled={videoDisabled}
                   controlsVisible={showHud}
                   useNativeYtControls={useNativeYtControls}
-                  onEnableVideo={() => setVideoDisabled(false)}
+                  onEnableVideo={() => toggleScoreOnlyMode(false)}
                   switchingBanner={switchingBanner}
                   onPlaybackHealthChange={setPlayerSignal}
                   onPlaybackStateChange={setPlaybackState}
@@ -1523,10 +1544,14 @@ export function LiveBroadcastView({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setVideoDisabled((v) => !v);
+                        toggleScoreOnlyMode();
                         notifyUserInteraction();
                       }}
-                      title="Disable video and retain live scores only"
+                      title={
+                        isHi
+                          ? 'कम डेटा बचाने के लिए वीडियो रोकें और केवल लाइव स्कोर देखें'
+                          : 'Disable video and retain live scores only'
+                      }
                       aria-pressed={videoDisabled}
                       className={`min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-md transition cursor-pointer ${
                         videoDisabled
@@ -1540,7 +1565,13 @@ export function LiveBroadcastView({
                         <VideoOff className="w-3.5 h-3.5" />
                       )}
                       <span className="hidden sm:inline">
-                        {videoDisabled ? 'Video On' : 'Score Only'}
+                        {videoDisabled
+                          ? isHi
+                            ? 'वीडियो चलाएं'
+                            : 'Video On'
+                          : isHi
+                            ? 'केवल स्कोर'
+                            : 'Score Only'}
                       </span>
                     </button>
 
@@ -1548,10 +1579,10 @@ export function LiveBroadcastView({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setLowDataMode((v) => !v);
+                        setLowDataMode(!lowDataMode);
                         notifyUserInteraction();
                       }}
-                      title="Toggle Low-Data Mode"
+                      title={isHi ? 'कम डेटा मोड बदलें' : 'Toggle Low-Data Mode'}
                       aria-pressed={lowDataMode}
                       className={`min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-md transition cursor-pointer ${
                         lowDataMode
@@ -1560,7 +1591,9 @@ export function LiveBroadcastView({
                       }`}
                     >
                       <Wifi className="w-3.5 h-3.5" />
-                      <span className="hidden md:inline">Low Data</span>
+                      <span className="hidden md:inline">
+                        {isHi ? 'कम डेटा' : 'Low Data'}
+                      </span>
                     </button>
 
                     <button
@@ -2001,10 +2034,12 @@ export function LiveBroadcastView({
               <EyeOff className="w-4 h-4 text-[#EA580C] shrink-0" />
               <div>
                 <p className="text-xs sm:text-sm font-bold text-slate-900">
-                  Spoiler-Free Mode Active
+                  {isHi ? 'स्पॉइलर-फ्री मोड चालू है' : 'Spoiler-Free Mode Active'}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Final score and match result are hidden while you watch the replay.
+                  {isHi
+                    ? 'रीप्ले देखते समय अंतिम स्कोर और परिणाम छुपाए गए हैं।'
+                    : 'Final score and match result are hidden while you watch the replay.'}
                 </p>
               </div>
             </div>
@@ -2014,7 +2049,7 @@ export function LiveBroadcastView({
               className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>Reveal Score</span>
+              <span>{isHi ? 'स्कोर दिखाएं' : 'Reveal Score'}</span>
             </button>
           </div>
         ) : (
@@ -2093,6 +2128,34 @@ export function LiveBroadcastView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {canPlayVideo && (
+                <button
+                  type="button"
+                  data-low-data-toggle="true"
+                  onClick={() => toggleScoreOnlyMode()}
+                  aria-pressed={videoDisabled}
+                  className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                    videoDisabled
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {videoDisabled ? (
+                    <Video className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <VideoOff className="w-3.5 h-3.5 text-[#EA580C]" />
+                  )}
+                  <span>
+                    {videoDisabled
+                      ? isHi
+                        ? 'वीडियो चालू करें'
+                        : 'Resume Video'
+                      : isHi
+                        ? 'कम डेटा / केवल स्कोर'
+                        : 'Low-Data / Score Only'}
+                  </span>
+                </button>
+              )}
               {broadcast.status === 'UPCOMING' && (
                 <button
                   type="button"
@@ -2109,7 +2172,15 @@ export function LiveBroadcastView({
                   ) : (
                     <Bell className="w-3.5 h-3.5 text-[#EA580C]" />
                   )}
-                  <span>{matchReminded ? 'Alert On' : 'Remind Me'}</span>
+                  <span>
+                    {matchReminded
+                      ? isHi
+                        ? 'अलर्ट चालू'
+                        : 'Alert On'
+                      : isHi
+                        ? 'याद दिलाएं'
+                        : 'Remind Me'}
+                  </span>
                 </button>
               )}
               {canPlayVideo && !videoDisabled && floatingPayload && (
@@ -2122,7 +2193,7 @@ export function LiveBroadcastView({
                   className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
                 >
                   <PictureInPicture2 className="w-3.5 h-3.5 text-[#EA580C]" />
-                  <span>Mini-Player</span>
+                  <span>{isHi ? 'मिनी-प्लेयर' : 'Mini-Player'}</span>
                 </button>
               )}
               <button
@@ -2131,13 +2202,14 @@ export function LiveBroadcastView({
                 className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5 text-[#EA580C]" />
-                <span>Switch Live</span>
+                <span>{isHi ? 'लाइव बदलें' : 'Switch Live'}</span>
               </button>
               <ShareButton
                 title={broadcast.title}
                 text={`Watch ${broadcast.sport} ${wantsReplay && broadcast.replayPublished ? 'replay' : 'live'} on MaidanLive`}
                 url={buildMatchUrl(broadcast.id, Boolean(wantsReplay && broadcast.replayPublished))}
                 compact
+                onSendInChat={() => setChatShareOpen(true)}
                 shareCard={
                   wantsReplay && broadcast.replayPublished
                     ? {
@@ -2220,7 +2292,7 @@ export function LiveBroadcastView({
                 className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
                 <Flag className="w-3.5 h-3.5 text-red-600" />
-                <span>Report</span>
+                <span>{isHi ? 'रिपोर्ट' : 'Report'}</span>
               </button>
             </div>
           </div>
@@ -2288,16 +2360,21 @@ export function LiveBroadcastView({
         <div className="sticky top-14 lg:static z-20 -mx-3 px-3 py-1.5 bg-slate-50/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none sm:mx-0 sm:px-0 lg:py-0 flex items-center gap-2 overflow-x-auto border-b border-slate-200/70 lg:border-b-0">
           {[
             ...(broadcast.sport === 'Cricket'
-              ? [{ id: 'scorecard' as const, label: 'Scorecard' }]
+              ? [{ id: 'scorecard' as const, label: isHi ? 'स्कोरकार्ड' : 'Scorecard' }]
               : []),
-            { id: 'commentary' as const, label: `Commentary (${history.length})` },
+            { id: 'commentary' as const, label: `${isHi ? 'कमेंट्री' : 'Commentary'} (${history.length})` },
             ...(broadcast.sport === 'Kabaddi' &&
             kabaddiDetails?.viewerDisplaySettings.showRaidHistory !== false
-              ? [{ id: 'raids' as const, label: `Raid History (${kabaddiActiveRaids.length})` }]
+              ? [
+                  {
+                    id: 'raids' as const,
+                    label: `${isHi ? 'रेड इतिहास' : 'Raid History'} (${kabaddiActiveRaids.length})`,
+                  },
+                ]
               : []),
             {
               id: 'stats' as const,
-              label: `Player Stats (${
+              label: `${isHi ? 'खिलाड़ी आँकड़े' : 'Player Stats'} (${
                 broadcast.sport === 'Kabaddi'
                   ? kabaddiStatRows.length
                   : broadcast.sport === 'Cricket'
@@ -2307,21 +2384,25 @@ export function LiveBroadcastView({
             },
             {
               id: 'lineups' as const,
-              label: `Lineups (${mergedRoster.teamA.length + mergedRoster.teamB.length})`,
+              label: `${isHi ? 'लाइनअप' : 'Lineups'} (${mergedRoster.teamA.length + mergedRoster.teamB.length})`,
             },
-            { id: 'chat' as const, label: 'Live Chat & Polls' },
+            { id: 'chat' as const, label: isHi ? 'लाइव चैट व पोल' : 'Live Chat & Polls' },
             ...(broadcast.highlightsEnabled && (!resolvedAuth || highlights.length > 0)
               ? [
                   {
                     id: 'highlights' as const,
-                    label: resolvedAuth ? `Highlights (${highlights.length})` : 'Highlights',
+                    label: resolvedAuth
+                      ? `${isHi ? 'हाइलाइट्स' : 'Highlights'} (${highlights.length})`
+                      : isHi
+                        ? 'हाइलाइट्स'
+                        : 'Highlights',
                   },
                 ]
               : []),
             ...(upcomingFixtures.length > 0
-              ? [{ id: 'fixtures' as const, label: `Upcoming (${upcomingFixtures.length})` }]
+              ? [{ id: 'fixtures' as const, label: `${isHi ? 'आगामी मैच' : 'Upcoming'} (${upcomingFixtures.length})` }]
               : []),
-            { id: 'info' as const, label: 'Teams & Partners' },
+            { id: 'info' as const, label: isHi ? 'टीमें व पार्टनर' : 'Teams & Partners' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -2763,7 +2844,11 @@ export function LiveBroadcastView({
         )}
 
         {activeTab === 'chat' && (
-          <LiveChatAndPollsPanel streamId={broadcast.id} chatEnabled={broadcast.chatEnabled} />
+          <LiveChatAndPollsPanel
+            streamId={broadcast.id}
+            chatEnabled={broadcast.chatEnabled}
+            sport={broadcast.sport}
+          />
         )}
 
         {activeTab === 'highlights' && (
@@ -2925,6 +3010,17 @@ export function LiveBroadcastView({
         open={switcherOpen}
         currentMatchId={broadcast.id}
         onClose={() => setSwitcherOpen(false)}
+      />
+
+      <ShareContentModal
+        open={chatShareOpen}
+        onClose={() => setChatShareOpen(false)}
+        payload={{
+          mode: 'match',
+          matchId: broadcast.id,
+          matchTitle: broadcast.title,
+          gameName: broadcast.sport,
+        }}
       />
     </div>
   );

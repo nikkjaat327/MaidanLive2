@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
+  Bell,
+  BellRing,
   Calendar,
   CheckCircle2,
   ClipboardList,
@@ -10,12 +12,14 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  Filter,
   MapPin,
   Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
   Trophy,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -40,6 +44,7 @@ import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
+import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { AutoScrollPhotoGallery } from '../../components/common/AutoScrollPhotoGallery.tsx';
 import { NearMeControl } from '../../components/common/NearMeControl.tsx';
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
@@ -49,7 +54,17 @@ import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
-import { formatDistanceKm } from '../../utils/geoDistance.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useMatchReminders } from '../../utils/viewerPreferences.ts';
+import {
+  calculateDistanceKm,
+  extractCoordsFromMapsUrl,
+  formatDistanceKm,
+  geocodePlaceAsync,
+  isValidLatLng,
+  lookupLocalCoords,
+  type LatLng,
+} from '../../utils/geoDistance.ts';
 import {
   isNearMeActivePref,
   matchesPreferredCity,
@@ -58,6 +73,9 @@ import {
 } from '../../utils/locationPref.ts';
 
 export function TournamentsPage() {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
+  const { isTournamentReminded, toggleTournamentReminder } = useMatchReminders();
   const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
   const { customerScope, isCustomer } = useViewerScope();
@@ -99,7 +117,10 @@ export function TournamentsPage() {
   const [sportFilter, setSportFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
+  const [locationFilterCoords, setLocationFilterCoords] = useState<LatLng | null>(null);
   const [regFilter, setRegFilter] = useState('');
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [chatShareTarget, setChatShareTarget] = useState<TournamentData | null>(null);
   const nearMePref = useNearMePreference();
   const isNearMeActive = isNearMeActivePref(nearMePref);
 
@@ -266,6 +287,30 @@ export function TournamentsPage() {
     setSearchParams(next, { replace: true });
   };
 
+  // Auto-geocode typed locationFilter so nearby towns/villages match even without exact string match
+  useEffect(() => {
+    const clean = locationFilter.trim();
+    if (!clean) {
+      setLocationFilterCoords(null);
+      return;
+    }
+    const local = lookupLocalCoords(clean);
+    if (local) {
+      setLocationFilterCoords(local);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void geocodePlaceAsync(clean).then((coords) => {
+        if (!cancelled) setLocationFilterCoords(coords);
+      });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [locationFilter]);
+
   const locations = useMemo(() => {
     const set = new Set<string>();
     tournaments.forEach((t) => {
@@ -276,19 +321,74 @@ export function TournamentsPage() {
 
   const filteredBase = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return tournaments.filter((t) => {
-      if (sportFilter && t.sportType !== sportFilter) return false;
-      if (statusFilter && t.status !== statusFilter) return false;
-      if (locationFilter && (t.location || '').trim() !== locationFilter) return false;
-      if (regFilter === 'open' && !(t.registrationOpen && t.status !== 'COMPLETED')) return false;
-      if (regFilter === 'closed' && t.registrationOpen && t.status !== 'COMPLETED') return false;
-      if (q) {
-        const hay = `${t.name} ${t.location || ''} ${t.organizerName || ''} ${t.sportType}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [tournaments, searchTerm, sportFilter, statusFilter, locationFilter, regFilter]);
+    const locQ = locationFilter.trim().toLowerCase();
+    const rows = tournaments
+      .map((t) => {
+        let locDist: number | null = null;
+        if (locationFilterCoords) {
+          const targetCoords = isValidLatLng(t.latitude, t.longitude)
+            ? { lat: t.latitude!, lng: t.longitude! }
+            : extractCoordsFromMapsUrl(t.googleMapsUrl) || lookupLocalCoords(t.location);
+          if (targetCoords) {
+            locDist = calculateDistanceKm(locationFilterCoords, targetCoords);
+          }
+        }
+        return { t, locDist };
+      })
+      .filter(({ t, locDist }) => {
+        if (sportFilter && t.sportType !== sportFilter) return false;
+        if (statusFilter && t.status !== statusFilter) return false;
+        if (locQ) {
+          const textMatches = (t.location || '').toLowerCase().includes(locQ);
+          const geoMatches = locDist !== null && locDist <= 60;
+          if (!textMatches && !geoMatches) return false;
+        }
+        if (regFilter === 'open' && !(t.registrationOpen && t.status !== 'COMPLETED')) return false;
+        if (regFilter === 'closed' && t.registrationOpen && t.status !== 'COMPLETED') return false;
+        if (q) {
+          const hay = `${t.name} ${t.location || ''} ${t.organizerName || ''} ${t.sportType}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+    if (locQ && locationFilterCoords && !isNearMeActive) {
+      rows.sort((a, b) => {
+        const aExact = (a.t.location || '').toLowerCase().includes(locQ) ? 0 : 1;
+        const bExact = (b.t.location || '').toLowerCase().includes(locQ) ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        if (a.locDist !== null && b.locDist !== null) return a.locDist - b.locDist;
+        return 0;
+      });
+    }
+    return rows.map((r) => r.t);
+  }, [
+    tournaments,
+    searchTerm,
+    sportFilter,
+    statusFilter,
+    locationFilter,
+    locationFilterCoords,
+    regFilter,
+    isNearMeActive,
+  ]);
+
+  const activeFilterCount = [
+    searchTerm.trim(),
+    sportFilter,
+    statusFilter,
+    locationFilter.trim(),
+    regFilter,
+  ].filter(Boolean).length;
+
+  const resetAllFilters = () => {
+    setSearchTerm('');
+    setSportFilter('');
+    setStatusFilter('');
+    setLocationFilter('');
+    setLocationFilterCoords(null);
+    setRegFilter('');
+  };
 
   const nearMeResult = useNearMeRanked(filteredBase, nearMePref, (t) => ({
     lat: t.latitude,
@@ -307,10 +407,12 @@ export function TournamentsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-            Tournaments
+            {isHi ? 'टूर्नामेंट' : 'Tournaments'}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Explore verified cups or submit your own tournament for Admin verification.
+            {isHi
+              ? 'सत्यापित टूर्नामेंट देखें या एडमिन सत्यापन के लिए अपना टूर्नामेंट सबमिट करें।'
+              : 'Explore verified cups or submit your own tournament for Admin verification.'}
           </p>
         </div>
 
@@ -328,7 +430,7 @@ export function TournamentsPage() {
               }`}
             >
               <ClipboardList className="w-4 h-4" />
-              <span>My Applications</span>
+              <span>{isHi ? 'मेरे आवेदन' : 'My Applications'}</span>
               {myApplications.length > 0 && (
                 <span
                   className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold ${
@@ -343,13 +445,33 @@ export function TournamentsPage() {
             </button>
           )}
 
+          {activeTab === 'public' && (
+            <button
+              type="button"
+              onClick={() => setFilterModalOpen(true)}
+              className={`min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors ${
+                activeFilterCount > 0
+                  ? 'bg-orange-50 text-[#EA580C] border-orange-300'
+                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <Filter className="w-4 h-4" />
+              <span>{isHi ? 'फ़िल्टर' : 'Filter'}</span>
+              {activeFilterCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded font-mono text-[11px] font-bold bg-[#EA580C] text-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleOpenCreateClick}
             className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-700 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
-            <span>Create Tournament</span>
+            <span>{isHi ? 'टूर्नामेंट बनाएं' : 'Create Tournament'}</span>
           </button>
         </div>
       </div>
@@ -365,7 +487,7 @@ export function TournamentsPage() {
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            Public Tournaments ({tournaments.length})
+            {isHi ? `पब्लिक टूर्नामेंट (${tournaments.length})` : `Public Tournaments (${tournaments.length})`}
           </button>
           <button
             type="button"
@@ -376,7 +498,7 @@ export function TournamentsPage() {
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            My Applications ({myApplications.length})
+            {isHi ? `मेरे आवेदन (${myApplications.length})` : `My Applications (${myApplications.length})`}
           </button>
         </div>
       )}
@@ -390,8 +512,12 @@ export function TournamentsPage() {
         ) : myApplications.length === 0 ? (
           <EmptyState
             icon={<ClipboardList className="w-6 h-6" />}
-            title="No tournament applications yet"
-            description="Submit a tournament request with your phone number and Aadhaar verification. Admin will verify and publish it."
+            title={isHi ? 'अभी कोई टूर्नामेंट आवेदन नहीं' : 'No tournament applications yet'}
+            description={
+              isHi
+                ? 'अपने फ़ोन नंबर और आधार सत्यापन के साथ टूर्नामेंट अनुरोध सबमिट करें। एडमिन इसे सत्यापित कर प्रकाशित करेंगे।'
+                : 'Submit a tournament request with your phone number and Aadhaar verification. Admin will verify and publish it.'
+            }
             action={
               <button
                 type="button"
@@ -399,7 +525,7 @@ export function TournamentsPage() {
                 className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-700"
               >
                 <Plus className="w-4 h-4" />
-                <span>Create Tournament</span>
+                <span>{isHi ? 'टूर्नामेंट बनाएं' : 'Create Tournament'}</span>
               </button>
             }
           />
@@ -428,7 +554,7 @@ export function TournamentsPage() {
                         <span className="text-slate-600">{app.location}</span>
                         <span aria-hidden="true">·</span>
                         <span className="text-slate-500 tabular-nums">
-                          Submitted {new Date(app.createdAt).toLocaleDateString()}
+                          {isHi ? 'सबमिट:' : 'Submitted'} {new Date(app.createdAt).toLocaleDateString()}
                         </span>
                       </div>
                       <h2 className="font-display text-lg font-bold text-slate-900">{app.name}</h2>
@@ -436,30 +562,37 @@ export function TournamentsPage() {
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
-                        {app.status} · {app.statusOverrideMode === 'MANUAL' ? 'Manual' : 'Auto Dates'}
+                        {app.status} ·{' '}
+                        {app.statusOverrideMode === 'MANUAL'
+                          ? isHi
+                            ? 'मैन्युअल'
+                            : 'Manual'
+                          : isHi
+                            ? 'ऑटो तिथियां'
+                            : 'Auto Dates'}
                       </span>
                       {status === 'APPROVED' && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Approved &amp; Live</span>
+                          <span>{isHi ? 'स्वीकृत और लाइव' : 'Approved & Live'}</span>
                         </span>
                       )}
                       {status === 'PENDING_VERIFICATION' && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
                           <Clock className="w-3.5 h-3.5" />
-                          <span>Pending Verification</span>
+                          <span>{isHi ? 'सत्यापन लंबित' : 'Pending Verification'}</span>
                         </span>
                       )}
                       {status === 'UNDER_REVIEW' && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
                           <Eye className="w-3.5 h-3.5" />
-                          <span>Under Review</span>
+                          <span>{isHi ? 'समीक्षाधीन' : 'Under Review'}</span>
                         </span>
                       )}
                       {status === 'REJECTED' && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
                           <XCircle className="w-3.5 h-3.5" />
-                          <span>Rejected</span>
+                          <span>{isHi ? 'अस्वीकृत' : 'Rejected'}</span>
                         </span>
                       )}
                     </div>
@@ -467,42 +600,46 @@ export function TournamentsPage() {
 
                   {app.reviewNotes && status !== 'REJECTED' && (
                     <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
-                      <p className="font-bold">Admin Review Notes:</p>
+                      <p className="font-bold">{isHi ? 'एडमिन समीक्षा नोट्स:' : 'Admin Review Notes:'}</p>
                       <p className="mt-0.5">{app.reviewNotes}</p>
                     </div>
                   )}
 
                   {app.statusOverrideMode === 'MANUAL' && app.statusOverrideReason && (
                     <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                      <span className="font-bold">Manual Status Override Reason:</span>{' '}
+                      <span className="font-bold">
+                        {isHi ? 'मैन्युअल स्थिति कारण:' : 'Manual Status Override Reason:'}
+                      </span>{' '}
                       {app.statusOverrideReason}
                     </div>
                   )}
 
                   {status === 'REJECTED' && app.rejectionReason && (
                     <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
-                      <p className="font-bold">Admin Rejection Reason:</p>
+                      <p className="font-bold">{isHi ? 'एडमिन अस्वीकृति कारण:' : 'Admin Rejection Reason:'}</p>
                       <p className="mt-0.5">{app.rejectionReason}</p>
                     </div>
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                     <div>
-                      <p className="text-slate-500 font-medium">Contact Phone</p>
+                      <p className="text-slate-500 font-medium">{isHi ? 'संपर्क फ़ोन' : 'Contact Phone'}</p>
                       <p className="text-slate-900 font-semibold mt-0.5 tabular-nums">
                         {app.applicantPhone || '—'}
                       </p>
                     </div>
 
                     <div>
-                      <p className="text-slate-500 font-medium">Aadhaar Verification</p>
+                      <p className="text-slate-500 font-medium">
+                        {isHi ? 'आधार सत्यापन' : 'Aadhaar Verification'}
+                      </p>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         {aadhaarFileId ? (
                           <button
                             type="button"
                             onClick={() =>
                               setDocPreview({
-                                title: `Aadhaar Verification · ${app.name}`,
+                                title: `${isHi ? 'आधार सत्यापन' : 'Aadhaar Verification'} · ${app.name}`,
                                 fileUrlPath: `/v1/documents/${aadhaarFileId}`,
                                 fileName: app.aadhaarDocMeta?.fileName || 'aadhaar-document',
                                 mimeTypeHint: app.aadhaarDocMeta?.mimeType || '',
@@ -511,7 +648,7 @@ export function TournamentsPage() {
                             className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            <span>View Uploaded Aadhaar</span>
+                            <span>{isHi ? 'अपलोड आधार देखें' : 'View Uploaded Aadhaar'}</span>
                           </button>
                         ) : safeAadhaarDrive ? (
                           <a
@@ -521,7 +658,7 @@ export function TournamentsPage() {
                             className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
-                            <span>Open Drive Link</span>
+                            <span>{isHi ? 'Drive लिंक खोलें' : 'Open Drive Link'}</span>
                           </a>
                         ) : (
                           <span className="text-slate-500">—</span>
@@ -530,15 +667,19 @@ export function TournamentsPage() {
                     </div>
 
                     <div>
-                      <p className="text-slate-500 font-medium">Verification Fee &amp; Refund</p>
+                      <p className="text-slate-500 font-medium">
+                        {isHi ? 'सत्यापन शुल्क व रिफंड' : 'Verification Fee & Refund'}
+                      </p>
                       {(app.creationFeeAmount || 0) > 0 ? (
                         <div className="mt-0.5 space-y-1">
                           <p className="text-slate-900 font-semibold tabular-nums">
                             {app.creationFeeCurrency || 'INR'} {app.creationFeeAmount} ·{' '}
-                            <span className="text-emerald-700">100% Refundable</span>
+                            <span className="text-emerald-700">
+                              {isHi ? '100% वापसी योग्य' : '100% Refundable'}
+                            </span>
                           </p>
                           <p className="text-[11px] text-slate-600">
-                            Refund Status:{' '}
+                            {isHi ? 'रिफंड स्थिति:' : 'Refund Status:'}{' '}
                             <span className="font-bold text-slate-800">
                               {(app.creationFeeRefundStatus || 'HELD').replace(/_/g, ' ')}
                             </span>
@@ -549,7 +690,7 @@ export function TournamentsPage() {
                                 type="button"
                                 onClick={() =>
                                   setDocPreview({
-                                    title: `Payment Proof · ${app.name}`,
+                                    title: `${isHi ? 'भुगतान प्रमाण' : 'Payment Proof'} · ${app.name}`,
                                     fileUrlPath: `/v1/documents/${feeProofFileId}`,
                                     fileName: app.creationFeeProofMeta?.fileName || 'payment-proof',
                                     mimeTypeHint: app.creationFeeProofMeta?.mimeType || '',
@@ -558,7 +699,7 @@ export function TournamentsPage() {
                                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
                               >
                                 <Eye className="w-3 h-3" />
-                                <span>View Proof</span>
+                                <span>{isHi ? 'प्रमाण देखें' : 'View Proof'}</span>
                               </button>
                             )}
                             {safeProofLink && (
@@ -569,18 +710,44 @@ export function TournamentsPage() {
                                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
                               >
                                 <ExternalLink className="w-3 h-3" />
-                                <span>Proof Link</span>
+                                <span>{isHi ? 'प्रमाण लिंक' : 'Proof Link'}</span>
                               </a>
                             )}
                           </div>
                         </div>
                       ) : (
-                        <p className="text-slate-700 font-medium mt-0.5">No fee required</p>
+                        <p className="text-slate-700 font-medium mt-0.5">
+                          {isHi ? 'कोई शुल्क नहीं' : 'No fee required'}
+                        </p>
                       )}
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    {app.hasPendingPostApprovalEdit && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold mr-auto">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>{isHi ? 'बदलाव एडमिन स्वीकृति के लिए लंबित' : 'Edit Pending Admin Approval'}</span>
+                      </span>
+                    )}
+                    {status === 'APPROVED' &&
+                      isOrganizerOfTournament(app) &&
+                      app.status === 'UPCOMING' &&
+                      (!app.startDate || new Date(app.startDate).getTime() > Date.now()) &&
+                      (app.postApprovalEditCount || 0) < 1 &&
+                      !app.hasPendingPostApprovalEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingApplication(app);
+                            setApplyModalOpen(true);
+                          }}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-orange-300 bg-orange-50 text-[#EA580C] hover:bg-orange-100"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>{isHi ? '1-बार बदलाव करें' : '1-Time Pre-Start Edit'}</span>
+                        </button>
+                      )}
                     {status === 'APPROVED' && isOrganizerOfTournament(app) && (
                       <button
                         type="button"
@@ -588,7 +755,7 @@ export function TournamentsPage() {
                         className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
                       >
                         <SlidersHorizontal className="w-3.5 h-3.5" />
-                        <span>Change Status</span>
+                        <span>{isHi ? 'स्थिति बदलें' : 'Change Status'}</span>
                       </button>
                     )}
 
@@ -602,7 +769,15 @@ export function TournamentsPage() {
                         className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
-                        <span>{status === 'REJECTED' ? 'Edit & Resubmit' : 'Edit Application'}</span>
+                        <span>
+                          {status === 'REJECTED'
+                            ? isHi
+                              ? 'संपादित कर पुनः सबमिट करें'
+                              : 'Edit & Resubmit'
+                            : isHi
+                              ? 'आवेदन संपादित करें'
+                              : 'Edit Application'}
+                        </span>
                       </button>
                     )}
 
@@ -611,7 +786,7 @@ export function TournamentsPage() {
                         to={`/tournaments/${app.id}`}
                         className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800"
                       >
-                        <span>Open Public Page</span>
+                        <span>{isHi ? 'पब्लिक पेज खोलें' : 'Open Public Page'}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </Link>
                     )}
@@ -623,75 +798,27 @@ export function TournamentsPage() {
         )
       ) : (
         <>
-          {/* Filters */}
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search cup, city, organizer..."
-                className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
-              />
-            </div>
-
-            <select
-              value={sportFilter}
-              onChange={(e) => setSportFilter(e.target.value)}
-              className="min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
-            >
-              <option value="">All Sports</option>
-              {SPORT_OPTIONS.map((sp) => (
-                <option key={sp} value={sp}>
-                  {sp}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
-            >
-              <option value="">All Statuses</option>
-              <option value="ONGOING">Ongoing</option>
-              <option value="UPCOMING">Upcoming</option>
-              <option value="COMPLETED">Completed</option>
-            </select>
-
-            <select
-              value={locationFilter}
-              onChange={(e) => setLocationFilter(e.target.value)}
-              className="min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
-            >
-              <option value="">All Locations</option>
-              {locations.map((loc) => (
-                <option key={loc} value={loc}>
-                  {loc}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={regFilter}
-              onChange={(e) => setRegFilter(e.target.value)}
-              className="min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
-            >
-              <option value="">All Registration States</option>
-              <option value="open">Registration Open</option>
-              <option value="closed">Registration Closed</option>
-            </select>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          {/* Near Me Outside + Active Filter Summary */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <NearMeControl compact defaultCityHint={customerUser?.city || ''} />
               {isNearMeActive && (
                 <span className="text-[11px] text-slate-500">
-                  Sorted nearest to farthest
-                  {nearMePref.radiusKm ? ` within ${nearMePref.radiusKm} km` : ''}
+                  {isHi ? 'पास से दूर क्रम में' : 'Sorted nearest to farthest'}
+                  {nearMePref.radiusKm ? ` (${nearMePref.radiusKm} km)` : ''}
                 </span>
+              )}
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C] font-semibold hover:bg-orange-100"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>
+                    {isHi ? `${activeFilterCount} फ़िल्टर हटाएं` : `Clear ${activeFilterCount} filter${activeFilterCount > 1 ? 's' : ''}`}
+                  </span>
+                </button>
               )}
             </div>
           </div>
@@ -706,11 +833,23 @@ export function TournamentsPage() {
             <EmptyState
               variant="tournaments"
               icon={<Trophy className="w-6 h-6" />}
-              title={tournaments.length === 0 ? 'No tournaments created yet' : 'No matching tournaments'}
+              title={
+                tournaments.length === 0
+                  ? isHi
+                    ? 'अभी कोई टूर्नामेंट नहीं बना है'
+                    : 'No tournaments created yet'
+                  : isHi
+                    ? 'कोई मिलता-जुलता टूर्नामेंट नहीं मिला'
+                    : 'No matching tournaments'
+              }
               description={
                 tournaments.length === 0
-                  ? 'Tournaments verified and published on MaidanLive will appear here with linked match broadcasts and teams.'
-                  : 'Try adjusting your sport, status, location, Near Me radius, or search filter.'
+                  ? isHi
+                    ? 'MaidanLive पर सत्यापित और प्रकाशित टूर्नामेंट यहाँ दिखेंगे।'
+                    : 'Tournaments verified and published on MaidanLive will appear here with linked match broadcasts and teams.'
+                  : isHi
+                    ? 'अपना खेल, स्थिति, स्थान, पास में दायरा या खोज फ़िल्टर बदलकर देखें।'
+                    : 'Try adjusting your sport, status, location, Near Me radius, or search filter.'
               }
             />
           ) : (
@@ -730,9 +869,13 @@ export function TournamentsPage() {
                 const hasGallery = Boolean(t.galleryImages && t.galleryImages.length > 0);
                 const distanceBadge =
                   distanceKm !== null
-                    ? `${formatDistanceKm(distanceKm)} away`
+                    ? isHi
+                      ? `${formatDistanceKm(distanceKm)} दूर`
+                      : `${formatDistanceKm(distanceKm)} away`
                     : nearMePref.city && matchesPreferredCity(t.location, nearMePref.city)
-                      ? 'Near You'
+                      ? isHi
+                        ? 'आपके पास'
+                        : 'Near You'
                       : '';
 
                 return (
@@ -779,7 +922,7 @@ export function TournamentsPage() {
                             <>
                               <span aria-hidden="true">·</span>
                               <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">
-                                Reg Open
+                                {isHi ? 'पंजीकरण खुला' : 'Reg Open'}
                               </span>
                             </>
                           )}
@@ -815,13 +958,48 @@ export function TournamentsPage() {
                         {firstPrizeSummary && (
                           <span className="text-amber-800 font-semibold truncate">
                             {t.prizes?.first?.amount?.trim()
-                              ? `1st: ${firstPrizeSummary}`
+                              ? `${isHi ? 'प्रथम:' : '1st:'} ${firstPrizeSummary}`
                               : firstPrizeSummary}
                           </span>
                         )}
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {t.status === 'UPCOMING' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void toggleTournamentReminder({
+                                id: t.id,
+                                name: t.name,
+                                sportType: t.sportType,
+                                startDate: t.startDate,
+                              })
+                            }
+                            aria-pressed={isTournamentReminded(t.id)}
+                            title={isHi ? 'मैच शुरू होने पर अलर्ट पाएं' : 'Notify me before start & live'}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${
+                              isTournamentReminded(t.id)
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            {isTournamentReminded(t.id) ? (
+                              <BellRing className="w-3 h-3 text-emerald-600" />
+                            ) : (
+                              <Bell className="w-3 h-3 text-[#EA580C]" />
+                            )}
+                            <span>
+                              {isTournamentReminded(t.id)
+                                ? isHi
+                                  ? 'अलर्ट चालू'
+                                  : 'Alert On'
+                                : isHi
+                                  ? 'याद दिलाएं'
+                                  : 'Notify Me'}
+                            </span>
+                          </button>
+                        )}
                         {isOrganizerOfTournament(t) && (
                           <button
                             type="button"
@@ -829,15 +1007,16 @@ export function TournamentsPage() {
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 transition-colors"
                           >
                             <SlidersHorizontal className="w-3 h-3" />
-                            <span>Change Status</span>
+                            <span>{isHi ? 'स्टेटस बदलें' : 'Change Status'}</span>
                           </button>
                         )}
                         <ShareButton
                           variant="card-icon"
-                          iconLabel="Share Card"
+                          iconLabel={isHi ? 'शेयर कार्ड' : 'Share Card'}
                           title={t.name}
                           text={`${t.sportType} Tournament on MaidanLive`}
                           url={shareUrl}
+                          onSendInChat={() => setChatShareTarget(t)}
                           shareCard={{
                             type: 'TOURNAMENT',
                             title: t.name,
@@ -871,6 +1050,14 @@ export function TournamentsPage() {
           setEditingApplication(null);
         }}
         initialApplication={editingApplication}
+        mode={
+          editingApplication?.approvalStatus === 'APPROVED'
+            ? 'post_approval_edit'
+            : editingApplication
+              ? 'edit'
+              : 'create'
+        }
+        draftUserId={customerUser?.id || 'anon'}
         defaultApplicantName={customerUser?.name || ''}
         defaultApplicantPhone={customerUser?.phone || ''}
         onSuccess={(_created, msg) => {
@@ -882,32 +1069,161 @@ export function TournamentsPage() {
         }}
       />
 
+      {/* Dedicated Tournaments Filter Modal */}
+      <Modal
+        open={filterModalOpen}
+        onClose={() => setFilterModalOpen(false)}
+        title={isHi ? 'टूर्नामेंट फ़िल्टर करें' : 'Filter Tournaments'}
+        subtitle={
+          isHi
+            ? 'खेल, स्थिति, स्थान (स्वतः GPS मिलान) या पंजीकरण के आधार पर खोजें'
+            : 'Filter by sport, status, location (with auto-geocoding), or registration state'
+        }
+        maxWidthClass="max-w-lg"
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isHi ? 'खोजें' : 'Search'}
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isHi ? 'कप, शहर, आयोजक खोजें...' : 'Search cup, city, organizer...'}
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {isHi ? 'खेल' : 'Sport'}
+              </label>
+              <select
+                value={sportFilter}
+                onChange={(e) => setSportFilter(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+              >
+                <option value="">{isHi ? 'सभी खेल' : 'All Sports'}</option>
+                {SPORT_OPTIONS.map((sp) => (
+                  <option key={sp} value={sp}>
+                    {sp}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {isHi ? 'टूर्नामेंट स्थिति' : 'Tournament Status'}
+              </label>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+              >
+                <option value="">{isHi ? 'सभी स्थितियां' : 'All Statuses'}</option>
+                <option value="ONGOING">{isHi ? 'लाइव / जारी' : 'Ongoing'}</option>
+                <option value="UPCOMING">{isHi ? 'आगामी' : 'Upcoming'}</option>
+                <option value="COMPLETED">{isHi ? 'समाप्त' : 'Completed'}</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isHi ? 'स्थान / शहर / क्षेत्र' : 'Location / City / Village / Area'}
+            </label>
+            <input
+              type="text"
+              list="tournament-location-suggestions"
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              placeholder={isHi ? 'शहर, गाँव या क्षेत्र लिखें...' : 'Type any city, village, or choose below...'}
+              className="w-full min-h-[42px] px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+            />
+            <datalist id="tournament-location-suggestions">
+              {locations.map((loc) => (
+                <option key={loc} value={loc} />
+              ))}
+            </datalist>
+            <p className="text-[11px] text-slate-500 mt-1">
+              {isHi
+                ? 'किसी भी क्षेत्र का नाम लिखने पर आस-पास के टूर्नामेंट भी दिखेंगे।'
+                : 'Auto-geocodes typed towns & areas to show tournaments within 60 km too.'}
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isHi ? 'टीम पंजीकरण स्थिति' : 'Registration State'}
+            </label>
+            <select
+              value={regFilter}
+              onChange={(e) => setRegFilter(e.target.value)}
+              className="w-full min-h-[42px] px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+            >
+              <option value="">{isHi ? 'सभी पंजीकरण स्थितियां' : 'All Registration States'}</option>
+              <option value="open">{isHi ? 'पंजीकरण खुला' : 'Registration Open'}</option>
+              <option value="closed">{isHi ? 'पंजीकरण बंद' : 'Registration Closed'}</option>
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+            >
+              {isHi ? 'सभी रीसेट करें' : 'Reset Filters'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterModalOpen(false)}
+              className="min-h-[40px] px-5 py-2 text-xs font-bold text-white bg-[#EA580C] hover:bg-orange-700 rounded-lg"
+            >
+              {isHi ? `परिणाम देखें (${filteredEntries.length})` : `Show ${filteredEntries.length} Results`}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
       <Modal
         open={Boolean(statusModalTarget && isOrganizerOfTournament(statusModalTarget))}
         onClose={() => setStatusModalTarget(null)}
-        title={`Organizer Status Control · ${statusModalTarget?.name || ''}`}
-        subtitle="Status updates automatically by dates, or override manually with a clear reason."
+        title={`${isHi ? 'आयोजक स्थिति नियंत्रण' : 'Organizer Status Control'} · ${statusModalTarget?.name || ''}`}
+        subtitle={
+          isHi
+            ? 'तिथियों के अनुसार स्थिति स्वतः अपडेट होती है, या स्पष्ट कारण के साथ मैन्युअल रूप से बदलें।'
+            : 'Status updates automatically by dates, or override manually with a clear reason.'
+        }
         maxWidthClass="max-w-lg"
       >
         {statusModalTarget && (
           <form onSubmit={handleSaveOrganizerStatus} className="space-y-4">
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
               <p>
-                <span className="font-semibold">Schedule Dates:</span>{' '}
+                <span className="font-semibold">{isHi ? 'निर्धारित तिथियां:' : 'Schedule Dates:'}</span>{' '}
                 {statusModalTarget.startDate
                   ? new Date(statusModalTarget.startDate).toLocaleDateString()
-                  : 'No start date'}{' '}
+                  : isHi
+                    ? 'प्रारंभ तिथि नहीं'
+                    : 'No start date'}{' '}
                 {statusModalTarget.endDate
                   ? `– ${new Date(statusModalTarget.endDate).toLocaleDateString()}`
                   : ''}
               </p>
               <p>
-                <span className="font-semibold">Date-Computed Status:</span>{' '}
+                <span className="font-semibold">{isHi ? 'तिथि-आधारित स्थिति:' : 'Date-Computed Status:'}</span>{' '}
                 <span className="font-bold text-slate-900">
                   {computeDateDrivenTournamentStatus(
                     statusModalTarget.startDate,
                     statusModalTarget.endDate
-                  ) || 'Not enough dates (keeps current)'}
+                  ) || (isHi ? 'पर्याप्त तिथियां नहीं (वर्तमान बनी रहेगी)' : 'Not enough dates (keeps current)')}
                 </span>
               </p>
             </div>
@@ -923,7 +1239,7 @@ export function TournamentsPage() {
                 }`}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Auto (By Dates)</span>
+                <span>{isHi ? 'ऑटो (तिथि अनुसार)' : 'Auto (By Dates)'}</span>
               </button>
               <button
                 type="button"
@@ -935,14 +1251,14 @@ export function TournamentsPage() {
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Manual Override</span>
+                <span>{isHi ? 'मैन्युअल बदलाव' : 'Manual Override'}</span>
               </button>
             </div>
 
             {statusMode === 'MANUAL' && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  New Status *
+                  {isHi ? 'नई स्थिति *' : 'New Status *'}
                 </label>
                 <select
                   value={statusValue}
@@ -951,16 +1267,22 @@ export function TournamentsPage() {
                   }
                   className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
                 >
-                  <option value="UPCOMING">UPCOMING</option>
-                  <option value="ONGOING">ONGOING (Running)</option>
-                  <option value="COMPLETED">COMPLETED</option>
+                  <option value="UPCOMING">{isHi ? 'आगामी (UPCOMING)' : 'UPCOMING'}</option>
+                  <option value="ONGOING">{isHi ? 'लाइव / जारी (ONGOING)' : 'ONGOING (Running)'}</option>
+                  <option value="COMPLETED">{isHi ? 'समाप्त (COMPLETED)' : 'COMPLETED'}</option>
                 </select>
               </div>
             )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {statusMode === 'MANUAL' ? 'Reason for Change *' : 'Note (Optional)'}
+                {statusMode === 'MANUAL'
+                  ? isHi
+                    ? 'बदलाव का कारण *'
+                    : 'Reason for Change *'
+                  : isHi
+                    ? 'नोट (वैकल्पिक)'
+                    : 'Note (Optional)'}
               </label>
               <textarea
                 rows={2}
@@ -969,8 +1291,12 @@ export function TournamentsPage() {
                 onChange={(e) => setStatusReason(e.target.value)}
                 placeholder={
                   statusMode === 'MANUAL'
-                    ? 'e.g. Postponed due to rain, or finals rescheduled'
-                    : 'e.g. Resuming automatic date-based schedule'
+                    ? isHi
+                      ? 'उदा. बारिश के कारण स्थगित, या फ़ाइनल समय बदला'
+                      : 'e.g. Postponed due to rain, or finals rescheduled'
+                    : isHi
+                      ? 'उदा. स्वचालित तिथि-आधारित शेड्यूल फिर से शुरू'
+                      : 'e.g. Resuming automatic date-based schedule'
                 }
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               />
@@ -979,7 +1305,7 @@ export function TournamentsPage() {
             {statusModalTarget.statusHistory && statusModalTarget.statusHistory.length > 0 && (
               <div className="space-y-1.5 max-h-32 overflow-y-auto border-t border-slate-200 pt-3">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Recent Status History
+                  {isHi ? 'हालिया स्थिति इतिहास' : 'Recent Status History'}
                 </p>
                 {statusModalTarget.statusHistory
                   .slice()
@@ -1007,14 +1333,20 @@ export function TournamentsPage() {
                 onClick={() => setStatusModalTarget(null)}
                 className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
               >
-                Cancel
+                {isHi ? 'रद्द करें' : 'Cancel'}
               </button>
               <button
                 type="submit"
                 disabled={savingStatus}
                 className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
               >
-                {savingStatus ? 'Saving...' : 'Save Status'}
+                {savingStatus
+                  ? isHi
+                    ? 'सहेजा जा रहा है...'
+                    : 'Saving...'
+                  : isHi
+                    ? 'स्थिति सहेजें'
+                    : 'Save Status'}
               </button>
             </div>
           </form>
@@ -1029,6 +1361,21 @@ export function TournamentsPage() {
         fileName={docPreview?.fileName}
         mimeTypeHint={docPreview?.mimeTypeHint}
         portal="customer"
+      />
+
+      <ShareContentModal
+        open={Boolean(chatShareTarget)}
+        onClose={() => setChatShareTarget(null)}
+        payload={
+          chatShareTarget
+            ? {
+                mode: 'tournament',
+                tournamentId: chatShareTarget.id,
+                name: chatShareTarget.name,
+                sportType: chatShareTarget.sportType,
+              }
+            : null
+        }
       />
     </div>
   );

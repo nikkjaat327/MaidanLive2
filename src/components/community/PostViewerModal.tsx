@@ -15,6 +15,7 @@ import {
   ReportContentModal,
   type ReportTargetSpec,
 } from './ReportContentModal.tsx';
+import { useUndoToast } from '../../context/UndoToastContext.tsx';
 
 interface PostViewerModalProps {
   open: boolean;
@@ -34,6 +35,7 @@ export function PostViewerModal({
   onClose,
 }: PostViewerModalProps) {
   const { customerUser } = useAuth();
+  const { showUndoToast } = useUndoToast();
   const [post, setPost] = useState<SocialPostData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -189,7 +191,16 @@ export function PostViewerModal({
       setPost((p) =>
         p ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount } : p
       );
-      showToast(res.bookmarked ? 'Saved to bookmarks.' : 'Removed from bookmarks.');
+      if (res.bookmarked) {
+        showToast('Saved to bookmarks.');
+      } else {
+        showUndoToast({
+          message: 'Removed from bookmarks.',
+          onUndo: async () => {
+            await handleToggleBookmark(id);
+          },
+        });
+      }
     }
   }
 

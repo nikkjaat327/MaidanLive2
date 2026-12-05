@@ -21,6 +21,9 @@ import { Tournament } from '../models/Tournament.ts';
 import { Academy } from '../models/Academy.ts';
 import { Team } from '../models/Team.ts';
 import { TeamMembership } from '../models/TeamSocial.ts';
+import { LiveStream } from '../models/LiveStream.ts';
+import { LiveScore } from '../models/LiveScore.ts';
+import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
 import {
   emitCommunityEvent,
   emitDirectChatEvent,
@@ -155,6 +158,14 @@ function messageSummaryLabel(msg: { messageType?: string; text?: string }, forRe
       return 'Shared a Huddle';
     case 'shared_post':
       return 'Shared a post';
+    case 'shared_match':
+      return 'Shared a match';
+    case 'shared_tournament':
+      return 'Shared a tournament';
+    case 'shared_academy':
+      return 'Shared an academy';
+    case 'shared_player':
+      return 'Shared a player profile';
     case 'group_invite':
       return 'Shared a group invite';
     case 'system':
@@ -2083,8 +2094,17 @@ router.get('/messages/conversations/:id/messages', authenticate, async (req: Aut
   }
 });
 
+type ShareableCardMessageType =
+  | 'shared_huddle'
+  | 'shared_post'
+  | 'shared_match'
+  | 'shared_tournament'
+  | 'shared_academy'
+  | 'shared_player'
+  | 'group_invite';
+
 async function buildVerifiedSharedPayload(
-  messageType: 'shared_huddle' | 'shared_post' | 'group_invite',
+  messageType: ShareableCardMessageType,
   rawPayload: any,
   meId: string
 ): Promise<{ ok: true; payload: Record<string, any>; summaryText: string } | { ok: false; status: number; message: string }> {
@@ -2238,6 +2258,127 @@ async function buildVerifiedSharedPayload(
     };
   }
 
+  if (messageType === 'shared_match') {
+    const matchId = String(rawPayload.matchId || rawPayload.streamId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(matchId)) {
+      return { ok: false, status: 400, message: 'Valid match ID is required.' };
+    }
+    const stream: any = await LiveStream.findById(matchId).lean();
+    if (!stream || stream.isPublished === false) {
+      return { ok: false, status: 404, message: 'Match not found or unavailable.' };
+    }
+    const score: any = await LiveScore.findOne({ liveStreamId: stream._id }).lean();
+    const matchTitle =
+      stream.matchTitle ||
+      [stream.teamAName, stream.teamBName].filter(Boolean).join(' vs ') ||
+      'Live Match';
+    return {
+      ok: true,
+      summaryText: `Shared match · ${matchTitle}`,
+      payload: {
+        kind: 'match',
+        matchId: String(stream._id),
+        matchTitle,
+        gameName: stream.gameName || 'Sports',
+        teamAName: stream.teamAName || 'Team A',
+        teamBName: stream.teamBName || 'Team B',
+        teamALogoUrl: stream.teamALogoUrl || '',
+        teamBLogoUrl: stream.teamBLogoUrl || '',
+        status: stream.status || 'UPCOMING',
+        teamAScore: score?.teamAScore ?? null,
+        teamBScore: score?.teamBScore ?? null,
+        matchDate: stream.matchDate || null,
+        location: stream.location || '',
+        thumbnailUrl: stream.thumbnailUrl || '',
+      },
+    };
+  }
+
+  if (messageType === 'shared_tournament') {
+    const tournamentId = String(rawPayload.tournamentId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(tournamentId)) {
+      return { ok: false, status: 400, message: 'Valid tournament ID is required.' };
+    }
+    const tour: any = await Tournament.findById(tournamentId).lean();
+    if (!tour || tour.isPublished === false || (tour.approvalStatus && tour.approvalStatus !== 'APPROVED')) {
+      return { ok: false, status: 404, message: 'Tournament not found or unavailable.' };
+    }
+    return {
+      ok: true,
+      summaryText: `Shared tournament · ${tour.name}`,
+      payload: {
+        kind: 'tournament',
+        tournamentId: String(tour._id),
+        name: tour.name || 'Tournament',
+        sportType: tour.sportType || 'Cricket',
+        format: tour.format || 'LEAGUE',
+        status: tour.status || 'UPCOMING',
+        location: tour.location || '',
+        logoUrl: tour.logoUrl || '',
+        startDate: tour.startDate || null,
+        endDate: tour.endDate || null,
+        prizeMoney: tour.prizeMoney || '',
+      },
+    };
+  }
+
+  if (messageType === 'shared_academy') {
+    const academyId = String(rawPayload.academyId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(academyId)) {
+      return { ok: false, status: 400, message: 'Valid academy ID is required.' };
+    }
+    const ac: any = await Academy.findById(academyId).lean();
+    if (!ac || ac.approvalStatus !== 'APPROVED') {
+      return { ok: false, status: 404, message: 'Academy not found or unavailable.' };
+    }
+    return {
+      ok: true,
+      summaryText: `Shared academy · ${ac.name}`,
+      payload: {
+        kind: 'academy',
+        academyId: String(ac._id),
+        name: ac.name || 'Sports Academy',
+        city: ac.city || '',
+        state: ac.state || '',
+        logoUrl: ac.logoUrl || '',
+        coverImageUrl: ac.coverImageUrl || ac.images?.[0]?.url || '',
+        admissionOpen: ac.admissionOpen !== false,
+      },
+    };
+  }
+
+  if (messageType === 'shared_player') {
+    const rawId = String(rawPayload.playerProfileId || rawPayload.uniquePlayerId || '').trim();
+    if (!rawId) {
+      return { ok: false, status: 400, message: 'Valid player ID is required.' };
+    }
+    const profile: any = mongoose.Types.ObjectId.isValid(rawId)
+      ? await PlayerProfile.findById(rawId).lean()
+      : await PlayerProfile.findOne({ uniquePlayerId: rawId.toUpperCase() }).lean();
+    if (!profile || profile.approvalStatus !== 'APPROVED') {
+      return { ok: false, status: 404, message: 'Verified player profile not found.' };
+    }
+    const sports: any[] = await PlayerSportProfile.find({ playerProfileId: profile._id })
+      .select('sportName playingRole')
+      .lean();
+    const showCity = profile.privacySettings?.showCity !== false;
+    return {
+      ok: true,
+      summaryText: `Shared player ID · ${profile.fullName}`,
+      payload: {
+        kind: 'player',
+        playerProfileId: String(profile._id),
+        uniquePlayerId: profile.uniquePlayerId || '',
+        fullName: profile.fullName || 'Verified Athlete',
+        profilePhotoUrl: profile.profilePhotoUrl || '',
+        city: showCity ? profile.city || '' : '',
+        state: showCity ? profile.state || '' : '',
+        primarySport: sports[0]?.sportName || '',
+        playingRole: sports[0]?.playingRole || '',
+      },
+    };
+  }
+
   // group_invite
   const inviteToken = sanitizeText(rawPayload.inviteToken, 80);
   if (!inviteToken) {
@@ -2329,6 +2470,10 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       'audio',
       'shared_huddle',
       'shared_post',
+      'shared_match',
+      'shared_tournament',
+      'shared_academy',
+      'shared_player',
       'group_invite',
     ];
     const messageType: DirectMessageType = allowedTypes.includes(req.body.messageType)
@@ -2347,6 +2492,10 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
     const isSharedType =
       messageType === 'shared_huddle' ||
       messageType === 'shared_post' ||
+      messageType === 'shared_match' ||
+      messageType === 'shared_tournament' ||
+      messageType === 'shared_academy' ||
+      messageType === 'shared_player' ||
       messageType === 'group_invite';
 
     const mediaUrl = isMediaType ? sanitizeImageUrl(req.body.mediaUrl) : '';
@@ -2373,12 +2522,16 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       res.status(400).json({ message: 'Chat short videos must be 15 seconds or less.' });
       return;
     }
+    if (messageType === 'audio' && durationSeconds !== null && durationSeconds > 63) {
+      res.status(400).json({ message: 'Voice notes must be 60 seconds or less.' });
+      return;
+    }
 
     let verifiedSharedPayload: Record<string, any> | null = null;
     let sharedSummary = '';
     if (isSharedType) {
       const checked = await buildVerifiedSharedPayload(
-        messageType as 'shared_huddle' | 'shared_post' | 'group_invite',
+        messageType as ShareableCardMessageType,
         req.body.sharedPayload,
         meId
       );

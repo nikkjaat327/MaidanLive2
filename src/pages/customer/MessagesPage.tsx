@@ -8,6 +8,7 @@ import {
   Ban,
   Bell,
   BellOff,
+  Building2,
   Camera,
   Check,
   CheckCheck,
@@ -25,6 +26,7 @@ import {
   LogOut,
   Mail,
   MailOpen,
+  MapPin,
   MessageCircle,
   Mic,
   MoreVertical,
@@ -33,6 +35,7 @@ import {
   PinOff,
   Play,
   Plus,
+  Radio,
   RefreshCw,
   Reply,
   RotateCcw,
@@ -40,7 +43,9 @@ import {
   Send,
   Share2,
   Shield,
+  ShieldCheck,
   Trash2,
+  Trophy,
   User,
   UserPlus,
   Users,
@@ -53,9 +58,15 @@ import {
   type FollowUserItem,
   type GroupInvitePayload,
   type HuddleGroup,
+  type SharedAcademyPayload,
   type SharedHuddlePayload,
+  type SharedMatchPayload,
+  type SharedPlayerPayload,
   type SharedPostPayload,
+  type SharedTournamentPayload,
 } from '../../services/community/communityService.ts';
+import { useUndoToast } from '../../context/UndoToastContext.tsx';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
@@ -170,6 +181,8 @@ function formatDurationMmSs(seconds?: number | null): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
+const MAX_VOICE_SECONDS = 60;
+
 function AudioVoiceBubble({
   src,
   durationSeconds,
@@ -185,6 +198,7 @@ function AudioVoiceBubble({
   const [playing, setPlaying] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
   const [totalSec, setTotalSec] = useState<number>(durationSeconds || 0);
+  const [playbackRate, setPlaybackRate] = useState<1 | 1.5>(1);
   const resolvedSrc = allowTransientBlob || src.startsWith('blob:') ? src : resolveApiMediaUrl(src);
 
   useEffect(() => {
@@ -193,10 +207,17 @@ function AudioVoiceBubble({
     setPlaying(false);
   }, [resolvedSrc, durationSeconds]);
 
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, resolvedSrc]);
+
   function togglePlay(e: React.MouseEvent) {
     e.stopPropagation();
     const audio = audioRef.current;
     if (!audio) return;
+    audio.playbackRate = playbackRate;
     if (playing) {
       audio.pause();
       setPlaying(false);
@@ -206,6 +227,17 @@ function AudioVoiceBubble({
         .then(() => setPlaying(true))
         .catch(() => setPlaying(false));
     }
+  }
+
+  function toggleSpeed(e: React.MouseEvent) {
+    e.stopPropagation();
+    setPlaybackRate((prev) => {
+      const next = prev === 1 ? 1.5 : 1;
+      if (audioRef.current) {
+        audioRef.current.playbackRate = next;
+      }
+      return next;
+    });
   }
 
   function handleSeek(e: React.MouseEvent<HTMLDivElement>) {
@@ -223,7 +255,7 @@ function AudioVoiceBubble({
   const pct = Math.min(100, Math.max(0, (currentSec / effectiveTotal) * 100));
 
   return (
-    <div className="px-3 py-2.5 min-w-[216px] sm:min-w-[244px] flex items-center gap-2.5">
+    <div className="px-3 py-2.5 min-w-[228px] sm:min-w-[264px] flex items-center gap-2.5">
       <audio
         ref={audioRef}
         src={resolvedSrc}
@@ -231,6 +263,7 @@ function AudioVoiceBubble({
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) setTotalSec(d);
+          e.currentTarget.playbackRate = playbackRate;
         }}
         onTimeUpdate={(e) => setCurrentSec(e.currentTarget.currentTime || 0)}
         onEnded={() => {
@@ -278,6 +311,23 @@ function AudioVoiceBubble({
           <span>{formatDurationMmSs(totalSec)}</span>
         </div>
       </div>
+      <button
+        type="button"
+        onClick={toggleSpeed}
+        aria-label={`Playback speed ${playbackRate}x`}
+        title="Toggle 1x / 1.5x speed"
+        className={`min-w-[34px] h-7 px-1.5 rounded-lg text-[11px] font-mono font-bold tabular-nums shrink-0 transition cursor-pointer ${
+          isMine
+            ? playbackRate === 1.5
+              ? 'bg-[#EA580C] text-white'
+              : 'bg-white/15 text-slate-200 hover:bg-white/25'
+            : playbackRate === 1.5
+              ? 'bg-[#EA580C] text-white'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+        }`}
+      >
+        {playbackRate}x
+      </button>
     </div>
   );
 }
@@ -330,6 +380,9 @@ export function MessagesPage() {
   const { customerUser, customerLoading } = useAuth();
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
+  const { showUndoToast } = useUndoToast();
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
 
   const [tab, setTab] = useState<'inbox' | 'groups' | 'requests' | 'archived'>('inbox');
   const [searchTerm, setSearchTerm] = useState('');
@@ -1548,7 +1601,10 @@ export function MessagesPage() {
           recordTimerRef.current = null;
         }
         setRecordingVoice(false);
-        const elapsedSec = Math.max(1, Math.round((Date.now() - recordStartMsRef.current) / 1000));
+        const elapsedSec = Math.max(
+          1,
+          Math.min(MAX_VOICE_SECONDS, Math.round((Date.now() - recordStartMsRef.current) / 1000))
+        );
         setRecordingSeconds(0);
 
         if (!shouldSend || chunks.length === 0) return;
@@ -1556,14 +1612,14 @@ export function MessagesPage() {
         const blob = new Blob(chunks, { type: mime });
         if (blob.size < 250) return;
         const audioFile = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime });
-        void uploadAndSendVoiceNote(audioFile, Math.min(120, elapsedSec));
+        void uploadAndSendVoiceNote(audioFile, Math.min(MAX_VOICE_SECONDS, elapsedSec));
       };
 
       recorder.start(250);
       recordTimerRef.current = window.setInterval(() => {
         const secs = Math.floor((Date.now() - recordStartMsRef.current) / 1000);
-        setRecordingSeconds(secs);
-        if (secs >= 120) {
+        setRecordingSeconds(Math.min(MAX_VOICE_SECONDS, secs));
+        if (secs >= MAX_VOICE_SECONDS) {
           sendRecordedAudioRef.current = true;
           try {
             recorder.stop();
@@ -1697,7 +1753,20 @@ export function MessagesPage() {
         navigate('/messages');
       }
       window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-      showToast(successText);
+      if (patch.isArchived === true) {
+        showUndoToast({
+          message: isHi ? 'चैट आर्काइव हो गई।' : 'Chat archived.',
+          onUndo: async () => {
+            await handleToggleConvPref(
+              conv,
+              { isArchived: false },
+              isHi ? 'चैट वापस आ गई।' : 'Chat restored.'
+            );
+          },
+        });
+      } else {
+        showToast(successText);
+      }
     } catch (err) {
       showToast(extractApiError(err, 'Failed to update chat settings.'));
     }
@@ -2712,6 +2781,22 @@ export function MessagesPage() {
                         m.messageType === 'shared_post' && m.sharedPayload
                           ? (m.sharedPayload as SharedPostPayload)
                           : null;
+                      const matchPayload =
+                        m.messageType === 'shared_match' && m.sharedPayload
+                          ? (m.sharedPayload as SharedMatchPayload)
+                          : null;
+                      const tournamentPayload =
+                        m.messageType === 'shared_tournament' && m.sharedPayload
+                          ? (m.sharedPayload as SharedTournamentPayload)
+                          : null;
+                      const academyPayload =
+                        m.messageType === 'shared_academy' && m.sharedPayload
+                          ? (m.sharedPayload as SharedAcademyPayload)
+                          : null;
+                      const playerPayload =
+                        m.messageType === 'shared_player' && m.sharedPayload
+                          ? (m.sharedPayload as SharedPlayerPayload)
+                          : null;
                       const groupInvitePayload =
                         m.messageType === 'group_invite' && m.sharedPayload
                           ? (m.sharedPayload as GroupInvitePayload)
@@ -3131,6 +3216,229 @@ export function MessagesPage() {
                             </div>
                           )}
 
+                          {/* Forwarded Match Card */}
+                          {matchPayload && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (suppressNextClickRef.current) return;
+                                navigate(`/live/${encodeURIComponent(matchPayload.matchId)}`);
+                              }}
+                              className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
+                                isMine
+                                  ? 'bg-slate-800/90 text-white hover:bg-slate-800'
+                                  : 'bg-slate-50 text-slate-900 hover:bg-slate-100'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                                <span className="inline-flex items-center gap-1 text-[#EA580C]">
+                                  <Radio className="w-3 h-3" />
+                                  <span>{matchPayload.gameName || 'Match'}</span>
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded font-mono ${
+                                    matchPayload.status === 'LIVE'
+                                      ? 'bg-red-600 text-white'
+                                      : isMine
+                                        ? 'bg-white/15 text-slate-200'
+                                        : 'bg-slate-200 text-slate-700'
+                                  }`}
+                                >
+                                  {matchPayload.status}
+                                </span>
+                              </div>
+                              <p className="text-xs font-bold leading-snug line-clamp-2">
+                                {matchPayload.teamAName} vs {matchPayload.teamBName}
+                              </p>
+                              {(typeof matchPayload.teamAScore === 'number' ||
+                                typeof matchPayload.teamBScore === 'number') && (
+                                <p className="font-mono text-sm font-extrabold tabular-nums text-[#EA580C]">
+                                  {matchPayload.teamAScore ?? 0} — {matchPayload.teamBScore ?? 0}
+                                </p>
+                              )}
+                              <div
+                                className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
+                                  isMine
+                                    ? 'border-white/10 text-slate-300'
+                                    : 'border-slate-200 text-slate-500'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {matchPayload.location || matchPayload.matchTitle}
+                                </span>
+                                <span className="font-bold text-[#EA580C] shrink-0">
+                                  {isHi ? 'मैच देखें' : 'Watch'}
+                                </span>
+                              </div>
+                            </button>
+                          )}
+
+                          {/* Forwarded Tournament Card */}
+                          {tournamentPayload && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (suppressNextClickRef.current) return;
+                                navigate(
+                                  `/tournaments/${encodeURIComponent(tournamentPayload.tournamentId)}`
+                                );
+                              }}
+                              className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
+                                isMine
+                                  ? 'bg-slate-800/90 text-white hover:bg-slate-800'
+                                  : 'bg-slate-50 text-slate-900 hover:bg-slate-100'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-10 h-10 rounded-xl bg-orange-500/15 text-[#EA580C] flex items-center justify-center overflow-hidden shrink-0">
+                                  {tournamentPayload.logoUrl ? (
+                                    <AppImage
+                                      src={tournamentPayload.logoUrl}
+                                      alt={tournamentPayload.name}
+                                      name={tournamentPayload.name}
+                                      variant="tournament"
+                                      maxWidth={96}
+                                      className="w-full h-full"
+                                    />
+                                  ) : (
+                                    <Trophy className="w-4 h-4" />
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#EA580C] truncate">
+                                    {tournamentPayload.sportType}
+                                    {tournamentPayload.format ? ` · ${tournamentPayload.format}` : ''}
+                                  </p>
+                                  <p className="text-xs font-bold truncate">
+                                    {tournamentPayload.name}
+                                  </p>
+                                </div>
+                              </div>
+                              <div
+                                className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
+                                  isMine
+                                    ? 'border-white/10 text-slate-300'
+                                    : 'border-slate-200 text-slate-500'
+                                }`}
+                              >
+                                <span className="truncate inline-flex items-center gap-1">
+                                  <MapPin className="w-3 h-3 shrink-0" />
+                                  {tournamentPayload.location || tournamentPayload.status}
+                                </span>
+                                <span className="font-bold text-[#EA580C] shrink-0">
+                                  {isHi ? 'खोलें' : 'View'}
+                                </span>
+                              </div>
+                            </button>
+                          )}
+
+                          {/* Forwarded Academy Card */}
+                          {academyPayload && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (suppressNextClickRef.current) return;
+                                navigate(
+                                  `/academies/${encodeURIComponent(academyPayload.academyId)}`
+                                );
+                              }}
+                              className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
+                                isMine
+                                  ? 'bg-slate-800/90 text-white hover:bg-slate-800'
+                                  : 'bg-slate-50 text-slate-900 hover:bg-slate-100'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center overflow-hidden shrink-0">
+                                  {academyPayload.logoUrl ? (
+                                    <AppImage
+                                      src={academyPayload.logoUrl}
+                                      alt={academyPayload.name}
+                                      name={academyPayload.name}
+                                      variant="team"
+                                      maxWidth={96}
+                                      className="w-full h-full"
+                                    />
+                                  ) : (
+                                    <Building2 className="w-4 h-4" />
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                                    {isHi ? 'स्पोर्ट्स अकादमी' : 'Sports Academy'}
+                                  </p>
+                                  <p className="text-xs font-bold truncate">{academyPayload.name}</p>
+                                </div>
+                              </div>
+                              <div
+                                className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
+                                  isMine
+                                    ? 'border-white/10 text-slate-300'
+                                    : 'border-slate-200 text-slate-500'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {[academyPayload.city, academyPayload.state].filter(Boolean).join(', ') ||
+                                    'Verified Academy'}
+                                </span>
+                                <span className="font-bold text-[#EA580C] shrink-0">
+                                  {isHi ? 'अकादमी देखें' : 'Explore'}
+                                </span>
+                              </div>
+                            </button>
+                          )}
+
+                          {/* Forwarded Player ID Card */}
+                          {playerPayload && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (suppressNextClickRef.current) return;
+                                const ident = playerPayload.uniquePlayerId || playerPayload.playerProfileId;
+                                navigate(`/players/id/${encodeURIComponent(ident)}`);
+                              }}
+                              className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
+                                isMine
+                                  ? 'bg-slate-800/90 text-white hover:bg-slate-800'
+                                  : 'bg-slate-50 text-slate-900 hover:bg-slate-100'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <AppImage
+                                  src={playerPayload.profilePhotoUrl}
+                                  alt={playerPayload.fullName}
+                                  name={playerPayload.fullName}
+                                  variant="avatar"
+                                  maxWidth={96}
+                                  className="w-10 h-10 rounded-full shrink-0"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[10px] font-bold uppercase tracking-wider text-sky-500 inline-flex items-center gap-1">
+                                    <ShieldCheck className="w-3 h-3" />
+                                    <span>{playerPayload.uniquePlayerId || 'Verified Player'}</span>
+                                  </p>
+                                  <p className="text-xs font-bold truncate">{playerPayload.fullName}</p>
+                                </div>
+                              </div>
+                              <div
+                                className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
+                                  isMine
+                                    ? 'border-white/10 text-slate-300'
+                                    : 'border-slate-200 text-slate-500'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {[playerPayload.primarySport, playerPayload.playingRole, playerPayload.city]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
+                                <span className="font-bold text-[#EA580C] shrink-0">
+                                  {isHi ? 'प्रोफ़ाइल' : 'Profile'}
+                                </span>
+                              </div>
+                            </button>
+                          )}
+
                           {m.messageType === 'image' && m.mediaUrl && (
                             <button
                               type="button"
@@ -3354,13 +3662,21 @@ export function MessagesPage() {
                               ? 'Shared Huddle'
                               : replyingTo.messageType === 'shared_post'
                                 ? 'Shared Post'
-                                : replyingTo.messageType === 'group_invite'
-                                  ? 'Group Invite'
-                                  : replyingTo.messageType === 'image'
-                                    ? 'Photo'
-                                    : replyingTo.messageType === 'audio'
-                                      ? 'Voice note'
-                                      : 'Short video')}
+                                : replyingTo.messageType === 'shared_match'
+                                  ? 'Shared Match'
+                                  : replyingTo.messageType === 'shared_tournament'
+                                    ? 'Shared Tournament'
+                                    : replyingTo.messageType === 'shared_academy'
+                                      ? 'Shared Academy'
+                                      : replyingTo.messageType === 'shared_player'
+                                        ? 'Shared Player ID'
+                                        : replyingTo.messageType === 'group_invite'
+                                          ? 'Group Invite'
+                                          : replyingTo.messageType === 'image'
+                                            ? 'Photo'
+                                            : replyingTo.messageType === 'audio'
+                                              ? 'Voice note'
+                                              : 'Short video')}
                         </p>
                       </div>
                       <button
@@ -3387,10 +3703,12 @@ export function MessagesPage() {
                       <div className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-red-50/70 border border-red-200 flex items-center justify-between text-xs font-semibold text-red-700">
                         <span className="inline-flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
-                          <span>Recording voice note...</span>
+                          <span>
+                            {isHi ? 'वॉइस नोट रिकॉर्ड हो रहा है...' : 'Recording voice note...'}
+                          </span>
                         </span>
                         <span className="font-mono tabular-nums font-bold">
-                          {formatDurationMmSs(recordingSeconds)}
+                          {formatDurationMmSs(recordingSeconds)} / 1:00
                         </span>
                       </div>
                       <button

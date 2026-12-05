@@ -76,6 +76,8 @@ export interface ITournament extends Document {
   galleryImages?: string[];
   location: string;
   googleMapsUrl: string;
+  latitude?: number | null;
+  longitude?: number | null;
   venueId?: mongoose.Types.ObjectId | null;
   startDate?: Date | null;
   endDate?: Date | null;
@@ -129,6 +131,9 @@ export interface ITournament extends Document {
   hasUnverifiedUpdates?: boolean;
   lastUpdatedFields?: Array<Record<string, unknown>>;
   lastUpdatedAt?: Date | null;
+  postApprovalEditCount?: number;
+  hasPendingPostApprovalEdit?: boolean;
+  pendingUpdates?: Record<string, any> | null;
   followersCount?: number;
   teamIds: mongoose.Types.ObjectId[];
   positions: ITournamentPosition[];
@@ -166,6 +171,8 @@ const tournamentSchema = new Schema<ITournament>(
     galleryImages: { type: [String], default: [] },
     location: { type: String, trim: true, default: '', maxlength: 160 },
     googleMapsUrl: { type: String, trim: true, default: '', maxlength: 600 },
+    latitude: { type: Number, default: null },
+    longitude: { type: Number, default: null },
     venueId: { type: Schema.Types.ObjectId, ref: 'Venue', default: null },
     startDate: { type: Date, default: null },
     endDate: { type: Date, default: null },
@@ -265,6 +272,9 @@ const tournamentSchema = new Schema<ITournament>(
     hasUnverifiedUpdates: { type: Boolean, default: false },
     lastUpdatedFields: { type: [Schema.Types.Mixed], default: [] },
     lastUpdatedAt: { type: Date, default: null },
+    postApprovalEditCount: { type: Number, default: 0, min: 0 },
+    hasPendingPostApprovalEdit: { type: Boolean, default: false, index: true },
+    pendingUpdates: { type: Schema.Types.Mixed, default: null },
     followersCount: { type: Number, default: 0, min: 0 },
     teamIds: [{ type: Schema.Types.ObjectId, ref: 'Team' }],
     positions: [

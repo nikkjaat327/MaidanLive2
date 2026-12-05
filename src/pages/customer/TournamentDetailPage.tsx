@@ -6,24 +6,29 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  Bell,
   BellPlus,
+  BellRing,
   Calendar,
   Check,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   CreditCard,
+  Download,
   Edit3,
   ExternalLink,
   Eye,
   GitBranch,
   History,
+  Loader2,
   MapPin,
   Medal,
   Play,
   Plus,
   Radio,
   RefreshCw,
+  Send,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -74,8 +79,12 @@ import { DocumentUploadField } from '../../components/common/DocumentUploadField
 import { PaymentProofViewerModal } from '../../components/common/PaymentProofViewerModal.tsx';
 import { PlayerPhotoUploadField } from '../../components/common/PlayerPhotoUploadField.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
+import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
+import { ApplyTournamentModal } from '../../components/tournaments/ApplyTournamentModal.tsx';
 import { AutoScrollPhotoGallery } from '../../components/common/AutoScrollPhotoGallery.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { useFormDraft } from '../../hooks/useFormDraft.ts';
+import { useMatchReminders } from '../../utils/viewerPreferences.ts';
 import { buildTournamentUrl } from '../../utils/shareUrl.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
@@ -132,39 +141,57 @@ function emptyPlayer(): RosterPlayerEntry {
   };
 }
 
-function formatPaymentStatusLabel(status?: string) {
+function formatPaymentStatusLabel(status?: string, isHi = false) {
   switch (status) {
     case 'PAYMENT_APPROVED':
-      return { label: 'Payment Approved', cls: 'bg-emerald-100 text-emerald-800' };
+      return {
+        label: isHi ? 'भुगतान स्वीकृत' : 'Payment Approved',
+        cls: 'bg-emerald-100 text-emerald-800',
+      };
     case 'PROOF_SUBMITTED':
-      return { label: 'Proof Submitted', cls: 'bg-blue-100 text-blue-800' };
+      return {
+        label: isHi ? 'रसीद जमा हुई' : 'Proof Submitted',
+        cls: 'bg-blue-100 text-blue-800',
+      };
     case 'UNDER_VERIFICATION':
-      return { label: 'Under Verification', cls: 'bg-amber-100 text-amber-900' };
+      return {
+        label: isHi ? 'सत्यापन जारी' : 'Under Verification',
+        cls: 'bg-amber-100 text-amber-900',
+      };
     case 'PAYMENT_REJECTED':
-      return { label: 'Payment Rejected', cls: 'bg-red-100 text-red-800' };
+      return {
+        label: isHi ? 'भुगतान अस्वीकृत' : 'Payment Rejected',
+        cls: 'bg-red-100 text-red-800',
+      };
     case 'NOT_REQUIRED':
-      return { label: 'No Payment Required', cls: 'bg-slate-100 text-slate-600' };
+      return {
+        label: isHi ? 'भुगतान आवश्यक नहीं' : 'No Payment Required',
+        cls: 'bg-slate-100 text-slate-600',
+      };
     default:
-      return { label: 'Payment Pending', cls: 'bg-orange-100 text-orange-900' };
+      return {
+        label: isHi ? 'भुगतान लंबित' : 'Payment Pending',
+        cls: 'bg-orange-100 text-orange-900',
+      };
   }
 }
 
-function formatRefundStatusLabel(status?: string) {
+function formatRefundStatusLabel(status?: string, isHi = false) {
   switch (status) {
     case 'HELD':
-      return { label: 'Deposit Held', cls: 'bg-slate-100 text-slate-700' };
+      return { label: isHi ? 'जमा राशि सुरक्षित' : 'Deposit Held', cls: 'bg-slate-100 text-slate-700' };
     case 'REFUND_INITIATED':
-      return { label: 'Refund Initiated', cls: 'bg-blue-100 text-blue-800' };
+      return { label: isHi ? 'रिफंड शुरू' : 'Refund Initiated', cls: 'bg-blue-100 text-blue-800' };
     case 'REFUNDED':
-      return { label: 'Refunded', cls: 'bg-emerald-100 text-emerald-800' };
+      return { label: isHi ? 'रिफंड पूरा' : 'Refunded', cls: 'bg-emerald-100 text-emerald-800' };
     case 'FORFEITED':
-      return { label: 'Forfeited', cls: 'bg-red-100 text-red-800' };
+      return { label: isHi ? 'ज़ब्त' : 'Forfeited', cls: 'bg-red-100 text-red-800' };
     default:
       return null;
   }
 }
 
-function validateRosterList(list: RosterPlayerEntry[]): string | null {
+function validateRosterList(list: RosterPlayerEntry[], isHi = false): string | null {
   const seenNames = new Set<string>();
   const seenJerseys = new Set<number>();
   for (const p of list) {
@@ -172,19 +199,25 @@ function validateRosterList(list: RosterPlayerEntry[]): string | null {
     if (!cleanName) continue;
     const key = cleanName.toLowerCase();
     if (seenNames.has(key)) {
-      return `Duplicate player name "${cleanName}" is not allowed in the same roster.`;
+      return isHi
+        ? `एक ही रोस्टर में खिलाड़ी "${cleanName}" का नाम दो बार नहीं जोड़ा जा सकता।`
+        : `Duplicate player name "${cleanName}" is not allowed in the same roster.`;
     }
     seenNames.add(key);
 
     if (p.jerseyNumber !== null && p.jerseyNumber !== undefined) {
       if (seenJerseys.has(p.jerseyNumber)) {
-        return `Duplicate jersey number #${p.jerseyNumber} is not allowed in the same roster.`;
+        return isHi
+          ? `एक ही रोस्टर में जर्सी नंबर #${p.jerseyNumber} दो बार उपयोग नहीं हो सकता।`
+          : `Duplicate jersey number #${p.jerseyNumber} is not allowed in the same roster.`;
       }
       seenJerseys.add(p.jerseyNumber);
     }
 
     if (p.isMinor && (!p.guardianName?.trim() || !p.guardianPhone?.trim() || !p.guardianConsent)) {
-      return `Player "${cleanName}" is under 18. Guardian name, phone, and consent checkbox are mandatory.`;
+      return isHi
+        ? `खिलाड़ी "${cleanName}" 18 वर्ष से कम है। अभिभावक का नाम, फ़ोन और सहमति अनिवार्य है।`
+        : `Player "${cleanName}" is under 18. Guardian name, phone, and consent checkbox are mandatory.`;
     }
   }
   return null;
@@ -196,7 +229,9 @@ export function TournamentDetailPage() {
   const { customerUser, updateCustomerUser } = useAuth();
   const { scope, customerScope } = useViewerScope();
   const queryClient = useQueryClient();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isHi = language === 'hi';
+  const { isTournamentReminded, toggleTournamentReminder } = useMatchReminders();
   const [followBusy, setFollowBusy] = useState(false);
 
   const detailQuery = useTournamentDetailQuery(id);
@@ -313,6 +348,30 @@ export function TournamentDetailPage() {
   } | null>(null);
   const [paymentViewerOpen, setPaymentViewerOpen] = useState(false);
 
+  // Schedule & Bracket Filters + Chat Forward + Post-Approval Edit + Roster Import
+  const [scheduleFilter, setScheduleFilter] = useState<'ALL' | 'TODAY' | 'KNOCKOUT'>('ALL');
+  const [scheduleTeamFilter, setScheduleTeamFilter] = useState('');
+  const [chatShareOpen, setChatShareOpen] = useState(false);
+  const [postApprovalEditOpen, setPostApprovalEditOpen] = useState(false);
+  const [importRosterOpen, setImportRosterOpen] = useState(false);
+  const [loadingSavedRosters, setLoadingSavedRosters] = useState(false);
+  const [savedRosters, setSavedRosters] = useState<
+    Array<{
+      id: string;
+      source: 'PAST_REGISTRATION' | 'MY_TEAM';
+      sourceLabel: string;
+      sportType: string;
+      teamName: string;
+      teamShortName: string;
+      teamLogoUrl: string;
+      city: string;
+      captainName: string;
+      captainPhone: string;
+      roster: RosterPlayerEntry[];
+    }>
+  >([]);
+  const [savedRostersError, setSavedRostersError] = useState<string | null>(null);
+
   const registrationSectionRef = useRef<HTMLElement | null>(null);
   const registrationFormRef = useRef<HTMLFormElement | null>(null);
   const pendingRegisterScrollRef = useRef(false);
@@ -418,12 +477,17 @@ export function TournamentDetailPage() {
 
   useEffect(() => {
     if (detailQuery.isError && !detailQuery.data) {
-      setError(extractApiError(detailQuery.error, 'Unable to load tournament details.'));
+      setError(
+        extractApiError(
+          detailQuery.error,
+          isHi ? 'टूर्नामेंट विवरण लोड करने में असमर्थ।' : 'Unable to load tournament details.'
+        )
+      );
       setLoading(false);
     } else if (!detailQuery.isLoading) {
       setLoading(false);
     }
-  }, [detailQuery.isError, detailQuery.isLoading, detailQuery.error, detailQuery.data]);
+  }, [detailQuery.isError, detailQuery.isLoading, detailQuery.error, detailQuery.data, isHi]);
 
   const loadTournament = useCallback(async () => {
     if (!id) return;
@@ -493,6 +557,43 @@ export function TournamentDetailPage() {
       setMyRegLoaded(true);
     }
   }, [id, customerUser, myRegQuery.isFetched, myRegQuery.data, hydrateFormFromRegistration]);
+
+  const regDraftSnapshot = {
+    teamName,
+    teamShortName,
+    teamLogoUrl,
+    city,
+    captainName,
+    captainPhone,
+    verificationDocUrl,
+    verificationNotes,
+    roster,
+  };
+
+  const {
+    hasRestoredDraft: hasRestoredRegDraft,
+    clearDraft: clearRegDraft,
+    dismissRestoredNotice: dismissRegDraftNotice,
+  } = useFormDraft({
+    storageKey:
+      id && customerUser?.id && myRegLoaded && !myRegistration
+        ? `maidanlive:draft:teamreg:${id}:${customerUser.id}`
+        : null,
+    value: regDraftSnapshot,
+    enabled: Boolean(id && customerUser?.id && myRegLoaded && !myRegistration),
+    onRestore: (d) => {
+      if (!d) return;
+      if (d.teamName) setTeamName(d.teamName);
+      if (d.teamShortName) setTeamShortName(d.teamShortName);
+      if (d.teamLogoUrl) setTeamLogoUrl(d.teamLogoUrl);
+      if (d.city) setCity(d.city);
+      if (d.captainName) setCaptainName(d.captainName);
+      if (d.captainPhone) setCaptainPhone(d.captainPhone);
+      if (d.verificationDocUrl) setVerificationDocUrl(d.verificationDocUrl);
+      if (d.verificationNotes) setVerificationNotes(d.verificationNotes);
+      if (Array.isArray(d.roster) && d.roster.length > 0) setRoster(d.roster);
+    },
+  });
 
   const loadMyRegistration = useCallback(async () => {
     if (!id || !customerUser) return;
@@ -701,17 +802,25 @@ export function TournamentDetailPage() {
     const maxAllowed = getSportSquadLimits(tournament?.sportType).maxSquadSize;
     if (roster.length >= maxAllowed) {
       setNewPlayerError(
-        `Maximum squad size for ${tournament?.sportType || 'this sport'} is ${maxAllowed} players.`
+        isHi
+          ? `${tournament?.sportType || 'इस खेल'} के लिए अधिकतम स्क्वाड आकार ${maxAllowed} खिलाड़ी है।`
+          : `Maximum squad size for ${tournament?.sportType || 'this sport'} is ${maxAllowed} players.`
       );
       return;
     }
     const cleanName = newPlayer.name.trim();
     if (!cleanName) {
-      setNewPlayerError('Enter player name before adding to the roster.');
+      setNewPlayerError(
+        isHi ? 'रोस्टर में जोड़ने से पहले खिलाड़ी का नाम दर्ज करें।' : 'Enter player name before adding to the roster.'
+      );
       return;
     }
     if (roster.some((p) => p.name.trim().toLowerCase() === cleanName.toLowerCase())) {
-      setNewPlayerError(`Player "${cleanName}" is already in the roster.`);
+      setNewPlayerError(
+        isHi
+          ? `खिलाड़ी "${cleanName}" पहले से रोस्टर में मौजूद है।`
+          : `Player "${cleanName}" is already in the roster.`
+      );
       return;
     }
     if (
@@ -719,7 +828,11 @@ export function TournamentDetailPage() {
       newPlayer.jerseyNumber !== undefined &&
       roster.some((p) => p.jerseyNumber === newPlayer.jerseyNumber)
     ) {
-      setNewPlayerError(`Jersey #${newPlayer.jerseyNumber} is already assigned to another player.`);
+      setNewPlayerError(
+        isHi
+          ? `जर्सी #${newPlayer.jerseyNumber} पहले से किसी अन्य खिलाड़ी को आवंटित है।`
+          : `Jersey #${newPlayer.jerseyNumber} is already assigned to another player.`
+      );
       return;
     }
     if (
@@ -729,7 +842,9 @@ export function TournamentDetailPage() {
         !newPlayer.guardianConsent)
     ) {
       setNewPlayerError(
-        `Player "${cleanName}" is under 18. Guardian name, phone, and consent confirmation are required.`
+        isHi
+          ? `खिलाड़ी "${cleanName}" 18 वर्ष से कम है। अभिभावक का नाम, फ़ोन और सहमति अनिवार्य है।`
+          : `Player "${cleanName}" is under 18. Guardian name, phone, and consent confirmation are required.`
       );
       return;
     }
@@ -761,7 +876,9 @@ export function TournamentDetailPage() {
     if (!myRegistration && tournament && tournament.status !== 'UPCOMING') {
       setRegMessage({
         type: 'error',
-        text: 'Team registration is closed because this tournament has already started.',
+        text: isHi
+          ? 'यह टूर्नामेंट पहले ही शुरू हो चुका है, इसलिए टीम पंजीकरण बंद है।'
+          : 'Team registration is closed because this tournament has already started.',
       });
       return;
     }
@@ -773,7 +890,10 @@ export function TournamentDetailPage() {
     }
 
     if (combinedRoster.length === 0) {
-      setRegMessage({ type: 'error', text: 'Please add at least one player to your roster.' });
+      setRegMessage({
+        type: 'error',
+        text: isHi ? 'कृपया अपने रोस्टर में कम से कम एक खिलाड़ी जोड़ें।' : 'Please add at least one player to your roster.',
+      });
       return;
     }
 
@@ -781,12 +901,14 @@ export function TournamentDetailPage() {
     if (combinedRoster.length > limitInfo.maxSquadSize) {
       setRegMessage({
         type: 'error',
-        text: `Squad size cannot exceed ${limitInfo.maxSquadSize} players for ${tournament?.sportType || 'this sport'} (${limitInfo.playingOnField} playing + substitutes).`,
+        text: isHi
+          ? `${tournament?.sportType || 'इस खेल'} के लिए स्क्वाड आकार ${limitInfo.maxSquadSize} खिलाड़ियों से अधिक नहीं हो सकता (${limitInfo.playingOnField} खेलते हुए + स्थानापन्न)।`
+          : `Squad size cannot exceed ${limitInfo.maxSquadSize} players for ${tournament?.sportType || 'this sport'} (${limitInfo.playingOnField} playing + substitutes).`,
       });
       return;
     }
 
-    const rosterValidationErr = validateRosterList(combinedRoster);
+    const rosterValidationErr = validateRosterList(combinedRoster, isHi);
     if (rosterValidationErr) {
       setRegMessage({ type: 'error', text: rosterValidationErr });
       return;
@@ -828,14 +950,22 @@ export function TournamentDetailPage() {
           text:
             message ||
             (updated.status === 'PENDING_REAPPROVAL'
-              ? 'Your team details have been updated and are awaiting Admin/Organizer approval.'
-              : 'Registration updated and resubmitted for organizer verification.'),
+              ? isHi
+                ? 'आपकी टीम का विवरण अपडेट हो गया है और एडमिन/आयोजक की स्वीकृति की प्रतीक्षा में है।'
+                : 'Your team details have been updated and are awaiting Admin/Organizer approval.'
+              : isHi
+                ? 'पंजीकरण अपडेट हो गया और आयोजक सत्यापन के लिए पुनः जमा किया गया।'
+                : 'Registration updated and resubmitted for organizer verification.'),
         });
       } else {
         const res = await platformOpsService.registerTeamForTournament(id, payload);
+        clearRegDraft();
         setMyRegistration(res.registration);
         hydrateFormFromRegistration(res.registration);
-        setRegMessage({ type: 'success', text: res.message || 'Registration submitted!' });
+        setRegMessage({
+          type: 'success',
+          text: res.message || (isHi ? 'पंजीकरण जमा किया गया!' : 'Registration submitted!'),
+        });
       }
       loadTournament();
       void queryClient.invalidateQueries({
@@ -844,7 +974,10 @@ export function TournamentDetailPage() {
     } catch (err) {
       setRegMessage({
         type: 'error',
-        text: extractApiError(err, 'Failed to submit team registration.'),
+        text: extractApiError(
+          err,
+          isHi ? 'टीम पंजीकरण जमा करने में विफल।' : 'Failed to submit team registration.'
+        ),
       });
     } finally {
       setRegBusy(false);
@@ -858,14 +991,20 @@ export function TournamentDetailPage() {
       const updated = await platformOpsService.withdrawRegistration(myRegistration.id);
       setMyRegistration(updated);
       setIsEditingApproved(false);
-      setRegMessage({ type: 'success', text: 'Registration withdrawn.' });
+      setRegMessage({
+        type: 'success',
+        text: isHi ? 'पंजीकरण वापस ले लिया गया।' : 'Registration withdrawn.',
+      });
       void queryClient.invalidateQueries({
         queryKey: ['userPrivate', 'myTournamentRegistration', id, customerScope],
       });
     } catch (err) {
       setRegMessage({
         type: 'error',
-        text: extractApiError(err, 'Failed to withdraw registration.'),
+        text: extractApiError(
+          err,
+          isHi ? 'पंजीकरण वापस लेने में विफल।' : 'Failed to withdraw registration.'
+        ),
       });
     } finally {
       setRegBusy(false);
@@ -879,7 +1018,9 @@ export function TournamentDetailPage() {
     if (!fileIdToSubmit) {
       setPaymentMessage({
         type: 'error',
-        text: 'Please upload a payment screenshot or receipt first (from Device or Google Drive).',
+        text: isHi
+          ? 'कृपया पहले भुगतान का स्क्रीनशॉट या रसीद अपलोड करें (डिवाइस या Google Drive से)।'
+          : 'Please upload a payment screenshot or receipt first (from Device or Google Drive).',
       });
       return;
     }
@@ -892,7 +1033,11 @@ export function TournamentDetailPage() {
       setMyRegistration(res.registration);
       setPaymentMessage({
         type: 'success',
-        text: res.message || 'Payment proof uploaded and submitted for verification.',
+        text:
+          res.message ||
+          (isHi
+            ? 'भुगतान प्रमाण अपलोड हो गया और सत्यापन के लिए जमा किया गया।'
+            : 'Payment proof uploaded and submitted for verification.'),
       });
       loadTournament();
       void queryClient.invalidateQueries({
@@ -901,7 +1046,10 @@ export function TournamentDetailPage() {
     } catch (err) {
       setPaymentMessage({
         type: 'error',
-        text: extractApiError(err, 'Failed to submit payment proof.'),
+        text: extractApiError(
+          err,
+          isHi ? 'भुगतान प्रमाण जमा करने में विफल।' : 'Failed to submit payment proof.'
+        ),
       });
     } finally {
       setPaymentBusy(false);
@@ -911,7 +1059,11 @@ export function TournamentDetailPage() {
   async function handleToggleFollowTournament() {
     if (!tournament) return;
     if (!customerUser) {
-      setError('Sign in to follow this tournament and get schedule/result alerts.');
+      setError(
+        isHi
+          ? 'इस टूर्नामेंट को फ़ॉलो करने और शेड्यूल/रिज़ल्ट अलर्ट पाने के लिए साइन इन करें।'
+          : 'Sign in to follow this tournament and get schedule/result alerts.'
+      );
       return;
     }
     const isFollowing = (customerUser.followedTournamentIds || []).includes(tournament.id);
@@ -924,7 +1076,12 @@ export function TournamentDetailPage() {
       setTournament((prev) => (prev ? { ...prev, followersCount: res.followersCount } : prev));
       void queryClient.invalidateQueries({ queryKey: queryKeys.followingFeed(customerScope) });
     } catch (err) {
-      setError(extractApiError(err, 'Failed to update tournament follow status.'));
+      setError(
+        extractApiError(
+          err,
+          isHi ? 'टूर्नामेंट फ़ॉलो स्थिति अपडेट करने में विफल।' : 'Failed to update tournament follow status.'
+        )
+      );
     } finally {
       setFollowBusy(false);
     }
@@ -953,6 +1110,65 @@ export function TournamentDetailPage() {
     customerUser?.id && publisherIds.includes(String(customerUser.id))
   );
 
+  async function handleOpenImportRoster() {
+    setImportRosterOpen(true);
+    setLoadingSavedRosters(true);
+    setSavedRostersError(null);
+    try {
+      const list = await platformOpsService.getMySavedTeamRosters();
+      setSavedRosters(list);
+    } catch (err) {
+      setSavedRostersError(
+        extractApiError(
+          err,
+          isHi ? 'आपकी सहेजी गई टीमें और रोस्टर लोड करने में असमर्थ।' : 'Unable to load your saved teams and rosters.'
+        )
+      );
+    } finally {
+      setLoadingSavedRosters(false);
+    }
+  }
+
+  function handleApplyImportedTeam(item: (typeof savedRosters)[number]) {
+    const maxLimit = getSportSquadLimits(tournament?.sportType).maxSquadSize;
+    const rawRoster = Array.isArray(item.roster) ? item.roster : [];
+    const normalizedRoster: RosterPlayerEntry[] = rawRoster
+      .filter((p) => p && String(p.name || '').trim())
+      .slice(0, maxLimit)
+      .map((p) => ({
+        name: String(p.name || '').trim(),
+        role: String(p.role || ''),
+        jerseyNumber: typeof p.jerseyNumber === 'number' ? p.jerseyNumber : null,
+        avatarUrl: String(p.avatarUrl || ''),
+        avatarPublicId: String(p.avatarPublicId || ''),
+        dateOfBirth: String(p.dateOfBirth || ''),
+        isMinor: Boolean(p.isMinor || (p.dateOfBirth ? computeIsMinorFromDob(String(p.dateOfBirth)) : false)),
+        guardianName: String(p.guardianName || ''),
+        guardianPhone: String(p.guardianPhone || ''),
+        guardianConsent: Boolean(p.guardianConsent),
+      }));
+
+    if (item.teamName) setTeamName(item.teamName);
+    if (item.teamShortName) setTeamShortName(item.teamShortName.toUpperCase());
+    if (item.teamLogoUrl) setTeamLogoUrl(item.teamLogoUrl);
+    if (item.city) setCity(item.city);
+    if (item.captainName) setCaptainName(item.captainName);
+    if (item.captainPhone) setCaptainPhone(item.captainPhone);
+    setRoster(normalizedRoster);
+    setImportRosterOpen(false);
+    setRegMessage({
+      type: 'success',
+      text:
+        rawRoster.length > maxLimit
+          ? isHi
+            ? `"${item.teamName}" आयात की गई (${tournament?.sportType || 'खेल'} स्क्वाड सीमा के अनुसार ${rawRoster.length} में से ${normalizedRoster.length} खिलाड़ी रखे गए)।`
+            : `Imported "${item.teamName}" (${normalizedRoster.length} of ${rawRoster.length} players kept for ${tournament?.sportType || 'sport'} squad limit).`
+          : isHi
+            ? `"${item.teamName}" ${normalizedRoster.length} खिलाड़ियों के साथ आयात की गई। विवरण जांचें और जमा करें।`
+            : `Imported "${item.teamName}" with ${normalizedRoster.length} player${normalizedRoster.length === 1 ? '' : 's'}. Review details and submit.`,
+    });
+  }
+
   const openOrganizerStatusModal = () => {
     if (!tournament || !isTournamentPublisher) return;
     setStatusFeedback(null);
@@ -968,7 +1184,9 @@ export function TournamentDetailPage() {
     if (statusMode === 'MANUAL' && statusReason.trim().length < 3) {
       setStatusFeedback({
         type: 'error',
-        text: 'Please provide a clear reason (at least 3 characters) when manually changing status.',
+        text: isHi
+          ? 'स्थिति मैन्युअल रूप से बदलने के लिए कृपया स्पष्ट कारण (कम से कम 3 अक्षर) लिखें।'
+          : 'Please provide a clear reason (at least 3 characters) when manually changing status.',
       });
       return;
     }
@@ -991,12 +1209,17 @@ export function TournamentDetailPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.tournamentsRoot });
       setStatusFeedback({
         type: 'success',
-        text: `Tournament status updated to ${updated.status} (${updated.statusOverrideMode || statusMode}).`,
+        text: isHi
+          ? `टूर्नामेंट की स्थिति ${updated.status} (${updated.statusOverrideMode || statusMode}) पर अपडेट हो गई।`
+          : `Tournament status updated to ${updated.status} (${updated.statusOverrideMode || statusMode}).`,
       });
     } catch (err) {
       setStatusFeedback({
         type: 'error',
-        text: extractApiError(err, 'Failed to update tournament status.'),
+        text: extractApiError(
+          err,
+          isHi ? 'टूर्नामेंट की स्थिति अपडेट करने में विफल।' : 'Failed to update tournament status.'
+        ),
       });
     } finally {
       setSavingStatus(false);
@@ -1182,6 +1405,86 @@ export function TournamentDetailPage() {
     });
   }, [fixtures, streams]);
 
+  const filterTeamOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const tm of teams) {
+      if (tm.name?.trim()) names.add(tm.name.trim());
+    }
+    for (const fx of fixtures) {
+      if (fx.teamAName && fx.teamAName !== 'TBD' && fx.teamAName !== 'BYE') names.add(fx.teamAName.trim());
+      if (fx.teamBName && fx.teamBName !== 'TBD' && fx.teamBName !== 'BYE') names.add(fx.teamBName.trim());
+    }
+    for (const st of streams) {
+      if (st.teamAName?.trim()) names.add(st.teamAName.trim());
+      if (st.teamBName?.trim()) names.add(st.teamBName.trim());
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [teams, fixtures, streams]);
+
+  const filteredStreams = useMemo(() => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const qTeam = scheduleTeamFilter.trim().toLowerCase();
+    return streams.filter((s) => {
+      if (qTeam) {
+        const a = (s.teamAName || '').toLowerCase();
+        const b = (s.teamBName || '').toLowerCase();
+        if (a !== qTeam && b !== qTeam) return false;
+      }
+      if (scheduleFilter === 'TODAY') {
+        const dt = s.matchDate || s.startedAt || '';
+        if (!dt) return false;
+        const d = new Date(dt);
+        if (Number.isNaN(d.getTime())) return false;
+        const localDay = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const now = new Date();
+        const nowDay = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        if (localDay !== nowDay && dt.slice(0, 10) !== todayKey) return false;
+      }
+      if (scheduleFilter === 'KNOCKOUT') {
+        const rn = (s.roundName || '').toLowerCase();
+        const fxMatch = fixtures.find((f) => extractStreamRefId(f.liveStreamId) === s.id);
+        const fxRoundName = (fxMatch?.roundName || '').toLowerCase();
+        const combined = `${rn} ${fxRoundName}`;
+        const isKo =
+          /final|semi|quarter|knockout|eliminator|qualifier|3rd/i.test(combined) ||
+          tournament?.format === 'KNOCKOUT' ||
+          (tournament?.format === 'GROUP_KNOCKOUT' && !fxMatch?.groupName && (fxMatch?.roundNumber || 0) >= 2);
+        if (!isKo) return false;
+      }
+      return true;
+    });
+  }, [streams, fixtures, scheduleFilter, scheduleTeamFilter, tournament?.format]);
+
+  const filteredFixtures = useMemo(() => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const qTeam = scheduleTeamFilter.trim().toLowerCase();
+    return fixtures.filter((fx) => {
+      if (qTeam) {
+        const a = (fx.teamAName || '').toLowerCase();
+        const b = (fx.teamBName || '').toLowerCase();
+        if (a !== qTeam && b !== qTeam) return false;
+      }
+      if (scheduleFilter === 'TODAY') {
+        if (!fx.scheduledAt) return false;
+        const d = new Date(fx.scheduledAt);
+        if (Number.isNaN(d.getTime())) return false;
+        const localDay = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const now = new Date();
+        const nowDay = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        if (localDay !== nowDay && fx.scheduledAt.slice(0, 10) !== todayKey) return false;
+      }
+      if (scheduleFilter === 'KNOCKOUT') {
+        const rn = (fx.roundName || '').toLowerCase();
+        const isKo =
+          /final|semi|quarter|knockout|eliminator|qualifier|3rd/i.test(rn) ||
+          tournament?.format === 'KNOCKOUT' ||
+          (tournament?.format === 'GROUP_KNOCKOUT' && !fx.groupName && fx.roundNumber >= 2);
+        if (!isKo) return false;
+      }
+      return true;
+    });
+  }, [fixtures, scheduleFilter, scheduleTeamFilter, tournament?.format]);
+
   const isOnline = useOnlineStatus();
 
   if (loading) {
@@ -1197,14 +1500,14 @@ export function TournamentDetailPage() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
         <Link to="/tournaments" className="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900">
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to Tournaments</span>
+          <span>{isHi ? 'टूर्नामेंट पर वापस जाएं' : 'Back to Tournaments'}</span>
         </Link>
         {!isOnline && !tournament ? (
           <OfflineState onRetry={() => window.location.reload()} />
         ) : (
           <ErrorState
-            title="Tournament unavailable"
-            message={error || 'Tournament not found.'}
+            title={isHi ? 'टूर्नामेंट उपलब्ध नहीं है' : 'Tournament unavailable'}
+            message={error || (isHi ? 'टूर्नामेंट नहीं मिला।' : 'Tournament not found.')}
             onRetry={() => window.location.reload()}
           />
         )}
@@ -1274,21 +1577,21 @@ export function TournamentDetailPage() {
   const configuredPrizeTiers = [
     {
       key: 'first' as const,
-      rankLabel: '1st Prize',
+      rankLabel: isHi ? 'प्रथम पुरस्कार' : '1st Prize',
       badgeCls: 'bg-amber-50 border-amber-200 text-amber-900',
       rankCls: 'text-amber-700',
       tier: tournament.prizes?.first,
     },
     {
       key: 'second' as const,
-      rankLabel: '2nd Prize',
+      rankLabel: isHi ? 'द्वितीय पुरस्कार' : '2nd Prize',
       badgeCls: 'bg-slate-50 border-slate-200 text-slate-900',
       rankCls: 'text-slate-600',
       tier: tournament.prizes?.second,
     },
     {
       key: 'third' as const,
-      rankLabel: '3rd Prize',
+      rankLabel: isHi ? 'तृतीय पुरस्कार' : '3rd Prize',
       badgeCls: 'bg-orange-50/70 border-orange-200 text-orange-950',
       rankCls: 'text-orange-700',
       tier: tournament.prizes?.third,
@@ -1303,10 +1606,10 @@ export function TournamentDetailPage() {
       }`
     : undefined;
 
-  const paymentBadge = formatPaymentStatusLabel(myRegistration?.paymentStatus);
+  const paymentBadge = formatPaymentStatusLabel(myRegistration?.paymentStatus, isHi);
   const refundBadge =
     myRegistration?.paymentType === 'SECURITY_DEPOSIT'
-      ? formatRefundStatusLabel(myRegistration?.refundStatus)
+      ? formatRefundStatusLabel(myRegistration?.refundStatus, isHi)
       : null;
 
   return (
@@ -1316,7 +1619,7 @@ export function TournamentDetailPage() {
         className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900"
       >
         <ArrowLeft className="w-4 h-4" />
-        <span>All Tournaments</span>
+        <span>{isHi ? 'सभी टूर्नामेंट' : 'All Tournaments'}</span>
       </Link>
 
       {/* Header Card */}
@@ -1365,13 +1668,19 @@ export function TournamentDetailPage() {
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  {tournament.statusOverrideMode === 'MANUAL' ? 'Manual Override' : 'Auto Dates'}
+                  {tournament.statusOverrideMode === 'MANUAL'
+                    ? isHi
+                      ? 'मैन्युअल ओवरराइड'
+                      : 'Manual Override'
+                    : isHi
+                      ? 'ऑटो तिथियां'
+                      : 'Auto Dates'}
                 </span>
                 {tournament.prizeMoney && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">
-                      Prize: {tournament.prizeMoney}
+                      {isHi ? 'पुरस्कार:' : 'Prize:'} {tournament.prizeMoney}
                     </span>
                   </>
                 )}
@@ -1382,15 +1691,20 @@ export function TournamentDetailPage() {
               </h1>
 
               {tournament.organizerName && (
-                <p className="text-xs text-slate-500">Organized by {tournament.organizerName}</p>
+                <p className="text-xs text-slate-500">
+                  {isHi ? `आयोजक: ${tournament.organizerName}` : `Organized by ${tournament.organizerName}`}
+                </p>
               )}
               {tournament.statusOverrideMode === 'MANUAL' && tournament.statusOverrideReason && (
                 <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 inline-block">
-                  Status Note: {tournament.statusOverrideReason}
+                  {isHi ? 'स्थिति नोट:' : 'Status Note:'} {tournament.statusOverrideReason}
                 </p>
               )}
               <p className="text-xs text-slate-500 font-mono tabular-nums">
-                {tournament.followersCount || 0} follower{(tournament.followersCount || 0) === 1 ? '' : 's'}
+                {tournament.followersCount || 0}{' '}
+                {isHi
+                  ? 'फ़ॉलोअर्स'
+                  : `follower${(tournament.followersCount || 0) === 1 ? '' : 's'}`}
               </p>
             </div>
           </div>
@@ -1403,7 +1717,63 @@ export function TournamentDetailPage() {
                 className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-semibold hover:bg-indigo-100 transition-colors whitespace-nowrap shrink-0"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                <span>Change Status</span>
+                <span>{isHi ? 'स्थिति बदलें' : 'Change Status'}</span>
+              </button>
+            )}
+
+            {isTournamentPublisher &&
+              tournament.approvalStatus === 'APPROVED' &&
+              (tournament.hasPendingPostApprovalEdit ? (
+                <span className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold whitespace-nowrap shrink-0">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHi ? 'एडिट स्वीकृति लंबित' : 'Edit Pending Admin Approval'}</span>
+                </span>
+              ) : (tournament.postApprovalEditCount || 0) < 1 &&
+                tournament.status === 'UPCOMING' &&
+                liveStreams.length === 0 &&
+                prevMatchEntries.length === 0 &&
+                (!tournament.startDate || new Date(tournament.startDate).getTime() > Date.now()) ? (
+                <button
+                  type="button"
+                  onClick={() => setPostApprovalEditOpen(true)}
+                  className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHi ? '1-बार संपादन करें' : '1-Time Pre-Start Edit'}</span>
+                </button>
+              ) : null)}
+
+            {tournament.status === 'UPCOMING' && (
+              <button
+                type="button"
+                onClick={() =>
+                  void toggleTournamentReminder({
+                    id: tournament.id,
+                    name: tournament.name,
+                    sportType: tournament.sportType,
+                    startDate: tournament.startDate,
+                  })
+                }
+                className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                  isTournamentReminded(tournament.id)
+                    ? 'bg-orange-50 border-orange-300 text-[#EA580C]'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {isTournamentReminded(tournament.id) ? (
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {isTournamentReminded(tournament.id)
+                    ? isHi
+                      ? 'रिमाइंडर सेट'
+                      : 'Reminder Set'
+                    : isHi
+                      ? 'सूचित करें'
+                      : 'Notify Me'}
+                </span>
               </button>
             )}
 
@@ -1416,7 +1786,7 @@ export function TournamentDetailPage() {
                 <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
                   {myRegistration
-                    ? `Reg: ${myRegistration.status.replace('_', ' ')}`
+                    ? `${isHi ? 'पंजीकरण:' : 'Reg:'} ${myRegistration.status.replace('_', ' ')}`
                     : t('tournament.registerTeam')}
                 </span>
               </button>
@@ -1439,9 +1809,22 @@ export function TournamentDetailPage() {
               )}
               <span className="truncate">
                 {customerUser?.followedTournamentIds?.includes(tournament.id)
-                  ? 'Following'
-                  : 'Follow'}
+                  ? isHi
+                    ? 'फ़ॉलो कर रहे हैं'
+                    : 'Following'
+                  : isHi
+                    ? 'फ़ॉलो करें'
+                    : 'Follow'}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setChatShareOpen(true)}
+              className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Send className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+              <span>{isHi ? 'चैट में भेजें' : 'Send in Chat'}</span>
             </button>
 
             <ShareButton
@@ -1450,6 +1833,7 @@ export function TournamentDetailPage() {
               title={tournament.name}
               text={`${tournament.sportType} Tournament${tournament.location ? ` · ${tournament.location}` : ''} on MaidanLive`}
               url={buildTournamentUrl(tournament.id)}
+              onSendInChat={() => setChatShareOpen(true)}
               shareCard={{
                 type: 'TOURNAMENT',
                 title: tournament.name,
@@ -1491,13 +1875,17 @@ export function TournamentDetailPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             {tournament.rules && (
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
-                <p className="font-bold text-slate-900 mb-1">Tournament Rules</p>
+                <p className="font-bold text-slate-900 mb-1">
+                  {isHi ? 'टूर्नामेंट नियम' : 'Tournament Rules'}
+                </p>
                 <p className="whitespace-pre-line">{tournament.rules}</p>
               </div>
             )}
             {tournament.qualificationRules && (
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
-                <p className="font-bold text-slate-900 mb-1">Qualification Rules</p>
+                <p className="font-bold text-slate-900 mb-1">
+                  {isHi ? 'पात्रता नियम' : 'Qualification Rules'}
+                </p>
                 <p className="whitespace-pre-line">{tournament.qualificationRules}</p>
               </div>
             )}
@@ -1511,7 +1899,7 @@ export function TournamentDetailPage() {
               <span>
                 {venue
                   ? `${venue.name}${venue.city ? `, ${venue.city}` : ''}`
-                  : tournament.location || 'Tournament Ground'}
+                  : tournament.location || (isHi ? 'टूर्नामेंट मैदान' : 'Tournament Ground')}
               </span>
               {mapsUrl && (
                 <a
@@ -1520,7 +1908,7 @@ export function TournamentDetailPage() {
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-[#EA580C] hover:underline font-semibold"
                 >
-                  <span>View on Google Maps</span>
+                  <span>{isHi ? 'Google Maps पर देखें' : 'View on Google Maps'}</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
               )}
@@ -1537,12 +1925,12 @@ export function TournamentDetailPage() {
           )}
           {activePaymentMode === 'ENTRY_FEE' && activePaymentAmount > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-900 font-mono font-semibold">
-              Entry Fee: ₹{activePaymentAmount}
+              {isHi ? 'प्रवेश शुल्क:' : 'Entry Fee:'} ₹{activePaymentAmount}
             </span>
           )}
           {activePaymentMode === 'SECURITY_DEPOSIT' && activePaymentAmount > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-900 font-mono font-semibold">
-              Refundable Security Deposit: ₹{activePaymentAmount}
+              {isHi ? 'वापसी योग्य सुरक्षा जमा:' : 'Refundable Security Deposit:'} ₹{activePaymentAmount}
             </span>
           )}
         </div>
@@ -1555,12 +1943,12 @@ export function TournamentDetailPage() {
             <div className="flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-500" />
               <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
-                Tournament Prizes &amp; Awards
+                {isHi ? 'टूर्नामेंट पुरस्कार और सम्मान' : 'Tournament Prizes & Awards'}
               </h2>
             </div>
             {tournament.prizeMoney?.trim() && (
               <span className="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-xs font-bold">
-                Prize Pool: {tournament.prizeMoney}
+                {isHi ? 'कुल पुरस्कार राशि:' : 'Prize Pool:'} {tournament.prizeMoney}
               </span>
             )}
           </div>
@@ -1593,7 +1981,7 @@ export function TournamentDetailPage() {
           {hasCustomFields && (
             <div className="space-y-2 pt-1">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Special &amp; Individual Awards
+                {isHi ? 'विशेष और व्यक्तिगत पुरस्कार' : 'Special & Individual Awards'}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {(tournament.customAwardFields || []).map((field) => (
@@ -1605,7 +1993,7 @@ export function TournamentDetailPage() {
                       {field.label}
                     </p>
                     <p className="text-sm font-bold text-slate-900 break-words">
-                      {field.value?.trim() || 'To be announced'}
+                      {field.value?.trim() || (isHi ? 'घोषणा जल्द होगी' : 'To be announced')}
                     </p>
                   </div>
                 ))}
@@ -1622,11 +2010,11 @@ export function TournamentDetailPage() {
             <div className="flex items-center gap-2">
               <Medal className="w-5 h-5 text-amber-400" />
               <h2 className="font-display text-base sm:text-lg font-bold">
-                Tournament Results &amp; Awards
+                {isHi ? 'टूर्नामेंट परिणाम और पुरस्कार' : 'Tournament Results & Awards'}
               </h2>
             </div>
             <span className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-amber-300">
-              Official Standings
+              {isHi ? 'आधिकारिक तालिका' : 'Official Standings'}
             </span>
           </div>
 
@@ -1644,7 +2032,7 @@ export function TournamentDetailPage() {
                   }`}
                 >
                   <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                    {pos.label || `${pos.rank} Place`}
+                    {pos.label || (isHi ? `${pos.rank} स्थान` : `${pos.rank} Place`)}
                   </p>
                   <p className="text-sm font-bold text-white mt-0.5 truncate">{pos.teamName}</p>
                   {pos.prizeNote && (
@@ -1661,7 +2049,10 @@ export function TournamentDetailPage() {
                 <div className="p-3 rounded-lg bg-emerald-500/15 border border-emerald-400/30">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>{tournament.bestPlayer.title || 'Player of the Tournament'}</span>
+                    <span>
+                      {tournament.bestPlayer.title ||
+                        (isHi ? 'टूर्नामेंट का सर्वश्रेष्ठ खिलाड़ी' : 'Player of the Tournament')}
+                    </span>
                   </p>
                   {tournament.bestPlayer.mode === 'PLAYER' && tournament.bestPlayer.playerId ? (
                     <Link
@@ -1727,7 +2118,7 @@ export function TournamentDetailPage() {
                 )}
                 <div className="min-w-0">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {sp.sponsorshipType || 'Tournament Sponsor'}
+                    {sp.sponsorshipType || (isHi ? 'टूर्नामेंट प्रायोजक' : 'Tournament Sponsor')}
                   </p>
                   <p className="text-xs font-bold text-slate-900 truncate">{sp.name}</p>
                   {sp.tagline && <p className="text-[11px] text-slate-500 truncate">{sp.tagline}</p>}
@@ -1760,7 +2151,7 @@ export function TournamentDetailPage() {
             <div className="flex items-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-600 text-white text-[11px] font-bold uppercase tracking-wider">
                 <Radio className="w-3.5 h-3.5 animate-pulse" />
-                <span>Current Match</span>
+                <span>{isHi ? 'वर्तमान मैच' : 'Current Match'}</span>
               </span>
               <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
                 {activeLiveStream
@@ -1768,7 +2159,9 @@ export function TournamentDetailPage() {
                     `${activeLiveStream.teamAName} vs ${activeLiveStream.teamBName}`
                   : liveFixturesWithoutStream[0]
                     ? `${liveFixturesWithoutStream[0].teamAName} vs ${liveFixturesWithoutStream[0].teamBName}`
-                    : 'Live Tournament Match Center'}
+                    : isHi
+                      ? 'लाइव टूर्नामेंट मैच केंद्र'
+                      : 'Live Tournament Match Center'}
               </h2>
             </div>
 
@@ -1778,7 +2171,7 @@ export function TournamentDetailPage() {
                 className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-semibold hover:bg-orange-700 whitespace-nowrap"
               >
                 <Play className="w-3.5 h-3.5" />
-                <span>Watch Full Live Match</span>
+                <span>{isHi ? 'पूरा लाइव मैच देखें' : 'Watch Full Live Match'}</span>
               </Link>
             )}
           </div>
@@ -1816,7 +2209,7 @@ export function TournamentDetailPage() {
             <div className="p-4 rounded-xl bg-slate-950 text-white border border-slate-800 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
                 <span className="font-bold uppercase tracking-wider text-emerald-400">
-                  Match In Progress · {liveFixturesWithoutStream[0].roundName}
+                  {isHi ? 'मैच जारी' : 'Match In Progress'} · {liveFixturesWithoutStream[0].roundName}
                 </span>
                 {liveFixturesWithoutStream[0].location && (
                   <span>{liveFixturesWithoutStream[0].location}</span>
@@ -1832,19 +2225,25 @@ export function TournamentDetailPage() {
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Live scoreboard broadcast is initializing for this fixture.
+                {isHi
+                  ? 'इस मैच के लिए लाइव स्कोरबोर्ड प्रसारण शुरू हो रहा है।'
+                  : 'Live scoreboard broadcast is initializing for this fixture.'}
               </p>
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-bold text-slate-900">
-                  No match is broadcasting live at this moment
+                  {isHi
+                    ? 'इस समय कोई मैच लाइव प्रसारित नहीं हो रहा है'
+                    : 'No match is broadcasting live at this moment'}
                 </p>
                 <p className="text-xs text-slate-600 mt-0.5">
                   {nextMatchEntries[0]
-                    ? `Up Next: ${nextMatchEntries[0].teamAName} vs ${nextMatchEntries[0].teamBName} (${nextMatchEntries[0].roundLabel})`
-                    : 'Check upcoming fixtures or recent match results below.'}
+                    ? `${isHi ? 'अगला:' : 'Up Next:'} ${nextMatchEntries[0].teamAName} vs ${nextMatchEntries[0].teamBName} (${nextMatchEntries[0].roundLabel})`
+                    : isHi
+                      ? 'नीचे आगामी फ़िक्सचर या हालिया मैच परिणाम देखें।'
+                      : 'Check upcoming fixtures or recent match results below.'}
                 </p>
               </div>
               {nextMatchEntries[0]?.streamId && (
@@ -1852,7 +2251,7 @@ export function TournamentDetailPage() {
                   to={`/live/${nextMatchEntries[0].streamId}`}
                   className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 shrink-0"
                 >
-                  <span>Open Next Match</span>
+                  <span>{isHi ? 'अगला मैच खोलें' : 'Open Next Match'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               )}
@@ -1872,7 +2271,9 @@ export function TournamentDetailPage() {
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
-                <span>Next Match ({nextMatchEntries.length})</span>
+                <span>
+                  {isHi ? 'अगला मैच' : 'Next Match'} ({nextMatchEntries.length})
+                </span>
               </button>
               <button
                 type="button"
@@ -1884,14 +2285,18 @@ export function TournamentDetailPage() {
                 }`}
               >
                 <History className="w-3.5 h-3.5" />
-                <span>Prev Match ({prevMatchEntries.length})</span>
+                <span>
+                  {isHi ? 'पिछला मैच' : 'Prev Match'} ({prevMatchEntries.length})
+                </span>
               </button>
             </div>
 
             {matchScheduleTab === 'next' ? (
               nextMatchEntries.length === 0 ? (
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
-                  No upcoming matches left in the fixture schedule.
+                  {isHi
+                    ? 'फ़िक्सचर शेड्यूल में कोई आगामी मैच शेष नहीं है।'
+                    : 'No upcoming matches left in the fixture schedule.'}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1906,10 +2311,10 @@ export function TournamentDetailPage() {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <span className="font-bold text-slate-800">
-                          {idx === 0 ? 'Up Next · ' : ''}
-                          {item.matchNumber ? `Match #${item.matchNumber} · ` : ''}
+                          {idx === 0 ? (isHi ? 'अगला · ' : 'Up Next · ') : ''}
+                          {item.matchNumber ? `${isHi ? 'मैच' : 'Match'} #${item.matchNumber} · ` : ''}
                           {item.roundLabel}
-                          {item.groupName ? ` · Grp ${item.groupName}` : ''}
+                          {item.groupName ? ` · ${isHi ? 'ग्रुप' : 'Grp'} ${item.groupName}` : ''}
                         </span>
                         {item.scheduledAt && (
                           <span className="text-slate-600 font-medium tabular-nums">
@@ -1947,7 +2352,7 @@ export function TournamentDetailPage() {
                               to={`/live/${item.streamId}`}
                               className="inline-flex items-center gap-1 font-semibold text-[#EA580C] hover:underline shrink-0"
                             >
-                              <span>Match Center</span>
+                              <span>{isHi ? 'मैच केंद्र' : 'Match Center'}</span>
                               <ArrowRight className="w-3 h-3" />
                             </Link>
                           )}
@@ -1959,7 +2364,9 @@ export function TournamentDetailPage() {
               )
             ) : prevMatchEntries.length === 0 ? (
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
-                No completed matches recorded in this tournament yet.
+                {isHi
+                  ? 'इस टूर्नामेंट में अभी तक कोई पूर्ण मैच दर्ज नहीं हुआ है।'
+                  : 'No completed matches recorded in this tournament yet.'}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1970,7 +2377,7 @@ export function TournamentDetailPage() {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <span className="font-bold text-slate-700">
-                        {item.matchNumber ? `Match #${item.matchNumber} · ` : ''}
+                        {item.matchNumber ? `${isHi ? 'मैच' : 'Match'} #${item.matchNumber} · ` : ''}
                         {item.roundLabel}
                       </span>
                       {item.playedAt && (
@@ -2013,14 +2420,26 @@ export function TournamentDetailPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80 text-[11px]">
                         <span className="font-semibold text-emerald-700 truncate">
                           {item.resultSummary ||
-                            (item.winnerTeamName ? `Winner: ${item.winnerTeamName}` : 'Completed')}
+                            (item.winnerTeamName
+                              ? `${isHi ? 'विजेता:' : 'Winner:'} ${item.winnerTeamName}`
+                              : isHi
+                                ? 'पूर्ण'
+                                : 'Completed')}
                         </span>
                         {item.streamId && (
                           <Link
                             to={`/live/${item.streamId}`}
                             className="inline-flex items-center gap-1 font-semibold text-[#EA580C] hover:underline shrink-0"
                           >
-                            <span>{item.replayAvailable ? 'Replay & Scorecard' : 'Full Scorecard'}</span>
+                            <span>
+                              {item.replayAvailable
+                                ? isHi
+                                  ? 'रीप्ले और स्कोरकार्ड'
+                                  : 'Replay & Scorecard'
+                                : isHi
+                                  ? 'पूरा स्कोरकार्ड'
+                                  : 'Full Scorecard'}
+                            </span>
                             <ArrowRight className="w-3 h-3" />
                           </Link>
                         )}
@@ -2038,13 +2457,13 @@ export function TournamentDetailPage() {
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         {[
           ...(regOpen || myRegistration
-            ? [{ key: 'register' as const, label: 'Team Registration', icon: ClipboardCheck }]
+            ? [{ key: 'register' as const, label: isHi ? 'टीम पंजीकरण' : 'Team Registration', icon: ClipboardCheck }]
             : []),
-          { key: 'matches' as const, label: `Matches (${streams.length})`, icon: Trophy },
-          { key: 'bracket' as const, label: `Bracket & Fixtures (${fixtures.length})`, icon: GitBranch },
-          { key: 'standings' as const, label: `Points Table (${pointsTable.length})`, icon: Table2 },
-          { key: 'teams' as const, label: `Teams (${teams.length})`, icon: Users },
-          { key: 'leaderboards' as const, label: 'Leaderboards', icon: Award },
+          { key: 'matches' as const, label: `${isHi ? 'मैच' : 'Matches'} (${streams.length})`, icon: Trophy },
+          { key: 'bracket' as const, label: `${isHi ? 'ब्रैकेट और फ़िक्सचर' : 'Bracket & Fixtures'} (${fixtures.length})`, icon: GitBranch },
+          { key: 'standings' as const, label: `${isHi ? 'अंक तालिका' : 'Points Table'} (${pointsTable.length})`, icon: Table2 },
+          { key: 'teams' as const, label: `${isHi ? 'टीमें' : 'Teams'} (${teams.length})`, icon: Users },
+          { key: 'leaderboards' as const, label: isHi ? 'लीडरबोर्ड' : 'Leaderboards', icon: Award },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -2065,18 +2484,93 @@ export function TournamentDetailPage() {
         })}
       </div>
 
+      {/* Schedule & Bracket Filter Chips */}
+      {(activeTab === 'matches' || activeTab === 'bracket') &&
+        (streams.length > 0 || fixtures.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2.5">
+            {(
+              [
+                { id: 'ALL' as const, label: isHi ? 'सभी' : 'All' },
+                { id: 'TODAY' as const, label: isHi ? 'आज के मैच' : "Today's Matches" },
+                { id: 'KNOCKOUT' as const, label: isHi ? 'नॉकआउट ब्रैकेट' : 'Knockout Bracket' },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => {
+                  setScheduleFilter(chip.id);
+                  if (chip.id === 'KNOCKOUT' && activeTab === 'matches' && fixtures.length > 0) {
+                    handleSelectTab('bracket');
+                  }
+                }}
+                className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  scheduleFilter === chip.id
+                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+
+            {filterTeamOptions.length > 0 && (
+              <select
+                value={scheduleTeamFilter}
+                onChange={(e) => setScheduleTeamFilter(e.target.value)}
+                aria-label={isHi ? 'टीम द्वारा फ़िल्टर करें' : 'Filter by Team'}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800 ml-auto"
+              >
+                <option value="">{isHi ? 'सभी टीमें (टीम फ़िल्टर)' : 'Filter by Team (All)'}</option>
+                {filterTeamOptions.map((tmName) => (
+                  <option key={tmName} value={tmName}>
+                    {tmName}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {(scheduleFilter !== 'ALL' || scheduleTeamFilter) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleFilter('ALL');
+                  setScheduleTeamFilter('');
+                }}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              >
+                {isHi ? 'रीसेट' : 'Reset'}
+              </button>
+            )}
+          </div>
+        )}
+
       {/* Tab Content */}
       {activeTab === 'matches' && (
         <section className="space-y-4">
           {streams.length === 0 ? (
             <EmptyState
               icon={<Trophy className="w-6 h-6" />}
-              title="No matches linked yet"
-              description="Streams associated with this tournament will show here."
+              title={isHi ? 'अभी कोई मैच लिंक नहीं है' : 'No matches linked yet'}
+              description={
+                isHi
+                  ? 'इस टूर्नामेंट से जुड़ी स्ट्रीम यहां दिखाई देंगी।'
+                  : 'Streams associated with this tournament will show here.'
+              }
+            />
+          ) : filteredStreams.length === 0 ? (
+            <EmptyState
+              icon={<Trophy className="w-6 h-6" />}
+              title={isHi ? 'इस फ़िल्टर के लिए कोई मैच नहीं' : 'No matches match this filter'}
+              description={
+                isHi
+                  ? 'अन्य दिन या टीम चुनने के लिए फ़िल्टर रीसेट करें।'
+                  : 'Try resetting the filter chips or team selection.'
+              }
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {streams.map((s) => (
+              {filteredStreams.map((s) => (
                 <StreamCard key={s.id} stream={s} to={`/live/${s.id}`} />
               ))}
             </div>
@@ -2084,13 +2578,15 @@ export function TournamentDetailPage() {
         </section>
       )}
 
-      {activeTab === 'bracket' && <TournamentBracket fixtures={fixtures} />}
+      {activeTab === 'bracket' && <TournamentBracket fixtures={filteredFixtures} />}
 
       {activeTab === 'standings' && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           {pointsTable.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
-              Points table standings will populate automatically once teams and confirmed match results are recorded.
+              {isHi
+                ? 'टीमों और पुष्टि किए गए मैच परिणामों के दर्ज होने के बाद अंक तालिका स्वतः अपडेट हो जाएगी।'
+                : 'Points table standings will populate automatically once teams and confirmed match results are recorded.'}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -2098,14 +2594,14 @@ export function TournamentDetailPage() {
                 <thead className="bg-slate-900 text-white uppercase tracking-wider">
                   <tr>
                     <th className="px-4 py-3">#</th>
-                    <th className="px-4 py-3">Team</th>
-                    <th className="px-3 py-3">Grp</th>
+                    <th className="px-4 py-3">{isHi ? 'टीम' : 'Team'}</th>
+                    <th className="px-3 py-3">{isHi ? 'ग्रुप' : 'Grp'}</th>
                     <th className="px-3 py-3 text-right">P</th>
                     <th className="px-3 py-3 text-right">W</th>
                     <th className="px-3 py-3 text-right">L</th>
                     <th className="px-3 py-3 text-right">D/T</th>
                     <th className="px-3 py-3 text-right">NR</th>
-                    <th className="px-3 py-3 text-right">Pts</th>
+                    <th className="px-3 py-3 text-right">{isHi ? 'अंक' : 'Pts'}</th>
                     <th className="px-4 py-3 text-right">{isCricket ? 'NRR' : 'Diff'}</th>
                   </tr>
                 </thead>
@@ -2152,8 +2648,12 @@ export function TournamentDetailPage() {
           {teams.length === 0 && publicRegistrations.length === 0 ? (
             <EmptyState
               icon={<Users className="w-6 h-6" />}
-              title="No teams assigned yet"
-              description="Participating teams added or approved for this tournament will appear here."
+              title={isHi ? 'अभी कोई टीम नहीं जुड़ी है' : 'No teams assigned yet'}
+              description={
+                isHi
+                  ? 'इस टूर्नामेंट के लिए जोड़ी गई या स्वीकृत टीमें यहां दिखाई देंगी।'
+                  : 'Participating teams added or approved for this tournament will appear here.'
+              }
             />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -2169,14 +2669,16 @@ export function TournamentDetailPage() {
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold text-slate-900 truncate">{team.name}</p>
                       <p className="text-xs text-slate-500 truncate">
-                        {[team.city, team.captainName ? `Capt: ${team.captainName}` : '']
+                        {[team.city, team.captainName ? `${isHi ? 'कप्तान:' : 'Capt:'} ${team.captainName}` : '']
                           .filter(Boolean)
                           .join(' · ') || team.sportType}
                       </p>
                       <p className="text-[11px] font-semibold text-[#EA580C] mt-1 inline-flex items-center gap-1">
                         <Users className="w-3 h-3" />
                         <span>
-                          {count} Player{count === 1 ? '' : 's'} · View Squad
+                          {isHi
+                            ? `${count} खिलाड़ी · स्क्वाड देखें`
+                            : `${count} Player${count === 1 ? '' : 's'} · View Squad`}
                         </span>
                       </p>
                     </div>
@@ -2206,13 +2708,16 @@ export function TournamentDetailPage() {
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-slate-900 truncate">{reg.teamName}</p>
                         <p className="text-xs text-slate-500 truncate">
-                          {[reg.city, reg.captainName ? `Capt: ${reg.captainName}` : '']
+                          {[reg.city, reg.captainName ? `${isHi ? 'कप्तान:' : 'Capt:'} ${reg.captainName}` : '']
                             .filter(Boolean)
                             .join(' · ')}
                         </p>
                         <p className="text-[11px] font-semibold text-[#EA580C] mt-1 inline-flex items-center gap-1">
                           <Users className="w-3 h-3" />
-                          <span>{reg.roster?.length || 0} Players · View Squad</span>
+                          <span>
+                            {reg.roster?.length || 0}{' '}
+                            {isHi ? 'खिलाड़ी · स्क्वाड देखें' : 'Players · View Squad'}
+                          </span>
                         </p>
                       </div>
                     </Link>
@@ -2226,7 +2731,7 @@ export function TournamentDetailPage() {
                         <div className="min-w-0 flex-1">
                           <p className="font-semibold text-slate-900 truncate">{reg.teamName}</p>
                           <p className="text-xs text-slate-500 truncate">
-                            {[reg.city, reg.captainName ? `Capt: ${reg.captainName}` : '']
+                            {[reg.city, reg.captainName ? `${isHi ? 'कप्तान:' : 'Capt:'} ${reg.captainName}` : '']
                               .filter(Boolean)
                               .join(' · ')}
                           </p>
@@ -2272,35 +2777,37 @@ export function TournamentDetailPage() {
           {leaderboards.insufficientData || leaderboards.entries.length === 0 ? (
             <p className="text-sm text-slate-500 text-center py-6">
               {leaderboards.message ||
-                'No verified tournament player statistics have been recorded yet.'}
+                (isHi
+                  ? 'अभी तक कोई सत्यापित टूर्नामेंट खिलाड़ी आंकड़े दर्ज नहीं किए गए हैं।'
+                  : 'No verified tournament player statistics have been recorded yet.')}
             </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
                   <tr>
-                    <th className="px-3 py-2.5">Player</th>
-                    <th className="px-3 py-2.5">Team</th>
-                    <th className="px-3 py-2.5 text-right">Matches</th>
+                    <th className="px-3 py-2.5">{isHi ? 'खिलाड़ी' : 'Player'}</th>
+                    <th className="px-3 py-2.5">{isHi ? 'टीम' : 'Team'}</th>
+                    <th className="px-3 py-2.5 text-right">{isHi ? 'मैच' : 'Matches'}</th>
                     {isCricket ? (
                       <>
-                        <th className="px-3 py-2.5 text-right">Runs</th>
-                        <th className="px-3 py-2.5 text-right">Wkts</th>
+                        <th className="px-3 py-2.5 text-right">{isHi ? 'रन' : 'Runs'}</th>
+                        <th className="px-3 py-2.5 text-right">{isHi ? 'विकेट' : 'Wkts'}</th>
                       </>
                     ) : tournament.sportType === 'Kabaddi' ? (
                       <>
-                        <th className="px-3 py-2.5 text-right">Raid Pts</th>
-                        <th className="px-3 py-2.5 text-right">Tackle Pts</th>
+                        <th className="px-3 py-2.5 text-right">{isHi ? 'रेड अंक' : 'Raid Pts'}</th>
+                        <th className="px-3 py-2.5 text-right">{isHi ? 'टैकल अंक' : 'Tackle Pts'}</th>
                       </>
                     ) : tournament.sportType === 'Football' ? (
                       <>
-                        <th className="px-3 py-2.5 text-right">Goals</th>
-                        <th className="px-3 py-2.5 text-right">Assists</th>
+                        <th className="px-3 py-2.5 text-right">{isHi ? 'गोल' : 'Goals'}</th>
+                        <th className="px-3 py-2.5 text-right">{isHi ? 'असिस्ट' : 'Assists'}</th>
                       </>
                     ) : (
                       <>
-                        <th className="px-3 py-2.5 text-right">Attacks</th>
-                        <th className="px-3 py-2.5 text-right">Blocks</th>
+                        <th className="px-3 py-2.5 text-right">{isHi ? 'अटैक' : 'Attacks'}</th>
+                        <th className="px-3 py-2.5 text-right">{isHi ? 'ब्लॉक' : 'Blocks'}</th>
                       </>
                     )}
                     <th className="px-3 py-2.5 text-right">MVP</th>
@@ -2374,10 +2881,12 @@ export function TournamentDetailPage() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold text-slate-900">
-                Captain Team Registration
+                {isHi ? 'कप्तान टीम पंजीकरण' : 'Captain Team Registration'}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Submit your team roster &amp; verification document for organizer review. Documents and payment receipts stay strictly private to tournament organizers.
+                {isHi
+                  ? 'आयोजक समीक्षा के लिए अपनी टीम रोस्टर और सत्यापन दस्तावेज़ जमा करें। दस्तावेज़ और भुगतान रसीदें केवल टूर्नामेंट आयोजकों को ही दिखाई देती हैं।'
+                  : 'Submit your team roster & verification document for organizer review. Documents and payment receipts stay strictly private to tournament organizers.'}
               </p>
             </div>
             {myRegistration && (
@@ -2394,7 +2903,7 @@ export function TournamentDetailPage() {
                           : 'bg-blue-100 text-blue-800'
                 }`}
               >
-                Status: {myRegistration.status.replace('_', ' ')}
+                {isHi ? 'स्थिति:' : 'Status:'} {myRegistration.status.replace('_', ' ')}
               </span>
             )}
           </div>
@@ -2402,31 +2911,37 @@ export function TournamentDetailPage() {
           {!regOpen && !myRegistration ? (
             <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-center space-y-1.5">
               <p className="text-sm font-bold text-amber-950">
-                Team Registration Closed
+                {isHi ? 'टीम पंजीकरण बंद है' : 'Team Registration Closed'}
               </p>
               <p className="text-xs text-amber-800">
                 {tournament.status !== 'UPCOMING'
-                  ? 'Team registration is automatically disabled once the tournament has started.'
-                  : 'Team registration is currently closed by the tournament organizer.'}
+                  ? isHi
+                    ? 'टूर्नामेंट शुरू होने के बाद टीम पंजीकरण स्वतः बंद हो जाता है।'
+                    : 'Team registration is automatically disabled once the tournament has started.'
+                  : isHi
+                    ? 'टूर्नामेंट आयोजक द्वारा टीम पंजीकरण वर्तमान में बंद किया गया है।'
+                    : 'Team registration is currently closed by the tournament organizer.'}
               </p>
             </div>
           ) : !customerUser ? (
             <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-center space-y-3">
               <p className="text-sm font-semibold text-slate-900">
-                Sign in or create an account to register your squad.
+                {isHi
+                  ? 'अपना स्क्वाड पंजीकृत करने के लिए साइन इन करें या खाता बनाएं।'
+                  : 'Sign in or create an account to register your squad.'}
               </p>
               <div className="flex flex-wrap justify-center gap-2.5">
                 <Link
                   to="/login"
                   className="min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
                 >
-                  Sign In
+                  {isHi ? 'साइन इन करें' : 'Sign In'}
                 </Link>
                 <Link
                   to="/register"
                   className="min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-semibold"
                 >
-                  Create Account
+                  {isHi ? 'खाता बनाएं' : 'Create Account'}
                 </Link>
               </div>
             </div>
@@ -2448,13 +2963,18 @@ export function TournamentDetailPage() {
                       <div className="flex items-start gap-2.5">
                         <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                         <div>
-                          <p className="font-bold">Team Approved &amp; Enrolled!</p>
+                          <p className="font-bold">
+                            {isHi ? 'टीम स्वीकृत एवं नामांकित!' : 'Team Approved & Enrolled!'}
+                          </p>
                           <p className="mt-0.5">
-                            &ldquo;{myRegistration.teamName}&rdquo; is officially registered with{' '}
-                            {myRegistration.roster?.length || 0} players.
+                            {isHi
+                              ? `“${myRegistration.teamName}” आधिकारिक रूप से ${myRegistration.roster?.length || 0} खिलाड़ियों के साथ पंजीकृत है।`
+                              : `“${myRegistration.teamName}” is officially registered with ${myRegistration.roster?.length || 0} players.`}
                           </p>
                           <p className="mt-1 text-[11px] font-semibold text-emerald-800">
-                            Post-approval edits remaining: {remainingEdits} of {maxEditsAfterApproval}
+                            {isHi
+                              ? `स्वीकृति के बाद शेष संपादन: ${maxEditsAfterApproval} में से ${remainingEdits}`
+                              : `Post-approval edits remaining: ${remainingEdits} of ${maxEditsAfterApproval}`}
                           </p>
                         </div>
                       </div>
@@ -2470,10 +2990,16 @@ export function TournamentDetailPage() {
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>
                           {remainingEdits <= 0
-                            ? 'Edit Limit Reached (2/2)'
+                            ? isHi
+                              ? 'संपादन सीमा पूरी (2/2)'
+                              : 'Edit Limit Reached (2/2)'
                             : isEditingApproved
-                              ? 'Cancel Editing'
-                              : 'Edit Team Details'}
+                              ? isHi
+                                ? 'संपादन रद्द करें'
+                                : 'Cancel Editing'
+                              : isHi
+                                ? 'टीम विवरण संपादित करें'
+                                : 'Edit Team Details'}
                         </span>
                       </button>
                     </div>
@@ -2482,12 +3008,18 @@ export function TournamentDetailPage() {
                       <div className="flex items-start gap-2.5">
                         <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                         <div>
-                          <p className="font-bold">Pending Reapproval</p>
+                          <p className="font-bold">
+                            {isHi ? 'पुनः स्वीकृति लंबित' : 'Pending Reapproval'}
+                          </p>
                           <p className="mt-0.5">
-                            Your team details have been updated and are awaiting Admin/Organizer approval.
+                            {isHi
+                              ? 'आपकी टीम का विवरण अपडेट कर दिया गया है और एडमिन/आयोजक की स्वीकृति की प्रतीक्षा में है।'
+                              : 'Your team details have been updated and are awaiting Admin/Organizer approval.'}
                           </p>
                           <p className="mt-1 text-[11px] font-medium text-amber-800">
-                            Active approved tournament participation is paused until reapproved. Remaining edits after approval: {remainingEdits} of {maxEditsAfterApproval}.
+                            {isHi
+                              ? `पुनः स्वीकृति मिलने तक सक्रिय भागीदारी रुकी हुई है। स्वीकृति के बाद शेष संपादन: ${maxEditsAfterApproval} में से ${remainingEdits}।`
+                              : `Active approved tournament participation is paused until reapproved. Remaining edits after approval: ${remainingEdits} of ${maxEditsAfterApproval}.`}
                           </p>
                         </div>
                       </div>
@@ -2503,10 +3035,16 @@ export function TournamentDetailPage() {
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>
                           {remainingEdits <= 0
-                            ? 'Edit Limit Reached (2/2)'
+                            ? isHi
+                              ? 'संपादन सीमा पूरी (2/2)'
+                              : 'Edit Limit Reached (2/2)'
                             : isEditingApproved
-                              ? 'Cancel Editing'
-                              : 'Edit Again'}
+                              ? isHi
+                                ? 'संपादन रद्द करें'
+                                : 'Cancel Editing'
+                              : isHi
+                                ? 'फिर से संपादित करें'
+                                : 'Edit Again'}
                         </span>
                       </button>
                     </div>
@@ -2516,7 +3054,11 @@ export function TournamentDetailPage() {
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                       <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                         <History className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Post-Approval Edit History ({editsUsed}/{maxEditsAfterApproval})</span>
+                        <span>
+                          {isHi
+                            ? `स्वीकृति के बाद संपादन इतिहास (${editsUsed}/${maxEditsAfterApproval})`
+                            : `Post-Approval Edit History (${editsUsed}/${maxEditsAfterApproval})`}
+                        </span>
                       </p>
                       <div className="space-y-1.5">
                         {myRegistration.editHistory.map((item) => (
@@ -2525,8 +3067,14 @@ export function TournamentDetailPage() {
                             className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5"
                           >
                             <div className="min-w-0">
-                              <span className="font-bold text-slate-800">Edit #{item.editNumber}:</span>{' '}
-                              <span className="text-slate-600">Submitted for admin verification</span>
+                              <span className="font-bold text-slate-800">
+                                {isHi ? `संपादन #${item.editNumber}:` : `Edit #${item.editNumber}:`}
+                              </span>{' '}
+                              <span className="text-slate-600">
+                                {isHi
+                                  ? 'एडमिन सत्यापन के लिए जमा किया गया'
+                                  : 'Submitted for admin verification'}
+                              </span>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               <span className="text-slate-400">
@@ -2556,7 +3104,9 @@ export function TournamentDetailPage() {
                 <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-900">
                   <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
                   <div>
-                    <p className="font-bold">Organizer Review Notes:</p>
+                    <p className="font-bold">
+                      {isHi ? 'आयोजक समीक्षा नोट्स:' : 'Organizer Review Notes:'}
+                    </p>
                     <p className="mt-0.5">{myRegistration.reviewNotes}</p>
                   </div>
                 </div>
@@ -2575,8 +3125,12 @@ export function TournamentDetailPage() {
                           <h3 className="text-sm font-bold text-slate-900">
                             {myRegistration.paymentType === 'SECURITY_DEPOSIT' ||
                             activePaymentMode === 'SECURITY_DEPOSIT'
-                              ? 'Refundable Security Deposit'
-                              : 'Tournament Entry Fee'}{' '}
+                              ? isHi
+                                ? 'वापसी योग्य सुरक्षा जमा'
+                                : 'Refundable Security Deposit'
+                              : isHi
+                                ? 'टूर्नामेंट प्रवेश शुल्क'
+                                : 'Tournament Entry Fee'}{' '}
                             · ₹{myRegistration.feeAmount || activePaymentAmount}
                           </h3>
                         </div>
@@ -2584,13 +3138,17 @@ export function TournamentDetailPage() {
                           (myRegistration.paymentType === 'SECURITY_DEPOSIT' ||
                             activePaymentMode === 'SECURITY_DEPOSIT') && (
                             <p className="text-xs text-slate-600">
-                              <span className="font-semibold text-slate-800">Refund Policy:</span>{' '}
+                              <span className="font-semibold text-slate-800">
+                                {isHi ? 'रिफंड नीति:' : 'Refund Policy:'}
+                              </span>{' '}
                               {tournament.refundPolicy}
                             </p>
                           )}
                         {tournament.paymentInstructions && (
                           <p className="text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-3 py-2">
-                            <span className="font-semibold text-slate-800">Payment Instructions:</span>{' '}
+                            <span className="font-semibold text-slate-800">
+                              {isHi ? 'भुगतान निर्देश:' : 'Payment Instructions:'}
+                            </span>{' '}
                             {tournament.paymentInstructions}
                           </p>
                         )}
@@ -2617,10 +3175,14 @@ export function TournamentDetailPage() {
                         <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900 flex items-start gap-2">
                           <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                           <div>
-                            <p className="font-bold">Payment Verification Rejected</p>
+                            <p className="font-bold">
+                              {isHi ? 'भुगतान सत्यापन अस्वीकृत' : 'Payment Verification Rejected'}
+                            </p>
                             <p className="mt-0.5">{myRegistration.paymentRejectionReason}</p>
                             <p className="mt-1 text-[11px] text-red-700">
-                              Please upload a clear screenshot or PDF receipt below to re-submit.
+                              {isHi
+                                ? 'कृपया पुनः जमा करने के लिए नीचे स्पष्ट स्क्रीनशॉट या PDF रसीद अपलोड करें।'
+                                : 'Please upload a clear screenshot or PDF receipt below to re-submit.'}
                             </p>
                           </div>
                         </div>
@@ -2630,9 +3192,11 @@ export function TournamentDetailPage() {
                       <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 font-semibold">
                           <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                          Verified by {myRegistration.paymentVerifiedByName || 'Organizer'}
+                          {isHi
+                            ? `${myRegistration.paymentVerifiedByName || 'आयोजक'} द्वारा सत्यापित`
+                            : `Verified by ${myRegistration.paymentVerifiedByName || 'Organizer'}`}
                           {myRegistration.paymentVerifiedAt
-                            ? ` on ${new Date(myRegistration.paymentVerifiedAt).toLocaleDateString()}`
+                            ? ` (${new Date(myRegistration.paymentVerifiedAt).toLocaleDateString()})`
                             : ''}
                         </span>
                         {myRegistration.paymentProofFileId && (
@@ -2642,7 +3206,7 @@ export function TournamentDetailPage() {
                             className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-900 text-xs font-semibold hover:bg-emerald-100"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            <span>View Approved Receipt</span>
+                            <span>{isHi ? 'स्वीकृत रसीद देखें' : 'View Approved Receipt'}</span>
                           </button>
                         )}
                       </div>
@@ -2659,8 +3223,16 @@ export function TournamentDetailPage() {
                         )}
 
                         <DocumentUploadField
-                          label="Upload Payment Screenshot / Transaction Receipt *"
-                          helperText="JPG, PNG, WebP, or PDF (Max 10 MB)"
+                          label={
+                            isHi
+                              ? 'भुगतान स्क्रीनशॉट / लेन-देन रसीद अपलोड करें *'
+                              : 'Upload Payment Screenshot / Transaction Receipt *'
+                          }
+                          helperText={
+                            isHi
+                              ? 'JPG, PNG, WebP, या PDF (अधिकतम 10 MB)'
+                              : 'JPG, PNG, WebP, or PDF (Max 10 MB)'
+                          }
                           purpose="PAYMENT_PROOF"
                           accept=".jpg,.jpeg,.png,.webp,.pdf"
                           allowedMimeTypesForPicker={[
@@ -2682,13 +3254,15 @@ export function TournamentDetailPage() {
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                           <div className="sm:col-span-2">
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                              UPI / Transaction Reference Note (Optional)
+                              {isHi
+                                ? 'UPI / लेन-देन संदर्भ नोट (वैकल्पिक)'
+                                : 'UPI / Transaction Reference Note (Optional)'}
                             </label>
                             <input
                               type="text"
                               value={paymentRefNote}
                               onChange={(e) => setPaymentRefNote(e.target.value)}
-                              placeholder="e.g. UTR 412399881122"
+                              placeholder={isHi ? 'जैसे UTR 412399881122' : 'e.g. UTR 412399881122'}
                               className="w-full min-h-[36px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
                             />
                           </div>
@@ -2700,7 +3274,13 @@ export function TournamentDetailPage() {
                           >
                             <CreditCard className="w-3.5 h-3.5" />
                             <span>
-                              {paymentBusy ? 'Submitting...' : 'Submit Payment Proof'}
+                              {paymentBusy
+                                ? isHi
+                                  ? 'जमा हो रहा है...'
+                                  : 'Submitting...'
+                                : isHi
+                                  ? 'भुगतान प्रमाण जमा करें'
+                                  : 'Submit Payment Proof'}
                             </span>
                           </button>
                         </div>
@@ -2713,7 +3293,9 @@ export function TournamentDetailPage() {
                               className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
                               <Eye className="w-3.5 h-3.5" />
-                              <span>Inspect Currently Submitted Proof</span>
+                              <span>
+                                {isHi ? 'वर्तमान में जमा रसीद देखें' : 'Inspect Currently Submitted Proof'}
+                              </span>
                             </button>
                           </div>
                         )}
@@ -2765,23 +3347,79 @@ export function TournamentDetailPage() {
                   onSubmit={handleSubmitRegistration}
                   className="scroll-mt-20 space-y-5"
                 >
+                  {hasRestoredRegDraft && !myRegistration && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+                      <span className="font-semibold">
+                        {isHi
+                          ? 'आपकी सहेजी गई टीम पंजीकरण ड्राफ़्ट स्वतः पुनर्स्थापित की गई।'
+                          : 'Saved team registration draft restored automatically.'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={dismissRegDraftNotice}
+                          className="px-2.5 py-1 rounded bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100"
+                        >
+                          {isHi ? 'रखें' : 'Keep'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearRegDraft();
+                            hydrateFormFromRegistration(null);
+                          }}
+                          className="px-2.5 py-1 rounded bg-red-50 border border-red-200 text-red-700 font-semibold hover:bg-red-100"
+                        >
+                          {isHi ? 'हटाएं' : 'Discard Draft'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!isPostApprovalLocked && (
+                    <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs text-indigo-950">
+                        <p className="font-bold">
+                          {isHi ? 'पिछली टीम रोस्टर आयात करें' : 'Fast-Fill Team & Players'}
+                        </p>
+                        <p className="text-[11px] text-indigo-800">
+                          {isHi
+                            ? 'मेरी टीमों या पिछले टूर्नामेंट से खिलाड़ी व विवरण एक क्लिक में भरें।'
+                            : 'Reuse your saved squad, player photos, and captain details in one tap.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleOpenImportRoster}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>
+                          {isHi
+                            ? 'मेरी टीम / पिछला पंजीकरण आयात करें'
+                            : 'Import from My Teams / Past Registration'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Team Name *
+                        {isHi ? 'टीम का नाम *' : 'Team Name *'}
                       </label>
                       <input
                         type="text"
                         required
                         value={teamName}
                         onChange={(e) => setTeamName(e.target.value)}
-                        placeholder="e.g. Rampur Challengers"
+                        placeholder={isHi ? 'जैसे रामपुर चैलेंजर्स' : 'e.g. Rampur Challengers'}
                         className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Short Code (3-6 chars)
+                        {isHi ? 'संक्षिप्त कोड (3-6 अक्षर)' : 'Short Code (3-6 chars)'}
                       </label>
                       <input
                         type="text"
@@ -2794,19 +3432,19 @@ export function TournamentDetailPage() {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Village / City
+                        {isHi ? 'गांव / शहर' : 'Village / City'}
                       </label>
                       <input
                         type="text"
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
-                        placeholder="e.g. Meerut"
+                        placeholder={isHi ? 'जैसे मेरठ' : 'e.g. Meerut'}
                         className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Captain Name *
+                        {isHi ? 'कप्तान का नाम *' : 'Captain Name *'}
                       </label>
                       <input
                         type="text"
@@ -2818,7 +3456,7 @@ export function TournamentDetailPage() {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Captain Phone
+                        {isHi ? 'कप्तान फ़ोन नंबर' : 'Captain Phone'}
                       </label>
                       <input
                         type="tel"
@@ -2830,7 +3468,7 @@ export function TournamentDetailPage() {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Team Logo URL (Optional)
+                        {isHi ? 'टीम लोगो URL (वैकल्पिक)' : 'Team Logo URL (Optional)'}
                       </label>
                       <input
                         type="url"
@@ -2845,11 +3483,21 @@ export function TournamentDetailPage() {
                   {/* Private Verification Document Upload (Device + Google Drive) */}
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                     <p className="text-xs font-bold text-slate-800">
-                      Private Organizer Verification (Hidden from public APIs)
+                      {isHi
+                        ? 'निजी आयोजक सत्यापन (सार्वजनिक API से छिपा हुआ)'
+                        : 'Private Organizer Verification (Hidden from public APIs)'}
                     </p>
                     <DocumentUploadField
-                      label="Team Verification / ID Proof Document"
-                      helperText="PDF, JPG, PNG, WebP, DOC, DOCX (Max 10 MB)"
+                      label={
+                        isHi
+                          ? 'टीम सत्यापन / पहचान प्रमाण दस्तावेज़'
+                          : 'Team Verification / ID Proof Document'
+                      }
+                      helperText={
+                        isHi
+                          ? 'PDF, JPG, PNG, WebP, DOC, DOCX (अधिकतम 10 MB)'
+                          : 'PDF, JPG, PNG, WebP, DOC, DOCX (Max 10 MB)'
+                      }
                       purpose="VERIFICATION_DOC"
                       accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
                       allowedMimeTypesForPicker={[
@@ -2873,7 +3521,9 @@ export function TournamentDetailPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                       <div>
                         <label className="block text-xs font-medium text-slate-600 mb-1">
-                          External Verification Link (Optional URL)
+                          {isHi
+                            ? 'बाहरी सत्यापन लिंक (वैकल्पिक URL)'
+                            : 'External Verification Link (Optional URL)'}
                         </label>
                         <input
                           type="url"
@@ -2885,13 +3535,17 @@ export function TournamentDetailPage() {
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-slate-600 mb-1">
-                          Organizer Notes / Eligibility Info
+                          {isHi
+                            ? 'आयोजक नोट्स / पात्रता जानकारी'
+                            : 'Organizer Notes / Eligibility Info'}
                         </label>
                         <input
                           type="text"
                           value={verificationNotes}
                           onChange={(e) => setVerificationNotes(e.target.value)}
-                          placeholder="Eligibility details or team notes"
+                          placeholder={
+                            isHi ? 'पात्रता विवरण या टीम नोट्स' : 'Eligibility details or team notes'
+                          }
                           className="w-full min-h-[36px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
                         />
                       </div>
@@ -2903,55 +3557,64 @@ export function TournamentDetailPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <h3 className="text-sm font-bold text-slate-900">
-                          Player Roster ({roster.length} / {squadLimits.maxSquadSize} max)
+                          {isHi ? 'खिलाड़ी रोस्टर' : 'Player Roster'} ({roster.length} /{' '}
+                          {squadLimits.maxSquadSize} {isHi ? 'अधिकतम' : 'max'})
                         </h3>
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
-                          {squadLimits.playingOnField} playing · max {squadLimits.maxSquadSize} squad
+                          {isHi
+                            ? `${squadLimits.playingOnField} खेलते हुए · अधिकतम ${squadLimits.maxSquadSize} स्क्वाड`
+                            : `${squadLimits.playingOnField} playing · max ${squadLimits.maxSquadSize} squad`}
                         </span>
                       </div>
                       <span className="text-[11px] text-slate-500">
-                        Add players at the top; added players appear below
+                        {isHi
+                          ? 'ऊपर खिलाड़ी जोड़ें; जोड़े गए खिलाड़ी नीचे दिखेंगे'
+                          : 'Add players at the top; added players appear below'}
                       </span>
                     </div>
 
                     {/* ALWAYS-TOP Empty Add Player Box */}
                     <div className="p-3.5 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-slate-800">Add New Player</p>
+                        <p className="text-xs font-bold text-slate-800">
+                          {isHi ? 'नया खिलाड़ी जोड़ें' : 'Add New Player'}
+                        </p>
                         {roster.length >= squadLimits.maxSquadSize && (
                           <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded">
-                            Squad limit reached ({squadLimits.maxSquadSize})
+                            {isHi
+                              ? `स्क्वाड सीमा पूरी (${squadLimits.maxSquadSize})`
+                              : `Squad limit reached (${squadLimits.maxSquadSize})`}
                           </span>
                         )}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                         <div className="sm:col-span-4">
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Player Name *
+                            {isHi ? 'खिलाड़ी का नाम *' : 'Player Name *'}
                           </label>
                           <input
                             type="text"
                             value={newPlayer.name}
                             onChange={(e) => updateNewPlayer({ name: e.target.value })}
-                            placeholder="Full name"
+                            placeholder={isHi ? 'पूरा नाम' : 'Full name'}
                             className="w-full min-h-[36px] px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
                           />
                         </div>
                         <div className="sm:col-span-3">
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Role / Position
+                            {isHi ? 'भूमिका / स्थिति' : 'Role / Position'}
                           </label>
                           <input
                             type="text"
                             value={newPlayer.role}
                             onChange={(e) => updateNewPlayer({ role: e.target.value })}
-                            placeholder="Batsman / Raider"
+                            placeholder={isHi ? 'बल्लेबाज़ / रेडर' : 'Batsman / Raider'}
                             className="w-full min-h-[36px] px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
                           />
                         </div>
                         <div className="sm:col-span-2">
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Jersey #
+                            {isHi ? 'जर्सी #' : 'Jersey #'}
                           </label>
                           <input
                             type="number"
@@ -2963,13 +3626,13 @@ export function TournamentDetailPage() {
                                 jerseyNumber: e.target.value !== '' ? Number(e.target.value) : null,
                               })
                             }
-                            placeholder="e.g., 7"
+                            placeholder={isHi ? 'जैसे 7' : 'e.g., 7'}
                             className="w-full min-h-[36px] px-2.5 text-xs bg-white border border-slate-300 rounded-lg font-mono"
                           />
                         </div>
                         <div className="sm:col-span-2">
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Date of Birth
+                            {isHi ? 'जन्म तिथि' : 'Date of Birth'}
                           </label>
                           <input
                             type="date"
@@ -2986,7 +3649,7 @@ export function TournamentDetailPage() {
                             className="w-full sm:w-auto min-h-[36px] inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>Add</span>
+                            <span>{isHi ? 'जोड़ें' : 'Add'}</span>
                           </button>
                         </div>
                       </div>
@@ -3005,21 +3668,23 @@ export function TournamentDetailPage() {
                       {newPlayer.isMinor && (
                         <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
                           <p className="text-[11px] font-bold text-amber-900">
-                            Under-18 Minor Detected — Guardian Consent Required
+                            {isHi
+                              ? '18 वर्ष से कम नाबालिग — अभिभावक की सहमति आवश्यक'
+                              : 'Under-18 Minor Detected — Guardian Consent Required'}
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
                             <input
                               type="text"
                               value={newPlayer.guardianName || ''}
                               onChange={(e) => updateNewPlayer({ guardianName: e.target.value })}
-                              placeholder="Guardian full name *"
+                              placeholder={isHi ? 'अभिभावक का पूरा नाम *' : 'Guardian full name *'}
                               className="min-h-[36px] px-2.5 text-xs bg-white border border-amber-300 rounded-lg"
                             />
                             <input
                               type="tel"
                               value={newPlayer.guardianPhone || ''}
                               onChange={(e) => updateNewPlayer({ guardianPhone: e.target.value })}
-                              placeholder="Guardian phone *"
+                              placeholder={isHi ? 'अभिभावक फ़ोन नंबर *' : 'Guardian phone *'}
                               className="min-h-[36px] px-2.5 text-xs bg-white border border-amber-300 rounded-lg"
                             />
                             <label className="inline-flex items-center gap-2 text-xs font-medium text-amber-950 cursor-pointer">
@@ -3031,7 +3696,9 @@ export function TournamentDetailPage() {
                                 }
                                 className="w-4 h-4 rounded border-amber-400 text-[#EA580C]"
                               />
-                              <span>Guardian Consent Confirmed</span>
+                              <span>
+                                {isHi ? 'अभिभावक की सहमति पुष्ट' : 'Guardian Consent Confirmed'}
+                              </span>
                             </label>
                           </div>
                         </div>
@@ -3045,7 +3712,9 @@ export function TournamentDetailPage() {
                     {/* Chronological List of Already-Added Players BELOW */}
                     {roster.length === 0 ? (
                       <p className="text-xs text-slate-500 italic px-1">
-                        No players added yet. Use the Add New Player form above to add squad members.
+                        {isHi
+                          ? 'अभी तक कोई खिलाड़ी नहीं जोड़ा गया है। स्क्वाड सदस्य जोड़ने के लिए ऊपर दिए गए फॉर्म का उपयोग करें।'
+                          : 'No players added yet. Use the Add New Player form above to add squad members.'}
                       </p>
                     ) : (
                       <div className="space-y-2.5">
@@ -3056,7 +3725,7 @@ export function TournamentDetailPage() {
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                Player #{idx + 1}
+                                {isHi ? `खिलाड़ी #${idx + 1}` : `Player #${idx + 1}`}
                               </span>
                               <button
                                 type="button"
@@ -3066,39 +3735,39 @@ export function TournamentDetailPage() {
                                 className="min-h-[28px] inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold text-red-600 hover:bg-red-50"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
-                                <span>Remove</span>
+                                <span>{isHi ? 'हटाएं' : 'Remove'}</span>
                               </button>
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                               <div className="sm:col-span-4">
                                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                  Player Name *
+                                  {isHi ? 'खिलाड़ी का नाम *' : 'Player Name *'}
                                 </label>
                                 <input
                                   type="text"
                                   required
                                   value={player.name}
                                   onChange={(e) => updateRosterRow(idx, { name: e.target.value })}
-                                  placeholder="Full name *"
+                                  placeholder={isHi ? 'पूरा नाम *' : 'Full name *'}
                                   className="w-full min-h-[34px] px-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
                                 />
                               </div>
                               <div className="sm:col-span-3">
                                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                  Role / Position
+                                  {isHi ? 'भूमिका / स्थिति' : 'Role / Position'}
                                 </label>
                                 <input
                                   type="text"
                                   value={player.role}
                                   onChange={(e) => updateRosterRow(idx, { role: e.target.value })}
-                                  placeholder="Batsman / Raider"
+                                  placeholder={isHi ? 'बल्लेबाज़ / रेडर' : 'Batsman / Raider'}
                                   className="w-full min-h-[34px] px-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
                                 />
                               </div>
                               <div className="sm:col-span-2">
                                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                  Jersey #
+                                  {isHi ? 'जर्सी #' : 'Jersey #'}
                                 </label>
                                 <input
                                   type="number"
@@ -3110,13 +3779,13 @@ export function TournamentDetailPage() {
                                       jerseyNumber: e.target.value !== '' ? Number(e.target.value) : null,
                                     })
                                   }
-                                  placeholder="e.g., 7"
+                                  placeholder={isHi ? 'जैसे 7' : 'e.g., 7'}
                                   className="w-full min-h-[34px] px-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-mono"
                                 />
                               </div>
                               <div className="sm:col-span-3">
                                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                  Date of Birth
+                                  {isHi ? 'जन्म तिथि' : 'Date of Birth'}
                                 </label>
                                 <input
                                   type="date"
@@ -3143,7 +3812,9 @@ export function TournamentDetailPage() {
                             {player.isMinor && (
                               <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
                                 <p className="text-[11px] font-bold text-amber-900">
-                                  Under-18 Minor Detected — Guardian Consent Required
+                                  {isHi
+                                    ? '18 वर्ष से कम नाबालिग — अभिभावक की सहमति आवश्यक'
+                                    : 'Under-18 Minor Detected — Guardian Consent Required'}
                                 </p>
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
                                   <input
@@ -3153,7 +3824,7 @@ export function TournamentDetailPage() {
                                     onChange={(e) =>
                                       updateRosterRow(idx, { guardianName: e.target.value })
                                     }
-                                    placeholder="Guardian full name *"
+                                    placeholder={isHi ? 'अभिभावक का पूरा नाम *' : 'Guardian full name *'}
                                     className="min-h-[34px] px-2.5 text-xs bg-white border border-amber-300 rounded-lg"
                                   />
                                   <input
@@ -3163,7 +3834,7 @@ export function TournamentDetailPage() {
                                     onChange={(e) =>
                                       updateRosterRow(idx, { guardianPhone: e.target.value })
                                     }
-                                    placeholder="Guardian phone *"
+                                    placeholder={isHi ? 'अभिभावक फ़ोन नंबर *' : 'Guardian phone *'}
                                     className="min-h-[34px] px-2.5 text-xs bg-white border border-amber-300 rounded-lg"
                                   />
                                   <label className="inline-flex items-center gap-2 text-xs font-medium text-amber-950 cursor-pointer">
@@ -3175,7 +3846,9 @@ export function TournamentDetailPage() {
                                       }
                                       className="w-4 h-4 rounded border-amber-400 text-[#EA580C]"
                                     />
-                                    <span>Guardian Consent Confirmed</span>
+                                    <span>
+                                      {isHi ? 'अभिभावक की सहमति पुष्ट' : 'Guardian Consent Confirmed'}
+                                    </span>
                                   </label>
                                 </div>
                               </div>
@@ -3193,14 +3866,22 @@ export function TournamentDetailPage() {
                       className="min-h-[36px] px-4 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-60"
                     >
                       {regBusy
-                        ? 'Submitting...'
+                        ? isHi
+                          ? 'जमा हो रहा है...'
+                          : 'Submitting...'
                         : isPostApprovalLocked
-                          ? `Save Updates (Uses Edit ${editsUsed + 1}/${maxEditsAfterApproval})`
+                          ? isHi
+                            ? `अपडेट सहेजें (संपादन ${editsUsed + 1}/${maxEditsAfterApproval} उपयोग होगा)`
+                            : `Save Updates (Uses Edit ${editsUsed + 1}/${maxEditsAfterApproval})`
                           : myRegistration &&
                               (myRegistration.status === 'PENDING' ||
                                 myRegistration.status === 'REJECTED')
-                            ? 'Update & Resubmit Registration'
-                            : 'Submit Team Registration'}
+                            ? isHi
+                              ? 'पंजीकरण अपडेट कर पुनः जमा करें'
+                              : 'Update & Resubmit Registration'
+                            : isHi
+                              ? 'टीम पंजीकरण जमा करें'
+                              : 'Submit Team Registration'}
                     </button>
 
                     {isPostApprovalLocked && isEditingApproved && (
@@ -3212,7 +3893,7 @@ export function TournamentDetailPage() {
                         }}
                         className="min-h-[36px] px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
                       >
-                        Cancel Edit
+                        {isHi ? 'संपादन रद्द करें' : 'Cancel Edit'}
                       </button>
                     )}
 
@@ -3223,7 +3904,7 @@ export function TournamentDetailPage() {
                         onClick={handleWithdrawRegistration}
                         className="min-h-[36px] px-3.5 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100"
                       >
-                        Withdraw Application
+                        {isHi ? 'आवेदन वापस लें' : 'Withdraw Application'}
                       </button>
                     )}
                   </div>
@@ -3237,8 +3918,12 @@ export function TournamentDetailPage() {
       <Modal
         open={Boolean(statusModalOpen && isTournamentPublisher)}
         onClose={() => setStatusModalOpen(false)}
-        title={`Tournament Status Control · ${tournament.name}`}
-        subtitle="Automatically follows start & end dates, or manually override with a reason."
+        title={`${isHi ? 'टूर्नामेंट स्थिति नियंत्रण' : 'Tournament Status Control'} · ${tournament.name}`}
+        subtitle={
+          isHi
+            ? 'शुरुआत और समाप्ति तिथियों के अनुसार स्वतः चलता है, या कारण देकर मैन्युअल रूप से बदलें।'
+            : 'Automatically follows start & end dates, or manually override with a reason.'
+        }
         maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleSaveTournamentStatus} className="space-y-4">
@@ -3252,17 +3937,25 @@ export function TournamentDetailPage() {
 
           <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
             <p>
-              <span className="font-semibold">Schedule Dates:</span>{' '}
+              <span className="font-semibold">
+                {isHi ? 'निर्धारित तिथियां:' : 'Schedule Dates:'}
+              </span>{' '}
               {tournament.startDate
                 ? new Date(tournament.startDate).toLocaleDateString()
-                : 'No start date'}{' '}
+                : isHi
+                  ? 'प्रारंभ तिथि नहीं'
+                  : 'No start date'}{' '}
               {tournament.endDate ? `– ${new Date(tournament.endDate).toLocaleDateString()}` : ''}
             </p>
             <p>
-              <span className="font-semibold">Date-Computed Status:</span>{' '}
+              <span className="font-semibold">
+                {isHi ? 'तिथि-आधारित स्थिति:' : 'Date-Computed Status:'}
+              </span>{' '}
               <span className="font-bold text-slate-900">
                 {computeDateDrivenTournamentStatus(tournament.startDate, tournament.endDate) ||
-                  'Not enough dates (keeps current)'}
+                  (isHi
+                    ? 'पर्याप्त तिथियां नहीं (वर्तमान स्थिति बनी रहेगी)'
+                    : 'Not enough dates (keeps current)')}
               </span>
             </p>
           </div>
@@ -3278,7 +3971,7 @@ export function TournamentDetailPage() {
               }`}
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Auto (By Dates)</span>
+              <span>{isHi ? 'ऑटो (तिथि अनुसार)' : 'Auto (By Dates)'}</span>
             </button>
             <button
               type="button"
@@ -3290,14 +3983,14 @@ export function TournamentDetailPage() {
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Manual Override</span>
+              <span>{isHi ? 'मैन्युअल ओवरराइड' : 'Manual Override'}</span>
             </button>
           </div>
 
           {statusMode === 'MANUAL' && (
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                New Tournament Status *
+                {isHi ? 'नई टूर्नामेंट स्थिति *' : 'New Tournament Status *'}
               </label>
               <select
                 value={statusValue}
@@ -3306,16 +3999,22 @@ export function TournamentDetailPage() {
                 }
                 className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
               >
-                <option value="UPCOMING">UPCOMING</option>
-                <option value="ONGOING">ONGOING (Running)</option>
-                <option value="COMPLETED">COMPLETED</option>
+                <option value="UPCOMING">{isHi ? 'UPCOMING (आगामी)' : 'UPCOMING'}</option>
+                <option value="ONGOING">{isHi ? 'ONGOING (जारी)' : 'ONGOING (Running)'}</option>
+                <option value="COMPLETED">{isHi ? 'COMPLETED (पूर्ण)' : 'COMPLETED'}</option>
               </select>
             </div>
           )}
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {statusMode === 'MANUAL' ? 'Reason for Manual Change *' : 'Note (Optional)'}
+              {statusMode === 'MANUAL'
+                ? isHi
+                  ? 'मैन्युअल बदलाव का कारण *'
+                  : 'Reason for Manual Change *'
+                : isHi
+                  ? 'नोट (वैकल्पिक)'
+                  : 'Note (Optional)'}
             </label>
             <textarea
               rows={2}
@@ -3324,8 +4023,12 @@ export function TournamentDetailPage() {
               onChange={(e) => setStatusReason(e.target.value)}
               placeholder={
                 statusMode === 'MANUAL'
-                  ? 'e.g. Postponed due to rain, or started finals early'
-                  : 'e.g. Resuming automatic date-based schedule'
+                  ? isHi
+                    ? 'जैसे बारिश के कारण स्थगित, या फ़ाइनल जल्दी शुरू'
+                    : 'e.g. Postponed due to rain, or started finals early'
+                  : isHi
+                    ? 'जैसे तिथि-आधारित शेड्यूल फिर से शुरू'
+                    : 'e.g. Resuming automatic date-based schedule'
               }
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
             />
@@ -3334,7 +4037,7 @@ export function TournamentDetailPage() {
           {tournament.statusHistory && tournament.statusHistory.length > 0 && (
             <div className="space-y-1.5 max-h-32 overflow-y-auto border-t border-slate-200 pt-3">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Recent Status History
+                {isHi ? 'हालिया स्थिति इतिहास' : 'Recent Status History'}
               </p>
               {tournament.statusHistory
                 .slice()
@@ -3356,24 +4059,125 @@ export function TournamentDetailPage() {
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setStatusModalOpen(false)}
-              className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={savingStatus}
-              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
-            >
-              {savingStatus ? 'Saving...' : 'Save Status'}
-            </button>
-          </div>
-        </form>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setStatusModalOpen(false)}
+                className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+              >
+                {isHi ? 'रद्द करें' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                disabled={savingStatus}
+                className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+              >
+                {savingStatus
+                  ? isHi
+                    ? 'सहेजा जा रहा है...'
+                    : 'Saving...'
+                  : isHi
+                    ? 'स्थिति सहेजें'
+                    : 'Save Status'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+
+      <Modal
+        open={importRosterOpen}
+        onClose={() => setImportRosterOpen(false)}
+        title={isHi ? 'टीम और रोस्टर आयात करें' : 'Import Saved Team & Roster'}
+        subtitle={
+          isHi
+            ? 'फॉर्म को प्री-फ़िल करने के लिए एक पिछला पंजीकरण या टीम चुनें।'
+            : 'Select a saved team or past tournament registration to pre-fill this form.'
+        }
+        maxWidthClass="max-w-lg"
+      >
+        <div className="space-y-3">
+          {savedRostersError && (
+            <FeedbackBanner
+              type="error"
+              message={savedRostersError}
+              onDismiss={() => setSavedRostersError(null)}
+            />
+          )}
+          {loadingSavedRosters ? (
+            <div className="flex items-center justify-center py-8 gap-2 text-xs text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+              <span>{isHi ? 'सहेजी गई टीमें लोड हो रही हैं...' : 'Loading your saved teams...'}</span>
+            </div>
+          ) : savedRosters.length === 0 ? (
+            <div className="p-6 text-center rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+              {isHi
+                ? 'कोई सहेजी गई टीम या पिछला टूर्नामेंट पंजीकरण नहीं मिला।'
+                : 'No saved teams or past tournament registrations found yet.'}
+            </div>
+          ) : (
+            <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+              {savedRosters.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-orange-300 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <TeamAvatar name={item.teamName || 'Team'} logoUrl={item.teamLogoUrl} size="sm" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">
+                        {item.teamName || (isHi ? 'बिना नाम की टीम' : 'Unnamed Team')}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {item.sourceLabel}
+                        {item.sportType ? ` · ${item.sportType}` : ''}
+                        {' · '}
+                        {item.roster?.length || 0} {isHi ? 'खिलाड़ी' : 'players'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyImportedTeam(item)}
+                    className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-semibold shrink-0"
+                  >
+                    {isHi ? 'आयात करें' : 'Import'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </Modal>
+
+      <ShareContentModal
+        open={chatShareOpen}
+        onClose={() => setChatShareOpen(false)}
+        payload={
+          tournament
+            ? {
+                mode: 'tournament',
+                tournamentId: tournament.id,
+                name: tournament.name,
+                sportType: tournament.sportType,
+              }
+            : null
+        }
+      />
+
+      {isTournamentPublisher && (
+        <ApplyTournamentModal
+          open={postApprovalEditOpen}
+          onClose={() => setPostApprovalEditOpen(false)}
+          initialApplication={tournament}
+          mode="post_approval_edit"
+          draftUserId={customerUser?.id}
+          onSuccess={(updated, message) => {
+            setTournament(updated);
+            setStatusFeedback({ type: 'success', text: message });
+            void loadTournament();
+          }}
+        />
+      )}
     </div>
   );
 }

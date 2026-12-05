@@ -5,6 +5,7 @@ import {
   Calendar,
   Clock,
   ExternalLink,
+  EyeOff,
   Flag,
   Heart,
   MapPin,
@@ -33,6 +34,7 @@ interface PostCardProps {
   onFollowAuthor?: (authorUserId: string) => void;
   onEdit?: (post: SocialPostData) => void;
   onDelete?: (post: SocialPostData) => void;
+  onHide?: (post: SocialPostData) => void;
   onReport?: (post: SocialPostData) => void;
   isPreview?: boolean;
 }
@@ -95,6 +97,7 @@ export function PostCard({
   onFollowAuthor,
   onEdit,
   onDelete,
+  onHide,
   onReport,
   isPreview = false,
 }: PostCardProps) {
@@ -298,6 +301,19 @@ export function PostCard({
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Delete Post</span>
+                  </button>
+                )}
+                {onHide && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onHide(post);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-slate-700 hover:bg-slate-50 text-left"
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span>Hide Post</span>
                   </button>
                 )}
                 {!isOwner && onReport && (

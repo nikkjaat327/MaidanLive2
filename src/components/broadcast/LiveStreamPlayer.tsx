@@ -81,7 +81,8 @@ export const LiveStreamPlayer = React.memo(
     onPlaybackStateChange,
     onControllerReady,
   }: LiveStreamPlayerProps) {
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
+    const isHi = language === 'hi';
     const [ytLoaded, setYtLoaded] = useState(false);
     const [posterUnlocked, setPosterUnlocked] = useState(!lowDataMode);
     const [mtxError, setMtxError] = useState<string | null>(null);
@@ -598,20 +599,24 @@ export const LiveStreamPlayer = React.memo(
 
     if (videoDisabled) {
       return (
-        <div className="relative w-full h-full bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center">
-          <VideoOff className="w-8 h-8 text-emerald-400 mb-2" />
-          <p className="text-sm font-semibold">Score-Only Mode Enabled</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">
-            Video playback is paused to save mobile data while live scoreboard updates continue in real time.
+        <div className="relative w-full h-full bg-slate-950 text-white flex flex-col items-center justify-center p-4 sm:p-6 text-center">
+          <VideoOff className="w-7 h-7 text-emerald-400 mb-1.5" />
+          <p className="text-sm font-semibold">
+            {isHi ? 'कम डेटा / केवल स्कोर मोड चालू' : 'Score-Only Mode Enabled'}
+          </p>
+          <p className="text-xs text-slate-400 mt-1 max-w-md">
+            {isHi
+              ? 'कम नेटवर्क पर मोबाइल डेटा बचाने के लिए वीडियो और भारी थंबनेल रोके गए हैं; लाइव स्कोरबोर्ड और कमेंट्री लगातार चलते रहेंगे।'
+              : 'Video and heavy thumbnails are paused to save mobile data while live scoreboard & ball-by-ball commentary continue in real time.'}
           </p>
           {onEnableVideo && (
             <button
               type="button"
               onClick={onEnableVideo}
-              className="mt-4 min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] text-xs font-semibold text-white hover:bg-orange-600 cursor-pointer"
+              className="mt-3 min-h-[38px] inline-flex items-center gap-2 px-4 py-1.5 rounded-lg bg-[#EA580C] text-xs font-semibold text-white hover:bg-orange-600 cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Resume Video Stream</span>
+              <span>{isHi ? 'वीडियो स्ट्रीम फिर से चलाएं' : 'Resume Video Stream'}</span>
             </button>
           )}
         </div>
@@ -623,7 +628,9 @@ export const LiveStreamPlayer = React.memo(
         {!isOnline && (
           <div className="absolute top-12 left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-red-950/95 border border-red-500/50 text-xs font-semibold text-red-200 shadow-lg">
             <WifiOff className="w-3.5 h-3.5" />
-            <span>Connection lost · Waiting to reconnect</span>
+            <span>
+              {isHi ? 'कनेक्शन टूटा · फिर से जुड़ने की प्रतीक्षा' : 'Connection lost · Waiting to reconnect'}
+            </span>
           </div>
         )}
 
@@ -631,9 +638,13 @@ export const LiveStreamPlayer = React.memo(
           !validYouTube ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950 text-white">
               <AlertTriangle className="w-8 h-8 text-amber-400 mb-2" />
-              <p className="text-sm font-semibold">YouTube video stream unavailable</p>
+              <p className="text-sm font-semibold">
+                {isHi ? 'YouTube वीडियो स्ट्रीम उपलब्ध नहीं है' : 'YouTube video stream unavailable'}
+              </p>
               <p className="text-xs text-slate-400 mt-1">
-                A valid 11-character YouTube Video ID is required to play this broadcast.
+                {isHi
+                  ? 'इस प्रसारण को चलाने के लिए वैध 11-अक्षर की YouTube वीडियो ID आवश्यक है।'
+                  : 'A valid 11-character YouTube Video ID is required to play this broadcast.'}
               </p>
             </div>
           ) : !posterUnlocked ? (
@@ -665,7 +676,9 @@ export const LiveStreamPlayer = React.memo(
               {!ytLoaded && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950 text-slate-300 z-0">
                   <Loader2 className="w-6 h-6 animate-spin text-[#EA580C] mb-2" />
-                  <span className="text-xs font-medium">Loading live YouTube feed...</span>
+                  <span className="text-xs font-medium">
+                    {isHi ? 'लाइव YouTube फ़ीड लोड हो रहा है...' : 'Loading live YouTube feed...'}
+                  </span>
                 </div>
               )}
               <iframe
@@ -699,7 +712,13 @@ export const LiveStreamPlayer = React.memo(
               <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/60 text-white">
                 <Loader2 className="w-6 h-6 animate-spin text-[#EA580C] mb-2" />
                 <span className="text-xs font-semibold">
-                  {mtxReconnecting ? 'Reconnecting stream...' : 'Buffering live stream...'}
+                  {mtxReconnecting
+                    ? isHi
+                      ? 'स्ट्रीम फिर से जुड़ रही है...'
+                      : 'Reconnecting stream...'
+                    : isHi
+                      ? 'लाइव स्ट्रीम बफर हो रही है...'
+                      : 'Buffering live stream...'}
                 </span>
               </div>
             )}
@@ -717,7 +736,7 @@ export const LiveStreamPlayer = React.memo(
                     className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-xs font-semibold text-white hover:bg-orange-700"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Retry Stream</span>
+                    <span>{isHi ? 'स्ट्रीम फिर चलाएं' : 'Retry Stream'}</span>
                   </button>
                   {validYouTube && (
                     <a
@@ -726,7 +745,7 @@ export const LiveStreamPlayer = React.memo(
                       rel="noopener noreferrer"
                       className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/10 text-xs font-semibold text-white hover:bg-white/20"
                     >
-                      <span>Open YouTube Backup</span>
+                      <span>{isHi ? 'YouTube बैकअप खोलें' : 'Open YouTube Backup'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}

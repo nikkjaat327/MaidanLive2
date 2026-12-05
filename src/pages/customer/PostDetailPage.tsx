@@ -21,6 +21,7 @@ import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { usePostDetailQuery } from '../../hooks/queries/useCommunityQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { useUndoToast } from '../../context/UndoToastContext.tsx';
 
 export function PostDetailPage() {
   const { postId = '' } = useParams<{ postId: string }>();
@@ -28,6 +29,7 @@ export function PostDetailPage() {
   const { customerUser } = useAuth();
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
+  const { showUndoToast } = useUndoToast();
 
   const postQuery = usePostDetailQuery(postId);
   const post = postQuery.data ?? null;
@@ -158,7 +160,16 @@ export function PostDetailPage() {
         p ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount } : p
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
-      showToast(res.bookmarked ? 'Saved to bookmarks.' : 'Removed from bookmarks.');
+      if (res.bookmarked) {
+        showToast('Saved to bookmarks.');
+      } else {
+        showUndoToast({
+          message: 'Removed from bookmarks.',
+          onUndo: async () => {
+            await handleToggleBookmark(id);
+          },
+        });
+      }
     }
   }
 

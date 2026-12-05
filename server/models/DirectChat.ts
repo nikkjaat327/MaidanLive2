@@ -11,6 +11,10 @@ export type DirectMessageType =
   | 'audio'
   | 'shared_huddle'
   | 'shared_post'
+  | 'shared_match'
+  | 'shared_tournament'
+  | 'shared_academy'
+  | 'shared_player'
   | 'group_invite'
   | 'system';
 
@@ -124,7 +128,20 @@ const directConversationSchema = new Schema<IDirectConversation>(
     lastMessageText: { type: String, trim: true, default: '', maxlength: 300 },
     lastMessageType: {
       type: String,
-      enum: ['text', 'image', 'video', 'audio', 'shared_huddle', 'shared_post', 'group_invite', 'system'],
+      enum: [
+        'text',
+        'image',
+        'video',
+        'audio',
+        'shared_huddle',
+        'shared_post',
+        'shared_match',
+        'shared_tournament',
+        'shared_academy',
+        'shared_player',
+        'group_invite',
+        'system',
+      ],
       default: 'text',
     },
     lastMessageSenderId: {
@@ -212,7 +229,20 @@ const directMessageSchema = new Schema<IDirectMessage>(
     },
     messageType: {
       type: String,
-      enum: ['text', 'image', 'video', 'audio', 'shared_huddle', 'shared_post', 'group_invite', 'system'],
+      enum: [
+        'text',
+        'image',
+        'video',
+        'audio',
+        'shared_huddle',
+        'shared_post',
+        'shared_match',
+        'shared_tournament',
+        'shared_academy',
+        'shared_player',
+        'group_invite',
+        'system',
+      ],
       default: 'text',
     },
     text: { type: String, trim: true, default: '', maxlength: 2000 },

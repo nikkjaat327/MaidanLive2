@@ -18,10 +18,10 @@ interface BrandLogoProps {
 }
 
 const MARK_SIZE_CLASSES: Record<BrandLogoSize, string> = {
-  xs: 'h-6',
-  sm: 'h-7',
-  md: 'h-8',
-  lg: 'h-11',
+  xs: 'h-7',
+  sm: 'h-8',
+  md: 'h-9',
+  lg: 'h-12',
 };
 
 const HORIZONTAL_SIZE_CLASSES: Record<BrandLogoSize, string> = {
@@ -32,9 +32,9 @@ const HORIZONTAL_SIZE_CLASSES: Record<BrandLogoSize, string> = {
 };
 
 const WORDMARK_SIZE_CLASSES: Record<BrandLogoSize, string> = {
-  xs: 'text-sm',
-  sm: 'text-base',
-  md: 'text-lg',
+  xs: 'text-[15px]',
+  sm: 'text-[17px]',
+  md: 'text-xl',
   lg: 'text-2xl',
 };
 
@@ -100,9 +100,9 @@ export function BrandLogo({
       />
       {shouldRenderTextWordmark && (
         <span
-          className={`font-display font-bold tracking-tight leading-none ${WORDMARK_SIZE_CLASSES[size]} ${resolvedWordmarkColor}`}
+          className={`font-display font-extrabold tracking-wide uppercase leading-none ${WORDMARK_SIZE_CLASSES[size]} ${resolvedWordmarkColor}`}
         >
-          Maidan<span className="text-[#F47719]">Live</span>
+          MAIDAN<span className="text-[#F47719]">LIVE</span>
         </span>
       )}
     </span>

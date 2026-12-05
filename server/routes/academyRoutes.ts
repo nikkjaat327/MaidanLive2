@@ -33,6 +33,7 @@ import { sanitizeExternalUrl, sanitizeGoogleMapsUrl, sanitizeImageUrl, sanitizeT
 import { emitEnquiryRealtimeEvent } from '../socket/index.ts';
 import { computeAcademyUpdateDiffs } from '../utils/verificationDiff.ts';
 import { cleanupRemovedOrReplacedMediaItems } from '../services/communityMediaStorage.ts';
+import { lookupServerCoords, resolveLocationCoordinates } from '../utils/geocoding.ts';
 
 function normalizeGenderBatches(raw: unknown): Array<'Boys' | 'Girls'> {
   if (!Array.isArray(raw)) return [];
@@ -96,6 +97,13 @@ function sanitizePublicAcademy(academy: any, sports: any[], coaches: any[]) {
     country: academy.country || 'India',
     fullAddress: academy.fullAddress,
     googleMapsUrl: academy.googleMapsUrl || '',
+    ...( (() => {
+      const lat = academy.latitude != null ? Number(academy.latitude) : null;
+      const lng = academy.longitude != null ? Number(academy.longitude) : null;
+      if (lat != null && lng != null) return { latitude: lat, longitude: lng };
+      const fallback = lookupServerCoords([academy.city, academy.state].filter(Boolean).join(', '), academy.googleMapsUrl);
+      return fallback ? { latitude: fallback.latitude, longitude: fallback.longitude } : { latitude: null, longitude: null };
+    })() ),
     websiteUrl: academy.websiteUrl || '',
     socialLinks: academy.socialLinks || {},
     establishmentYear: academy.establishmentYear || null,
@@ -621,6 +629,14 @@ router.post(
           ? Number(estYearRaw)
           : null;
 
+      const mapsUrl = sanitizeGoogleMapsUrl(req.body?.googleMapsUrl || '').url;
+      const coords = await resolveLocationCoordinates({
+        location: [city, state].filter(Boolean).join(', '),
+        googleMapsUrl: mapsUrl,
+        latitude: req.body?.latitude,
+        longitude: req.body?.longitude,
+      });
+
       const created = await Academy.create({
         ownerUserId: req.user!._id,
         name,
@@ -634,7 +650,9 @@ router.post(
         state,
         country,
         fullAddress,
-        googleMapsUrl: sanitizeGoogleMapsUrl(req.body?.googleMapsUrl || '').url,
+        googleMapsUrl: mapsUrl,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
         websiteUrl: sanitizeExternalUrl(req.body?.websiteUrl || '').url,
         socialLinks: {
           instagram: sanitizeExternalUrl(req.body?.socialLinks?.instagram || '').url,
@@ -892,6 +910,24 @@ router.patch(
           const v = sanitizeGoogleMapsUrl(req.body.googleMapsUrl).url;
           if (v !== (academy.googleMapsUrl || '')) queuedUpdates.googleMapsUrl = v;
         }
+        if (
+          req.body?.latitude !== undefined ||
+          req.body?.longitude !== undefined ||
+          req.body?.city !== undefined ||
+          req.body?.state !== undefined ||
+          req.body?.googleMapsUrl !== undefined
+        ) {
+          const nextCoords = await resolveLocationCoordinates({
+            location: [queuedUpdates.city ?? academy.city, queuedUpdates.state ?? academy.state].filter(Boolean).join(', '),
+            googleMapsUrl: queuedUpdates.googleMapsUrl ?? academy.googleMapsUrl,
+            latitude: req.body?.latitude !== undefined ? req.body.latitude : undefined,
+            longitude: req.body?.longitude !== undefined ? req.body.longitude : undefined,
+          });
+          if (nextCoords.latitude != null && nextCoords.longitude != null) {
+            if (nextCoords.latitude !== academy.latitude) queuedUpdates.latitude = nextCoords.latitude;
+            if (nextCoords.longitude !== academy.longitude) queuedUpdates.longitude = nextCoords.longitude;
+          }
+        }
         if (req.body?.websiteUrl !== undefined) {
           const v = sanitizeExternalUrl(req.body.websiteUrl).url;
           if (v !== (academy.websiteUrl || '')) queuedUpdates.websiteUrl = v;
@@ -1091,6 +1127,24 @@ router.patch(
       }
       if (req.body?.googleMapsUrl !== undefined) {
         academy.googleMapsUrl = sanitizeGoogleMapsUrl(req.body.googleMapsUrl).url;
+      }
+      if (
+        req.body?.latitude !== undefined ||
+        req.body?.longitude !== undefined ||
+        req.body?.city !== undefined ||
+        req.body?.state !== undefined ||
+        req.body?.googleMapsUrl !== undefined
+      ) {
+        const nextCoords = await resolveLocationCoordinates({
+          location: [academy.city, academy.state].filter(Boolean).join(', '),
+          googleMapsUrl: academy.googleMapsUrl,
+          latitude: req.body?.latitude !== undefined ? req.body.latitude : undefined,
+          longitude: req.body?.longitude !== undefined ? req.body.longitude : undefined,
+        });
+        if (nextCoords.latitude != null && nextCoords.longitude != null) {
+          academy.latitude = nextCoords.latitude;
+          academy.longitude = nextCoords.longitude;
+        }
       }
       if (req.body?.websiteUrl !== undefined) {
         academy.websiteUrl = sanitizeExternalUrl(req.body.websiteUrl).url;
@@ -2232,6 +2286,8 @@ const PUBLISHABLE_ACADEMY_UPDATE_FIELDS = new Set([
   'fullAddress',
   'description',
   'googleMapsUrl',
+  'latitude',
+  'longitude',
   'websiteUrl',
   'socialLinks',
   'establishmentYear',

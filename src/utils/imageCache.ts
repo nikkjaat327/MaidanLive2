@@ -52,6 +52,12 @@ export function getCachedImageEntry(url?: string | null): ImageCacheEntry | null
   return statusCache.get(key) || null;
 }
 
+export function isImageKnownFailed(url?: string | null, ttlMs = 300_000): boolean {
+  const entry = getCachedImageEntry(url);
+  if (!entry || entry.status !== 'failed') return false;
+  return Date.now() - entry.updatedAt < ttlMs;
+}
+
 export function markImageLoaded(url: string, dims?: { width?: number; height?: number }): void {
   const key = String(url || '').trim();
   if (!key) return;
@@ -169,7 +175,7 @@ export function prefetchImage(rawUrl?: string | null, targetWidth = 960, priorit
   if (cached?.status === 'loaded' && decodedImageCache.has(optimized)) {
     return Promise.resolve(true);
   }
-  if (cached?.status === 'failed' && Date.now() - cached.updatedAt < 20_000) {
+  if (cached?.status === 'failed' && Date.now() - cached.updatedAt < 300_000) {
     return Promise.resolve(false);
   }
 

@@ -3,6 +3,7 @@ import { Calendar, Clock, IndianRupee, Plus, Trash2, X } from 'lucide-react';
 import type { AcademySportProgram } from '../../types/index.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { parseSelectedTrainingDays } from '../../utils/sportProgram.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 interface SportProgramEditorCardProps {
   program: AcademySportProgram;
@@ -13,12 +14,21 @@ interface SportProgramEditorCardProps {
 }
 
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+const WEEK_DAY_HI: Record<(typeof WEEK_DAYS)[number], string> = {
+  Mon: 'सोम',
+  Tue: 'मंगल',
+  Wed: 'बुध',
+  Thu: 'गुरु',
+  Fri: 'शुक्र',
+  Sat: 'शनि',
+  Sun: 'रवि',
+};
 
-const DAY_PRESETS: Array<{ label: string; days: string[]; serialized: string }> = [
-  { label: 'Mon – Sat', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], serialized: 'Mon – Sat' },
-  { label: 'All Days', days: [...WEEK_DAYS], serialized: 'All Days' },
-  { label: 'Weekdays', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], serialized: 'Weekdays (Mon – Fri)' },
-  { label: 'Weekends', days: ['Sat', 'Sun'], serialized: 'Weekends (Sat – Sun)' },
+const DAY_PRESETS: Array<{ label: string; labelHi: string; days: string[]; serialized: string }> = [
+  { label: 'Mon – Sat', labelHi: 'सोम – शनि', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], serialized: 'Mon – Sat' },
+  { label: 'All Days', labelHi: 'सभी दिन', days: [...WEEK_DAYS], serialized: 'All Days' },
+  { label: 'Weekdays', labelHi: 'कार्यदिवस', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], serialized: 'Weekdays (Mon – Fri)' },
+  { label: 'Weekends', labelHi: 'सप्ताहांत', days: ['Sat', 'Sun'], serialized: 'Weekends (Sat – Sun)' },
 ];
 
 const AGE_GROUP_PRESETS = ['U-10', 'U-12', 'U-14', 'U-16', 'U-19', 'U-23', 'Senior', 'Open'] as const;
@@ -93,6 +103,8 @@ export function SportProgramEditorCard({
   onChange,
   onRemove,
 }: SportProgramEditorCardProps) {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [customAgeInput, setCustomAgeInput] = useState('');
@@ -180,7 +192,7 @@ export function SportProgramEditorCard({
             #{index + 1}
           </span>
           <span className="font-display font-bold text-slate-900 text-sm sm:text-base truncate">
-            {program.sportName || 'Select Sport'}
+            {program.sportName || (isHi ? 'खेल चुनें' : 'Select Sport')}
           </span>
         </div>
         <button
@@ -189,20 +201,22 @@ export function SportProgramEditorCard({
           className="min-h-[44px] px-3 inline-flex items-center gap-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition-colors"
         >
           <Trash2 className="w-3.5 h-3.5" />
-          <span>Remove</span>
+          <span>{isHi ? 'हटाएं' : 'Remove'}</span>
         </button>
       </div>
 
       {/* Sport & Batches & Skill Levels */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1.5">Sport *</label>
+          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+            {isHi ? 'खेल *' : 'Sport *'}
+          </label>
           <select
             value={program.sportName}
             onChange={(e) => onChange({ ...program, sportName: e.target.value })}
             className="w-full min-h-[44px] px-3 py-2 text-sm font-medium bg-white border border-slate-300 rounded-xl"
           >
-            <option value="">Select Sport</option>
+            <option value="">{isHi ? 'खेल चुनें' : 'Select Sport'}</option>
             {SPORT_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
                 {opt}
@@ -214,7 +228,9 @@ export function SportProgramEditorCard({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1.5">Batches (Tap to Select)</label>
+          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+            {isHi ? 'बैच (चुनने के लिए टैप करें)' : 'Batches (Tap to Select)'}
+          </label>
           <div className="grid grid-cols-2 gap-2">
             {(['Boys', 'Girls'] as const).map((gb) => {
               const active = normalizedBatches.includes(gb);
@@ -230,7 +246,7 @@ export function SportProgramEditorCard({
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                   }`}
                 >
-                  {gb}
+                  {gb === 'Boys' ? (isHi ? 'लड़के (Boys)' : 'Boys') : isHi ? 'लड़कियां (Girls)' : 'Girls'}
                 </button>
               );
             })}
@@ -240,23 +256,31 @@ export function SportProgramEditorCard({
 
       {/* Skill Levels */}
       <div>
-        <label className="block text-xs font-bold text-slate-700 mb-1.5">Skill Levels</label>
+        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+          {isHi ? 'कौशल स्तर' : 'Skill Levels'}
+        </label>
         <div className="grid grid-cols-3 gap-2">
-          {(['Beginner', 'Intermediate', 'Advanced'] as const).map((lv) => {
-            const active = (program.skillLevels || []).includes(lv);
+          {(
+            [
+              { id: 'Beginner' as const, labelHi: 'शुरुआती' },
+              { id: 'Intermediate' as const, labelHi: 'मध्यम' },
+              { id: 'Advanced' as const, labelHi: 'उन्नत' },
+            ]
+          ).map((lv) => {
+            const active = (program.skillLevels || []).includes(lv.id);
             return (
               <button
-                key={lv}
+                key={lv.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => toggleSkillLevel(lv)}
+                onClick={() => toggleSkillLevel(lv.id)}
                 className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all ${
                   active
                     ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                 }`}
               >
-                {lv}
+                {isHi ? lv.labelHi : lv.id}
               </button>
             );
           })}
@@ -265,7 +289,9 @@ export function SportProgramEditorCard({
 
       {/* Age Groups (Tap Buttons + Quick Custom Add) */}
       <div className="space-y-2">
-        <label className="block text-xs font-bold text-slate-700">Age Groups (Tap to Toggle)</label>
+        <label className="block text-xs font-bold text-slate-700">
+          {isHi ? 'आयु वर्ग (चुनने के लिए टैप करें)' : 'Age Groups (Tap to Toggle)'}
+        </label>
         <div className="flex flex-wrap gap-2">
           {AGE_GROUP_PRESETS.map((ag) => {
             const active = (program.ageGroups || []).includes(ag);
@@ -308,7 +334,7 @@ export function SportProgramEditorCard({
                 handleAddCustomAge();
               }
             }}
-            placeholder="Optional custom (e.g., 25+)"
+            placeholder={isHi ? 'वैकल्पिक कस्टम (उदा. 25+)' : 'Optional custom (e.g., 25+)'}
             className="flex-1 min-h-[44px] px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl"
           />
           <button
@@ -316,7 +342,7 @@ export function SportProgramEditorCard({
             onClick={handleAddCustomAge}
             className="min-h-[44px] px-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold"
           >
-            Add
+            {isHi ? 'जोड़ें' : 'Add'}
           </button>
         </div>
       </div>
@@ -326,7 +352,11 @@ export function SportProgramEditorCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
             <Calendar className="w-4 h-4 text-[#EA580C]" />
-            <span>Training Days (Tap Days — No Typing Needed)</span>
+            <span>
+              {isHi
+                ? 'प्रशिक्षण के दिन (टैप करके चुनें)'
+                : 'Training Days (Tap Days — No Typing Needed)'}
+            </span>
           </div>
           {program.trainingDays && (
             <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
@@ -352,7 +382,7 @@ export function SportProgramEditorCard({
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                {preset.label}
+                {isHi ? preset.labelHi : preset.label}
               </button>
             );
           })}
@@ -373,7 +403,7 @@ export function SportProgramEditorCard({
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                {day}
+                {isHi ? WEEK_DAY_HI[day] : day}
               </button>
             );
           })}
@@ -385,11 +415,17 @@ export function SportProgramEditorCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
             <Clock className="w-4 h-4 text-[#EA580C]" />
-            <span>Training Timings (Select Batches — No Typing Needed)</span>
+            <span>
+              {isHi
+                ? 'प्रशिक्षण समय (बैच चुनें)'
+                : 'Training Timings (Select Batches — No Typing Needed)'}
+            </span>
           </div>
           {activeSlots.length > 0 && (
             <span className="text-[11px] font-semibold text-slate-600 tabular-nums">
-              {activeSlots.length} {activeSlots.length === 1 ? 'batch' : 'batches'} selected
+              {isHi
+                ? `${activeSlots.length} बैच चयनित`
+                : `${activeSlots.length} ${activeSlots.length === 1 ? 'batch' : 'batches'} selected`}
             </span>
           )}
         </div>
@@ -419,33 +455,35 @@ export function SportProgramEditorCard({
         {/* Custom Time Range Picker (Start & End Dropdowns) */}
         <div className="pt-2 border-t border-slate-100 space-y-2">
           <p className="text-[11px] font-semibold text-slate-500">
-            Need another timing? Pick Start &amp; End time:
+            {isHi
+              ? 'दूसरा समय चाहिए? प्रारंभ और समाप्ति समय चुनें:'
+              : 'Need another timing? Pick Start & End time:'}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
             <select
-              aria-label="Start time"
+              aria-label={isHi ? 'प्रारंभ समय' : 'Start time'}
               value={startTime}
               onChange={(e) => setStartTime(e.target.value)}
               className="min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl"
             >
-              <option value="">From: Select time</option>
+              <option value="">{isHi ? 'से: समय चुनें' : 'From: Select time'}</option>
               {TIME_OPTIONS.map((t) => (
                 <option key={`start-${t}`} value={t}>
-                  From: {t}
+                  {isHi ? `से: ${t}` : `From: ${t}`}
                 </option>
               ))}
             </select>
 
             <select
-              aria-label="End time"
+              aria-label={isHi ? 'समाप्ति समय' : 'End time'}
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
               className="min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl"
             >
-              <option value="">To: Select time</option>
+              <option value="">{isHi ? 'तक: समय चुनें' : 'To: Select time'}</option>
               {TIME_OPTIONS.map((t) => (
                 <option key={`end-${t}`} value={t}>
-                  To: {t}
+                  {isHi ? `तक: ${t}` : `To: ${t}`}
                 </option>
               ))}
             </select>
@@ -457,7 +495,7 @@ export function SportProgramEditorCard({
               className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              <span>Add Slot</span>
+              <span>{isHi ? 'स्लॉट जोड़ें' : 'Add Slot'}</span>
             </button>
           </div>
         </div>
@@ -474,7 +512,7 @@ export function SportProgramEditorCard({
                 <button
                   type="button"
                   onClick={() => toggleTimeSlot(slot)}
-                  aria-label={`Remove slot ${slot}`}
+                  aria-label={isHi ? `स्लॉट हटाएं ${slot}` : `Remove slot ${slot}`}
                   className="w-7 h-7 rounded-lg hover:bg-orange-200/70 inline-flex items-center justify-center text-orange-800"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -490,21 +528,27 @@ export function SportProgramEditorCard({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
             <IndianRupee className="w-4 h-4 text-emerald-600" />
-            <span>Fee Details for {program.sportName || 'This Game'}</span>
+            <span>
+              {isHi
+                ? `${program.sportName || 'इस खेल'} के लिए शुल्क विवरण`
+                : `Fee Details for ${program.sportName || 'This Game'}`}
+            </span>
           </div>
           {totalSports > 1 && (
             <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-              Multiple sports active — set game-specific fee here
+              {isHi
+                ? 'एकाधिक खेल सक्रिय — यहाँ खेल-वार शुल्क सेट करें'
+                : 'Multiple sports active — set game-specific fee here'}
             </span>
           )}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {[
-            { id: 'inherit' as const, label: 'Use Academy Fee' },
-            { id: 'exact' as const, label: 'Exact Fee' },
-            { id: 'starting' as const, label: 'Starting From' },
-            { id: 'contact' as const, label: 'Contact for Fee' },
+            { id: 'inherit' as const, label: isHi ? 'अकादमी शुल्क उपयोग करें' : 'Use Academy Fee' },
+            { id: 'exact' as const, label: isHi ? 'सटीक शुल्क' : 'Exact Fee' },
+            { id: 'starting' as const, label: isHi ? 'शुरुआती शुल्क' : 'Starting From' },
+            { id: 'contact' as const, label: isHi ? 'शुल्क हेतु संपर्क करें' : 'Contact for Fee' },
           ].map((opt) => (
             <button
               key={opt.id}
@@ -527,7 +571,7 @@ export function SportProgramEditorCard({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Admission (₹)
+                  {isHi ? 'प्रवेश शुल्क (₹)' : 'Admission (₹)'}
                 </label>
                 <input
                   type="number"
@@ -540,13 +584,13 @@ export function SportProgramEditorCard({
                       admissionFee: e.target.value === '' ? null : Number(e.target.value),
                     })
                   }
-                  placeholder="e.g., 1000"
+                  placeholder={isHi ? 'उदा. 1000' : 'e.g., 1000'}
                   className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Monthly (₹)
+                  {isHi ? 'मासिक (₹)' : 'Monthly (₹)'}
                 </label>
                 <input
                   type="number"
@@ -559,13 +603,13 @@ export function SportProgramEditorCard({
                       monthlyFee: e.target.value === '' ? null : Number(e.target.value),
                     })
                   }
-                  placeholder="e.g., 2500"
+                  placeholder={isHi ? 'उदा. 2500' : 'e.g., 2500'}
                   className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Quarterly (₹)
+                  {isHi ? 'तिमाही (₹)' : 'Quarterly (₹)'}
                 </label>
                 <input
                   type="number"
@@ -578,13 +622,13 @@ export function SportProgramEditorCard({
                       quarterlyFee: e.target.value === '' ? null : Number(e.target.value),
                     })
                   }
-                  placeholder="e.g., 6500"
+                  placeholder={isHi ? 'उदा. 6500' : 'e.g., 6500'}
                   className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Annual (₹)
+                  {isHi ? 'वार्षिक (₹)' : 'Annual (₹)'}
                 </label>
                 <input
                   type="number"
@@ -597,7 +641,7 @@ export function SportProgramEditorCard({
                       annualFee: e.target.value === '' ? null : Number(e.target.value),
                     })
                   }
-                  placeholder="e.g., 24000"
+                  placeholder={isHi ? 'उदा. 24000' : 'e.g., 24000'}
                   className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
                 />
               </div>
@@ -606,7 +650,11 @@ export function SportProgramEditorCard({
               type="text"
               value={program.feeNotes || ''}
               onChange={(e) => onChange({ ...program, feeNotes: e.target.value })}
-              placeholder={`Optional ${program.sportName || 'game'} fee note (e.g., includes kit & turf access)`}
+              placeholder={
+                isHi
+                  ? `वैकल्पिक ${program.sportName || 'खेल'} शुल्क नोट (उदा. किट और टर्फ शामिल)`
+                  : `Optional ${program.sportName || 'game'} fee note (e.g., includes kit & turf access)`
+              }
               className="w-full min-h-[44px] px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-xl"
             />
           </div>

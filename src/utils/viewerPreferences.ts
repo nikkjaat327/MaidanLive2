@@ -2,13 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { LiveStreamData } from '../types/index.ts';
 
 const SPOILER_FREE_STORAGE_KEY = 'maidanlive_spoiler_free_mode';
+const LOW_DATA_STORAGE_KEY = 'maidanlive_low_data_mode';
 const REMINDERS_STORAGE_KEY = 'maidanlive_match_reminders_v1';
 
 export const SPOILER_FREE_EVENT = 'maidanlive:spoiler-free-changed';
+export const LOW_DATA_EVENT = 'maidanlive:low-data-changed';
 export const MATCH_REMINDERS_EVENT = 'maidanlive:match-reminders-changed';
 
 export interface StoredMatchReminder {
   matchId: string;
+  entityType?: 'match' | 'tournament';
+  targetRoute?: string;
   title: string;
   sport: string;
   matchDate: string | null;
@@ -59,6 +63,50 @@ export function useSpoilerFreeMode() {
   }, []);
 
   return { spoilerFree, setSpoilerFree, toggleSpoilerFree };
+}
+
+export function getLowDataModePreference(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(LOW_DATA_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setLowDataModePreference(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOW_DATA_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore storage quota / private mode restrictions
+  }
+  window.dispatchEvent(new CustomEvent(LOW_DATA_EVENT, { detail: { enabled } }));
+}
+
+export function useLowDataMode() {
+  const [lowDataMode, setLowDataState] = useState<boolean>(() => getLowDataModePreference());
+
+  useEffect(() => {
+    const sync = () => setLowDataState(getLowDataModePreference());
+    window.addEventListener(LOW_DATA_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(LOW_DATA_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const setLowDataMode = useCallback((next: boolean) => {
+    setLowDataModePreference(next);
+    setLowDataState(next);
+  }, []);
+
+  const toggleLowDataMode = useCallback(() => {
+    setLowDataModePreference(!getLowDataModePreference());
+  }, []);
+
+  return { lowDataMode, setLowDataMode, toggleLowDataMode };
 }
 
 export function getStoredMatchReminders(): StoredMatchReminder[] {
@@ -160,6 +208,8 @@ export function useMatchReminders() {
 
       const entry: StoredMatchReminder = {
         matchId: stream.id,
+        entityType: 'match',
+        targetRoute: `/live/${stream.id}`,
         title,
         sport: stream.gameName || 'Match',
         matchDate: stream.matchDate || null,
@@ -171,10 +221,75 @@ export function useMatchReminders() {
     []
   );
 
+  const toggleTournamentReminder = useCallback(
+    async (tournament: {
+      id: string;
+      name: string;
+      sportType?: string;
+      startDate?: string | null;
+    }) => {
+      const key = `tournament:${tournament.id}`;
+      const current = getStoredMatchReminders();
+      const exists = current.some(
+        (item) => item.matchId === key || item.matchId === tournament.id
+      );
+      if (exists) {
+        writeStoredMatchReminders(
+          current.filter((item) => item.matchId !== key && item.matchId !== tournament.id)
+        );
+        return false;
+      }
+
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission === 'default'
+      ) {
+        try {
+          await window.Notification.requestPermission();
+        } catch {
+          // Safe fallback to in-app banner
+        }
+      }
+
+      const entry: StoredMatchReminder = {
+        matchId: key,
+        entityType: 'tournament',
+        targetRoute: `/tournaments/${tournament.id}`,
+        title: tournament.name || 'Upcoming Tournament',
+        sport: tournament.sportType || 'Tournament',
+        matchDate: tournament.startDate || null,
+        createdAt: new Date().toISOString(),
+      };
+      writeStoredMatchReminders([entry, ...current]);
+      return true;
+    },
+    []
+  );
+
+  const isTournamentReminded = useCallback(
+    (tournamentId?: string | null) =>
+      Boolean(
+        tournamentId &&
+          reminders.some(
+            (item) =>
+              item.matchId === `tournament:${tournamentId}` || item.matchId === tournamentId
+          )
+      ),
+    [reminders]
+  );
+
   const removeReminder = useCallback((matchId: string) => {
     const current = getStoredMatchReminders();
     writeStoredMatchReminders(current.filter((item) => item.matchId !== matchId));
   }, []);
 
-  return { reminders, isReminded, toggleReminder, removeReminder };
+  return {
+    reminders,
+    isReminded,
+    toggleReminder,
+    isTournamentReminded,
+    toggleTournamentReminder,
+    removeReminder,
+  };
 }

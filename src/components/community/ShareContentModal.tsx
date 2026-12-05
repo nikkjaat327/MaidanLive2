@@ -39,6 +39,30 @@ export type ShareModalPayload =
       groupDescription?: string;
       groupAvatarUrl?: string;
       memberCount: number;
+    }
+  | {
+      mode: 'match';
+      matchId: string;
+      matchTitle: string;
+      gameName?: string;
+    }
+  | {
+      mode: 'tournament';
+      tournamentId: string;
+      name: string;
+      sportType?: string;
+    }
+  | {
+      mode: 'academy';
+      academyId: string;
+      name: string;
+      city?: string;
+    }
+  | {
+      mode: 'player';
+      playerProfileId?: string;
+      uniquePlayerId: string;
+      fullName: string;
     };
 
 interface ShareContentModalProps {
@@ -222,6 +246,49 @@ export function ShareContentModal({
           : `Check out ${label}'s post on MaidanLive`,
         messageType: 'shared_post' as const,
         sharedPayload: { postId: payload.post.id },
+      };
+    }
+    if (payload.mode === 'match') {
+      return {
+        title: 'Send Match in Chat',
+        shareUrl: `${window.location.origin}/live/${encodeURIComponent(payload.matchId)}`,
+        shareTitle: `${payload.matchTitle} · MaidanLive`,
+        shareText: `Watch ${payload.matchTitle} (${payload.gameName || 'Live Sports'}) on MaidanLive`,
+        messageType: 'shared_match' as const,
+        sharedPayload: { matchId: payload.matchId },
+      };
+    }
+    if (payload.mode === 'tournament') {
+      return {
+        title: 'Send Tournament in Chat',
+        shareUrl: `${window.location.origin}/tournaments/${encodeURIComponent(payload.tournamentId)}`,
+        shareTitle: `${payload.name} · MaidanLive`,
+        shareText: `Check out ${payload.name} (${payload.sportType || 'Tournament'}) on MaidanLive`,
+        messageType: 'shared_tournament' as const,
+        sharedPayload: { tournamentId: payload.tournamentId },
+      };
+    }
+    if (payload.mode === 'academy') {
+      return {
+        title: 'Send Academy in Chat',
+        shareUrl: `${window.location.origin}/academies/${encodeURIComponent(payload.academyId)}`,
+        shareTitle: `${payload.name} · MaidanLive`,
+        shareText: `Explore ${payload.name}${payload.city ? ` (${payload.city})` : ''} on MaidanLive`,
+        messageType: 'shared_academy' as const,
+        sharedPayload: { academyId: payload.academyId },
+      };
+    }
+    if (payload.mode === 'player') {
+      return {
+        title: 'Send Player ID in Chat',
+        shareUrl: `${window.location.origin}/players/id/${encodeURIComponent(payload.uniquePlayerId || payload.playerProfileId || '')}`,
+        shareTitle: `${payload.fullName} · Verified Player ID`,
+        shareText: `View ${payload.fullName}'s Verified Player ID (${payload.uniquePlayerId}) on MaidanLive`,
+        messageType: 'shared_player' as const,
+        sharedPayload: {
+          playerProfileId: payload.playerProfileId || '',
+          uniquePlayerId: payload.uniquePlayerId,
+        },
       };
     }
     return {

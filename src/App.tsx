@@ -21,6 +21,7 @@ import { LiveMonitorProvider } from "./context/LiveMonitorContext.tsx";
 import { BroadcastPreviewProvider } from "./context/BroadcastPreviewContext.tsx";
 import { FloatingCustomerPlayerProvider } from "./context/FloatingCustomerPlayerContext.tsx";
 import { PullToRefreshProvider } from "./context/PullToRefreshContext.tsx";
+import { UndoToastProvider } from "./context/UndoToastContext.tsx";
 
 import { RouteErrorBoundary } from "./components/common/RouteErrorBoundary.tsx";
 import { ApprovalCelebrationOverlay } from "./components/common/ApprovalCelebrationOverlay.tsx";
@@ -358,6 +359,7 @@ export default function App() {
               <FloatingCustomerPlayerProvider>
               <BrowserRouter>
                 <PullToRefreshProvider>
+                  <UndoToastProvider>
                   <EnvHeadIconsSync />
                   <AndroidBackButtonHandler />
 
@@ -612,6 +614,7 @@ export default function App() {
                   <FloatingScoreboardLogoPreview />
                   <FloatingYouTubePreviewWindow />
                   <FloatingCustomerPlayer />
+                  </UndoToastProvider>
                 </PullToRefreshProvider>
               </BrowserRouter>
               </FloatingCustomerPlayerProvider>

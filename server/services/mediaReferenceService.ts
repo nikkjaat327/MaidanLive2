@@ -49,7 +49,7 @@ export function extractLocalMediaFileName(url?: string, publicId?: string): stri
     return /^[a-zA-Z0-9._-]+$/.test(name) ? name : '';
   }
   const cleanUrl = String(url || '').split('?')[0].trim();
-  const match = cleanUrl.match(/^\/api\/community\/media\/files\/([a-zA-Z0-9._-]+)$/);
+  const match = cleanUrl.match(/\/api\/community\/media\/files\/([a-zA-Z0-9._-]+)$/);
   return match ? match[1] : '';
 }
 

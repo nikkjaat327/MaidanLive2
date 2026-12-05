@@ -150,7 +150,7 @@ export async function storeCommunityMediaBuffer(params: {
       });
       dbOk = true;
     } catch (dbErr) {
-      console.warn('[CommunityMedia] DB fallback write warning:', dbErr);
+      console.error('[CommunityMedia] DB persistent fallback write failed:', dbErr);
     }
   }
 
@@ -269,10 +269,12 @@ export async function deleteStoredCommunityMedia(params: {
     }
   }
 
-  if (publicId.startsWith('local:') || url.startsWith('/api/community/media/files/')) {
+  const cleanPathOnly = url.split('?')[0].trim();
+  const localUrlMatch = cleanPathOnly.match(/\/api\/community\/media\/files\/([a-zA-Z0-9._-]+)$/);
+  if (publicId.startsWith('local:') || localUrlMatch) {
     const fileName = publicId.startsWith('local:')
       ? publicId.slice(6)
-      : path.basename(url.split('?')[0]);
+      : localUrlMatch![1];
     const targetPath = resolveSafeCommunityMediaPath(fileName);
     if (!targetPath) return true;
     try {

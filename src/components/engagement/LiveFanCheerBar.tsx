@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { Flame, Hand, Sparkles, Trophy } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
+import { hapticLight } from '../../utils/haptics.ts';
+import {
+  getSportReactionMeta,
+  type FanCheerReaction,
+} from './fanReactionMeta.ts';
 
-export type FanCheerReaction = 'FIRE' | 'SIX' | 'CLAP' | 'TROPHY';
+export type { FanCheerReaction };
 
 export interface FanCheerCounts {
   FIRE: number;
@@ -22,45 +27,6 @@ interface LiveFanCheerBarProps {
   sport?: string;
 }
 
-const REACTION_META: Array<{
-  key: FanCheerReaction;
-  emoji: string;
-  label: string;
-  cricketLabel?: string;
-  icon: typeof Flame;
-  activeClass: string;
-}> = [
-  {
-    key: 'FIRE',
-    emoji: '🔥',
-    label: 'Hype',
-    icon: Flame,
-    activeClass: 'hover:border-orange-400/70 hover:bg-orange-500/15',
-  },
-  {
-    key: 'SIX',
-    emoji: '⚡',
-    label: 'Big Play',
-    cricketLabel: '6️⃣ Boom',
-    icon: Sparkles,
-    activeClass: 'hover:border-emerald-400/70 hover:bg-emerald-500/15',
-  },
-  {
-    key: 'CLAP',
-    emoji: '👏',
-    label: 'Clap',
-    icon: Hand,
-    activeClass: 'hover:border-sky-400/70 hover:bg-sky-500/15',
-  },
-  {
-    key: 'TROPHY',
-    emoji: '🏆',
-    label: 'Clutch',
-    icon: Trophy,
-    activeClass: 'hover:border-amber-400/70 hover:bg-amber-500/15',
-  },
-];
-
 const EMPTY_COUNTS: FanCheerCounts = {
   FIRE: 0,
   SIX: 0,
@@ -69,10 +35,16 @@ const EMPTY_COUNTS: FanCheerCounts = {
 };
 
 export function LiveFanCheerBar({ streamId, sport }: LiveFanCheerBarProps) {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const [counts, setCounts] = useState<FanCheerCounts>(EMPTY_COUNTS);
   const [particles, setParticles] = useState<FloatingParticle[]>([]);
   const [coolingKey, setCoolingKey] = useState<FanCheerReaction | null>(null);
   const lastTapAtRef = useRef<number>(0);
+
+  const reactionMeta = useMemo(() => getSportReactionMeta(sport, isHi), [sport, isHi]);
+  const reactionMetaRef = useRef(reactionMeta);
+  reactionMetaRef.current = reactionMeta;
 
   useEffect(() => {
     if (!streamId) return;
@@ -89,7 +61,7 @@ export function LiveFanCheerBar({ streamId, sport }: LiveFanCheerBarProps) {
     };
 
     const spawnBurstParticle = (reaction: FanCheerReaction) => {
-      const meta = REACTION_META.find((r) => r.key === reaction);
+      const meta = reactionMetaRef.current.find((r) => r.key === reaction);
       if (!meta) return;
       const pid = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const offsetX = Math.round((Math.random() - 0.5) * 76);
@@ -131,6 +103,7 @@ export function LiveFanCheerBar({ streamId, sport }: LiveFanCheerBarProps) {
     const now = Date.now();
     if (now - lastTapAtRef.current < 220) return;
     lastTapAtRef.current = now;
+    hapticLight();
     setCoolingKey(reaction);
     window.setTimeout(() => setCoolingKey((cur) => (cur === reaction ? null : cur)), 200);
 
@@ -172,32 +145,30 @@ export function LiveFanCheerBar({ streamId, sport }: LiveFanCheerBarProps) {
       <div className="flex items-center gap-2 text-xs text-slate-300">
         <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
         <span className="font-display font-bold uppercase tracking-wider text-[11px] text-slate-200">
-          Crowd Pulse
+          {isHi ? 'दर्शक उत्साह' : 'Crowd Pulse'}
         </span>
         {totalCheers > 0 && (
           <span className="font-mono tabular-nums text-[11px] text-slate-400">
-            · {totalCheers.toLocaleString()} cheers
+            · {totalCheers.toLocaleString()} {isHi ? 'चीयर' : 'cheers'}
           </span>
         )}
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        {REACTION_META.map((item) => {
+        {reactionMeta.map((item) => {
           const count = counts[item.key] || 0;
-          const label =
-            sport === 'Cricket' && item.cricketLabel ? item.cricketLabel : item.label;
           return (
             <button
               key={item.key}
               type="button"
               onClick={() => handleSendCheer(item.key)}
-              aria-label={`Send ${label} reaction`}
-              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-700/80 text-xs font-semibold text-white transition-all cursor-pointer active:scale-95 ${
+              aria-label={isHi ? `${item.label} रिएक्शन भेजें` : `Send ${item.label} reaction`}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-700/80 text-xs font-semibold text-white transition-all cursor-pointer active:scale-95 ${
                 item.activeClass
               } ${coolingKey === item.key ? 'scale-105 border-orange-400' : ''}`}
             >
               <span aria-hidden="true">{item.emoji}</span>
-              <span className="hidden xs:inline text-[11px]">{label}</span>
+              <span className="text-[11px]">{item.label}</span>
               {count > 0 && (
                 <span className="font-mono tabular-nums text-[11px] text-slate-300">
                   {count}

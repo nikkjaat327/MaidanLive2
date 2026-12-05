@@ -87,6 +87,8 @@ function createInitialWizardForm(): TournamentWizardFormState {
     venueId: '',
     location: '',
     googleMapsUrl: '',
+    latitude: null,
+    longitude: null,
     organizerName: '',
     status: 'UPCOMING',
     statusOverrideMode: 'AUTO',
@@ -182,6 +184,8 @@ export function AdminTournamentsPage() {
   const [reviewingAppId, setReviewingAppId] = useState<string | null>(null);
   const [rejectModalApp, setRejectModalApp] = useState<TournamentData | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [rejectPostEditModalApp, setRejectPostEditModalApp] = useState<TournamentData | null>(null);
+  const [rejectPostEditReason, setRejectPostEditReason] = useState('');
   const [underReviewModalApp, setUnderReviewModalApp] = useState<TournamentData | null>(null);
   const [underReviewNotes, setUnderReviewNotes] = useState('');
 
@@ -221,6 +225,7 @@ export function AdminTournamentsPage() {
           ]
         : []),
     ]);
+    window.dispatchEvent(new CustomEvent('maidanlive:admin-pending-changed'));
   }, [adminId, queryClient]);
 
   useScrollRestoration(`admin-tournaments-${adminTab}`, { ready: !loading });
@@ -296,6 +301,8 @@ export function AdminTournamentsPage() {
           : t.venueId || '',
       location: t.location || '',
       googleMapsUrl: t.googleMapsUrl || '',
+      latitude: typeof t.latitude === 'number' ? t.latitude : null,
+      longitude: typeof t.longitude === 'number' ? t.longitude : null,
       organizerName: t.organizerName || '',
       status: t.status,
       statusOverrideMode: t.statusOverrideMode || 'AUTO',
@@ -569,6 +576,9 @@ export function AdminTournamentsPage() {
         venueId: wizardForm.venueId || null,
         location: wizardForm.location.trim(),
         googleMapsUrl: cleanMaps,
+        ...(typeof wizardForm.latitude === 'number' && typeof wizardForm.longitude === 'number'
+          ? { latitude: wizardForm.latitude, longitude: wizardForm.longitude }
+          : { latitude: null, longitude: null }),
         organizerName: wizardForm.organizerName.trim(),
         ...(canEditTargetStatus
           ? {
@@ -694,6 +704,51 @@ export function AdminTournamentsPage() {
     }
   }
 
+  async function handleApprovePostApprovalEdit(app: TournamentData) {
+    try {
+      setReviewingAppId(app.id);
+      setError(null);
+      const res = await platformOpsService.reviewPostApprovalTournamentEdit(app.id, {
+        decision: 'APPROVE',
+      });
+      setSuccess(res.message || `Approved & published edits for "${app.name}".`);
+      await loadTournaments();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to approve post-approval edit.'));
+    } finally {
+      setReviewingAppId(null);
+    }
+  }
+
+  async function handleConfirmRejectPostApprovalEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rejectPostEditModalApp) return;
+    const reason = rejectPostEditReason.trim();
+    if (!reason) {
+      setError('Please enter a reason for rejecting this tournament edit.');
+      return;
+    }
+    try {
+      setReviewingAppId(rejectPostEditModalApp.id);
+      setError(null);
+      const res = await platformOpsService.reviewPostApprovalTournamentEdit(
+        rejectPostEditModalApp.id,
+        {
+          decision: 'REJECT',
+          rejectionReason: reason,
+        }
+      );
+      setRejectPostEditModalApp(null);
+      setRejectPostEditReason('');
+      setSuccess(res.message || 'Post-approval edit rejected.');
+      await loadTournaments();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to reject post-approval edit.'));
+    } finally {
+      setReviewingAppId(null);
+    }
+  }
+
   async function handleSaveStatusOverride(e: React.FormEvent) {
     e.preventDefault();
     if (!statusModalTarget) return;
@@ -762,8 +817,12 @@ export function AdminTournamentsPage() {
   const underReviewCount = applications.filter(
     (a) => (a.approvalStatus || 'PENDING_VERIFICATION') === 'UNDER_REVIEW'
   ).length;
+  const pendingEditsCount = applications.filter((a) => Boolean(a.hasPendingPostApprovalEdit)).length;
 
   const filteredApplications = applications.filter((a) => {
+    if (appStatusFilter === 'PENDING_EDITS') {
+      return Boolean(a.hasPendingPostApprovalEdit);
+    }
     if (!appStatusFilter) return true;
     return (a.approvalStatus || 'PENDING_VERIFICATION') === appStatusFilter;
   });
@@ -814,9 +873,9 @@ export function AdminTournamentsPage() {
         >
           <ClipboardCheck className="w-4 h-4" />
           <span>Verification Requests</span>
-          {pendingAppsCount > 0 && (
+          {pendingAppsCount + pendingEditsCount > 0 && (
             <span className="px-1.5 py-0.5 rounded bg-[#EA580C] text-white font-mono text-[11px] font-bold">
-              {pendingAppsCount}
+              {pendingAppsCount + pendingEditsCount}
             </span>
           )}
         </button>
@@ -832,6 +891,7 @@ export function AdminTournamentsPage() {
           <div className="flex flex-wrap items-center gap-2">
             {[
               { id: 'PENDING_VERIFICATION', label: `Pending (${pendingAppsCount})` },
+              { id: 'PENDING_EDITS', label: `Pending Post-Approval Edits (${pendingEditsCount})` },
               { id: 'UNDER_REVIEW', label: `Under Review (${underReviewCount})` },
               { id: '', label: `All (${applications.length})` },
               { id: 'APPROVED', label: 'Approved' },
@@ -1064,6 +1124,44 @@ export function AdminTournamentsPage() {
                         )}
                       </div>
                     </div>
+
+                    {app.hasPendingPostApprovalEdit && (
+                      <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold text-amber-950">
+                              1-Time Post-Approval Edit Pending Admin Review
+                            </p>
+                            <p className="text-[11px] text-amber-800">
+                              Live public tournament details remain unchanged until you approve &amp; publish these edits.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleApprovePostApprovalEdit(app)}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Approve &amp; Publish Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                setRejectPostEditModalApp(app);
+                                setRejectPostEditReason('');
+                              }}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-50"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Reject Edit</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {app.lastUpdatedFields && app.lastUpdatedFields.length > 0 && (
                       <UpdatedFieldsDiffPanel
@@ -1949,6 +2047,42 @@ export function AdminTournamentsPage() {
         mimeTypeHint={docPreview?.mimeTypeHint}
         portal="admin"
       />
+
+      <Modal
+        open={Boolean(rejectPostEditModalApp)}
+        onClose={() => setRejectPostEditModalApp(null)}
+        title={`Reject Post-Approval Edit · ${rejectPostEditModalApp?.name || ''}`}
+      >
+        <form onSubmit={handleConfirmRejectPostApprovalEdit} className="space-y-4">
+          <p className="text-xs text-slate-600">
+            The current live tournament listing will remain intact. Provide a clear reason so the organizer knows why the edit was declined.
+          </p>
+          <textarea
+            rows={3}
+            required
+            value={rejectPostEditReason}
+            onChange={(e) => setRejectPostEditReason(e.target.value)}
+            placeholder="Reason for rejecting post-approval edit..."
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRejectPostEditModalApp(null)}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={Boolean(reviewingAppId)}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
+            >
+              Confirm Reject Edit
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

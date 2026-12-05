@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Crosshair, Loader2, MapPin, Navigation, X } from 'lucide-react';
 import { geocodePlaceAsync, requestCurrentBrowserLocation } from '../../utils/geoDistance.ts';
 import {
@@ -7,6 +8,7 @@ import {
   setNearMePreference,
   useNearMePreference,
 } from '../../utils/locationPref.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 interface NearMeControlProps {
   defaultCityHint?: string;
@@ -15,12 +17,12 @@ interface NearMeControlProps {
   onChange?: () => void;
 }
 
-const RADIUS_PRESETS: Array<{ label: string; value: number | null }> = [
-  { label: 'Any km', value: null },
-  { label: '10 km', value: 10 },
-  { label: '25 km', value: 25 },
-  { label: '50 km', value: 50 },
-  { label: '100 km', value: 100 },
+const RADIUS_PRESETS: Array<{ label: string; labelHi: string; value: number | null }> = [
+  { label: 'Any km', labelHi: 'सभी किमी', value: null },
+  { label: '10 km', labelHi: '10 किमी', value: 10 },
+  { label: '25 km', labelHi: '25 किमी', value: 25 },
+  { label: '50 km', labelHi: '50 किमी', value: 50 },
+  { label: '100 km', labelHi: '100 किमी', value: 100 },
 ];
 
 export function NearMeControl({
@@ -29,6 +31,8 @@ export function NearMeControl({
   className = '',
   onChange,
 }: NearMeControlProps) {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const pref = useNearMePreference();
   const [open, setOpen] = useState(false);
   const [cityInput, setCityInput] = useState(pref.city || defaultCityHint);
@@ -36,7 +40,6 @@ export function NearMeControl({
   const [locating, setLocating] = useState(false);
   const [geocodingCity, setGeocodingCity] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setCityInput(pref.city || '');
@@ -45,31 +48,29 @@ export function NearMeControl({
 
   useEffect(() => {
     if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    document.addEventListener('mousedown', onDocClick);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onDocClick);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
 
   const isActive = isNearMeActivePref(pref);
   const buttonLabel = (() => {
-    if (!isActive) return 'Near Me';
+    const baseLabel = isHi ? 'मेरे पास' : 'Near Me';
+    if (!isActive) return baseLabel;
     const placePart = pref.useCurrentLocation
       ? pref.city
-        ? `Current (${pref.city.split(',')[0]})`
-        : 'Current Location'
-      : pref.city || 'Custom Area';
-    return pref.radiusKm ? `Near Me: ${placePart} · ${pref.radiusKm} km` : `Near Me: ${placePart}`;
+        ? `${isHi ? 'वर्तमान' : 'Current'} (${pref.city.split(',')[0]})`
+        : isHi
+          ? 'वर्तमान स्थान'
+          : 'Current Location'
+      : pref.city || (isHi ? 'कस्टम क्षेत्र' : 'Custom Area');
+    return pref.radiusKm
+      ? `${baseLabel}: ${placePart} · ${pref.radiusKm} km`
+      : `${baseLabel}: ${placePart}`;
   })();
 
   function parseRadiusValue(raw: string): number | null {
@@ -96,7 +97,13 @@ export function NearMeControl({
       setCityInput(cityLabel);
       onChange?.();
     } catch (err) {
-      setFeedbackError(err instanceof Error ? err.message : 'Unable to detect your location.');
+      setFeedbackError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'आपका स्थान पता नहीं चल सका।'
+            : 'Unable to detect your location.'
+      );
     } finally {
       setLocating(false);
     }
@@ -109,11 +116,12 @@ export function NearMeControl({
     const trimmedCity = cityInput.trim();
     const parsedRadius = parseRadiusValue(radiusInput);
     if (radiusInput.trim() && parsedRadius === null) {
-      setFeedbackError('Enter a valid radius greater than 0 km.');
+      setFeedbackError(
+        isHi ? '0 किमी से अधिक की मान्य दूरी दर्ज करें।' : 'Enter a valid radius greater than 0 km.'
+      );
       return;
     }
 
-    // If user didn't change the GPS location label and only updated radius, keep GPS coords!
     const keepingGps =
       pref.useCurrentLocation &&
       pref.lat != null &&
@@ -129,7 +137,11 @@ export function NearMeControl({
 
     if (!trimmedCity && !pref.useCurrentLocation) {
       if (parsedRadius !== null) {
-        setFeedbackError('Enter a location name or tap Use Current Location first.');
+        setFeedbackError(
+          isHi
+            ? 'पहले स्थान का नाम दर्ज करें या वर्तमान GPS चुनें।'
+            : 'Enter a location name or tap Use Current Location first.'
+        );
         return;
       }
       clearNearMePreference();
@@ -185,14 +197,167 @@ export function NearMeControl({
     setOpen(false);
   }
 
+  const portalOverlay =
+    open && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            onClick={() => setOpen(false)}
+            className="fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={isHi ? 'मेरे पास स्थान और किमी सीमा फ़िल्टर' : 'Near Me location and km radius filter'}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-[380px] bg-white border border-slate-200 rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5 text-left max-h-[88dvh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom,0px))]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">
+                    {isHi ? 'अपने आस-पास के खेल खोजें' : 'Find Sports Near You'}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {isHi
+                      ? 'GPS या शहर और किमी दूरी के आधार पर पास से दूर क्रम में देखें'
+                      : 'Sort nearest to farthest by GPS or location & km area'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={isHi ? 'बंद करें' : 'Close Near Me options'}
+                  onClick={() => setOpen(false)}
+                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={locating}
+                onClick={() => void handleUseCurrentLocation()}
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold transition-colors disabled:opacity-60"
+              >
+                {locating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Crosshair className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {locating
+                    ? isHi
+                      ? 'GPS स्थान खोजा जा रहा है...'
+                      : 'Detecting GPS location...'
+                    : isHi
+                      ? 'वर्तमान स्थान उपयोग करें (GPS)'
+                      : 'Use Current Location (GPS)'}
+                </span>
+              </button>
+
+              <form onSubmit={(e) => void handleApplyLocationAndRadius(e)} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {isHi ? 'स्थान / शहर / क्षेत्र का नाम' : 'Location / City / Area Name'}
+                  </label>
+                  <input
+                    type="text"
+                    value={cityInput}
+                    onChange={(e) => setCityInput(e.target.value)}
+                    placeholder={
+                      isHi
+                        ? 'जैसे मेरठ, पुणे, मुजफ्फरनगर...'
+                        : 'e.g. Meerut, Pune, Muzaffarnagar...'
+                    }
+                    className="w-full min-h-[40px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {isHi
+                      ? 'दूरी सीमा (किमी) — कोई भी दूरी दर्ज करें'
+                      : 'Radius Area (km) — Enter Any Distance'}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      step="any"
+                      value={radiusInput}
+                      onChange={(e) => setRadiusInput(e.target.value)}
+                      placeholder={
+                        isHi ? 'कोई भी किमी (जैसे 15, 45, 120)' : 'Any km (e.g. 15, 45, 120)'
+                      }
+                      className="flex-1 min-h-[40px] px-3 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40"
+                    />
+                    <span className="text-xs font-semibold text-slate-500">km</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {RADIUS_PRESETS.map((preset) => {
+                      const selected =
+                        preset.value === null
+                          ? !radiusInput.trim()
+                          : Number(radiusInput) === preset.value;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => handlePresetRadius(preset.value)}
+                          className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                            selected
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isHi ? preset.labelHi : preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {feedbackError && (
+                  <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                    {feedbackError}
+                  </p>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  {isActive ? (
+                    <button
+                      type="button"
+                      onClick={handleClear}
+                      className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+                    >
+                      {isHi ? 'हटाएं' : 'Clear'}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <button
+                    type="submit"
+                    disabled={geocodingCity}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold disabled:opacity-60"
+                  >
+                    {geocodingCity && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{isHi ? 'मेरे पास लागू करें' : 'Apply Near Me'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
+
   return (
-    <div ref={containerRef} className={`relative inline-block ${className}`}>
+    <div className={`relative inline-block ${className}`}>
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className={`${
-          compact ? 'min-h-[36px] px-3 py-1.5 text-xs' : 'min-h-[42px] px-3.5 py-2 text-xs sm:text-sm'
+          compact ? 'min-h-[38px] px-3 py-1.5 text-xs' : 'min-h-[42px] px-3.5 py-2 text-xs sm:text-sm'
         } inline-flex items-center gap-1.5 rounded-lg border font-semibold transition-colors whitespace-nowrap ${
           isActive
             ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
@@ -207,127 +372,8 @@ export function NearMeControl({
         <span className="max-w-[210px] truncate">{buttonLabel}</span>
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Near Me location and km radius filter"
-          className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-[310px] sm:w-[340px] max-w-[92vw] z-40 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 space-y-3.5 text-left"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-bold text-slate-900">Find Sports Near You</p>
-              <p className="text-[11px] text-slate-500">
-                Sort nearest to farthest by GPS or location &amp; km area
-              </p>
-            </div>
-            <button
-              type="button"
-              aria-label="Close Near Me options"
-              onClick={() => setOpen(false)}
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            disabled={locating}
-            onClick={() => void handleUseCurrentLocation()}
-            className="w-full min-h-[38px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold transition-colors disabled:opacity-60"
-          >
-            {locating ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Crosshair className="w-3.5 h-3.5" />
-            )}
-            <span>{locating ? 'Detecting GPS location...' : 'Use Current Location (GPS)'}</span>
-          </button>
-
-          <form onSubmit={(e) => void handleApplyLocationAndRadius(e)} className="space-y-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Location / City / Area Name
-              </label>
-              <input
-                type="text"
-                value={cityInput}
-                onChange={(e) => setCityInput(e.target.value)}
-                placeholder="e.g. Meerut, Pune, Muzaffarnagar..."
-                className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Radius Area (km) — Enter Any Distance
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={1}
-                  step="any"
-                  value={radiusInput}
-                  onChange={(e) => setRadiusInput(e.target.value)}
-                  placeholder="Any km (e.g. 15, 45, 120)"
-                  className="flex-1 min-h-[38px] px-3 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40"
-                />
-                <span className="text-xs font-semibold text-slate-500">km</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {RADIUS_PRESETS.map((preset) => {
-                  const selected =
-                    preset.value === null
-                      ? !radiusInput.trim()
-                      : Number(radiusInput) === preset.value;
-                  return (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => handlePresetRadius(preset.value)}
-                      className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
-                        selected
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {feedbackError && (
-              <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
-                {feedbackError}
-              </p>
-            )}
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              {isActive ? (
-                <button
-                  type="button"
-                  onClick={handleClear}
-                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
-                >
-                  Clear
-                </button>
-              ) : (
-                <span />
-              )}
-              <button
-                type="submit"
-                disabled={geocodingCity}
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold disabled:opacity-60"
-              >
-                {geocodingCity && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Apply Near Me</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {portalOverlay}
     </div>
   );
 }
+

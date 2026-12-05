@@ -112,6 +112,7 @@ export function stripPrivateTournamentFields(t: any) {
   delete clone.lastUpdatedFields;
   delete clone.hasUnverifiedUpdates;
   delete clone.lastUpdatedAt;
+  delete clone.pendingUpdates;
   return clone;
 }
 

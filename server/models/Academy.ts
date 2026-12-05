@@ -43,6 +43,8 @@ export interface IAcademy extends Document {
   country: string;
   fullAddress: string;
   googleMapsUrl: string;
+  latitude?: number | null;
+  longitude?: number | null;
   websiteUrl: string;
   socialLinks: {
     instagram: string;
@@ -149,6 +151,8 @@ const academySchema = new Schema<IAcademy>(
     country: { type: String, required: true, trim: true, default: 'India', maxlength: 100 },
     fullAddress: { type: String, required: true, trim: true, maxlength: 450 },
     googleMapsUrl: { type: String, trim: true, default: '', maxlength: 600 },
+    latitude: { type: Number, default: null },
+    longitude: { type: Number, default: null },
     websiteUrl: { type: String, trim: true, default: '', maxlength: 400 },
     socialLinks: {
       instagram: { type: String, trim: true, default: '', maxlength: 300 },

@@ -10,6 +10,7 @@ import {
 } from '../../utils/imageOptimize.ts';
 import {
   getCachedImageEntry,
+  isImageKnownFailed,
   markImageFailed,
   markImageLoaded,
   withImageRetryParam,
@@ -146,9 +147,19 @@ export function AppImage({
     return getCachedImageEntry(optimizedUrl)?.status === 'loaded';
   }, [optimizedUrl]);
 
+  const cachedAlreadyFailed = useMemo(() => {
+    if (!optimizedUrl) return false;
+    return isImageKnownFailed(optimizedUrl);
+  }, [optimizedUrl]);
+
+  const isLocalBackendMedia = Boolean(
+    optimizedUrl && optimizedUrl.includes('/api/community/media/files/')
+  );
+  const effectiveMaxRetries = isLocalBackendMedia ? 0 : maxRetries;
+
   const [retryCount, setRetryCount] = useState(0);
   const [loaded, setLoaded] = useState(cachedAlreadyLoaded);
-  const [exhausted, setExhausted] = useState(false);
+  const [exhausted, setExhausted] = useState(cachedAlreadyFailed);
   const [manualNonce, setManualNonce] = useState(0);
   const [envFallbackFailed, setEnvFallbackFailed] = useState(false);
   const retryTimerRef = useRef<number | null>(null);
@@ -159,7 +170,7 @@ export function AppImage({
       retryTimerRef.current = null;
     }
     setRetryCount(0);
-    setExhausted(false);
+    setExhausted(Boolean(optimizedUrl && isImageKnownFailed(optimizedUrl)));
     setLoaded(Boolean(optimizedUrl && getCachedImageEntry(optimizedUrl)?.status === 'loaded'));
   }, [optimizedUrl]);
 
@@ -201,7 +212,12 @@ export function AppImage({
   }
 
   function handleImgError() {
-    if (retryCount < maxRetries && optimizedUrl && !optimizedUrl.startsWith('data:') && !optimizedUrl.startsWith('blob:')) {
+    if (
+      retryCount < effectiveMaxRetries &&
+      optimizedUrl &&
+      !optimizedUrl.startsWith('data:') &&
+      !optimizedUrl.startsWith('blob:')
+    ) {
       const delayMs = retryCount === 0 ? 350 : 950;
       if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
       retryTimerRef.current = window.setTimeout(() => {

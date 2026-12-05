@@ -8,6 +8,7 @@ import {
   Mail,
   MapPin,
   Phone,
+  Send,
   Share2,
   Shield,
   ShieldCheck,
@@ -18,20 +19,28 @@ import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
+import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { useVerifiedPlayerDetailQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function VerifiedPlayerProfilePage() {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const { identifier = '' } = useParams();
   const isOnline = useOnlineStatus();
   const playerQuery = useVerifiedPlayerDetailQuery(identifier);
   const player = playerQuery.data || null;
   const loading = playerQuery.isLoading && !player;
   const error = playerQuery.isError
-    ? extractApiError(playerQuery.error, 'Verified player profile not found.')
+    ? extractApiError(
+        playerQuery.error,
+        isHi ? 'सत्यापित खिलाड़ी प्रोफ़ाइल नहीं मिली।' : 'Verified player profile not found.'
+      )
     : null;
   const [shareOpen, setShareOpen] = useState(false);
+  const [chatShareOpen, setChatShareOpen] = useState(false);
 
   useScrollRestoration(`verified-player-${identifier}`, { ready: !loading });
 
@@ -51,14 +60,14 @@ export function VerifiedPlayerProfilePage() {
           className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to Players Directory
+          {isHi ? 'खिलाड़ी निर्देशिका पर वापस जाएं' : 'Back to Players Directory'}
         </Link>
         {!isOnline && !player ? (
           <OfflineState onRetry={() => void playerQuery.refetch()} />
         ) : (
           <ErrorState
-            title="Verified profile unavailable"
-            message={error || 'Player profile not found.'}
+            title={isHi ? 'सत्यापित प्रोफ़ाइल उपलब्ध नहीं है' : 'Verified profile unavailable'}
+            message={error || (isHi ? 'खिलाड़ी प्रोफ़ाइल नहीं मिली।' : 'Player profile not found.')}
             onRetry={() => void playerQuery.refetch()}
           />
         )}
@@ -74,17 +83,28 @@ export function VerifiedPlayerProfilePage() {
           className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to Players
+          {isHi ? 'खिलाड़ियों पर वापस' : 'Back to Players'}
         </Link>
 
-        <button
-          type="button"
-          onClick={() => setShareOpen(true)}
-          className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold whitespace-nowrap shadow-sm transition-colors"
-        >
-          <Share2 className="w-4 h-4" />
-          <span>Share Player Card &amp; QR</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setChatShareOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-orange-50 border border-orange-200 hover:bg-orange-100 text-[#EA580C] text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
+          >
+            <Send className="w-4 h-4" />
+            <span>{isHi ? 'चैट में भेजें' : 'Send in Chat'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold whitespace-nowrap shadow-sm transition-colors"
+          >
+            <Share2 className="w-4 h-4" />
+            <span>{isHi ? 'प्लेयर कार्ड और QR शेयर करें' : 'Share Player Card & QR'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Hero Identity Card */}
@@ -108,12 +128,12 @@ export function VerifiedPlayerProfilePage() {
               )}
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-slate-200 text-xs font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                Verified MaidanLive Athlete
+                {isHi ? 'सत्यापित MaidanLive खिलाड़ी' : 'Verified MaidanLive Athlete'}
               </span>
               {player.isMinor && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-semibold">
                   <Shield className="w-3.5 h-3.5" />
-                  Youth Athlete ({player.ageGroupLabel})
+                  {isHi ? `युवा खिलाड़ी (${player.ageGroupLabel})` : `Youth Athlete (${player.ageGroupLabel})`}
                 </span>
               )}
               {player.availabilityStatus && player.availabilityStatus !== 'NONE' && (
@@ -125,8 +145,12 @@ export function VerifiedPlayerProfilePage() {
                   }`}
                 >
                   {player.availabilityStatus === 'OPEN_TO_JOIN'
-                    ? 'Open to Join Team'
-                    : 'Looking for Trials'}
+                    ? isHi
+                      ? 'टीम से जुड़ने के लिए उपलब्ध'
+                      : 'Open to Join Team'
+                    : isHi
+                      ? 'ट्रायल्स की तलाश में'
+                      : 'Looking for Trials'}
                 </span>
               )}
             </div>
@@ -171,7 +195,9 @@ export function VerifiedPlayerProfilePage() {
         <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-sky-900 flex items-center gap-2.5">
           <Shield className="w-4 h-4 text-sky-600 shrink-0" />
           <span>
-            Minor Protection Active: Contact numbers, email, and residential address are automatically hidden on public youth profiles.
+            {isHi
+              ? 'नाबालिग सुरक्षा सक्रिय: सार्वजनिक युवा प्रोफ़ाइल पर संपर्क नंबर, ईमेल और घर का पता स्वतः छिपाया जाता है।'
+              : 'Minor Protection Active: Contact numbers, email, and residential address are automatically hidden on public youth profiles.'}
           </span>
         </div>
       )}
@@ -179,7 +205,7 @@ export function VerifiedPlayerProfilePage() {
       {/* Multi-Sport Profiles */}
       <section className="space-y-3">
         <h2 className="font-display text-lg font-bold text-slate-900">
-          Registered Sports &amp; Playing Profile
+          {isHi ? 'पंजीकृत खेल और खेलने का प्रोफ़ाइल' : 'Registered Sports & Playing Profile'}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {player.sports.map((sp, index) => (
@@ -200,37 +226,37 @@ export function VerifiedPlayerProfilePage() {
               <dl className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm">
                 {sp.playingRole && (
                   <div>
-                    <dt className="text-xs text-slate-500">Playing Role</dt>
+                    <dt className="text-xs text-slate-500">{isHi ? 'खेलने की भूमिका' : 'Playing Role'}</dt>
                     <dd className="font-semibold text-slate-800">{sp.playingRole}</dd>
                   </div>
                 )}
                 {sp.playingPosition && (
                   <div>
-                    <dt className="text-xs text-slate-500">Position</dt>
+                    <dt className="text-xs text-slate-500">{isHi ? 'स्थिति' : 'Position'}</dt>
                     <dd className="font-semibold text-slate-800">{sp.playingPosition}</dd>
                   </div>
                 )}
                 {sp.battingStyle && (
                   <div>
-                    <dt className="text-xs text-slate-500">Batting Style</dt>
+                    <dt className="text-xs text-slate-500">{isHi ? 'बल्लेबाज़ी शैली' : 'Batting Style'}</dt>
                     <dd className="font-semibold text-slate-800">{sp.battingStyle}</dd>
                   </div>
                 )}
                 {sp.bowlingStyle && (
                   <div>
-                    <dt className="text-xs text-slate-500">Bowling Style</dt>
+                    <dt className="text-xs text-slate-500">{isHi ? 'गेंदबाज़ी शैली' : 'Bowling Style'}</dt>
                     <dd className="font-semibold text-slate-800">{sp.bowlingStyle}</dd>
                   </div>
                 )}
                 {sp.preferredFoot && (
                   <div>
-                    <dt className="text-xs text-slate-500">Preferred Foot</dt>
+                    <dt className="text-xs text-slate-500">{isHi ? 'पसंदीदा पैर' : 'Preferred Foot'}</dt>
                     <dd className="font-semibold text-slate-800">{sp.preferredFoot}</dd>
                   </div>
                 )}
                 {sp.experienceLevel && (
                   <div>
-                    <dt className="text-xs text-slate-500">Experience</dt>
+                    <dt className="text-xs text-slate-500">{isHi ? 'अनुभव' : 'Experience'}</dt>
                     <dd className="font-semibold text-slate-800">{sp.experienceLevel}</dd>
                   </div>
                 )}
@@ -244,16 +270,20 @@ export function VerifiedPlayerProfilePage() {
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-lg font-bold text-slate-900">
-            Verified Achievements ({player.verifiedAchievements.length})
+            {isHi
+              ? `सत्यापित उपलब्धियाँ (${player.verifiedAchievements.length})`
+              : `Verified Achievements (${player.verifiedAchievements.length})`}
           </h2>
           <span className="text-xs text-slate-500">
-            Proof-verified by MaidanLive Review Team
+            {isHi ? 'MaidanLive समीक्षा टीम द्वारा प्रमाणित' : 'Proof-verified by MaidanLive Review Team'}
           </span>
         </div>
 
         {player.verifiedAchievements.length === 0 ? (
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-sm text-slate-500">
-            No verified achievements have been published on this profile yet.
+            {isHi
+              ? 'इस प्रोफ़ाइल पर अभी तक कोई सत्यापित उपलब्धि प्रकाशित नहीं हुई है।'
+              : 'No verified achievements have been published on this profile yet.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -269,7 +299,7 @@ export function VerifiedPlayerProfilePage() {
                   </div>
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    Verified · <span className="tabular-nums">{ach.year}</span>
+                    {isHi ? 'सत्यापित' : 'Verified'} · <span className="tabular-nums">{ach.year}</span>
                   </span>
                 </div>
                 <h3 className="font-semibold text-slate-900 text-base">{ach.title}</h3>
@@ -290,7 +320,7 @@ export function VerifiedPlayerProfilePage() {
       {player.linkedAcademies.length > 0 && (
         <section className="space-y-3">
           <h2 className="font-display text-lg font-bold text-slate-900">
-            Academy Affiliations
+            {isHi ? 'अकादमी संबद्धताएं' : 'Academy Affiliations'}
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {player.linkedAcademies.map((ac) => (
@@ -318,6 +348,17 @@ export function VerifiedPlayerProfilePage() {
         open={shareOpen}
         onClose={() => setShareOpen(false)}
         player={player}
+      />
+
+      <ShareContentModal
+        open={chatShareOpen}
+        onClose={() => setChatShareOpen(false)}
+        payload={{
+          mode: 'player',
+          playerProfileId: player.id,
+          uniquePlayerId: player.uniquePlayerId || player.id,
+          fullName: player.fullName,
+        }}
       />
     </div>
   );

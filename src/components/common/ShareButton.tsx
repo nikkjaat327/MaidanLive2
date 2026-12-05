@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Award, Check, Copy, Share2 } from 'lucide-react';
+import { Award, Check, Copy, Send, Share2 } from 'lucide-react';
 import { ShareCardModal, ShareCardPayload } from './ShareCardModal.tsx';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 interface ShareButtonProps {
   title: string;
@@ -11,6 +12,7 @@ interface ShareButtonProps {
   cardOnly?: boolean;
   iconLabel?: string;
   shareCard?: ShareCardPayload;
+  onSendInChat?: () => void;
 }
 
 export function ShareButton({
@@ -22,7 +24,10 @@ export function ShareButton({
   cardOnly = false,
   iconLabel,
   shareCard,
+  onSendInChat,
 }: ShareButtonProps) {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const [copied, setCopied] = useState(false);
   const [cardModalOpen, setCardModalOpen] = useState(false);
 
@@ -80,7 +85,7 @@ export function ShareButton({
         <button
           type="button"
           onClick={handleOpenCard}
-          aria-label={`${iconLabel || 'Share'} ${title}`}
+          aria-label={`${iconLabel || (isHi ? 'शेयर' : 'Share')} ${title}`}
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-white text-[11px] font-semibold transition-colors shadow-sm whitespace-nowrap"
         >
           {shareCard ? (
@@ -88,7 +93,7 @@ export function ShareButton({
           ) : (
             <Share2 className="w-3 h-3 text-orange-400" />
           )}
-          <span>{iconLabel || 'Share'}</span>
+          <span>{iconLabel || (isHi ? 'शेयर' : 'Share')}</span>
         </button>
       ) : cardOnly && shareCard ? (
         <button
@@ -99,7 +104,7 @@ export function ShareButton({
           } inline-flex items-center gap-1.5 font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap`}
         >
           <Award className="w-3.5 h-3.5 text-orange-400" />
-          <span>Share Card</span>
+          <span>{isHi ? 'शेयर कार्ड' : 'Share Card'}</span>
         </button>
       ) : (
         <div
@@ -115,7 +120,24 @@ export function ShareButton({
               } inline-flex items-center gap-1.5 font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap`}
             >
               <Award className="w-3.5 h-3.5 text-orange-400" />
-              <span>Share Card</span>
+              <span>{isHi ? 'शेयर कार्ड' : 'Share Card'}</span>
+            </button>
+          )}
+
+          {onSendInChat && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onSendInChat();
+              }}
+              className={`${
+                compact ? 'min-h-[34px] px-2.5 py-1 text-xs' : 'min-h-[36px] px-3 py-1.5 text-xs'
+              } inline-flex items-center gap-1.5 font-semibold text-[#EA580C] bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100 transition-colors whitespace-nowrap`}
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{isHi ? 'चैट में भेजें' : 'Send in Chat'}</span>
             </button>
           )}
 
@@ -127,7 +149,7 @@ export function ShareButton({
             } inline-flex items-center gap-1.5 font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap`}
           >
             <Share2 className="w-3.5 h-3.5" />
-            <span>Share</span>
+            <span>{isHi ? 'शेयर' : 'Share'}</span>
           </button>
 
           <a
@@ -145,13 +167,13 @@ export function ShareButton({
           <button
             type="button"
             onClick={(e) => void handleCopy(e)}
-            aria-label="Copy link"
+            aria-label={isHi ? 'लिंक कॉपी करें' : 'Copy link'}
             className={`${
               compact ? 'min-h-[34px] px-2 py-1 text-xs' : 'min-h-[36px] px-2.5 py-1.5 text-xs'
             } inline-flex items-center gap-1 font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap`}
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
+            <span>{copied ? (isHi ? 'कॉपी हो गया' : 'Copied') : isHi ? 'कॉपी' : 'Copy'}</span>
           </button>
         </div>
       )}
@@ -161,6 +183,7 @@ export function ShareButton({
           open={cardModalOpen}
           onClose={() => setCardModalOpen(false)}
           card={{ ...shareCard, shareUrl }}
+          onSendInChat={onSendInChat}
         />
       )}
     </>

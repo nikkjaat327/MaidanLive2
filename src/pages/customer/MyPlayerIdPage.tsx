@@ -10,6 +10,7 @@ import {
   Edit3,
   ExternalLink,
   Lock,
+  Send,
   Share2,
   Shield,
   ShieldCheck,
@@ -28,6 +29,7 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
+import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import {
@@ -59,6 +61,7 @@ export function MyPlayerIdPage() {
 
   const loading = Boolean(customerUser) && myProfileQuery.isLoading && !data;
   const [shareOpen, setShareOpen] = useState(false);
+  const [chatShareOpen, setChatShareOpen] = useState(false);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [savingAvailability, setSavingAvailability] = useState(false);
   const [availabilityStatus, setAvailabilityStatus] = useState<'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS'>('NONE');
@@ -241,6 +244,16 @@ export function MyPlayerIdPage() {
             <Edit3 className="w-4 h-4" />
             Edit / Add Achievements
           </Link>
+          {isApproved && (
+            <button
+              type="button"
+              onClick={() => setChatShareOpen(true)}
+              className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-lg bg-orange-50 border border-orange-200 hover:bg-orange-100 text-[#EA580C] text-sm font-semibold whitespace-nowrap"
+            >
+              <Send className="w-4 h-4" />
+              Send in Chat
+            </button>
+          )}
           {isApproved && publicView && (
             <button
               type="button"
@@ -577,6 +590,19 @@ export function MyPlayerIdPage() {
         onClose={() => setShareOpen(false)}
         player={publicView}
       />
+
+      {isApproved && (
+        <ShareContentModal
+          open={chatShareOpen}
+          onClose={() => setChatShareOpen(false)}
+          payload={{
+            mode: 'player',
+            playerProfileId: profile.id,
+            uniquePlayerId: profile.uniquePlayerId || profile.id,
+            fullName: profile.fullName,
+          }}
+        />
+      )}
     </div>
   );
 }

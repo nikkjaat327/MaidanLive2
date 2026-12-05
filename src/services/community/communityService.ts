@@ -956,6 +956,10 @@ export type DirectMessageType =
   | 'audio'
   | 'shared_huddle'
   | 'shared_post'
+  | 'shared_match'
+  | 'shared_tournament'
+  | 'shared_academy'
+  | 'shared_player'
   | 'group_invite'
   | 'system';
 
@@ -1053,6 +1057,60 @@ export interface GroupInvitePayload {
   requireAdminApproval: boolean;
 }
 
+export interface SharedMatchPayload {
+  kind: 'match';
+  matchId: string;
+  matchTitle: string;
+  gameName: string;
+  teamAName: string;
+  teamBName: string;
+  teamALogoUrl?: string;
+  teamBLogoUrl?: string;
+  status: string;
+  teamAScore?: number | null;
+  teamBScore?: number | null;
+  matchDate?: string | null;
+  location?: string;
+  thumbnailUrl?: string;
+}
+
+export interface SharedTournamentPayload {
+  kind: 'tournament';
+  tournamentId: string;
+  name: string;
+  sportType: string;
+  format?: string;
+  status: string;
+  location?: string;
+  logoUrl?: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  prizeMoney?: string;
+}
+
+export interface SharedAcademyPayload {
+  kind: 'academy';
+  academyId: string;
+  name: string;
+  city?: string;
+  state?: string;
+  logoUrl?: string;
+  coverImageUrl?: string;
+  admissionOpen?: boolean;
+}
+
+export interface SharedPlayerPayload {
+  kind: 'player';
+  playerProfileId: string;
+  uniquePlayerId: string;
+  fullName: string;
+  profilePhotoUrl?: string;
+  city?: string;
+  state?: string;
+  primarySport?: string;
+  playingRole?: string;
+}
+
 export interface DirectConversationItem {
   id: string;
   conversationType?: 'direct' | 'group';
@@ -1127,7 +1185,16 @@ export interface DirectMessageItem {
   mediaUrl: string;
   thumbnailUrl: string;
   durationSeconds?: number | null;
-  sharedPayload?: SharedHuddlePayload | SharedPostPayload | GroupInvitePayload | Record<string, any> | null;
+  sharedPayload?:
+    | SharedHuddlePayload
+    | SharedPostPayload
+    | SharedMatchPayload
+    | SharedTournamentPayload
+    | SharedAcademyPayload
+    | SharedPlayerPayload
+    | GroupInvitePayload
+    | Record<string, any>
+    | null;
   replyTo?: {
     id: string;
     senderUserId: string;

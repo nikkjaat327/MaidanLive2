@@ -505,13 +505,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ? 'Shared a Huddle'
           : msg.messageType === 'shared_post'
             ? 'Shared a post'
-            : msg.messageType === 'group_invite'
-              ? 'Shared a group invite'
-              : msg.messageType === 'image'
-                ? 'Sent a photo'
-                : msg.messageType === 'video'
-                  ? 'Sent a video'
-                  : 'New message');
+            : msg.messageType === 'shared_match'
+              ? 'Shared a match'
+              : msg.messageType === 'shared_tournament'
+                ? 'Shared a tournament'
+                : msg.messageType === 'shared_academy'
+                  ? 'Shared an academy'
+                  : msg.messageType === 'shared_player'
+                    ? 'Shared a player ID'
+                    : msg.messageType === 'group_invite'
+                      ? 'Shared a group invite'
+                      : msg.messageType === 'audio'
+                        ? 'Sent a voice note'
+                        : msg.messageType === 'image'
+                          ? 'Sent a photo'
+                          : msg.messageType === 'video'
+                            ? 'Sent a video'
+                            : 'New message');
       const senderLabel = payload.senderName || 'New message';
       const title =
         payload.conversationType === 'group' && payload.groupName

@@ -48,6 +48,7 @@ import { OfflineIndicator } from '../common/OfflineIndicator.tsx';
 import { ServerWakeupBanner } from '../common/ServerWakeupBanner.tsx';
 import { MatchStartAlertManager } from '../common/MatchStartAlertManager.tsx';
 import { LiveNotificationToast } from '../common/LiveNotificationToast.tsx';
+import { FirstVisitSetupModal } from '../common/FirstVisitSetupModal.tsx';
 import { BrandLogo } from '../common/BrandLogo.tsx';
 import { AppImage } from '../common/AppImage.tsx';
 
@@ -1124,6 +1125,7 @@ export function CustomerLayout() {
       )}
 
       <MatchStartAlertManager />
+      <FirstVisitSetupModal />
       {searchOpen && (
         <Suspense fallback={null}>
           <LazyGlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />

@@ -23,6 +23,7 @@ import type {
 import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
 import { Modal } from '../common/Modal.tsx';
 import { TournamentGalleryUploadField } from '../common/TournamentGalleryUploadField.tsx';
+import { MapPinPicker } from '../common/MapPinPicker.tsx';
 
 export type WizardStepIndex = 0 | 1 | 2 | 3;
 
@@ -57,6 +58,8 @@ export interface TournamentWizardFormState {
   venueId: string;
   location: string;
   googleMapsUrl: string;
+  latitude: number | null;
+  longitude: number | null;
   organizerName: string;
   status: 'UPCOMING' | 'ONGOING' | 'COMPLETED';
   statusOverrideMode: TournamentStatusOverrideMode;
@@ -611,6 +614,32 @@ export function TournamentSetupWizardModal({
                 onChange={(e) => update('googleMapsUrl', e.target.value)}
                 placeholder="https://maps.google.com/?q=..."
                 className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <MapPinPicker
+                latitude={form.latitude}
+                longitude={form.longitude}
+                locationLabel={form.location}
+                onChange={(pin) => {
+                  setForm((prev) => ({
+                    ...prev,
+                    latitude: pin.latitude,
+                    longitude: pin.longitude,
+                    location: prev.location.trim() ? prev.location : pin.addressLabel || prev.location,
+                    googleMapsUrl: prev.googleMapsUrl.trim()
+                      ? prev.googleMapsUrl
+                      : pin.googleMapsUrl || prev.googleMapsUrl,
+                  }));
+                }}
+                onClear={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    latitude: null,
+                    longitude: null,
+                  }))
+                }
               />
             </div>
           </div>

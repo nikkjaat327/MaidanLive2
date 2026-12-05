@@ -6,9 +6,11 @@ import { Tournament } from '../models/Tournament.ts';
 import { TournamentTemplate } from '../models/TournamentTemplate.ts';
 import { Team } from '../models/Team.ts';
 import { Player } from '../models/Player.ts';
-import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
-import { Academy } from '../models/Academy.ts';
+import { PlayerProfile, PlayerSportProfile, PlayerAchievement } from '../models/PlayerProfile.ts';
+import { Academy, AcademyReport } from '../models/Academy.ts';
 import { SocialPost } from '../models/SocialPost.ts';
+import { ContentReport } from '../models/ContentReport.ts';
+import { MatchReport } from '../models/MatchReport.ts';
 import { LiveStream } from '../models/LiveStream.ts';
 import { LiveScore } from '../models/LiveScore.ts';
 import { Fixture } from '../models/Fixture.ts';
@@ -72,6 +74,7 @@ import {
   computeAdminQuickStats,
 } from '../../src/utils/adminQuickStats.ts';
 import { computeDateDrivenTournamentStatus } from '../../src/utils/tournamentStatus.ts';
+import { lookupServerCoords, resolveLocationCoordinates } from '../utils/geocoding.ts';
 
 function dedupeDocsById<T extends { _id?: any; id?: string }>(docs: T[]): T[] {
   const seen = new Set<string>();
@@ -346,6 +349,100 @@ router.get(
 );
 
 router.get(
+  '/admin/pending-counts',
+  authenticate,
+  requireAdminPortal,
+  async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const [
+        tournamentsPending,
+        registrationsPending,
+        paymentsPending,
+        academiesPending,
+        academiesUnderReview,
+        academyReportsOpen,
+        playerRegsPending,
+        achievementsPending,
+        contentReportsOpen,
+        issueReportsOpen,
+      ] = await Promise.all([
+        Tournament.countDocuments({
+          $or: [
+            { isSubmittedByUser: true, approvalStatus: { $in: ['PENDING_VERIFICATION', 'UNDER_REVIEW'] } },
+            { hasPendingPostApprovalEdit: true },
+          ],
+        }),
+        TournamentRegistration.countDocuments({
+          status: { $in: ['PENDING', 'PENDING_REAPPROVAL'] },
+        }),
+        TournamentRegistration.countDocuments({
+          paymentStatus: { $in: ['PROOF_SUBMITTED', 'UNDER_VERIFICATION'] },
+        }),
+        Academy.countDocuments({
+          $or: [
+            { approvalStatus: { $in: ['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'ADDITIONAL_INFO_REQUIRED'] } },
+            { hasPendingReverification: true },
+          ],
+        }),
+        Academy.countDocuments({ approvalStatus: 'UNDER_REVIEW' }),
+        AcademyReport.countDocuments({ status: 'OPEN' }),
+        PlayerProfile.countDocuments({
+          $or: [
+            {
+              approvalStatus: {
+                $in: ['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW', 'ADDITIONAL_INFO_REQUIRED'],
+              },
+            },
+            { hasUnverifiedUpdates: true },
+          ],
+        }),
+        PlayerAchievement.countDocuments({ verificationStatus: 'PENDING' }),
+        ContentReport.countDocuments({ status: 'OPEN' }),
+        MatchReport.countDocuments({ status: { $in: ['OPEN', 'IN_REVIEW'] } }),
+      ]);
+
+      const counts = {
+        tournaments: tournamentsPending,
+        registrations: registrationsPending,
+        payments: paymentsPending,
+        academiesPending,
+        academiesUnderReview,
+        academyReports: academyReportsOpen,
+        academiesAll: academiesPending + academiesUnderReview + academyReportsOpen,
+        playerRegistrations: playerRegsPending,
+        achievementVerification: achievementsPending,
+        moderation: contentReportsOpen,
+        reports: issueReportsOpen,
+      };
+
+      res.json({
+        counts: {
+          ...counts,
+          groups: {
+            tournaments: counts.tournaments + counts.registrations + counts.payments,
+            academies: counts.academiesAll,
+            rosters: counts.playerRegistrations + counts.achievementVerification,
+            community: counts.moderation + counts.reports,
+          },
+          total:
+            counts.tournaments +
+            counts.registrations +
+            counts.payments +
+            counts.academiesAll +
+            counts.playerRegistrations +
+            counts.achievementVerification +
+            counts.moderation +
+            counts.reports,
+        },
+      });
+    } catch (err) {
+      console.error('[Admin] Pending counts error:', err);
+      res.status(500).json({ message: 'Failed to load pending verification counts.' });
+    }
+  }
+);
+
+router.get(
   '/admin/activity-logs',
   authenticate,
   requireAdminPortal,
@@ -435,11 +532,21 @@ router.get('/tournaments', optionalAuthenticate, async (req: AuthenticatedReques
     res.json({
       tournaments: tournaments.map((t) => {
         const vCoord = t.venueId ? venueCoordMap.get(String(t.venueId)) : undefined;
+        const storedLat = t.latitude != null ? Number(t.latitude) : null;
+        const storedLng = t.longitude != null ? Number(t.longitude) : null;
+        const fallbackCoord =
+          storedLat == null || storedLng == null
+            ? vCoord?.latitude != null && vCoord?.longitude != null
+              ? { latitude: vCoord.latitude, longitude: vCoord.longitude }
+              : lookupServerCoords(t.location, t.googleMapsUrl)
+            : null;
+        const finalLat = storedLat ?? fallbackCoord?.latitude ?? null;
+        const finalLng = storedLng ?? fallbackCoord?.longitude ?? null;
         return {
           ...stripPrivateTournamentFields(t),
           id: t._id.toString(),
-          ...(vCoord?.latitude != null && vCoord?.longitude != null
-            ? { latitude: vCoord.latitude, longitude: vCoord.longitude }
+          ...(finalLat != null && finalLng != null
+            ? { latitude: finalLat, longitude: finalLng }
             : {}),
         };
       }),
@@ -596,10 +703,18 @@ router.get('/tournaments/:id', optionalAuthenticate, async (req: AuthenticatedRe
       }
     }
 
+    const detailCoords =
+      tournament.latitude != null && tournament.longitude != null
+        ? { latitude: Number(tournament.latitude), longitude: Number(tournament.longitude) }
+        : (venue as any)?.latitude != null && (venue as any)?.longitude != null
+          ? { latitude: Number((venue as any).latitude), longitude: Number((venue as any).longitude) }
+          : lookupServerCoords(tournament.location, tournament.googleMapsUrl);
+
     res.json({
       tournament: {
         ...stripPrivateTournamentFields(tournament),
         id: tournament._id.toString(),
+        ...(detailCoords ? detailCoords : {}),
       },
       streams: enrichedStreams,
       teams: teams.map((t) => ({
@@ -682,6 +797,13 @@ router.post(
         ? req.body.teamIds.filter((tid: string) => mongoose.Types.ObjectId.isValid(tid))
         : [];
 
+      const coords = await resolveLocationCoordinates({
+        location,
+        googleMapsUrl: mapsCheck.url,
+        latitude: req.body.latitude,
+        longitude: req.body.longitude,
+      });
+
       const tournament = await Tournament.create({
         name,
         sportType,
@@ -690,6 +812,8 @@ router.post(
         galleryImages: sanitizeTournamentGalleryImages(req.body.galleryImages),
         location,
         googleMapsUrl: mapsCheck.url,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
         venueId,
         startDate,
         endDate,
@@ -868,6 +992,23 @@ router.patch(
           }
         } else {
           tournament.venueId = null;
+        }
+      }
+      if (
+        req.body.latitude !== undefined ||
+        req.body.longitude !== undefined ||
+        req.body.location !== undefined ||
+        req.body.googleMapsUrl !== undefined
+      ) {
+        const nextCoords = await resolveLocationCoordinates({
+          location: tournament.location,
+          googleMapsUrl: tournament.googleMapsUrl,
+          latitude: req.body.latitude !== undefined ? req.body.latitude : undefined,
+          longitude: req.body.longitude !== undefined ? req.body.longitude : undefined,
+        });
+        if (nextCoords.latitude != null && nextCoords.longitude != null) {
+          tournament.latitude = nextCoords.latitude;
+          tournament.longitude = nextCoords.longitude;
         }
       }
       if (req.body.description !== undefined) {

@@ -42,6 +42,7 @@ import {
 } from '../../hooks/queries/useCommunityQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { hapticLight } from '../../utils/haptics.ts';
+import { useUndoToast } from '../../context/UndoToastContext.tsx';
 
 type FeedTab = 'all' | 'following' | 'tournaments' | 'academies' | 'teams' | 'saved';
 type PostsFeedPage = Awaited<ReturnType<typeof communityService.listPosts>>;
@@ -52,8 +53,28 @@ export function UpdatesPage() {
   const { customerUser } = useAuth();
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
+  const { showUndoToast } = useUndoToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const isLoggedIn = Boolean(customerUser);
+
+  const hiddenStorageKey = `maidanlive_hidden_posts_${customerUser?.id || 'guest'}`;
+  const [hiddenPostIds, setHiddenPostIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(hiddenStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(hiddenStorageKey, JSON.stringify(hiddenPostIds));
+    } catch {
+      // ignore storage errors
+    }
+  }, [hiddenPostIds, hiddenStorageKey]);
 
   const [tab, setTab] = useState<FeedTab>('all');
   const [sportFilter, setSportFilter] = useState('');
@@ -88,7 +109,7 @@ export function UpdatesPage() {
 
   const posts = useMemo(() => {
     const pages = postsQuery.data?.pages ?? [];
-    const seen = new Set<string>();
+    const seen = new Set<string>(hiddenPostIds);
     const list: SocialPostData[] = [];
     for (const pg of pages) {
       for (const p of pg.posts || []) {
@@ -98,7 +119,7 @@ export function UpdatesPage() {
       }
     }
     return list;
-  }, [postsQuery.data]);
+  }, [postsQuery.data, hiddenPostIds]);
 
   const loadingPosts = postsQuery.isLoading && !postsQuery.data;
   const loadingMore = postsQuery.isFetchingNextPage;
@@ -626,10 +647,29 @@ export function UpdatesPage() {
         )
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
-      showToast(res.bookmarked ? 'Saved to bookmarks.' : 'Removed from bookmarks.');
+      if (res.bookmarked) {
+        showToast('Saved to bookmarks.');
+      } else {
+        showUndoToast({
+          message: 'Removed from bookmarks.',
+          onUndo: async () => {
+            await handleToggleBookmark(postId);
+          },
+        });
+      }
     } catch {
       void reloadPosts();
     }
+  }
+
+  function handleHidePost(post: SocialPostData) {
+    setHiddenPostIds((prev) => Array.from(new Set([...prev, post.id])));
+    showUndoToast({
+      message: 'Post hidden from your feed.',
+      onUndo: () => {
+        setHiddenPostIds((prev) => prev.filter((pid) => pid !== post.id));
+      },
+    });
   }
 
   function handleShare(post: SocialPostData) {
@@ -877,6 +917,7 @@ export function UpdatesPage() {
                 setCreatePostOpen(true);
               }}
               onDelete={(p) => setDeletingPost(p)}
+              onHide={handleHidePost}
               onReport={(p) =>
                 setReportTarget({
                   targetType: 'post',

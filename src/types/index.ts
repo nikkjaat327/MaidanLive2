@@ -503,6 +503,15 @@ export interface TournamentData {
   hasUnverifiedUpdates?: boolean;
   lastUpdatedFields?: FieldChangeDiff[];
   lastUpdatedAt?: string | null;
+  postApprovalEditCount?: number;
+  hasPendingPostApprovalEdit?: boolean;
+  pendingUpdates?: {
+    data?: Record<string, any>;
+    changedFields?: FieldChangeDiff[];
+    submittedAt?: string;
+    submittedBy?: string;
+    submittedByName?: string;
+  } | null;
   followersCount?: number;
   teamIds?: string[];
   createdBy?: string;

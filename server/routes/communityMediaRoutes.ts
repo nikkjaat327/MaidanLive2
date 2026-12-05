@@ -215,8 +215,12 @@ router.post(
         const clientDurRaw = req.body.durationSeconds;
         const parsedDur =
           clientDurRaw !== undefined && clientDurRaw !== '' ? Number(clientDurRaw) : NaN;
+        if (rawContext === 'chat_audio' && Number.isFinite(parsedDur) && parsedDur > 63) {
+          res.status(400).json({ message: 'Voice notes cannot exceed 60 seconds.' });
+          return;
+        }
         if (Number.isFinite(parsedDur) && parsedDur >= 0 && parsedDur <= 300) {
-          verifiedDurationSeconds = Number(parsedDur.toFixed(2));
+          verifiedDurationSeconds = Number(Math.min(60, parsedDur).toFixed(2));
         }
       }
 

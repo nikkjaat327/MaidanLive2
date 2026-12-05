@@ -5,6 +5,7 @@ import { PublicPlayerProfileData } from '../../types/index.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { buildVerifiedPlayerUrl } from '../../utils/shareUrl.ts';
 import { Modal } from '../common/Modal.tsx';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 interface SharePlayerProfileModalProps {
   open: boolean;
@@ -100,6 +101,8 @@ export function SharePlayerProfileModal({
   onClose,
   player,
 }: SharePlayerProfileModalProps) {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const [selectedSport, setSelectedSport] = useState<string>('OVERALL');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
@@ -497,8 +500,12 @@ export function SharePlayerProfileModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Share Official Player ID Card"
-      subtitle="Sport-adaptive card with scannable QR verification and protected privacy"
+      title={isHi ? 'आधिकारिक प्लेयर ID कार्ड शेयर करें' : 'Share Official Player ID Card'}
+      subtitle={
+        isHi
+          ? 'स्कैन करने योग्य QR सत्यापन और सुरक्षित गोपनीयता के साथ खेल-आधारित कार्ड'
+          : 'Sport-adaptive card with scannable QR verification and protected privacy'
+      }
       maxWidthClass="max-w-3xl"
     >
       <div className="space-y-5">
@@ -516,7 +523,13 @@ export function SharePlayerProfileModal({
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              {tab === 'OVERALL' ? 'Overall Multi-Sport ID' : `${tab} Card`}
+              {tab === 'OVERALL'
+                ? isHi
+                  ? 'समग्र मल्टी-स्पोर्ट ID'
+                  : 'Overall Multi-Sport ID'
+                : isHi
+                  ? `${tab} कार्ड`
+                  : `${tab} Card`}
             </button>
           ))}
         </div>
@@ -534,10 +547,12 @@ export function SharePlayerProfileModal({
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-xs text-emerald-900 space-y-1.5">
               <div className="flex items-center gap-1.5 font-bold">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                Privacy Protected
+                {isHi ? 'गोपनीयता सुरक्षित' : 'Privacy Protected'}
               </div>
               <p className="text-emerald-800/90 leading-relaxed">
-                Only public attributes and verified achievements appear on share cards. Aadhaar and private details are never exposed.
+                {isHi
+                  ? 'शेयर कार्ड पर केवल सार्वजनिक विवरण और सत्यापित उपलब्धियाँ ही दिखती हैं। आधार और निजी जानकारी कभी साझा नहीं होती।'
+                  : 'Only public attributes and verified achievements appear on share cards. Aadhaar and private details are never exposed.'}
               </p>
             </div>
 
@@ -545,12 +560,12 @@ export function SharePlayerProfileModal({
               <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-col items-center text-center gap-2">
                 <img
                   src={qrDataUrl}
-                  alt="Player verification QR code"
+                  alt={isHi ? 'खिलाड़ी सत्यापन QR कोड' : 'Player verification QR code'}
                   className="w-32 h-32 rounded-lg border border-slate-100"
                 />
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
                   <QrCode className="w-3.5 h-3.5" />
-                  Direct Verification QR
+                  {isHi ? 'सीधा सत्यापन QR' : 'Direct Verification QR'}
                 </span>
               </div>
             )}
@@ -563,7 +578,7 @@ export function SharePlayerProfileModal({
                 className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 <Download className="w-4 h-4" />
-                <span>Download PNG Card</span>
+                <span>{isHi ? 'PNG कार्ड डाउनलोड करें' : 'Download PNG Card'}</span>
               </button>
 
               <button
@@ -572,7 +587,7 @@ export function SharePlayerProfileModal({
                 className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
               >
                 <Share2 className="w-4 h-4" />
-                <span>Share Card</span>
+                <span>{isHi ? 'कार्ड शेयर करें' : 'Share Card'}</span>
               </button>
 
               <button
@@ -580,7 +595,7 @@ export function SharePlayerProfileModal({
                 onClick={handleWhatsAppShare}
                 className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
               >
-                <span>Share on WhatsApp</span>
+                <span>{isHi ? 'WhatsApp पर शेयर करें' : 'Share on WhatsApp'}</span>
               </button>
 
               <button
@@ -589,7 +604,15 @@ export function SharePlayerProfileModal({
                 className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
               >
                 {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                <span>{copied ? 'Copied Public Link!' : 'Copy Public Profile Link'}</span>
+                <span>
+                  {copied
+                    ? isHi
+                      ? 'पब्लिक लिंक कॉपी हुआ!'
+                      : 'Copied Public Link!'
+                    : isHi
+                      ? 'पब्लिक प्रोफ़ाइल लिंक कॉपी करें'
+                      : 'Copy Public Profile Link'}
+                </span>
               </button>
             </div>
           </div>

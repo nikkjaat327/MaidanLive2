@@ -54,8 +54,13 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+import { useUndoToast } from '../../context/UndoToastContext.tsx';
+import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function AcademyDetailPage() {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const { id = '' } = useParams();
   const isOnline = useOnlineStatus();
   const [searchParams] = useSearchParams();
@@ -63,6 +68,7 @@ export function AcademyDetailPage() {
   const { customerUser } = useAuth();
   const { customerScope } = useViewerScope();
   const qc = useQueryClient();
+  const { showUndoToast } = useUndoToast();
 
   const academyQuery = useAcademyDetailQuery(id);
   const bookmarksQuery = useAcademyBookmarksQuery(Boolean(customerUser));
@@ -73,7 +79,10 @@ export function AcademyDetailPage() {
   const error =
     mutationError ||
     (academyQuery.isError
-      ? extractApiError(academyQuery.error, 'Sports academy not found.')
+      ? extractApiError(
+          academyQuery.error,
+          isHi ? 'स्पोर्ट्स अकादमी नहीं मिली।' : 'Sports academy not found.'
+        )
       : null);
   const setError = setMutationError;
 
@@ -85,8 +94,9 @@ export function AcademyDetailPage() {
   activeImgIdxRef.current = activeImgIdx;
   const bookmarked = Boolean(customerUser && id && (bookmarksQuery.data || []).includes(id));
 
-  // Share + QR Modal
+  // Share + QR Modal & Chat Forward Modal
   const [shareOpen, setShareOpen] = useState(false);
+  const [chatShareOpen, setChatShareOpen] = useState(false);
   const [qrUrl, setQrUrl] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -348,7 +358,9 @@ export function AcademyDetailPage() {
 
   const handleBookmark = async () => {
     if (!customerUser || !academy) {
-      setMutationError('Sign in to bookmark academies.');
+      setMutationError(
+        isHi ? 'अकादमियों को बुकमार्क करने के लिए साइन इन करें।' : 'Sign in to bookmark academies.'
+      );
       return;
     }
     try {
@@ -358,8 +370,18 @@ export function AcademyDetailPage() {
           ? Array.from(new Set([...prev, academy.id]))
           : prev.filter((item) => item !== academy.id)
       );
+      if (!res.bookmarked) {
+        showUndoToast({
+          message: isHi ? 'सहेजी गई अकादमियों से हटाया गया।' : 'Removed from saved academies.',
+          onUndo: async () => {
+            await handleBookmark();
+          },
+        });
+      }
     } catch (err) {
-      setMutationError(extractApiError(err, 'Unable to update bookmark.'));
+      setMutationError(
+        extractApiError(err, isHi ? 'बुकमार्क अपडेट नहीं हो सका।' : 'Unable to update bookmark.')
+      );
     }
   };
 
@@ -371,9 +393,13 @@ export function AcademyDetailPage() {
       await academyService.reportAcademy(academy.id, reportReason, reportDetails);
       setReportOpen(false);
       setReportDetails('');
-      setSuccess('Thank you. Your report has been submitted to MaidanLive moderators.');
+      setSuccess(
+        isHi
+          ? 'धन्यवाद। आपकी रिपोर्ट MaidanLive मॉडरेटर्स को सबमिट कर दी गई है।'
+          : 'Thank you. Your report has been submitted to MaidanLive moderators.'
+      );
     } catch (err) {
-      setError(extractApiError(err, 'Unable to submit report.'));
+      setError(extractApiError(err, isHi ? 'रिपोर्ट सबमिट नहीं हो सकी।' : 'Unable to submit report.'));
     } finally {
       setReporting(false);
     }
@@ -392,14 +418,14 @@ export function AcademyDetailPage() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-4">
         <Link to="/academies" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900">
           <ArrowLeft className="w-4 h-4" />
-          Back to Academy Directory
+          {isHi ? 'अकादमी निर्देशिका पर वापस जाएं' : 'Back to Academy Directory'}
         </Link>
         {!isOnline ? (
           <OfflineState onRetry={() => window.location.reload()} />
         ) : (
           <ErrorState
-            title="Academy unavailable"
-            message={error || 'Academy not found.'}
+            title={isHi ? 'अकादमी उपलब्ध नहीं है' : 'Academy unavailable'}
+            message={error || (isHi ? 'अकादमी नहीं मिली।' : 'Academy not found.')}
             onRetry={() => window.location.reload()}
           />
         )}
@@ -418,7 +444,7 @@ export function AcademyDetailPage() {
           className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to Academies
+          {isHi ? 'अकादमियों पर वापस' : 'Back to Academies'}
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -432,7 +458,7 @@ export function AcademyDetailPage() {
             }`}
           >
             <Bookmark className={`w-4 h-4 ${bookmarked ? 'fill-current' : ''}`} />
-            {bookmarked ? 'Saved' : 'Save'}
+            {bookmarked ? (isHi ? 'सहेजा गया' : 'Saved') : isHi ? 'सहेजें' : 'Save'}
           </button>
 
           <button
@@ -444,7 +470,16 @@ export function AcademyDetailPage() {
             className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold"
           >
             <Share2 className="w-4 h-4" />
-            Share &amp; QR
+            {isHi ? 'शेयर और QR' : 'Share & QR'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setChatShareOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C] hover:bg-orange-100 text-xs font-semibold"
+          >
+            <Send className="w-4 h-4" />
+            {isHi ? 'चैट में भेजें' : 'Send in Chat'}
           </button>
 
           <button
@@ -453,7 +488,7 @@ export function AcademyDetailPage() {
             className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-600 text-xs font-semibold"
           >
             <Flag className="w-4 h-4" />
-            Report
+            {isHi ? 'रिपोर्ट' : 'Report'}
           </button>
 
           <button
@@ -462,7 +497,7 @@ export function AcademyDetailPage() {
             className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold shadow-sm whitespace-nowrap"
           >
             <MessageCircle className="w-4 h-4" />
-            <span>Enquire About Admission</span>
+            <span>{isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire About Admission'}</span>
           </button>
         </div>
       </div>
@@ -556,18 +591,24 @@ export function AcademyDetailPage() {
                     : 'bg-slate-200 text-slate-700'
                 }`}
               >
-                {academy.admissionOpen ? 'Admissions Open' : 'Admissions Closed'}
+                {academy.admissionOpen
+                  ? isHi
+                    ? 'प्रवेश खुले'
+                    : 'Admissions Open'
+                  : isHi
+                    ? 'प्रवेश बंद'
+                    : 'Admissions Closed'}
               </span>
               {academy.approvalStatus === 'APPROVED' && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  Verified Academy
+                  {isHi ? 'सत्यापित अकादमी' : 'Verified Academy'}
                 </span>
               )}
               {typeof academy.viewsCount === 'number' && (
                 <span className="inline-flex items-center gap-1 text-xs text-slate-500 ml-auto tabular-nums">
                   <Eye className="w-3.5 h-3.5" />
-                  {academy.viewsCount} views
+                  {academy.viewsCount} {isHi ? 'व्यूज़' : 'views'}
                 </span>
               )}
             </div>
@@ -577,7 +618,8 @@ export function AcademyDetailPage() {
             </h1>
 
             <p className="text-sm text-slate-600 leading-relaxed">
-              {academy.description || 'Registered sports training academy on MaidanLive.'}
+              {academy.description ||
+                (isHi ? 'MaidanLive पर पंजीकृत खेल प्रशिक्षण अकादमी।' : 'Registered sports training academy on MaidanLive.')}
             </p>
 
             <div className="space-y-2 pt-2 text-sm text-slate-700">
@@ -587,7 +629,7 @@ export function AcademyDetailPage() {
                   href={buildAcademyMapUrl(academy)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="Open academy location in Google Maps"
+                  title={isHi ? 'Google Maps में स्थान खोलें' : 'Open academy location in Google Maps'}
                   className="text-slate-700 hover:text-[#EA580C] hover:underline inline-flex items-center gap-1 flex-wrap"
                 >
                   <span>
@@ -629,7 +671,7 @@ export function AcademyDetailPage() {
               className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold flex items-center justify-center gap-2"
             >
               <MessageCircle className="w-4 h-4" />
-              Enquire About Admission
+              {isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire About Admission'}
             </button>
             <a
               href={buildAcademyMapUrl(academy)}
@@ -638,7 +680,7 @@ export function AcademyDetailPage() {
               className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               <MapPin className="w-4 h-4" />
-              Open in Maps
+              {isHi ? 'मानचित्र में खोलें' : 'Open in Maps'}
             </a>
           </div>
         </div>
@@ -650,11 +692,15 @@ export function AcademyDetailPage() {
           {/* Sports Programs */}
           <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
             <h2 className="font-display text-lg font-bold text-slate-900">
-              Sports Programs ({academy.sports?.length || 0})
+              {isHi
+                ? `खेल प्रोग्राम (${academy.sports?.length || 0})`
+                : `Sports Programs (${academy.sports?.length || 0})`}
             </h2>
             {!academy.sports || academy.sports.length === 0 ? (
               <p className="text-sm text-slate-500">
-                Contact academy via Admission Enquiry for batch timings and sports offered.
+                {isHi
+                  ? 'बैच समय और खेलों की जानकारी के लिए एडमिशन पूछताछ द्वारा अकादमी से संपर्क करें।'
+                  : 'Contact academy via Admission Enquiry for batch timings and sports offered.'}
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -673,35 +719,68 @@ export function AcademyDetailPage() {
                         <h3 className="font-display font-bold text-slate-900">{sp.sportName}</h3>
                         {hasCustomSportFee && sp.feeMode !== 'contact' && sp.monthlyFee != null && (
                           <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold tabular-nums">
-                            {sp.feeMode === 'starting' ? 'From ' : ''}₹{sp.monthlyFee.toLocaleString('en-IN')}/mo
+                            {sp.feeMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹
+                            {sp.monthlyFee.toLocaleString('en-IN')}
+                            {isHi ? '/माह' : '/mo'}
                           </span>
                         )}
                       </div>
                       <div className="text-xs text-slate-600 space-y-1">
                         {sp.skillLevels?.length > 0 && (
-                          <div>Levels: <strong>{sp.skillLevels.join(', ')}</strong></div>
+                          <div>
+                            {isHi ? 'स्तर:' : 'Levels:'} <strong>{sp.skillLevels.join(', ')}</strong>
+                          </div>
                         )}
                         {sp.ageGroups?.length > 0 && (
-                          <div>Age Groups: <strong>{sp.ageGroups.join(', ')}</strong></div>
+                          <div>
+                            {isHi ? 'आयु वर्ग:' : 'Age Groups:'} <strong>{sp.ageGroups.join(', ')}</strong>
+                          </div>
                         )}
                         {cleanBatches.length > 0 && (
-                          <div>Batches: <strong>{cleanBatches.join(', ')}</strong></div>
+                          <div>
+                            {isHi ? 'बैच:' : 'Batches:'} <strong>{cleanBatches.join(', ')}</strong>
+                          </div>
                         )}
                         {(sp.trainingDays || sp.trainingTimings) && (
                           <div>
-                            Schedule: {[sp.trainingDays, sp.trainingTimings].filter(Boolean).join(' · ')}
+                            {isHi ? 'समय:' : 'Schedule:'}{' '}
+                            {[sp.trainingDays, sp.trainingTimings].filter(Boolean).join(' · ')}
                           </div>
                         )}
                         {hasCustomSportFee && (
                           <div className="pt-1.5 mt-1.5 border-t border-slate-200/80 text-[11px] text-slate-700 space-y-0.5">
                             {sp.feeMode === 'contact' ? (
-                              <div className="font-semibold text-amber-800">Fee: Contact academy for {sp.sportName} batch fees</div>
+                              <div className="font-semibold text-amber-800">
+                                {isHi
+                                  ? `फीस: ${sp.sportName} बैच फीस के लिए संपर्क करें`
+                                  : `Fee: Contact academy for ${sp.sportName} batch fees`}
+                              </div>
                             ) : (
                               <div className="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
-                                {sp.admissionFee != null && <span>Admission: <strong>₹{sp.admissionFee.toLocaleString('en-IN')}</strong></span>}
-                                {sp.monthlyFee != null && <span>Monthly: <strong>₹{sp.monthlyFee.toLocaleString('en-IN')}</strong></span>}
-                                {sp.quarterlyFee != null && <span>Quarterly: <strong>₹{sp.quarterlyFee.toLocaleString('en-IN')}</strong></span>}
-                                {sp.annualFee != null && <span>Annual: <strong>₹{sp.annualFee.toLocaleString('en-IN')}</strong></span>}
+                                {sp.admissionFee != null && (
+                                  <span>
+                                    {isHi ? 'प्रवेश:' : 'Admission:'}{' '}
+                                    <strong>₹{sp.admissionFee.toLocaleString('en-IN')}</strong>
+                                  </span>
+                                )}
+                                {sp.monthlyFee != null && (
+                                  <span>
+                                    {isHi ? 'मासिक:' : 'Monthly:'}{' '}
+                                    <strong>₹{sp.monthlyFee.toLocaleString('en-IN')}</strong>
+                                  </span>
+                                )}
+                                {sp.quarterlyFee != null && (
+                                  <span>
+                                    {isHi ? 'त्रैमासिक:' : 'Quarterly:'}{' '}
+                                    <strong>₹{sp.quarterlyFee.toLocaleString('en-IN')}</strong>
+                                  </span>
+                                )}
+                                {sp.annualFee != null && (
+                                  <span>
+                                    {isHi ? 'वार्षिक:' : 'Annual:'}{' '}
+                                    <strong>₹{sp.annualFee.toLocaleString('en-IN')}</strong>
+                                  </span>
+                                )}
                               </div>
                             )}
                             {sp.feeNotes && <div className="text-slate-500">{sp.feeNotes}</div>}
@@ -720,7 +799,7 @@ export function AcademyDetailPage() {
             <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
               <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
                 <Users className="w-5 h-5 text-emerald-600" />
-                Coaching Staff ({academy.coaches.length})
+                {isHi ? `कोचिंग स्टाफ (${academy.coaches.length})` : `Coaching Staff (${academy.coaches.length})`}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {academy.coaches.map((c, idx) => (
@@ -769,25 +848,28 @@ export function AcademyDetailPage() {
           <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
             <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
               <IndianRupee className="w-5 h-5 text-emerald-600" />
-              Fee Structure
+              {isHi ? 'शुल्क संरचना' : 'Fee Structure'}
             </h2>
             {!f || f.feeDisplayMode === 'contact' ? (
               <p className="text-sm text-slate-600">
-                Contact academy directly for detailed batch and seasonal fees.
+                {isHi
+                  ? 'विस्तृत बैच और मौसमी फीस के लिए सीधे अकादमी से संपर्क करें।'
+                  : 'Contact academy directly for detailed batch and seasonal fees.'}
               </p>
             ) : (
               <dl className="space-y-2 text-sm">
                 {f.monthlyFee !== null && f.monthlyFee !== undefined && (
                   <div className="flex justify-between">
-                    <dt className="text-slate-500">Monthly Fee</dt>
+                    <dt className="text-slate-500">{isHi ? 'मासिक शुल्क' : 'Monthly Fee'}</dt>
                     <dd className="font-bold text-slate-900 tabular-nums">
-                      {f.feeDisplayMode === 'starting' ? 'From ' : ''}₹{f.monthlyFee.toLocaleString('en-IN')}
+                      {f.feeDisplayMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹
+                      {f.monthlyFee.toLocaleString('en-IN')}
                     </dd>
                   </div>
                 )}
                 {f.quarterlyFee !== null && f.quarterlyFee !== undefined && (
                   <div className="flex justify-between">
-                    <dt className="text-slate-500">Quarterly Fee</dt>
+                    <dt className="text-slate-500">{isHi ? 'त्रैमासिक शुल्क' : 'Quarterly Fee'}</dt>
                     <dd className="font-bold text-slate-900 tabular-nums">
                       ₹{f.quarterlyFee.toLocaleString('en-IN')}
                     </dd>
@@ -795,7 +877,7 @@ export function AcademyDetailPage() {
                 )}
                 {f.annualFee !== null && f.annualFee !== undefined && (
                   <div className="flex justify-between">
-                    <dt className="text-slate-500">Annual Fee</dt>
+                    <dt className="text-slate-500">{isHi ? 'वार्षिक शुल्क' : 'Annual Fee'}</dt>
                     <dd className="font-bold text-slate-900 tabular-nums">
                       ₹{f.annualFee.toLocaleString('en-IN')}
                     </dd>
@@ -803,7 +885,7 @@ export function AcademyDetailPage() {
                 )}
                 {f.admissionFee !== null && f.admissionFee !== undefined && (
                   <div className="flex justify-between">
-                    <dt className="text-slate-500">Admission Fee</dt>
+                    <dt className="text-slate-500">{isHi ? 'प्रवेश शुल्क' : 'Admission Fee'}</dt>
                     <dd className="font-bold text-slate-900 tabular-nums">
                       ₹{f.admissionFee.toLocaleString('en-IN')}
                     </dd>
@@ -814,7 +896,7 @@ export function AcademyDetailPage() {
             {(academy.sports || []).some((sp) => sp.feeMode && sp.feeMode !== 'inherit') && (
               <div className="pt-2 border-t border-slate-100 space-y-2">
                 <div className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                  Game-Wise Fees
+                  {isHi ? 'खेल अनुसार शुल्क' : 'Game-Wise Fees'}
                 </div>
                 {(academy.sports || [])
                   .filter((sp) => sp.feeMode && sp.feeMode !== 'inherit')
@@ -822,17 +904,35 @@ export function AcademyDetailPage() {
                     <div key={`fee-${idx}`} className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs space-y-1">
                       <div className="font-bold text-slate-900">{sp.sportName}</div>
                       {sp.feeMode === 'contact' ? (
-                        <div className="text-slate-600">Contact academy for {sp.sportName} fee</div>
+                        <div className="text-slate-600">
+                          {isHi ? `${sp.sportName} फीस के लिए संपर्क करें` : `Contact academy for ${sp.sportName} fee`}
+                        </div>
                       ) : (
                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-slate-700 tabular-nums">
-                          {sp.admissionFee != null && <span>Adm: ₹{sp.admissionFee.toLocaleString('en-IN')}</span>}
-                          {sp.monthlyFee != null && (
-                            <span className="font-semibold text-emerald-800">
-                              {sp.feeMode === 'starting' ? 'From ' : ''}₹{sp.monthlyFee.toLocaleString('en-IN')}/mo
+                          {sp.admissionFee != null && (
+                            <span>
+                              {isHi ? 'प्रवेश:' : 'Adm:'} ₹{sp.admissionFee.toLocaleString('en-IN')}
                             </span>
                           )}
-                          {sp.quarterlyFee != null && <span>₹{sp.quarterlyFee.toLocaleString('en-IN')}/qtr</span>}
-                          {sp.annualFee != null && <span>₹{sp.annualFee.toLocaleString('en-IN')}/yr</span>}
+                          {sp.monthlyFee != null && (
+                            <span className="font-semibold text-emerald-800">
+                              {sp.feeMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹
+                              {sp.monthlyFee.toLocaleString('en-IN')}
+                              {isHi ? '/माह' : '/mo'}
+                            </span>
+                          )}
+                          {sp.quarterlyFee != null && (
+                            <span>
+                              ₹{sp.quarterlyFee.toLocaleString('en-IN')}
+                              {isHi ? '/तिमाही' : '/qtr'}
+                            </span>
+                          )}
+                          {sp.annualFee != null && (
+                            <span>
+                              ₹{sp.annualFee.toLocaleString('en-IN')}
+                              {isHi ? '/वर्ष' : '/yr'}
+                            </span>
+                          )}
                         </div>
                       )}
                       {sp.feeNotes && <div className="text-[11px] text-slate-500">{sp.feeNotes}</div>}
@@ -842,38 +942,48 @@ export function AcademyDetailPage() {
             )}
             {(f?.trialClassAvailable || f?.freeTrialAvailable) && (
               <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-                {f.freeTrialAvailable ? 'Free Trial Class Available' : 'Trial Sessions Available'}
+                {f.freeTrialAvailable
+                  ? isHi
+                    ? 'निःशुल्क ट्रायल क्लास उपलब्ध'
+                    : 'Free Trial Class Available'
+                  : isHi
+                    ? 'ट्रायल सत्र उपलब्ध'
+                    : 'Trial Sessions Available'}
               </div>
             )}
             {f?.scholarshipInfo && (
-              <p className="text-xs text-slate-600">Scholarship: {f.scholarshipInfo}</p>
+              <p className="text-xs text-slate-600">
+                {isHi ? 'छात्रवृत्ति:' : 'Scholarship:'} {f.scholarshipInfo}
+              </p>
             )}
           </section>
 
           <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-            <h2 className="font-display text-lg font-bold text-slate-900">Facilities</h2>
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              {isHi ? 'सुविधाएं' : 'Facilities'}
+            </h2>
             <div className="flex flex-wrap gap-2 text-xs">
               {[
-                ['outdoorGround', 'Outdoor Ground'],
-                ['indoorTrainingArea', 'Indoor Hall'],
-                ['gymFitnessArea', 'Gym & Fitness'],
-                ['swimmingPool', 'Swimming Pool'],
-                ['hostelAvailable', 'Hostel'],
-                ['foodAvailable', 'Food / Mess'],
-                ['transportAvailable', 'Transport'],
-                ['medicalFirstAid', 'Medical / First Aid'],
-                ['equipmentProvided', 'Equipment Provided'],
-                ['changingRooms', 'Changing Rooms'],
-                ['parkingAvailable', 'Parking'],
+                ['outdoorGround', 'Outdoor Ground', 'आउटडोर ग्राउंड'],
+                ['indoorTrainingArea', 'Indoor Hall', 'इंडोर हॉल'],
+                ['gymFitnessArea', 'Gym & Fitness', 'जिम और फ़िटनेस'],
+                ['swimmingPool', 'Swimming Pool', 'स्विमिंग पूल'],
+                ['hostelAvailable', 'Hostel', 'हॉस्टल'],
+                ['foodAvailable', 'Food / Mess', 'भोजन / मेस'],
+                ['transportAvailable', 'Transport', 'परिवहन'],
+                ['medicalFirstAid', 'Medical / First Aid', 'प्राथमिक चिकित्सा'],
+                ['equipmentProvided', 'Equipment Provided', 'प्रशिक्षण उपकरण'],
+                ['changingRooms', 'Changing Rooms', 'चेंजिंग रूम'],
+                ['parkingAvailable', 'Parking', 'पार्किंग'],
               ]
                 .filter(([key]) => Boolean((academy.facilities as any)?.[key]))
-                .map(([, label]) => (
+                .map(([, label, labelHi]) => (
                   <span
                     key={label}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    {label}
+                    {isHi ? labelHi : label}
                   </span>
                 ))}
             </div>
@@ -882,19 +992,31 @@ export function AcademyDetailPage() {
               <div className="mt-3 bg-sky-50 border border-sky-200 rounded-xl p-3.5 space-y-1.5 text-xs text-sky-950">
                 <div className="font-bold flex items-center gap-1.5">
                   <BedDouble className="w-4 h-4 text-sky-700" />
-                  Residential Hostel Details
+                  {isHi ? 'आवासीय हॉस्टल विवरण' : 'Residential Hostel Details'}
                 </div>
                 {academy.hostelDetails.separateBoysGirls && (
-                  <div>Separate Boys &amp; Girls Hostel Blocks</div>
+                  <div>
+                    {isHi ? 'लड़कों व लड़कियों के लिए अलग हॉस्टल ब्लॉक' : 'Separate Boys & Girls Hostel Blocks'}
+                  </div>
                 )}
                 {academy.hostelDetails.hostelFee !== null && academy.hostelDetails.hostelFee !== undefined && (
-                  <div>Hostel Fee: ₹{academy.hostelDetails.hostelFee.toLocaleString('en-IN')}/mo</div>
+                  <div>
+                    {isHi ? 'हॉस्टल शुल्क:' : 'Hostel Fee:'} ₹
+                    {academy.hostelDetails.hostelFee.toLocaleString('en-IN')}
+                    {isHi ? '/माह' : '/mo'}
+                  </div>
                 )}
                 {academy.hostelDetails.foodCharges !== null && academy.hostelDetails.foodCharges !== undefined && (
-                  <div>Mess Charges: ₹{academy.hostelDetails.foodCharges.toLocaleString('en-IN')}/mo</div>
+                  <div>
+                    {isHi ? 'मेस शुल्क:' : 'Mess Charges:'} ₹
+                    {academy.hostelDetails.foodCharges.toLocaleString('en-IN')}
+                    {isHi ? '/माह' : '/mo'}
+                  </div>
                 )}
                 {academy.hostelDetails.roomSharingInfo && (
-                  <div>Rooms: {academy.hostelDetails.roomSharingInfo}</div>
+                  <div>
+                    {isHi ? 'कमरे:' : 'Rooms:'} {academy.hostelDetails.roomSharingInfo}
+                  </div>
                 )}
                 {academy.hostelDetails.detailsText && (
                   <p className="text-sky-900/90 pt-1">{academy.hostelDetails.detailsText}</p>
@@ -909,21 +1031,27 @@ export function AcademyDetailPage() {
       <Modal
         open={chatOpen}
         onClose={() => setChatOpen(false)}
-        title={`Enquire with ${academy.name}`}
-        subtitle="Real-time 1:1 admission chat directly with the academy owner"
+        title={isHi ? `${academy.name} से पूछताछ करें` : `Enquire with ${academy.name}`}
+        subtitle={
+          isHi
+            ? 'अकादमी मालिक के साथ रीयल-टाइम 1:1 प्रवेश चैट'
+            : 'Real-time 1:1 admission chat directly with the academy owner'
+        }
         maxWidthClass="max-w-xl"
       >
         {!customerUser ? (
           <div className="text-center py-6 space-y-4">
             <MessageCircle className="w-10 h-10 text-[#EA580C] mx-auto" />
             <p className="text-sm text-slate-600">
-              Please sign in to start a direct live admission chat with this academy.
+              {isHi
+                ? 'इस अकादमी के साथ लाइव प्रवेश चैट शुरू करने के लिए साइन इन करें।'
+                : 'Please sign in to start a direct live admission chat with this academy.'}
             </p>
             <Link
               to="/login"
               className="inline-flex px-5 py-2.5 rounded-lg bg-[#EA580C] text-white text-sm font-semibold"
             >
-              Sign In to Message Academy
+              {isHi ? 'मैसेज करने के लिए साइन इन करें' : 'Sign In to Message Academy'}
             </Link>
           </div>
         ) : (
@@ -934,14 +1062,14 @@ export function AcademyDetailPage() {
                   type="text"
                   value={sportInterest}
                   onChange={(e) => setSportInterest(e.target.value)}
-                  placeholder="Sport Interest (e.g. Cricket)"
+                  placeholder={isHi ? 'रुचि का खेल (जैसे क्रिकेट)' : 'Sport Interest (e.g. Cricket)'}
                   className="min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
                 />
                 <input
                   type="text"
                   value={ageGroup}
                   onChange={(e) => setAgeGroup(e.target.value)}
-                  placeholder="Player Age / Category (e.g. U-16)"
+                  placeholder={isHi ? 'आयु वर्ग (जैसे U-16)' : 'Player Age / Category (e.g. U-16)'}
                   className="min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
                 />
               </div>
@@ -949,10 +1077,14 @@ export function AcademyDetailPage() {
 
             <div className="flex-1 overflow-y-auto space-y-3 pr-1">
               {chatLoading ? (
-                <div className="text-xs text-slate-500 text-center py-8">Loading enquiry conversation...</div>
+                <div className="text-xs text-slate-500 text-center py-8">
+                  {isHi ? 'पूछताछ वार्तालाप लोड हो रहा है...' : 'Loading enquiry conversation...'}
+                </div>
               ) : chatMessages.length === 0 ? (
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-600 text-center">
-                  Ask about batch timings, hostel availability, trial dates, or fees below. Replies arrive live in real time!
+                  {isHi
+                    ? 'नीचे बैच समय, हॉस्टल, ट्रायल तिथियां या फीस के बारे में पूछें। उत्तर रीयल-टाइम में मिलेंगे!'
+                    : 'Ask about batch timings, hostel availability, trial dates, or fees below. Replies arrive live in real time!'}
                 </div>
               ) : (
                 chatMessages.map((msg) => {
@@ -972,7 +1104,7 @@ export function AcademyDetailPage() {
                         }`}
                       >
                         <div className="text-[10px] opacity-70 font-semibold mb-0.5">
-                          {msg.senderName} ({msg.senderRole === 'ACADEMY_OWNER' ? 'Academy' : 'You'})
+                          {msg.senderName} ({msg.senderRole === 'ACADEMY_OWNER' ? (isHi ? 'अकादमी' : 'Academy') : isHi ? 'आप' : 'You'})
                         </div>
                         <p className="whitespace-pre-wrap leading-relaxed">{msg.message}</p>
                       </div>
@@ -988,7 +1120,7 @@ export function AcademyDetailPage() {
                 type="text"
                 value={messageInput}
                 onChange={(e) => setMessageInput(e.target.value)}
-                placeholder="Write your admission question..."
+                placeholder={isHi ? 'अपना प्रवेश प्रश्न लिखें...' : 'Write your admission question...'}
                 className="flex-1 min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
               />
               <button
@@ -997,7 +1129,7 @@ export function AcademyDetailPage() {
                 className="min-h-[42px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
-                <span>Send</span>
+                <span>{isHi ? 'भेजें' : 'Send'}</span>
               </button>
             </form>
           </div>
@@ -1008,8 +1140,8 @@ export function AcademyDetailPage() {
       <Modal
         open={shareOpen}
         onClose={() => setShareOpen(false)}
-        title={`Share ${academy.name}`}
-        subtitle="Scan QR or copy direct listing URL"
+        title={isHi ? `${academy.name} शेयर करें` : `Share ${academy.name}`}
+        subtitle={isHi ? 'QR स्कैन करें या पब्लिक लिंक कॉपी करें' : 'Scan QR or copy direct listing URL'}
         maxWidthClass="max-w-md"
       >
         <div className="space-y-4 text-center">
@@ -1030,7 +1162,13 @@ export function AcademyDetailPage() {
             className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold flex items-center justify-center gap-2"
           >
             {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-            {copied ? 'Link Copied!' : 'Copy Public Academy Link'}
+            {copied
+              ? isHi
+                ? 'लिंक कॉपी हुआ!'
+                : 'Link Copied!'
+              : isHi
+                ? 'अकादमी लिंक कॉपी करें'
+                : 'Copy Public Academy Link'}
           </button>
         </div>
       </Modal>
@@ -1039,31 +1177,47 @@ export function AcademyDetailPage() {
       <Modal
         open={reportOpen}
         onClose={() => setReportOpen(false)}
-        title="Report Academy Listing"
-        subtitle="Help keep MaidanLive directory details accurate and safe"
+        title={isHi ? 'अकादमी लिस्टिंग की रिपोर्ट करें' : 'Report Academy Listing'}
+        subtitle={
+          isHi
+            ? 'MaidanLive निर्देशिका की जानकारी को सटीक और सुरक्षित रखने में मदद करें'
+            : 'Help keep MaidanLive directory details accurate and safe'
+        }
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleReportSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Reason</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isHi ? 'कारण' : 'Reason'}
+            </label>
             <select
               value={reportReason}
               onChange={(e) => setReportReason(e.target.value)}
               className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
             >
-              <option value="Incorrect Contact / Fee Info">Incorrect Contact / Fee Info</option>
-              <option value="Closed / Permanently Shut Down">Closed / Permanently Shut Down</option>
-              <option value="Misleading Claims or Photos">Misleading Claims or Photos</option>
-              <option value="Safety or Policy Concern">Safety or Policy Concern</option>
+              <option value="Incorrect Contact / Fee Info">
+                {isHi ? 'गलत संपर्क / शुल्क जानकारी' : 'Incorrect Contact / Fee Info'}
+              </option>
+              <option value="Closed / Permanently Shut Down">
+                {isHi ? 'बंद हो चुकी अकादमी' : 'Closed / Permanently Shut Down'}
+              </option>
+              <option value="Misleading Claims or Photos">
+                {isHi ? 'भ्रामक दावे या फ़ोटो' : 'Misleading Claims or Photos'}
+              </option>
+              <option value="Safety or Policy Concern">
+                {isHi ? 'सुरक्षा या नीति संबंधी चिंता' : 'Safety or Policy Concern'}
+              </option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Details</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isHi ? 'विवरण' : 'Details'}
+            </label>
             <textarea
               rows={3}
               value={reportDetails}
               onChange={(e) => setReportDetails(e.target.value)}
-              placeholder="Explain what needs review..."
+              placeholder={isHi ? 'बताएं कि क्या समीक्षा की जानी चाहिए...' : 'Explain what needs review...'}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
           </div>
@@ -1072,7 +1226,7 @@ export function AcademyDetailPage() {
             disabled={reporting}
             className="w-full min-h-[42px] rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold"
           >
-            {reporting ? 'Submitting...' : 'Submit Report'}
+            {reporting ? (isHi ? 'सबमिट हो रहा है...' : 'Submitting...') : isHi ? 'रिपोर्ट सबमिट करें' : 'Submit Report'}
           </button>
         </form>
       </Modal>
@@ -1086,6 +1240,17 @@ export function AcademyDetailPage() {
         initialIndex={lightboxIdx ?? 0}
         title={academy.name}
         onClose={() => setLightboxIdx(null)}
+      />
+
+      <ShareContentModal
+        open={chatShareOpen}
+        onClose={() => setChatShareOpen(false)}
+        payload={{
+          mode: 'academy',
+          academyId: academy.id,
+          name: academy.name,
+          city: academy.city,
+        }}
       />
     </div>
   );

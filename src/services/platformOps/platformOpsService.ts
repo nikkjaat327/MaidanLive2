@@ -24,6 +24,27 @@ import {
 import { adminApi, customerApi, publicApi } from '../api/httpClient.ts';
 import { dedupeEntitiesById } from '../../utils/dedupe.ts';
 
+export interface AdminPendingCounts {
+  tournaments: number;
+  registrations: number;
+  payments: number;
+  academiesPending: number;
+  academiesUnderReview: number;
+  academyReports: number;
+  academiesAll: number;
+  playerRegistrations: number;
+  achievementVerification: number;
+  moderation: number;
+  reports: number;
+  groups: {
+    tournaments: number;
+    academies: number;
+    rosters: number;
+    community: number;
+  };
+  total: number;
+}
+
 export const platformOpsService = {
   // Venues
   async listVenues(): Promise<VenueData[]> {
@@ -350,6 +371,27 @@ export const platformOpsService = {
     );
     return dedupeEntitiesById(data.registrations || []);
   },
+  async getMySavedTeamRosters(): Promise<
+    Array<{
+      id: string;
+      source: 'PAST_REGISTRATION' | 'MY_TEAM';
+      sourceLabel: string;
+      sportType: string;
+      teamName: string;
+      teamShortName: string;
+      teamLogoUrl: string;
+      city: string;
+      captainName: string;
+      captainPhone: string;
+      roster: any[];
+      createdAt?: string;
+    }>
+  > {
+    const { data } = await customerApi.get<{ teams: any[] }>(
+      '/v1/tournaments/my-team-registrations'
+    );
+    return Array.isArray(data?.teams) ? data.teams : [];
+  },
   async updateRegistration(
     id: string,
     payload: Record<string, unknown>
@@ -562,5 +604,29 @@ export const platformOpsService = {
       payload
     );
     return data;
+  },
+  async submitPostApprovalTournamentEdit(
+    id: string,
+    payload: Record<string, unknown>
+  ): Promise<{ tournament: TournamentData; message: string }> {
+    const { data } = await customerApi.post<{ tournament: TournamentData; message: string }>(
+      `/v1/tournaments/my-applications/${id}/post-approval-edit`,
+      payload
+    );
+    return data;
+  },
+  async reviewPostApprovalTournamentEdit(
+    id: string,
+    payload: { decision: 'APPROVE' | 'REJECT'; rejectionReason?: string; notes?: string }
+  ): Promise<{ tournament: TournamentData; message: string }> {
+    const { data } = await adminApi.post<{ tournament: TournamentData; message: string }>(
+      `/v1/admin/tournament-applications/${id}/review-post-approval-edit`,
+      payload
+    );
+    return data;
+  },
+  async getAdminPendingCounts(): Promise<AdminPendingCounts> {
+    const { data } = await adminApi.get('/admin/pending-counts');
+    return data.counts;
   },
 };

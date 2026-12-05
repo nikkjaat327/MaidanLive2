@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -16,10 +16,18 @@ import { engagementService } from '../../services/engagement/engagementService.t
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
+import { hapticLight } from '../../utils/haptics.ts';
+import {
+  getSportReactionMeta,
+  type FanCheerReaction,
+} from './fanReactionMeta.ts';
+import type { FanCheerCounts } from './LiveFanCheerBar.tsx';
 
 interface LiveChatAndPollsPanelProps {
   streamId: string;
   chatEnabled?: boolean;
+  sport?: string;
 }
 
 type ExtendedPoll = PollData & {
@@ -27,20 +35,35 @@ type ExtendedPoll = PollData & {
   voterUserIds?: string[];
 };
 
+const EMPTY_COUNTS: FanCheerCounts = {
+  FIRE: 0,
+  SIX: 0,
+  CLAP: 0,
+  TROPHY: 0,
+};
+
 export function LiveChatAndPollsPanel({
   streamId,
   chatEnabled = true,
+  sport,
 }: LiveChatAndPollsPanelProps) {
   const { customerUser, adminUser } = useAuth();
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const [activeTab, setActiveTab] = useState<'chat' | 'polls'>('chat');
   const [messages, setMessages] = useState<ChatMessageData[]>([]);
   const [polls, setPolls] = useState<ExtendedPoll[]>([]);
+  const [cheerCounts, setCheerCounts] = useState<FanCheerCounts>(EMPTY_COUNTS);
+  const [coolingCheer, setCoolingCheer] = useState<FanCheerReaction | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [sending, setSending] = useState(false);
   const [votingId, setVotingId] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const lastCheerTapRef = useRef<number>(0);
+
+  const reactionMeta = useMemo(() => getSportReactionMeta(sport, isHi), [sport, isHi]);
 
   const canModerate =
     Boolean(adminUser) &&
@@ -67,6 +90,14 @@ export function LiveChatAndPollsPanel({
     const socket = getSocketClient();
     socket.emit('stream:join', streamId);
 
+    const syncCheers = () => {
+      socket.emit('match:get_cheers', { streamId }, (res?: { ok?: boolean; counts?: FanCheerCounts }) => {
+        if (active && res?.ok && res.counts) {
+          setCheerCounts(res.counts);
+        }
+      });
+    };
+
     const onChatMessage = (payload: { streamId: string; message: ChatMessageData }) => {
       if (payload?.streamId !== streamId || !payload.message) return;
       setMessages((prev) => {
@@ -91,15 +122,28 @@ export function LiveChatAndPollsPanel({
       });
     };
 
+    const onCheerUpdate = (payload: { streamId?: string; counts?: FanCheerCounts }) => {
+      if (payload?.streamId === streamId && payload.counts) {
+        setCheerCounts(payload.counts);
+      }
+    };
+
     socket.on('chat:message', onChatMessage);
     socket.on('chat:deleted', onChatDeleted);
     socket.on('poll:updated', onPollUpdated);
+    socket.on('match:cheer_burst', onCheerUpdate);
+    socket.on('match:cheer_totals', onCheerUpdate);
+    syncCheers();
+    socket.on('connect', syncCheers);
 
     return () => {
       active = false;
       socket.off('chat:message', onChatMessage);
       socket.off('chat:deleted', onChatDeleted);
       socket.off('poll:updated', onPollUpdated);
+      socket.off('match:cheer_burst', onCheerUpdate);
+      socket.off('match:cheer_totals', onCheerUpdate);
+      socket.off('connect', syncCheers);
     };
   }, [streamId]);
 
@@ -108,6 +152,22 @@ export function LiveChatAndPollsPanel({
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
   }, [messages.length, activeTab]);
+
+  function handleQuickReaction(reaction: FanCheerReaction) {
+    const now = Date.now();
+    if (now - lastCheerTapRef.current < 220) return;
+    lastCheerTapRef.current = now;
+    hapticLight();
+    setCoolingCheer(reaction);
+    window.setTimeout(() => setCoolingCheer((cur) => (cur === reaction ? null : cur)), 200);
+
+    const socket = getSocketClient();
+    socket.emit('match:cheer', { streamId, reaction }, (res?: { ok?: boolean; counts?: FanCheerCounts }) => {
+      if (res?.ok && res.counts) {
+        setCheerCounts(res.counts);
+      }
+    });
+  }
 
   async function handleSendMessage(e: FormEvent) {
     e.preventDefault();
@@ -119,7 +179,7 @@ export function LiveChatAndPollsPanel({
       await engagementService.sendChatMessage(streamId, text, !customerUser && Boolean(adminUser));
       setChatInput('');
     } catch (err) {
-      setChatError(extractApiError(err, 'Unable to send chat message.'));
+      setChatError(extractApiError(err, isHi ? 'चैट संदेश भेजने में समस्या आई।' : 'Unable to send chat message.'));
     } finally {
       setSending(false);
     }
@@ -127,16 +187,16 @@ export function LiveChatAndPollsPanel({
 
   async function handleReportMessage(msgId: string) {
     if (!customerUser) {
-      setChatError('Sign in to report abusive chat messages.');
+      setChatError(isHi ? 'रिपोर्ट करने के लिए कृपया साइन इन करें।' : 'Sign in to report abusive chat messages.');
       return;
     }
     try {
       setChatError(null);
       await engagementService.reportChatMessage(msgId, 'Inappropriate content');
-      setNotice('Message flagged for moderators.');
+      setNotice(isHi ? 'संदेश मॉडरेटर को रिपोर्ट किया गया।' : 'Message flagged for moderators.');
       window.setTimeout(() => setNotice(null), 2500);
     } catch (err) {
-      setChatError(extractApiError(err, 'Could not report message.'));
+      setChatError(extractApiError(err, isHi ? 'रिपोर्ट करने में विफल।' : 'Could not report message.'));
     }
   }
 
@@ -145,7 +205,7 @@ export function LiveChatAndPollsPanel({
       await engagementService.deleteChatMessage(msgId);
       setMessages((prev) => prev.filter((m) => m.id !== msgId));
     } catch (err) {
-      setChatError(extractApiError(err, 'Failed to delete message.'));
+      setChatError(extractApiError(err, isHi ? 'संदेश हटाने में विफल।' : 'Failed to delete message.'));
     }
   }
 
@@ -155,16 +215,16 @@ export function LiveChatAndPollsPanel({
         minutes: 60,
         reason: 'Moderated from live match chat',
       });
-      setNotice(`${userName} muted for 60 minutes.`);
+      setNotice(isHi ? `${userName} को 60 मिनट के लिए म्यूट किया गया।` : `${userName} muted for 60 minutes.`);
       window.setTimeout(() => setNotice(null), 2500);
     } catch (err) {
-      setChatError(extractApiError(err, 'Failed to mute user.'));
+      setChatError(extractApiError(err, isHi ? 'यूज़र म्यूट करने में विफल।' : 'Failed to mute user.'));
     }
   }
 
   async function handleVote(pollId: string, optionId: string) {
     if (!customerUser) {
-      setChatError('Please sign in to vote in live match polls.');
+      setChatError(isHi ? 'लाइव पोल में वोट करने के लिए साइन इन करें।' : 'Please sign in to vote in live match polls.');
       return;
     }
     try {
@@ -173,7 +233,7 @@ export function LiveChatAndPollsPanel({
       const updated = await engagementService.votePoll(pollId, optionId);
       setPolls((prev) => prev.map((p) => (p.id === updated.id ? (updated as ExtendedPoll) : p)));
     } catch (err) {
-      setChatError(extractApiError(err, 'Unable to submit vote.'));
+      setChatError(extractApiError(err, isHi ? 'वोट दर्ज नहीं हो सका।' : 'Unable to submit vote.'));
     } finally {
       setVotingId(null);
     }
@@ -196,7 +256,7 @@ export function LiveChatAndPollsPanel({
             }`}
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            <span>Live Chat</span>
+            <span>{isHi ? 'लाइव चैट' : 'Live Chat'}</span>
             <span className="font-mono text-[10px] opacity-80">({messages.length})</span>
           </button>
           <button
@@ -209,7 +269,7 @@ export function LiveChatAndPollsPanel({
             }`}
           >
             <BarChart2 className="w-3.5 h-3.5" />
-            <span>Live Polls</span>
+            <span>{isHi ? 'लाइव पोल' : 'Live Polls'}</span>
             {openPollCount > 0 && (
               <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px]">
                 {openPollCount}
@@ -223,7 +283,7 @@ export function LiveChatAndPollsPanel({
             className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1"
           >
             <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-            <span>Moderation</span>
+            <span>{isHi ? 'मॉडरेशन' : 'Moderation'}</span>
           </Link>
         )}
       </div>
@@ -247,11 +307,15 @@ export function LiveChatAndPollsPanel({
           >
             {!chatEnabled ? (
               <div className="h-full flex items-center justify-center text-xs text-slate-500 text-center px-4">
-                Live chat has been disabled by the broadcast organizer for this match.
+                {isHi
+                  ? 'आयोजक ने इस मैच के लिए लाइव चैट बंद कर दी है।'
+                  : 'Live chat has been disabled by the broadcast organizer for this match.'}
               </div>
             ) : messages.length === 0 ? (
               <div className="h-full flex items-center justify-center text-xs text-slate-500 text-center px-4">
-                No chat messages yet. Say hello or cheer for your team!
+                {isHi
+                  ? 'अभी कोई चैट संदेश नहीं है। अपनी टीम के लिए चीयर करें!'
+                  : 'No chat messages yet. Say hello or cheer for your team!'}
               </div>
             ) : (
               messages.map((m) => (
@@ -266,7 +330,7 @@ export function LiveChatAndPollsPanel({
                       }`}
                     >
                       {m.userName}
-                      {m.userRole !== 'USER' ? ' (Staff)' : ''}:
+                      {m.userRole !== 'USER' ? (isHi ? ' (स्टाफ)' : ' (Staff)') : ''}:
                     </span>
                     <span className="text-slate-700 break-words">{m.message}</span>
                   </div>
@@ -275,7 +339,7 @@ export function LiveChatAndPollsPanel({
                       <button
                         type="button"
                         onClick={() => handleReportMessage(m.id)}
-                        title="Report message"
+                        title={isHi ? 'संदेश रिपोर्ट करें' : 'Report message'}
                         className="p-1 text-slate-400 hover:text-red-600 rounded"
                       >
                         <Flag className="w-3 h-3" />
@@ -286,7 +350,7 @@ export function LiveChatAndPollsPanel({
                         <button
                           type="button"
                           onClick={() => handleMuteUser(m.userId, m.userName)}
-                          title="Mute user for 60m"
+                          title={isHi ? 'यूज़र को 60 मिनट के लिए म्यूट करें' : 'Mute user for 60m'}
                           className="p-1 text-slate-400 hover:text-amber-600 rounded"
                         >
                           <VolumeX className="w-3 h-3" />
@@ -294,7 +358,7 @@ export function LiveChatAndPollsPanel({
                         <button
                           type="button"
                           onClick={() => handleDeleteMessage(m.id)}
-                          title="Delete message"
+                          title={isHi ? 'संदेश हटाएं' : 'Delete message'}
                           className="p-1 text-slate-400 hover:text-red-600 rounded"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -307,6 +371,38 @@ export function LiveChatAndPollsPanel({
             )}
           </div>
 
+          {/* One-Tap Sport-Specific Match Reactions beside Chat */}
+          <div
+            data-chat-quick-reactions="true"
+            className="px-3 py-2 border-t border-slate-200 bg-slate-50/70 flex items-center gap-1.5 overflow-x-auto"
+          >
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide shrink-0 mr-1">
+              {isHi ? 'त्वरित रिएक्शन:' : 'Quick Cheer:'}
+            </span>
+            {reactionMeta.map((item) => {
+              const count = cheerCounts[item.key] || 0;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleQuickReaction(item.key)}
+                  aria-label={isHi ? `${item.label} रिएक्शन भेजें` : `Send ${item.label} reaction`}
+                  className={`min-h-[34px] shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800 hover:border-orange-300 hover:bg-orange-50 transition-all cursor-pointer active:scale-95 ${
+                    coolingCheer === item.key ? 'scale-105 border-orange-500 bg-orange-50' : ''
+                  }`}
+                >
+                  <span aria-hidden="true">{item.emoji}</span>
+                  <span>{item.label}</span>
+                  {count > 0 && (
+                    <span className="font-mono tabular-nums text-[10px] text-slate-500">
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
           {chatEnabled && (
             <div className="p-3 border-t border-slate-200 bg-slate-50">
               {customerUser || adminUser ? (
@@ -316,7 +412,7 @@ export function LiveChatAndPollsPanel({
                     maxLength={400}
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Send a message to match chat..."
+                    placeholder={isHi ? 'लाइव मैच चैट में संदेश लिखें...' : 'Send a message to match chat...'}
                     className="flex-1 min-h-[40px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
                   />
                   <button
@@ -325,17 +421,17 @@ export function LiveChatAndPollsPanel({
                     className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-40"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Send</span>
+                    <span>{isHi ? 'भेजें' : 'Send'}</span>
                   </button>
                 </form>
               ) : (
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
-                  <span>Sign in to join the live match conversation.</span>
+                  <span>{isHi ? 'लाइव मैच चैट में जुड़ने के लिए साइन इन करें।' : 'Sign in to join the live match conversation.'}</span>
                   <Link
                     to="/login"
                     className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800"
                   >
-                    Sign In
+                    {isHi ? 'लॉग इन' : 'Sign In'}
                   </Link>
                 </div>
               )}
@@ -346,7 +442,7 @@ export function LiveChatAndPollsPanel({
         <div className="p-3.5 space-y-3 h-80 overflow-y-auto">
           {polls.length === 0 ? (
             <div className="h-full flex items-center justify-center text-xs text-slate-500 text-center">
-              No live match polls created yet.
+              {isHi ? 'अभी कोई लाइव मैच पोल नहीं बनाया गया है।' : 'No live match polls created yet.'}
             </div>
           ) : (
             polls.map((poll) => {
@@ -371,7 +467,7 @@ export function LiveChatAndPollsPanel({
                           : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
-                      {poll.status}
+                      {isClosed ? (isHi ? 'बंद' : 'CLOSED') : (isHi ? 'खुला' : 'OPEN')}
                     </span>
                   </div>
 
@@ -417,8 +513,16 @@ export function LiveChatAndPollsPanel({
                   </div>
 
                   <p className="text-[11px] text-slate-500 font-mono tabular-nums">
-                    {poll.totalVotes} vote{poll.totalVotes === 1 ? '' : 's'}
-                    {myVote ? ' · Vote recorded' : !isClosed && !customerUser ? ' · Sign in to vote' : ''}
+                    {poll.totalVotes} {isHi ? 'वोट' : `vote${poll.totalVotes === 1 ? '' : 's'}`}
+                    {myVote
+                      ? isHi
+                        ? ' · वोट दर्ज हुआ'
+                        : ' · Vote recorded'
+                      : !isClosed && !customerUser
+                        ? isHi
+                          ? ' · वोट करने के लिए साइन इन करें'
+                          : ' · Sign in to vote'
+                        : ''}
                   </p>
                 </div>
               );

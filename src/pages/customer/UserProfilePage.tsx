@@ -56,6 +56,7 @@ import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { usePostsFeedInfiniteQuery } from '../../hooks/queries/useCommunityQueries.ts';
 import { useUserProfileQuery } from '../../hooks/queries/useUserQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { useUndoToast } from '../../context/UndoToastContext.tsx';
 
 type PostsFeedPage = Awaited<ReturnType<typeof communityService.listPosts>>;
 
@@ -66,6 +67,7 @@ export function UserProfilePage() {
   const { customerUser, refreshCustomer } = useAuth();
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
+  const { showUndoToast } = useUndoToast();
   const isLoggedIn = Boolean(customerUser);
 
   const profileQuery = useUserProfileQuery(identifier, Boolean(identifier));
@@ -421,6 +423,14 @@ export function UserProfilePage() {
             : p
         )
       );
+      if (!res.bookmarked) {
+        showUndoToast({
+          message: 'Removed from bookmarks.',
+          onUndo: async () => {
+            await handleToggleBookmark(postId);
+          },
+        });
+      }
     }
   }
 

@@ -59,6 +59,8 @@ import {
 } from '../../utils/activeMatchSelection.ts';
 import { BrandLogo } from '../common/BrandLogo.tsx';
 import { LiveNotificationToast } from '../common/LiveNotificationToast.tsx';
+import { platformOpsService, type AdminPendingCounts } from '../../services/platformOps/platformOpsService.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 
 const ADMIN_SIDEBAR_STORAGE_KEY = 'maidanlive_admin_sidebar_collapsed';
 
@@ -75,6 +77,7 @@ interface AdminNavChild {
   show: boolean;
   studioTab?: string;
   matchPaths?: string[];
+  pendingCount?: number;
 }
 
 interface AdminNavGroup {
@@ -82,6 +85,7 @@ interface AdminNavGroup {
   label: string;
   icon: ComponentType<{ className?: string }>;
   items: AdminNavChild[];
+  pendingCount?: number;
 }
 
 function normalizeAdminStudioTab(rawTab: string | null): string {
@@ -339,12 +343,30 @@ function AdminDesktopSidebar({
                   />
                   {!collapsed && <span className="truncate">{group.label}</span>}
                 </span>
-                {!collapsed &&
-                  (isOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-300 shrink-0" />
-                  ))}
+                {collapsed && (group.pendingCount || 0) > 0 && (
+                  <span
+                    aria-label={`${group.pendingCount} pending`}
+                    className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#EA580C] ring-2 ring-[#060913]"
+                  />
+                )}
+                {!collapsed && (
+                  <span className="inline-flex items-center gap-1.5 shrink-0">
+                    {(group.pendingCount || 0) > 0 && (
+                      <span
+                        aria-label={`${group.pendingCount} pending requests`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EA580C]/20 border border-[#EA580C]/50 text-[10px] font-mono font-bold tabular-nums text-orange-300"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C] animate-pulse" />
+                        {group.pendingCount}
+                      </span>
+                    )}
+                    {isOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-300 shrink-0" />
+                    )}
+                  </span>
+                )}
               </button>
 
               {!collapsed && isOpen && (
@@ -357,18 +379,37 @@ function AdminDesktopSidebar({
                         key={item.id}
                         to={item.to}
                         aria-current={active ? 'page' : undefined}
-                        className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-all whitespace-nowrap ${
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-all whitespace-nowrap ${
                           active
                             ? 'bg-gradient-to-r from-[#EA580C] via-rose-500 to-fuchsia-600 text-white font-semibold shadow-[0_0_16px_rgba(234,88,12,0.42)] ring-1 ring-cyan-300/40'
                             : 'text-slate-300 hover:bg-cyan-500/10 hover:text-cyan-200'
                         }`}
                       >
-                        <ItemIcon
-                          className={`w-3.5 h-3.5 shrink-0 ${
-                            active ? 'text-white' : 'text-cyan-400/75'
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <ItemIcon
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              active ? 'text-white' : 'text-cyan-400/75'
+                            }`}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {(item.pendingCount || 0) > 0 && (
+                          <span
+                            aria-label={`${item.pendingCount} pending`}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums shrink-0 ${
+                              active
+                                ? 'bg-white/25 text-white'
+                                : 'bg-[#EA580C]/20 text-orange-300'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                active ? 'bg-white' : 'bg-[#EA580C]'
+                              }`}
+                            />
+                            {item.pendingCount}
+                          </span>
+                        )}
                       </Link>
                     );
                   })}
@@ -478,8 +519,18 @@ function AdminDesktopSidebar({
                       : 'text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-200'
                   }`}
                 >
-                  <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-cyan-400/80'}`} />
-                  <span className="truncate">{item.label}</span>
+                  <span className="flex items-center justify-between gap-2 flex-1 min-w-0">
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-cyan-400/80'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {(item.pendingCount || 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EA580C]/25 text-[10px] font-mono font-bold tabular-nums text-orange-300 shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C]" />
+                        {item.pendingCount}
+                      </span>
+                    )}
+                  </span>
                 </Link>
               );
             })}
@@ -523,6 +574,7 @@ export function AdminLayout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileOpenGroups, setMobileOpenGroups] = useState<Record<string, boolean>>({});
   const [stickyMatchId, setStickyMatchState] = useState<string>(() => getStickyMatchId());
+  const [pendingCounts, setPendingCounts] = useState<AdminPendingCounts | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(ADMIN_SIDEBAR_STORAGE_KEY) === 'true';
@@ -530,6 +582,35 @@ export function AdminLayout() {
       return false;
     }
   });
+
+  useEffect(() => {
+    if (!adminUser) return;
+    let active = true;
+    const fetchCounts = () => {
+      platformOpsService
+        .getAdminPendingCounts()
+        .then((res) => {
+          if (active) setPendingCounts(res);
+        })
+        .catch(() => {});
+    };
+    fetchCounts();
+    const timer = window.setInterval(fetchCounts, 30_000);
+    const socket = getSocketClient();
+    const onRefresh = () => fetchCounts();
+    socket.on('notification:new', onRefresh);
+    socket.on('tournament:updated', onRefresh);
+    socket.on('verification:updated', onRefresh);
+    window.addEventListener('maidanlive:admin-pending-changed', onRefresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      socket.off('notification:new', onRefresh);
+      socket.off('tournament:updated', onRefresh);
+      socket.off('verification:updated', onRefresh);
+      window.removeEventListener('maidanlive:admin-pending-changed', onRefresh);
+    };
+  }, [adminUser?.id, location.pathname, location.search]);
 
   useEffect(() => {
     const handleGlobalKey = (ev: KeyboardEvent) => {
@@ -915,7 +996,51 @@ export function AdminLayout() {
       ],
     },
   ]
-    .map((group) => ({ ...group, items: group.items.filter((i) => i.show) }))
+    .map((group) => {
+      const itemsWithCounts = group.items
+        .filter((i) => i.show)
+        .map((item) => {
+          let pendingCount = 0;
+          if (pendingCounts) {
+            if (item.id === 'tournaments_list') {
+              pendingCount = pendingCounts.tournaments;
+            } else if (item.id === 'registrations') {
+              pendingCount = pendingCounts.registrations;
+            } else if (item.id === 'payments') {
+              pendingCount = pendingCounts.payments;
+            } else if (item.id === 'academies_pending') {
+              pendingCount = pendingCounts.academiesPending;
+            } else if (item.id === 'academies_under_review') {
+              pendingCount = pendingCounts.academiesUnderReview;
+            } else if (item.id === 'academies_all') {
+              pendingCount = pendingCounts.academiesAll;
+            } else if (item.id === 'player_registrations') {
+              pendingCount = pendingCounts.playerRegistrations;
+            } else if (item.id === 'achievement_verification') {
+              pendingCount = pendingCounts.achievementVerification;
+            } else if (item.id === 'moderation') {
+              pendingCount = pendingCounts.moderation;
+            } else if (item.id === 'reports') {
+              pendingCount = pendingCounts.reports;
+            }
+          }
+          return { ...item, pendingCount };
+        });
+
+      const groupPending = pendingCounts
+        ? group.id === 'tournaments'
+          ? pendingCounts.groups.tournaments
+          : group.id === 'academies'
+            ? pendingCounts.groups.academies
+            : group.id === 'rosters'
+              ? pendingCounts.groups.rosters
+              : group.id === 'community'
+                ? pendingCounts.groups.community
+                : 0
+        : 0;
+
+      return { ...group, items: itemsWithCounts, pendingCount: groupPending };
+    })
     .filter((group) => group.items.length > 0);
 
   const activeMobileGroupId =
@@ -984,7 +1109,7 @@ export function AdminLayout() {
             <span className="font-display font-bold truncate lg:hidden flex items-center gap-2">
               <BrandLogo
                 variant={theme === 'dark' ? 'white' : 'mark'}
-                size="xs"
+                size="sm"
                 showWordmark={false}
                 alt="MaidanLive Admin"
               />
@@ -1131,11 +1256,19 @@ export function AdminLayout() {
                           />
                           <span className="truncate">{group.label}</span>
                         </span>
-                        {isOpen ? (
-                          <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-                        )}
+                        <span className="inline-flex items-center gap-1.5 shrink-0">
+                          {(group.pendingCount || 0) > 0 && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EA580C]/20 text-[10px] font-mono font-bold tabular-nums text-orange-300">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C]" />
+                              {group.pendingCount}
+                            </span>
+                          )}
+                          {isOpen ? (
+                            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                          )}
+                        </span>
                       </button>
                       {isOpen && (
                         <div className="ml-3.5 pl-2.5 border-l border-slate-800 space-y-0.5 py-0.5">
@@ -1147,14 +1280,32 @@ export function AdminLayout() {
                                 key={item.id}
                                 to={item.to}
                                 onClick={() => setDrawerOpen(false)}
-                                className={`min-h-[38px] flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs font-medium ${
+                                className={`min-h-[38px] flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-medium ${
                                   active
                                     ? 'bg-[#EA580C] text-white font-semibold'
                                     : 'text-slate-400 hover:bg-slate-900 hover:text-white'
                                 }`}
                               >
-                                <ItemIcon className="w-3.5 h-3.5 shrink-0" />
-                                <span className="truncate">{item.label}</span>
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <ItemIcon className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">{item.label}</span>
+                                </span>
+                                {(item.pendingCount || 0) > 0 && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums shrink-0 ${
+                                      active
+                                        ? 'bg-white/25 text-white'
+                                        : 'bg-[#EA580C]/20 text-orange-300'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full ${
+                                        active ? 'bg-white' : 'bg-[#EA580C]'
+                                      }`}
+                                    />
+                                    {item.pendingCount}
+                                  </span>
+                                )}
                               </Link>
                             );
                           })}

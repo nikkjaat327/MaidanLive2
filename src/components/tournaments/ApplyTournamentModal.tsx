@@ -34,20 +34,34 @@ import { Modal } from '../common/Modal.tsx';
 import { FeedbackBanner } from '../common/FeedbackBanner.tsx';
 import { DocumentUploadField } from '../common/DocumentUploadField.tsx';
 import { TournamentGalleryUploadField } from '../common/TournamentGalleryUploadField.tsx';
+import { MapPinPicker } from '../common/MapPinPicker.tsx';
+import { useFormDraft } from '../../hooks/useFormDraft.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 type ApplyStepIndex = 0 | 1 | 2 | 3;
 
-const APPLY_STEPS: Array<{ id: ApplyStepIndex; title: string; subtitle: string }> = [
-  { id: 0, title: 'Basics & Sport', subtitle: 'Name, sport, season & logo' },
-  { id: 1, title: 'Format & Venue', subtitle: 'Bracket format, dates & ground' },
-  { id: 2, title: 'Teams & Fees', subtitle: 'Registration rules & team fees' },
-  { id: 3, title: 'Prizes, Rules & KYC', subtitle: 'Awards, rules & verification' },
-];
+function getApplySteps(isHi: boolean): Array<{ id: ApplyStepIndex; title: string; subtitle: string }> {
+  return isHi
+    ? [
+        { id: 0, title: 'मूल विवरण और खेल', subtitle: 'नाम, खेल, सीज़न और लोगो' },
+        { id: 1, title: 'प्रारूप और मैदान', subtitle: 'ब्रैकेट प्रारूप, तिथियां और मैदान' },
+        { id: 2, title: 'टीम और शुल्क', subtitle: 'पंजीकरण नियम और टीम शुल्क' },
+        { id: 3, title: 'पुरस्कार, नियम और KYC', subtitle: 'पुरस्कार, नियम और सत्यापन' },
+      ]
+    : [
+        { id: 0, title: 'Basics & Sport', subtitle: 'Name, sport, season & logo' },
+        { id: 1, title: 'Format & Venue', subtitle: 'Bracket format, dates & ground' },
+        { id: 2, title: 'Teams & Fees', subtitle: 'Registration rules & team fees' },
+        { id: 3, title: 'Prizes, Rules & KYC', subtitle: 'Awards, rules & verification' },
+      ];
+}
 
 interface ApplyTournamentModalProps {
   open: boolean;
   onClose: () => void;
   initialApplication?: TournamentData | null;
+  mode?: 'create' | 'edit' | 'post_approval_edit';
+  draftUserId?: string;
   defaultApplicantName?: string;
   defaultApplicantPhone?: string;
   onSuccess: (tournament: TournamentData, message: string) => void;
@@ -57,10 +71,19 @@ export function ApplyTournamentModal({
   open,
   onClose,
   initialApplication = null,
+  mode,
+  draftUserId = 'anon',
   defaultApplicantName = '',
   defaultApplicantPhone = '',
   onSuccess,
 }: ApplyTournamentModalProps) {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
+  const applySteps = getApplySteps(isHi);
+  const effectiveMode: 'create' | 'edit' | 'post_approval_edit' =
+    mode || (initialApplication ? 'edit' : 'create');
+  const isPostApprovalEdit = effectiveMode === 'post_approval_edit';
+
   const [step, setStep] = useState<ApplyStepIndex>(0);
   const [config, setConfig] = useState<TournamentCreationConfig | null>(null);
   const [venues, setVenues] = useState<VenueData[]>([]);
@@ -83,6 +106,8 @@ export function ApplyTournamentModal({
   const [venueId, setVenueId] = useState('');
   const [location, setLocation] = useState('');
   const [googleMapsUrl, setGoogleMapsUrl] = useState('');
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
 
   // Step 3: Registration & Payment Mode
   const [registrationOpen, setRegistrationOpen] = useState(true);
@@ -158,6 +183,12 @@ export function ApplyTournamentModal({
       );
       setLocation(initialApplication.location || '');
       setGoogleMapsUrl(initialApplication.googleMapsUrl || '');
+      setLatitude(
+        typeof initialApplication.latitude === 'number' ? initialApplication.latitude : null
+      );
+      setLongitude(
+        typeof initialApplication.longitude === 'number' ? initialApplication.longitude : null
+      );
 
       setRegistrationOpen(initialApplication.registrationOpen !== false);
       const derivedMode: TournamentPaymentMode =
@@ -224,6 +255,8 @@ export function ApplyTournamentModal({
       setVenueId('');
       setLocation('');
       setGoogleMapsUrl('');
+      setLatitude(null);
+      setLongitude(null);
 
       setRegistrationOpen(true);
       setPaymentMode('NONE');
@@ -256,6 +289,87 @@ export function ApplyTournamentModal({
     }
   }, [open, initialApplication, defaultApplicantName, defaultApplicantPhone]);
 
+  const draftSnapshot = {
+    name,
+    sportType,
+    season,
+    organizerName,
+    logoUrl,
+    galleryImages,
+    description,
+    format,
+    groupCount,
+    startDate,
+    endDate,
+    venueId,
+    location,
+    googleMapsUrl,
+    latitude,
+    longitude,
+    registrationOpen,
+    paymentMode,
+    registrationFee,
+    securityDepositAmount,
+    refundPolicy,
+    paymentInstructions,
+    prizeMoney,
+    firstPrizeAmount,
+    firstPrizeLabel,
+    secondPrizeAmount,
+    secondPrizeLabel,
+    thirdPrizeAmount,
+    thirdPrizeLabel,
+    customAwardFields,
+    rules,
+    qualificationRules,
+    applicantPhone,
+  };
+
+  const { hasRestoredDraft, clearDraft, dismissRestoredNotice } = useFormDraft({
+    storageKey:
+      open && !initialApplication && effectiveMode === 'create'
+        ? `maidanlive:draft:tournament:${draftUserId || 'anon'}`
+        : null,
+    value: draftSnapshot,
+    enabled: open && !initialApplication && effectiveMode === 'create',
+    onRestore: (d) => {
+      if (!d) return;
+      if (d.name) setName(d.name);
+      if (d.sportType) setSportType(d.sportType);
+      if (d.season) setSeason(d.season);
+      if (d.organizerName) setOrganizerName(d.organizerName);
+      if (d.logoUrl) setLogoUrl(d.logoUrl);
+      if (Array.isArray(d.galleryImages)) setGalleryImages(d.galleryImages.slice(0, 3));
+      if (d.description) setDescription(d.description);
+      if (d.format) setFormat(d.format);
+      if (d.groupCount) setGroupCount(d.groupCount);
+      if (d.startDate) setStartDate(d.startDate);
+      if (d.endDate) setEndDate(d.endDate);
+      if (d.venueId) setVenueId(d.venueId);
+      if (d.location) setLocation(d.location);
+      if (d.googleMapsUrl) setGoogleMapsUrl(d.googleMapsUrl);
+      if (typeof d.latitude === 'number') setLatitude(d.latitude);
+      if (typeof d.longitude === 'number') setLongitude(d.longitude);
+      if (typeof d.registrationOpen === 'boolean') setRegistrationOpen(d.registrationOpen);
+      if (d.paymentMode) setPaymentMode(d.paymentMode);
+      if (d.registrationFee) setRegistrationFee(d.registrationFee);
+      if (d.securityDepositAmount) setSecurityDepositAmount(d.securityDepositAmount);
+      if (d.refundPolicy) setRefundPolicy(d.refundPolicy);
+      if (d.paymentInstructions) setPaymentInstructions(d.paymentInstructions);
+      if (d.prizeMoney) setPrizeMoney(d.prizeMoney);
+      if (d.firstPrizeAmount) setFirstPrizeAmount(d.firstPrizeAmount);
+      if (d.firstPrizeLabel) setFirstPrizeLabel(d.firstPrizeLabel);
+      if (d.secondPrizeAmount) setSecondPrizeAmount(d.secondPrizeAmount);
+      if (d.secondPrizeLabel) setSecondPrizeLabel(d.secondPrizeLabel);
+      if (d.thirdPrizeAmount) setThirdPrizeAmount(d.thirdPrizeAmount);
+      if (d.thirdPrizeLabel) setThirdPrizeLabel(d.thirdPrizeLabel);
+      if (Array.isArray(d.customAwardFields)) setCustomAwardFields(d.customAwardFields);
+      if (d.rules) setRules(d.rules);
+      if (d.qualificationRules) setQualificationRules(d.qualificationRules);
+      if (d.applicantPhone) setApplicantPhone(d.applicantPhone);
+    },
+  });
+
   const activeFeeEnabled = initialApplication
     ? (initialApplication.creationFeeAmount || 0) > 0
     : Boolean(config?.feeEnabled && (config?.feeAmount || 0) > 0);
@@ -270,25 +384,41 @@ export function ApplyTournamentModal({
     setError(null);
     if (targetStep === 0) {
       if (name.trim().length < 3) {
-        setError('Tournament name must be at least 3 characters.');
+        setError(
+          isHi
+            ? 'टूर्नामेंट का नाम कम से कम 3 अक्षरों का होना चाहिए।'
+            : 'Tournament name must be at least 3 characters.'
+        );
         return false;
       }
       if (logoUrl.trim() && !safeExternalUrl(logoUrl)) {
-        setError('Logo URL must start with https:// or http://.');
+        setError(
+          isHi
+            ? 'लोगो URL https:// या http:// से शुरू होना चाहिए।'
+            : 'Logo URL must start with https:// or http://.'
+        );
         return false;
       }
     }
     if (targetStep === 1) {
       if (!location.trim()) {
-        setError('Ground / city location is required.');
+        setError(isHi ? 'मैदान / शहर का स्थान आवश्यक है।' : 'Ground / city location is required.');
         return false;
       }
       if (googleMapsUrl.trim() && !safeExternalUrl(googleMapsUrl)) {
-        setError('Google Maps link must start with https:// or http://.');
+        setError(
+          isHi
+            ? 'Google Maps लिंक https:// या http:// से शुरू होना चाहिए।'
+            : 'Google Maps link must start with https:// or http://.'
+        );
         return false;
       }
       if (startDate && endDate && endDate < startDate) {
-        setError('End date cannot be earlier than start date.');
+        setError(
+          isHi
+            ? 'समाप्ति तिथि प्रारंभ तिथि से पहले नहीं हो सकती।'
+            : 'End date cannot be earlier than start date.'
+        );
         return false;
       }
     }
@@ -296,11 +426,19 @@ export function ApplyTournamentModal({
       const entryAmt = Math.max(0, Number(registrationFee) || 0);
       const depositAmt = Math.max(0, Number(securityDepositAmount) || 0);
       if (paymentMode === 'ENTRY_FEE' && entryAmt <= 0) {
-        setError('Enter an Entry Fee amount greater than 0, or choose Free Entry.');
+        setError(
+          isHi
+            ? '0 से अधिक प्रवेश शुल्क दर्ज करें या निःशुल्क प्रवेश चुनें।'
+            : 'Enter an Entry Fee amount greater than 0, or choose Free Entry.'
+        );
         return false;
       }
       if (paymentMode === 'SECURITY_DEPOSIT' && depositAmt <= 0) {
-        setError('Enter a Refundable Security Deposit greater than 0, or choose Free Entry.');
+        setError(
+          isHi
+            ? '0 से अधिक वापसी योग्य सुरक्षा जमा राशि दर्ज करें या निःशुल्क प्रवेश चुनें।'
+            : 'Enter a Refundable Security Deposit greater than 0, or choose Free Entry.'
+        );
         return false;
       }
     }
@@ -344,32 +482,48 @@ export function ApplyTournamentModal({
     setError(null);
 
     const phoneDigits = applicantPhone.replace(/\D/g, '');
-    if (!applicantPhone.trim() || phoneDigits.length < 7) {
-      setError('A valid phone number is mandatory.');
+    if (!isPostApprovalEdit && (!applicantPhone.trim() || phoneDigits.length < 7)) {
+      setError(isHi ? 'मान्य फ़ोन नंबर अनिवार्य है।' : 'A valid phone number is mandatory.');
       return;
     }
 
     const cleanAadhaarLink = aadhaarDriveLink.trim();
-    if (aadhaarMode === 'UPLOAD' && !aadhaarDocFileId) {
-      setError('Please upload your Aadhaar Card document or switch to Google Drive Link.');
-      return;
-    }
-    if (aadhaarMode === 'LINK') {
-      if (!cleanAadhaarLink || !safeExternalUrl(cleanAadhaarLink)) {
-        setError('Please provide a valid https:// or http:// Google Drive link for your Aadhaar Card.');
+    if (!isPostApprovalEdit) {
+      if (aadhaarMode === 'UPLOAD' && !aadhaarDocFileId) {
+        setError(
+          isHi
+            ? 'कृपया अपना आधार कार्ड दस्तावेज़ अपलोड करें या Google Drive लिंक चुनें।'
+            : 'Please upload your Aadhaar Card document or switch to Google Drive Link.'
+        );
         return;
+      }
+      if (aadhaarMode === 'LINK') {
+        if (!cleanAadhaarLink || !safeExternalUrl(cleanAadhaarLink)) {
+          setError(
+            isHi
+              ? 'कृपया आधार कार्ड के लिए मान्य https:// या http:// Google Drive लिंक दें।'
+              : 'Please provide a valid https:// or http:// Google Drive link for your Aadhaar Card.'
+          );
+          return;
+        }
       }
     }
 
     const cleanFeeLink = feeProofLink.trim();
-    if (activeFeeEnabled) {
+    if (!isPostApprovalEdit && activeFeeEnabled) {
       if (cleanFeeLink && !safeExternalUrl(cleanFeeLink)) {
-        setError('Payment proof link must start with https:// or http://.');
+        setError(
+          isHi
+            ? 'भुगतान प्रमाण लिंक https:// या http:// से शुरू होना चाहिए।'
+            : 'Payment proof link must start with https:// or http://.'
+        );
         return;
       }
       if (!feeProofFileId && !cleanFeeLink && !feePaymentRef.trim()) {
         setError(
-          `Please upload payment proof, paste a proof link, or enter a transaction reference for the ${activeFeeCurrency} ${activeFeeAmount} verification fee.`
+          isHi
+            ? `${activeFeeCurrency} ${activeFeeAmount} सत्यापन शुल्क के लिए भुगतान प्रमाण अपलोड करें, लिंक पेस्ट करें, या ट्रांज़ैक्शन संदर्भ दर्ज करें।`
+            : `Please upload payment proof, paste a proof link, or enter a transaction reference for the ${activeFeeCurrency} ${activeFeeAmount} verification fee.`
         );
         return;
       }
@@ -394,6 +548,9 @@ export function ApplyTournamentModal({
       venueId: venueId || null,
       location: location.trim(),
       googleMapsUrl: googleMapsUrl.trim(),
+      ...(typeof latitude === 'number' && typeof longitude === 'number'
+        ? { latitude, longitude }
+        : { latitude: null, longitude: null }),
 
       registrationOpen,
       paymentMode,
@@ -413,27 +570,40 @@ export function ApplyTournamentModal({
         })),
       rules: rules.trim(),
       qualificationRules: qualificationRules.trim(),
-
-      applicantPhone: applicantPhone.trim(),
-      aadhaarDocFileId: aadhaarMode === 'UPLOAD' ? aadhaarDocFileId : null,
-      aadhaarDriveLink: aadhaarMode === 'LINK' ? cleanAadhaarLink : '',
     };
 
-    if (activeFeeEnabled) {
-      payload.creationFeeProofFileId = feeProofMode === 'UPLOAD' ? feeProofFileId || null : null;
-      payload.creationFeeProofLink = feeProofMode === 'LINK' ? cleanFeeLink : '';
-      payload.creationFeePaymentRef = feePaymentRef.trim();
+    if (!isPostApprovalEdit) {
+      payload.applicantPhone = applicantPhone.trim();
+      payload.aadhaarDocFileId = aadhaarMode === 'UPLOAD' ? aadhaarDocFileId : null;
+      payload.aadhaarDriveLink = aadhaarMode === 'LINK' ? cleanAadhaarLink : '';
+
+      if (activeFeeEnabled) {
+        payload.creationFeeProofFileId = feeProofMode === 'UPLOAD' ? feeProofFileId || null : null;
+        payload.creationFeeProofLink = feeProofMode === 'LINK' ? cleanFeeLink : '';
+        payload.creationFeePaymentRef = feePaymentRef.trim();
+      }
     }
 
     try {
       setSubmitting(true);
-      const res = initialApplication
-        ? await platformOpsService.updateMyTournamentApplication(initialApplication.id, payload)
-        : await platformOpsService.applyForTournament(payload);
+      const res =
+        isPostApprovalEdit && initialApplication
+          ? await platformOpsService.submitPostApprovalTournamentEdit(initialApplication.id, payload)
+          : initialApplication
+            ? await platformOpsService.updateMyTournamentApplication(initialApplication.id, payload)
+            : await platformOpsService.applyForTournament(payload);
+      if (!initialApplication && effectiveMode === 'create') {
+        clearDraft();
+      }
       onSuccess(res.tournament, res.message);
       onClose();
     } catch (err) {
-      setError(extractApiError(err, 'Unable to submit tournament request.'));
+      setError(
+        extractApiError(
+          err,
+          isHi ? 'टूर्नामेंट अनुरोध सबमिट करने में असमर्थ।' : 'Unable to submit tournament request.'
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -444,15 +614,79 @@ export function ApplyTournamentModal({
       open={open}
       onClose={onClose}
       title={
-        initialApplication
-          ? `Edit Tournament Application · ${initialApplication.name}`
-          : 'Create / Apply for a Tournament'
+        isPostApprovalEdit && initialApplication
+          ? isHi
+            ? `1-बार स्वीकृति-पूर्व संपादन · ${initialApplication.name}`
+            : `1-Time Post-Approval Edit · ${initialApplication.name}`
+          : initialApplication
+            ? isHi
+              ? `टूर्नामेंट आवेदन संपादित करें · ${initialApplication.name}`
+              : `Edit Tournament Application · ${initialApplication.name}`
+            : isHi
+              ? 'टूर्नामेंट बनाएं / आवेदन करें'
+              : 'Create / Apply for a Tournament'
       }
-      subtitle={`Step ${step + 1} of 4 · ${APPLY_STEPS[step].subtitle}`}
+      subtitle={
+        isHi
+          ? `चरण ${step + 1} / 4 · ${applySteps[step].subtitle}`
+          : `Step ${step + 1} of 4 · ${applySteps[step].subtitle}`
+      }
       maxWidthClass="max-w-3xl"
     >
       <form onSubmit={handleSubmit} className="space-y-5">
         <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+
+        {hasRestoredDraft && effectiveMode === 'create' && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+            <span className="font-semibold">
+              {isHi
+                ? 'सहेजा गया टूर्नामेंट ड्राफ़्ट स्वतः पुनर्स्थापित हो गया।'
+                : 'Saved tournament draft restored automatically.'}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={dismissRestoredNotice}
+                className="px-2 py-1 rounded bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100"
+              >
+                {isHi ? 'रखें' : 'Keep'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearDraft();
+                  setName('');
+                  setSeason('');
+                  setDescription('');
+                  setStartDate('');
+                  setEndDate('');
+                  setLocation('');
+                  setGoogleMapsUrl('');
+                  setLatitude(null);
+                  setLongitude(null);
+                }}
+                className="px-2 py-1 rounded bg-red-50 border border-red-200 text-red-700 font-semibold hover:bg-red-100"
+              >
+                {isHi ? 'ड्राफ़्ट हटाएं' : 'Discard Draft'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isPostApprovalEdit && (
+          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950">
+            <p className="font-bold">
+              {isHi
+                ? '1-बार मैच-पूर्व संपादन · एडमिन स्वीकृति आवश्यक'
+                : '1-Time Pre-Start Edit · Requires Admin Approval'}
+            </p>
+            <p className="mt-0.5">
+              {isHi
+                ? 'मैच शुरू होने से पहले आप किसी भी टूर्नामेंट विवरण को एक बार संपादित कर सकते हैं। एडमिन स्वीकृति मिलने तक आपकी वर्तमान लाइव सूची सक्रिय रहेगी।'
+                : 'You can edit any tournament field once before matches begin. Your current live listing stays active until an Admin approves these changes.'}
+            </p>
+          </div>
+        )}
 
         {(initialApplication?.rejectionReason || initialApplication?.reviewNotes) && (
           <div
@@ -462,7 +696,7 @@ export function ApplyTournamentModal({
                 : 'bg-blue-50 border-blue-200 text-blue-900'
             }`}
           >
-            <p className="font-bold">Admin Review Note:</p>
+            <p className="font-bold">{isHi ? 'एडमिन समीक्षा नोट:' : 'Admin Review Note:'}</p>
             <p className="mt-0.5">
               {initialApplication.rejectionReason || initialApplication.reviewNotes}
             </p>
@@ -471,7 +705,7 @@ export function ApplyTournamentModal({
 
         {/* 4-Step Progress Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {APPLY_STEPS.map((s) => {
+          {applySteps.map((s) => {
             const isActive = step === s.id;
             const isCompleted = step > s.id;
             return (
@@ -510,7 +744,7 @@ export function ApplyTournamentModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tournament Name *
+                {isHi ? 'टूर्नामेंट का नाम *' : 'Tournament Name *'}
               </label>
               <input
                 type="text"
@@ -518,13 +752,19 @@ export function ApplyTournamentModal({
                 minLength={3}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. District Monsoon Cricket Cup 2026"
+                placeholder={
+                  isHi
+                    ? 'उदा. जिला मानसून क्रिकेट कप 2026'
+                    : 'e.g. District Monsoon Cricket Cup 2026'
+                }
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Sport *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {isHi ? 'खेल *' : 'Sport *'}
+              </label>
               <select
                 value={sportType}
                 onChange={(e) => setSportType(e.target.value as SportOption)}
@@ -540,33 +780,33 @@ export function ApplyTournamentModal({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Season / Edition (Optional)
+                {isHi ? 'सीज़न / संस्करण (वैकल्पिक)' : 'Season / Edition (Optional)'}
               </label>
               <input
                 type="text"
                 value={season}
                 onChange={(e) => setSeason(e.target.value)}
-                placeholder="e.g. Season 2026"
+                placeholder={isHi ? 'उदा. सीज़न 2026' : 'e.g. Season 2026'}
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Organizer / Committee Name
+                {isHi ? 'आयोजक / समिति का नाम' : 'Organizer / Committee Name'}
               </label>
               <input
                 type="text"
                 value={organizerName}
                 onChange={(e) => setOrganizerName(e.target.value)}
-                placeholder="Club or association name"
+                placeholder={isHi ? 'क्लब या संघ का नाम' : 'Club or association name'}
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tournament Logo URL (Optional)
+                {isHi ? 'टूर्नामेंट लोगो URL (वैकल्पिक)' : 'Tournament Logo URL (Optional)'}
               </label>
               <input
                 type="url"
@@ -588,13 +828,17 @@ export function ApplyTournamentModal({
 
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tournament Overview / Description (Optional)
+                {isHi ? 'टूर्नामेंट विवरण (वैकल्पिक)' : 'Tournament Overview / Description (Optional)'}
               </label>
               <textarea
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Overs, age group, squad size, or key highlights of the competition..."
+                placeholder={
+                  isHi
+                    ? 'ओवर, आयु वर्ग, टीम संख्या या प्रतियोगिता की मुख्य विशेषताएं...'
+                    : 'Overs, age group, squad size, or key highlights of the competition...'
+                }
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               />
             </div>
@@ -606,23 +850,27 @@ export function ApplyTournamentModal({
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Format *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isHi ? 'प्रारूप *' : 'Format *'}
+                </label>
                 <select
                   value={format}
                   onChange={(e) => setFormat(e.target.value as TournamentFormat)}
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
-                  <option value="KNOCKOUT">Knockout Bracket</option>
-                  <option value="LEAGUE">League / Round Robin</option>
-                  <option value="GROUP_STAGE">Group Stage</option>
-                  <option value="GROUP_KNOCKOUT">Group Stage + Knockout</option>
+                  <option value="KNOCKOUT">{isHi ? 'नॉकआउट ब्रैकेट' : 'Knockout Bracket'}</option>
+                  <option value="LEAGUE">{isHi ? 'लीग / राउंड रॉबिन' : 'League / Round Robin'}</option>
+                  <option value="GROUP_STAGE">{isHi ? 'ग्रुप स्टेज' : 'Group Stage'}</option>
+                  <option value="GROUP_KNOCKOUT">
+                    {isHi ? 'ग्रुप स्टेज + नॉकआउट' : 'Group Stage + Knockout'}
+                  </option>
                 </select>
               </div>
 
               {(format === 'GROUP_STAGE' || format === 'GROUP_KNOCKOUT') && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Group Count
+                    {isHi ? 'ग्रुप संख्या' : 'Group Count'}
                   </label>
                   <input
                     type="number"
@@ -630,7 +878,7 @@ export function ApplyTournamentModal({
                     max={8}
                     value={groupCount}
                     onChange={(e) => setGroupCount(e.target.value)}
-                    placeholder="e.g., 2"
+                    placeholder={isHi ? 'उदा. 2' : 'e.g., 2'}
                     className="w-full min-h-[42px] px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
@@ -638,7 +886,7 @@ export function ApplyTournamentModal({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Start Date (Optional)
+                  {isHi ? 'प्रारंभ तिथि (वैकल्पिक)' : 'Start Date (Optional)'}
                 </label>
                 <input
                   type="date"
@@ -650,7 +898,7 @@ export function ApplyTournamentModal({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  End Date (Optional)
+                  {isHi ? 'समाप्ति तिथि (वैकल्पिक)' : 'End Date (Optional)'}
                 </label>
                 <input
                   type="date"
@@ -663,7 +911,7 @@ export function ApplyTournamentModal({
               {venues.length > 0 && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Saved Ground / Venue (Optional)
+                    {isHi ? 'सहेजा गया मैदान (वैकल्पिक)' : 'Saved Ground / Venue (Optional)'}
                   </label>
                   <select
                     value={venueId}
@@ -677,7 +925,9 @@ export function ApplyTournamentModal({
                     }}
                     className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
-                    <option value="">Enter location manually</option>
+                    <option value="">
+                      {isHi ? 'स्थान मैन्युअल रूप से दर्ज करें' : 'Enter location manually'}
+                    </option>
                     {venues.map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.name} {v.city ? `(${v.city})` : ''}
@@ -689,21 +939,21 @@ export function ApplyTournamentModal({
 
               <div className={venues.length > 0 ? '' : 'sm:col-span-2'}>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Ground / City Location *
+                  {isHi ? 'मैदान / शहर का स्थान *' : 'Ground / City Location *'}
                 </label>
                 <input
                   type="text"
                   required
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  placeholder="e.g. Sector 12 Stadium, Jaipur"
+                  placeholder={isHi ? 'उदा. सेक्टर 12 स्टेडियम, जयपुर' : 'e.g. Sector 12 Stadium, Jaipur'}
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 />
               </div>
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Google Maps Link (Optional)
+                  {isHi ? 'Google Maps लिंक (वैकल्पिक)' : 'Google Maps Link (Optional)'}
                 </label>
                 <input
                   type="url"
@@ -713,19 +963,43 @@ export function ApplyTournamentModal({
                   className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 />
               </div>
+
+              <div className="sm:col-span-2">
+                <MapPinPicker
+                  latitude={latitude}
+                  longitude={longitude}
+                  locationLabel={location}
+                  onChange={(pin) => {
+                    setLatitude(pin.latitude);
+                    setLongitude(pin.longitude);
+                    if (!location.trim() && pin.addressLabel) {
+                      setLocation(pin.addressLabel);
+                    }
+                    if (!googleMapsUrl.trim() && pin.googleMapsUrl) {
+                      setGoogleMapsUrl(pin.googleMapsUrl);
+                    }
+                  }}
+                  onClear={() => {
+                    setLatitude(null);
+                    setLongitude(null);
+                  }}
+                />
+              </div>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-xs text-slate-700">
               <CalendarClock className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold text-slate-900">
-                  Automatic Date-Driven Lifecycle Status:{' '}
+                  {isHi ? 'स्वचालित तिथि-आधारित स्थिति: ' : 'Automatic Date-Driven Lifecycle Status: '}
                   <span className="text-[#EA580C] font-bold">
-                    {autoStatusPreview || 'UPCOMING (Default until dates set)'}
+                    {autoStatusPreview || (isHi ? 'UPCOMING (तिथियां सेट होने तक डिफ़ॉल्ट)' : 'UPCOMING (Default until dates set)')}
                   </span>
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Tournament status updates automatically between Upcoming, Ongoing, and Completed based on your dates. Once created, you or an Admin can also manually override status with a reason.
+                  {isHi
+                    ? 'आपकी तिथियों के अनुसार टूर्नामेंट की स्थिति आगामी, जारी और समाप्त के बीच स्वतः अपडेट होती है। बनने के बाद आप या एडमिन कारण देकर स्थिति मैन्युअल रूप से भी बदल सकते हैं।'
+                    : 'Tournament status updates automatically between Upcoming, Ongoing, and Completed based on your dates. Once created, you or an Admin can also manually override status with a reason.'}
                 </p>
               </div>
             </div>
@@ -738,19 +1012,19 @@ export function ApplyTournamentModal({
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-800">
-                  Team Entry Payment Requirement
+                  {isHi ? 'टीम प्रवेश भुगतान आवश्यकता' : 'Team Entry Payment Requirement'}
                 </label>
                 <span className="text-[11px] text-slate-500">
-                  Free, Entry Fee, or Refundable Security Deposit
+                  {isHi ? 'निःशुल्क, प्रवेश शुल्क, या वापसी योग्य सुरक्षा जमा' : 'Free, Entry Fee, or Refundable Security Deposit'}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {(
                   [
-                    { id: 'NONE', label: 'No Payment (Free)' },
-                    { id: 'ENTRY_FEE', label: 'Entry Fee' },
-                    { id: 'SECURITY_DEPOSIT', label: 'Refundable Deposit' },
+                    { id: 'NONE', label: isHi ? 'कोई शुल्क नहीं (निःशुल्क)' : 'No Payment (Free)' },
+                    { id: 'ENTRY_FEE', label: isHi ? 'प्रवेश शुल्क' : 'Entry Fee' },
+                    { id: 'SECURITY_DEPOSIT', label: isHi ? 'वापसी योग्य जमा' : 'Refundable Deposit' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -773,26 +1047,26 @@ export function ApplyTournamentModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Entry Registration Fee (₹) *
+                      {isHi ? 'प्रवेश पंजीकरण शुल्क (₹) *' : 'Entry Registration Fee (₹) *'}
                     </label>
                     <input
                       type="number"
                       min={1}
                       value={registrationFee}
                       onChange={(e) => setRegistrationFee(e.target.value)}
-                      placeholder="e.g., 1500"
+                      placeholder={isHi ? 'उदा. 1500' : 'e.g., 1500'}
                       className="w-full min-h-[38px] px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Payment / UPI Instructions
+                      {isHi ? 'भुगतान / UPI निर्देश' : 'Payment / UPI Instructions'}
                     </label>
                     <input
                       type="text"
                       value={paymentInstructions}
                       onChange={(e) => setPaymentInstructions(e.target.value)}
-                      placeholder="e.g. UPI ID: club@upi — upload screenshot"
+                      placeholder={isHi ? 'उदा. UPI ID: club@upi — स्क्रीनशॉट अपलोड करें' : 'e.g. UPI ID: club@upi — upload screenshot'}
                       className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
                     />
                   </div>
@@ -804,39 +1078,43 @@ export function ApplyTournamentModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Refundable Security Deposit (₹) *
+                        {isHi ? 'वापसी योग्य सुरक्षा जमा (₹) *' : 'Refundable Security Deposit (₹) *'}
                       </label>
                       <input
                         type="number"
                         min={1}
                         value={securityDepositAmount}
                         onChange={(e) => setSecurityDepositAmount(e.target.value)}
-                        placeholder="e.g., 2000"
+                        placeholder={isHi ? 'उदा. 2000' : 'e.g., 2000'}
                         className="w-full min-h-[38px] px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg bg-white"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Payment / UPI Instructions
+                        {isHi ? 'भुगतान / UPI निर्देश' : 'Payment / UPI Instructions'}
                       </label>
                       <input
                         type="text"
                         value={paymentInstructions}
                         onChange={(e) => setPaymentInstructions(e.target.value)}
-                        placeholder="e.g. UPI ID: club@upi — upload receipt"
+                        placeholder={isHi ? 'उदा. UPI ID: club@upi — रसीद अपलोड करें' : 'e.g. UPI ID: club@upi — upload receipt'}
                         className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
                       />
                     </div>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Refundable Deposit Policy
+                      {isHi ? 'वापसी योग्य जमा नीति' : 'Refundable Deposit Policy'}
                     </label>
                     <textarea
                       rows={2}
                       value={refundPolicy}
                       onChange={(e) => setRefundPolicy(e.target.value)}
-                      placeholder="e.g. 100% refundable after completion of group matches."
+                      placeholder={
+                        isHi
+                          ? 'उदा. ग्रुप मैच पूरे होने के बाद 100% राशि वापस कर दी जाएगी।'
+                          : 'e.g. 100% refundable after completion of group matches.'
+                      }
                       className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
                     />
                   </div>
@@ -851,7 +1129,11 @@ export function ApplyTournamentModal({
                 onChange={(e) => setRegistrationOpen(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 text-[#EA580C]"
               />
-              <span>Open team registration immediately once verified &amp; published</span>
+              <span>
+                {isHi
+                  ? 'सत्यापित और प्रकाशित होते ही टीम पंजीकरण तुरंत खोलें'
+                  : 'Open team registration immediately once verified & published'}
+              </span>
             </label>
           </div>
         )}
@@ -861,13 +1143,13 @@ export function ApplyTournamentModal({
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Prize Pool Summary (Optional)
+                {isHi ? 'कुल पुरस्कार राशि सारांश (वैकल्पिक)' : 'Prize Pool Summary (Optional)'}
               </label>
               <input
                 type="text"
                 value={prizeMoney}
                 onChange={(e) => setPrizeMoney(e.target.value)}
-                placeholder="e.g. ₹50,000 + Trophy"
+                placeholder={isHi ? 'उदा. ₹50,000 + ट्रॉफी' : 'e.g. ₹50,000 + Trophy'}
                 className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               />
             </div>
@@ -876,65 +1158,67 @@ export function ApplyTournamentModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-800 inline-flex items-center gap-1.5">
                   <Trophy className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Podium Prize Breakdown (Optional)</span>
+                  <span>{isHi ? 'पोडियम पुरस्कार विवरण (वैकल्पिक)' : 'Podium Prize Breakdown (Optional)'}</span>
                 </span>
-                <span className="text-[11px] text-slate-500">Leave blank if not awarded</span>
+                <span className="text-[11px] text-slate-500">
+                  {isHi ? 'यदि लागू न हो तो खाली छोड़ें' : 'Leave blank if not awarded'}
+                </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="p-2.5 rounded-lg bg-white border border-amber-200 space-y-1.5">
                   <p className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">
-                    1st Prize
+                    {isHi ? 'प्रथम पुरस्कार' : '1st Prize'}
                   </p>
                   <input
                     type="text"
                     value={firstPrizeAmount}
                     onChange={(e) => setFirstPrizeAmount(e.target.value)}
-                    placeholder="Amount (e.g. ₹25,000)"
+                    placeholder={isHi ? 'राशि (उदा. ₹25,000)' : 'Amount (e.g. ₹25,000)'}
                     className="w-full min-h-[34px] px-2.5 text-xs border border-slate-300 rounded-md"
                   />
                   <input
                     type="text"
                     value={firstPrizeLabel}
                     onChange={(e) => setFirstPrizeLabel(e.target.value)}
-                    placeholder="Label (e.g. Champion)"
+                    placeholder={isHi ? 'लेबल (उदा. विजेता)' : 'Label (e.g. Champion)'}
                     className="w-full min-h-[34px] px-2.5 text-xs border border-slate-300 rounded-md"
                   />
                 </div>
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5">
                   <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                    2nd Prize
+                    {isHi ? 'द्वितीय पुरस्कार' : '2nd Prize'}
                   </p>
                   <input
                     type="text"
                     value={secondPrizeAmount}
                     onChange={(e) => setSecondPrizeAmount(e.target.value)}
-                    placeholder="Amount (e.g. ₹15,000)"
+                    placeholder={isHi ? 'राशि (उदा. ₹15,000)' : 'Amount (e.g. ₹15,000)'}
                     className="w-full min-h-[34px] px-2.5 text-xs border border-slate-300 rounded-md"
                   />
                   <input
                     type="text"
                     value={secondPrizeLabel}
                     onChange={(e) => setSecondPrizeLabel(e.target.value)}
-                    placeholder="Label (e.g. Runner-Up)"
+                    placeholder={isHi ? 'लेबल (उदा. उपविजेता)' : 'Label (e.g. Runner-Up)'}
                     className="w-full min-h-[34px] px-2.5 text-xs border border-slate-300 rounded-md"
                   />
                 </div>
                 <div className="p-2.5 rounded-lg bg-white border border-orange-200/80 space-y-1.5">
                   <p className="text-[11px] font-bold text-orange-800 uppercase tracking-wider">
-                    3rd Prize
+                    {isHi ? 'तृतीय पुरस्कार' : '3rd Prize'}
                   </p>
                   <input
                     type="text"
                     value={thirdPrizeAmount}
                     onChange={(e) => setThirdPrizeAmount(e.target.value)}
-                    placeholder="Amount (e.g. ₹5,000)"
+                    placeholder={isHi ? 'राशि (उदा. ₹5,000)' : 'Amount (e.g. ₹5,000)'}
                     className="w-full min-h-[34px] px-2.5 text-xs border border-slate-300 rounded-md"
                   />
                   <input
                     type="text"
                     value={thirdPrizeLabel}
                     onChange={(e) => setThirdPrizeLabel(e.target.value)}
-                    placeholder="Label (e.g. 3rd Place)"
+                    placeholder={isHi ? 'लेबल (उदा. तीसरा स्थान)' : 'Label (e.g. 3rd Place)'}
                     className="w-full min-h-[34px] px-2.5 text-xs border border-slate-300 rounded-md"
                   />
                 </div>
@@ -945,10 +1229,12 @@ export function ApplyTournamentModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="text-xs font-bold text-slate-800">
-                    Special Awards &amp; Custom Labels (Optional)
+                    {isHi ? 'विशेष पुरस्कार और कस्टम लेबल (वैकल्पिक)' : 'Special Awards & Custom Labels (Optional)'}
                   </span>
                   <p className="text-[11px] text-slate-500">
-                    Add awards like Best Player, Best Raider, Best Batsman, Best Bowler, etc.
+                    {isHi
+                      ? 'सर्वश्रेष्ठ खिलाड़ी, सर्वश्रेष्ठ रेडर, सर्वश्रेष्ठ बल्लेबाज़ आदि पुरस्कार जोड़ें।'
+                      : 'Add awards like Best Player, Best Raider, Best Batsman, Best Bowler, etc.'}
                   </p>
                 </div>
                 <button
@@ -966,7 +1252,7 @@ export function ApplyTournamentModal({
                   className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add Label &amp; Input</span>
+                  <span>{isHi ? 'लेबल जोड़ें' : 'Add Label & Input'}</span>
                 </button>
               </div>
 
@@ -1011,7 +1297,7 @@ export function ApplyTournamentModal({
                             prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item))
                           )
                         }
-                        placeholder="Label (e.g. Best Raider)"
+                        placeholder={isHi ? 'लेबल (उदा. बेस्ट रेडर)' : 'Label (e.g. Best Raider)'}
                         className="sm:col-span-5 min-h-[36px] px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
                       />
                       <input
@@ -1022,7 +1308,7 @@ export function ApplyTournamentModal({
                             prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
                           )
                         }
-                        placeholder="Prize / Reward / Note (e.g. ₹5,000 + Trophy)"
+                        placeholder={isHi ? 'पुरस्कार / नोट (उदा. ₹5,000 + ट्रॉफी)' : 'Prize / Reward / Note (e.g. ₹5,000 + Trophy)'}
                         className="sm:col-span-6 min-h-[36px] px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
                       />
                       <div className="sm:col-span-1 flex justify-end">
@@ -1031,7 +1317,7 @@ export function ApplyTournamentModal({
                           onClick={() =>
                             setCustomAwardFields((prev) => prev.filter((_, i) => i !== idx))
                           }
-                          aria-label="Remove custom award"
+                          aria-label={isHi ? 'पुरस्कार हटाएं' : 'Remove custom award'}
                           className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-md text-red-600 hover:bg-red-50"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1046,25 +1332,25 @@ export function ApplyTournamentModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Tournament Rules (Optional)
+                  {isHi ? 'टूर्नामेंट नियम (वैकल्पिक)' : 'Tournament Rules (Optional)'}
                 </label>
                 <textarea
                   rows={2}
                   value={rules}
                   onChange={(e) => setRules(e.target.value)}
-                  placeholder="Match overs, half durations, tie-breakers..."
+                  placeholder={isHi ? 'मैच ओवर, हाफ़ अवधि, टाई-ब्रेकर...' : 'Match overs, half durations, tie-breakers...'}
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Qualification Criteria (Optional)
+                  {isHi ? 'योग्यता मानदंड (वैकल्पिक)' : 'Qualification Criteria (Optional)'}
                 </label>
                 <textarea
                   rows={2}
                   value={qualificationRules}
                   onChange={(e) => setQualificationRules(e.target.value)}
-                  placeholder="Top 2 per group advance to Semi-Finals..."
+                  placeholder={isHi ? 'हर ग्रुप की शीर्ष 2 टीमें सेमीफ़ाइनल में जाएंगी...' : 'Top 2 per group advance to Semi-Finals...'}
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
                 />
               </div>
@@ -1076,10 +1362,12 @@ export function ApplyTournamentModal({
                 <ShieldCheck className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                    Mandatory Organizer KYC Verification
+                    {isHi ? 'अनिवार्य आयोजक KYC सत्यापन' : 'Mandatory Organizer KYC Verification'}
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Phone number and Aadhaar Card are strictly private and visible only to MaidanLive Admins for verification.
+                    {isHi
+                      ? 'फ़ोन नंबर और आधार कार्ड पूर्णतः निजी हैं और केवल सत्यापन हेतु MaidanLive एडमिन को ही दिखाई देते हैं।'
+                      : 'Phone number and Aadhaar Card are strictly private and visible only to MaidanLive Admins for verification.'}
                   </p>
                 </div>
               </div>
@@ -1087,7 +1375,7 @@ export function ApplyTournamentModal({
               <div>
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
                   <Phone className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Contact Phone Number *</span>
+                  <span>{isHi ? 'संपर्क फ़ोन नंबर *' : 'Contact Phone Number *'}</span>
                 </label>
                 <input
                   type="tel"
@@ -1102,7 +1390,9 @@ export function ApplyTournamentModal({
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-slate-700">
-                    Aadhaar Card Verification * (Upload File or Google Drive Link)
+                    {isHi
+                      ? 'आधार कार्ड सत्यापन * (फ़ाइल अपलोड या Google Drive लिंक)'
+                      : 'Aadhaar Card Verification * (Upload File or Google Drive Link)'}
                   </label>
                   <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5">
                     <button
@@ -1116,7 +1406,7 @@ export function ApplyTournamentModal({
                       }`}
                     >
                       <Upload className="w-3 h-3" />
-                      <span>Upload File</span>
+                      <span>{isHi ? 'फ़ाइल अपलोड' : 'Upload File'}</span>
                     </button>
                     <button
                       type="button"
@@ -1129,15 +1419,15 @@ export function ApplyTournamentModal({
                       }`}
                     >
                       <LinkIcon className="w-3 h-3" />
-                      <span>Google Drive Link</span>
+                      <span>{isHi ? 'Google Drive लिंक' : 'Google Drive Link'}</span>
                     </button>
                   </div>
                 </div>
 
                 {aadhaarMode === 'UPLOAD' ? (
                   <DocumentUploadField
-                    label="Upload Aadhaar Card (PDF or Photo)"
-                    helperText="Max 10 MB · JPG, PNG, WEBP, PDF"
+                    label={isHi ? 'आधार कार्ड अपलोड करें (PDF या फ़ोटो)' : 'Upload Aadhaar Card (PDF or Photo)'}
+                    helperText={isHi ? 'अधिकतम 10 MB · JPG, PNG, WEBP, PDF' : 'Max 10 MB · JPG, PNG, WEBP, PDF'}
                     purpose="VERIFICATION_DOC"
                     accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
                     allowedMimeTypesForPicker={[
@@ -1162,7 +1452,9 @@ export function ApplyTournamentModal({
                       className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                     />
                     <p className="text-[11px] text-slate-500 mt-1">
-                      Ensure link sharing allows Admins with the link to view for verification.
+                      {isHi
+                        ? 'सुनिश्चित करें कि सत्यापन के लिए एडमिन इस लिंक को देख सकें।'
+                        : 'Ensure link sharing allows Admins with the link to view for verification.'}
                     </p>
                   </div>
                 )}
@@ -1172,7 +1464,11 @@ export function ApplyTournamentModal({
             {loadingConfig ? (
               <div className="flex items-center gap-2 text-xs text-slate-500 py-1">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />
-                <span>Checking tournament verification settings...</span>
+                <span>
+                  {isHi
+                    ? 'टूर्नामेंट सत्यापन सेटिंग्स जांची जा रही हैं...'
+                    : 'Checking tournament verification settings...'}
+                </span>
               </div>
             ) : (
               activeFeeEnabled &&
@@ -1183,10 +1479,12 @@ export function ApplyTournamentModal({
                       <BadgeCheck className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
                       <div>
                         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                          Verification Deposit: {activeFeeCurrency} {activeFeeAmount}
+                          {isHi ? 'सत्यापन जमा राशि:' : 'Verification Deposit:'} {activeFeeCurrency} {activeFeeAmount}
                         </h3>
                         <p className="text-xs font-semibold text-emerald-700 mt-0.5">
-                          100% Refundable after your tournament is verified by Admin.
+                          {isHi
+                            ? 'एडमिन द्वारा टूर्नामेंट सत्यापित होने के बाद 100% वापसी योग्य।'
+                            : '100% Refundable after your tournament is verified by Admin.'}
                         </p>
                       </div>
                     </div>
@@ -1201,7 +1499,7 @@ export function ApplyTournamentModal({
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-xs font-semibold text-slate-800">
-                        Upload Payment Proof *
+                        {isHi ? 'भुगतान प्रमाण अपलोड करें *' : 'Upload Payment Proof *'}
                       </label>
                       <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5">
                         <button
@@ -1215,7 +1513,7 @@ export function ApplyTournamentModal({
                           }`}
                         >
                           <FileCheck2 className="w-3 h-3" />
-                          <span>Upload Receipt</span>
+                          <span>{isHi ? 'रसीद अपलोड करें' : 'Upload Receipt'}</span>
                         </button>
                         <button
                           type="button"
@@ -1228,15 +1526,15 @@ export function ApplyTournamentModal({
                           }`}
                         >
                           <LinkIcon className="w-3 h-3" />
-                          <span>Drive / Proof Link</span>
+                          <span>{isHi ? 'Drive / प्रमाण लिंक' : 'Drive / Proof Link'}</span>
                         </button>
                       </div>
                     </div>
 
                     {feeProofMode === 'UPLOAD' ? (
                       <DocumentUploadField
-                        label="Payment Screenshot or Receipt"
-                        helperText="Max 10 MB · JPG, PNG, WEBP, PDF"
+                        label={isHi ? 'भुगतान स्क्रीनशॉट या रसीद' : 'Payment Screenshot or Receipt'}
+                        helperText={isHi ? 'अधिकतम 10 MB · JPG, PNG, WEBP, PDF' : 'Max 10 MB · JPG, PNG, WEBP, PDF'}
                         purpose="PAYMENT_PROOF"
                         accept=".jpg,.jpeg,.png,.webp,.pdf"
                         allowedMimeTypesForPicker={[
@@ -1263,13 +1561,13 @@ export function ApplyTournamentModal({
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        UPI / Transaction Reference ID
+                        {isHi ? 'UPI / ट्रांज़ैक्शन संदर्भ ID' : 'UPI / Transaction Reference ID'}
                       </label>
                       <input
                         type="text"
                         value={feePaymentRef}
                         onChange={(e) => setFeePaymentRef(e.target.value)}
-                        placeholder="e.g. UTR / UPI Ref No."
+                        placeholder={isHi ? 'उदा. UTR / UPI संदर्भ संख्या' : 'e.g. UTR / UPI Ref No.'}
                         className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
                       />
                     </div>
@@ -1288,7 +1586,7 @@ export function ApplyTournamentModal({
               onClick={onClose}
               className="min-h-[40px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
             >
-              Cancel
+              {isHi ? 'रद्द करें' : 'Cancel'}
             </button>
             {step > 0 && (
               <button
@@ -1300,7 +1598,7 @@ export function ApplyTournamentModal({
                 className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back</span>
+                <span>{isHi ? 'पिछला' : 'Back'}</span>
               </button>
             )}
           </div>
@@ -1312,7 +1610,11 @@ export function ApplyTournamentModal({
                 onClick={handleNext}
                 className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
               >
-                <span>Next: {APPLY_STEPS[step + 1].title}</span>
+                <span>
+                  {isHi
+                    ? `अगला: ${applySteps[step + 1].title}`
+                    : `Next: ${applySteps[step + 1].title}`}
+                </span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             ) : (
@@ -1324,12 +1626,24 @@ export function ApplyTournamentModal({
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>
                   {submitting
-                    ? 'Submitting...'
-                    : initialApplication
-                      ? initialApplication.approvalStatus === 'REJECTED'
-                        ? 'Save & Resubmit for Verification'
-                        : 'Save Application Updates'
-                      : 'Submit Tournament Request'}
+                    ? isHi
+                      ? 'सबमिट हो रहा है...'
+                      : 'Submitting...'
+                    : isPostApprovalEdit
+                      ? isHi
+                        ? 'एडमिन स्वीकृति के लिए संपादन भेजें'
+                        : 'Submit Edit for Admin Approval'
+                      : initialApplication
+                        ? initialApplication.approvalStatus === 'REJECTED'
+                          ? isHi
+                            ? 'सहेजें और पुनः सबमिट करें'
+                            : 'Save & Resubmit for Verification'
+                          : isHi
+                            ? 'आवेदन अपडेट सहेजें'
+                            : 'Save Application Updates'
+                        : isHi
+                          ? 'टूर्नामेंट अनुरोध सबमिट करें'
+                          : 'Submit Tournament Request'}
                 </span>
               </button>
             )}

@@ -5,6 +5,7 @@ import multer from 'multer';
 import liveStreamRoutes from './liveStreamRoutes.ts';
 import scoreRoutes from './scoreRoutes.ts';
 import { LiveStream } from '../models/LiveStream.ts';
+import { Fixture } from '../models/Fixture.ts';
 import { User } from '../models/User.ts';
 import { Tournament } from '../models/Tournament.ts';
 import { Venue } from '../models/Venue.ts';
@@ -68,6 +69,7 @@ import {
 } from '../utils/tournamentHelpers.ts';
 import { computeDateDrivenTournamentStatus } from '../../src/utils/tournamentStatus.ts';
 import { getSportSquadLimits } from '../../src/utils/sportPositions.ts';
+import { resolveLocationCoordinates } from '../utils/geocoding.ts';
 
 function dedupeRosterEntries(entries: IRosterPlayerEntry[] = []): IRosterPlayerEntry[] {
   const seen = new Set<string>();
@@ -1233,6 +1235,12 @@ router.post(
       const startDate = req.body.startDate ? new Date(req.body.startDate) : null;
       const endDate = req.body.endDate ? new Date(req.body.endDate) : null;
       const initialStatus = computeDateDrivenTournamentStatus(startDate, endDate) ?? 'UPCOMING';
+      const coords = await resolveLocationCoordinates({
+        location,
+        googleMapsUrl: mapsCheck.url,
+        latitude: req.body.latitude,
+        longitude: req.body.longitude,
+      });
 
       const tournament = await Tournament.create({
         name,
@@ -1243,6 +1251,8 @@ router.post(
         venueId,
         location,
         googleMapsUrl: mapsCheck.url,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
         startDate,
         endDate,
         status: initialStatus,
@@ -1383,6 +1393,116 @@ router.get(
   }
 );
 
+router.get(
+  '/tournaments/my-team-registrations',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const uid = req.user!._id;
+      const [pastRegs, ownedTeams]: any[] = await Promise.all([
+        TournamentRegistration.find({ captainUserId: uid })
+          .select('tournamentId teamName teamShortName teamLogoUrl city captainName captainPhone roster status createdAt')
+          .sort({ createdAt: -1 })
+          .limit(30)
+          .lean(),
+        Team.find({ createdBy: uid })
+          .select('name shortName logoUrl city captainName sportType createdAt')
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .lean(),
+      ]);
+
+      const regTournamentIds: string[] = Array.from(
+        new Set<string>(
+          pastRegs
+            .map((r: any) => (r.tournamentId ? String(r.tournamentId) : ''))
+            .filter((tid: string) => mongoose.Types.ObjectId.isValid(tid))
+        )
+      );
+      const ownedTeamIds = ownedTeams.map((t: any) => t._id);
+
+      const tournamentsList: any[] =
+        regTournamentIds.length > 0
+          ? await Tournament.find({ _id: { $in: regTournamentIds } } as any)
+              .select('name sportType')
+              .lean()
+          : [];
+      const teamPlayersList: any[] =
+        ownedTeamIds.length > 0
+          ? await Player.find({ teamId: { $in: ownedTeamIds } } as any)
+              .select('teamId name role position jerseyNumber avatarUrl avatarPublicId')
+              .lean()
+          : [];
+
+      const tourMap = new Map<string, any>(tournamentsList.map((tr: any) => [String(tr._id), tr]));
+      const playersByTeam = new Map<string, any[]>();
+      for (const pl of teamPlayersList) {
+        const tid = pl.teamId ? String(pl.teamId) : '';
+        if (!tid) continue;
+        const arr = playersByTeam.get(tid) || [];
+        arr.push({
+          name: pl.name || '',
+          role: pl.role || pl.position || '',
+          jerseyNumber: typeof pl.jerseyNumber === 'number' ? pl.jerseyNumber : null,
+          avatarUrl: pl.avatarUrl || '',
+          avatarPublicId: pl.avatarPublicId || '',
+          dateOfBirth: '',
+          isMinor: false,
+          guardianName: '',
+          guardianPhone: '',
+          guardianConsent: false,
+        });
+        playersByTeam.set(tid, arr);
+      }
+
+      const items: any[] = [];
+      for (const r of pastRegs) {
+        const tr = r.tournamentId ? tourMap.get(String(r.tournamentId)) : null;
+        const rosterArr = Array.isArray(r.roster) ? r.roster : [];
+        if (!r.teamName && rosterArr.length === 0) continue;
+        items.push({
+          id: `reg-${String(r._id)}`,
+          source: 'PAST_REGISTRATION',
+          sourceLabel: tr?.name ? `Registration · ${tr.name}` : 'Past Tournament Registration',
+          sportType: tr?.sportType || '',
+          teamName: r.teamName || '',
+          teamShortName: r.teamShortName || '',
+          teamLogoUrl: r.teamLogoUrl || '',
+          city: r.city || '',
+          captainName: r.captainName || '',
+          captainPhone: r.captainPhone || '',
+          roster: rosterArr,
+          createdAt: r.createdAt,
+        });
+      }
+
+      for (const t of ownedTeams) {
+        const rosterArr = playersByTeam.get(String(t._id)) || [];
+        if (!t.name && rosterArr.length === 0) continue;
+        items.push({
+          id: `team-${String(t._id)}`,
+          source: 'MY_TEAM',
+          sourceLabel: 'My Saved Team',
+          sportType: t.sportType || '',
+          teamName: t.name || '',
+          teamShortName: t.shortName || '',
+          teamLogoUrl: t.logoUrl || '',
+          city: t.city || '',
+          captainName: t.captainName || '',
+          captainPhone: '',
+          roster: rosterArr,
+          createdAt: t.createdAt,
+        });
+      }
+
+      res.json({ teams: items });
+    } catch (err) {
+      console.error('[TournamentApply] Saved team rosters error:', err);
+      res.status(500).json({ message: 'Failed to load saved team rosters.' });
+    }
+  }
+);
+
 router.patch(
   '/tournaments/my-applications/:id',
   authenticate,
@@ -1459,6 +1579,26 @@ router.patch(
           return;
         }
         tournament.googleMapsUrl = mapsCheck.url;
+      }
+
+      if (
+        req.body.latitude !== undefined ||
+        req.body.longitude !== undefined ||
+        req.body.location !== undefined ||
+        req.body.googleMapsUrl !== undefined
+      ) {
+        const nextCoords = await resolveLocationCoordinates({
+          location: tournament.location,
+          googleMapsUrl: tournament.googleMapsUrl,
+          latitude:
+            req.body.latitude !== undefined ? req.body.latitude : undefined,
+          longitude:
+            req.body.longitude !== undefined ? req.body.longitude : undefined,
+        });
+        if (nextCoords.latitude != null && nextCoords.longitude != null) {
+          tournament.latitude = nextCoords.latitude;
+          tournament.longitude = nextCoords.longitude;
+        }
       }
 
       if (req.body.startDate !== undefined) {
@@ -1702,14 +1842,25 @@ router.get(
         return;
       }
 
-      const query: Record<string, unknown> = { isSubmittedByUser: true };
+      let query: Record<string, unknown> = {
+        $or: [{ isSubmittedByUser: true }, { hasPendingPostApprovalEdit: true }],
+      };
       if (
         typeof req.query.approvalStatus === 'string' &&
         ['PENDING_VERIFICATION', 'UNDER_REVIEW', 'APPROVED', 'REJECTED'].includes(
           req.query.approvalStatus
         )
       ) {
-        query.approvalStatus = req.query.approvalStatus;
+        if (req.query.approvalStatus === 'PENDING_VERIFICATION') {
+          query = {
+            $or: [
+              { isSubmittedByUser: true, approvalStatus: 'PENDING_VERIFICATION' },
+              { hasPendingPostApprovalEdit: true },
+            ],
+          };
+        } else {
+          query = { isSubmittedByUser: true, approvalStatus: req.query.approvalStatus };
+        }
       }
 
       const docs = await Tournament.find(query)
@@ -2016,6 +2167,415 @@ router.patch(
     } catch (err) {
       console.error('[AdminTournamentApps] Refund error:', err);
       res.status(500).json({ message: 'Failed to update refund status.' });
+    }
+  }
+);
+
+// ==================== 1-TIME POST-APPROVAL TOURNAMENT EDIT (BEFORE MATCHES START) ====================
+router.post(
+  '/tournaments/my-applications/:id/post-approval-edit',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid tournament ID.' });
+        return;
+      }
+
+      const tournament = await Tournament.findById(id).select(
+        '+applicantEmail +applicantPhone +aadhaarDocFileId +aadhaarDocMeta +aadhaarDriveLink +creationFeeProofFileId +creationFeeProofMeta +creationFeeProofLink +creationFeePaymentRef'
+      );
+      if (!tournament) {
+        res.status(404).json({ message: 'Tournament not found.' });
+        return;
+      }
+
+      const isOwner =
+        (tournament.applicantUserId &&
+          tournament.applicantUserId.toString() === req.user!._id.toString()) ||
+        tournament.createdBy.toString() === req.user!._id.toString();
+      if (!isOwner) {
+        res.status(403).json({ message: 'Forbidden: Only the tournament organiser can request an edit.' });
+        return;
+      }
+
+      if (tournament.approvalStatus !== 'APPROVED') {
+        res.status(400).json({
+          message: 'Use the standard application edit form while the tournament is awaiting initial approval.',
+        });
+        return;
+      }
+
+      if ((tournament.postApprovalEditCount || 0) >= 1) {
+        res.status(409).json({
+          message: 'You have already used your 1-time post-approval tournament edit.',
+        });
+        return;
+      }
+
+      if (tournament.hasPendingPostApprovalEdit) {
+        res.status(409).json({
+          message: 'A post-approval edit is already awaiting admin verification.',
+        });
+        return;
+      }
+
+      // Enforce "before matches start" guard
+      const tFilter = buildIdMatchFilter(id);
+      const [startedStreams, startedFixtures] = await Promise.all([
+        LiveStream.countDocuments({ tournamentId: tFilter, status: { $in: ['LIVE', 'ENDED'] } }),
+        Fixture.countDocuments({ tournamentId: tFilter, status: { $in: ['LIVE', 'COMPLETED'] } }),
+      ]);
+      const startTimeMs = tournament.startDate ? new Date(tournament.startDate).getTime() : NaN;
+      const startDatePassed = Number.isFinite(startTimeMs) && startTimeMs <= Date.now();
+      if (
+        startedStreams > 0 ||
+        startedFixtures > 0 ||
+        tournament.status === 'COMPLETED' ||
+        startDatePassed
+      ) {
+        res.status(409).json({
+          message: 'Tournament matches have already started or completed; post-approval edits are locked.',
+        });
+        return;
+      }
+
+      const currentSnapshot = tournament.toObject ? tournament.toObject() : { ...tournament };
+      const proposedData: Record<string, any> = {};
+
+      if (req.body.name !== undefined) {
+        const cleanName = sanitizeText(req.body.name, 160);
+        if (cleanName.length < 3) {
+          res.status(400).json({ message: 'Tournament name must be at least 3 characters.' });
+          return;
+        }
+        proposedData.name = cleanName;
+      }
+      if (req.body.sportType !== undefined) {
+        const VALID_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'];
+        if (VALID_SPORTS.includes(req.body.sportType)) {
+          proposedData.sportType = req.body.sportType;
+        }
+      }
+      if (req.body.format !== undefined) {
+        const VALID_FORMATS = ['KNOCKOUT', 'LEAGUE', 'GROUP_STAGE', 'GROUP_KNOCKOUT'];
+        if (VALID_FORMATS.includes(req.body.format)) {
+          proposedData.format = req.body.format;
+        }
+      }
+      if (req.body.location !== undefined) {
+        const cleanLoc = sanitizeText(req.body.location, 160);
+        if (!cleanLoc) {
+          res.status(400).json({ message: 'Ground / city location is required.' });
+          return;
+        }
+        proposedData.location = cleanLoc;
+      }
+      if (req.body.googleMapsUrl !== undefined) {
+        const mapsCheck = sanitizeGoogleMapsUrl(req.body.googleMapsUrl);
+        if (!mapsCheck.valid) {
+          res.status(400).json({ message: 'Invalid Google Maps link.' });
+          return;
+        }
+        proposedData.googleMapsUrl = mapsCheck.url;
+      }
+
+      if (
+        req.body.latitude !== undefined ||
+        req.body.longitude !== undefined ||
+        req.body.location !== undefined ||
+        req.body.googleMapsUrl !== undefined
+      ) {
+        const resolvedCoords = await resolveLocationCoordinates({
+          location: proposedData.location ?? tournament.location,
+          googleMapsUrl: proposedData.googleMapsUrl ?? tournament.googleMapsUrl,
+          latitude: req.body.latitude,
+          longitude: req.body.longitude,
+        });
+        if (resolvedCoords.latitude != null && resolvedCoords.longitude != null) {
+          proposedData.latitude = resolvedCoords.latitude;
+          proposedData.longitude = resolvedCoords.longitude;
+        }
+      }
+
+      if (req.body.startDate !== undefined) {
+        proposedData.startDate = req.body.startDate ? new Date(req.body.startDate).toISOString() : null;
+      }
+      if (req.body.endDate !== undefined) {
+        proposedData.endDate = req.body.endDate ? new Date(req.body.endDate).toISOString() : null;
+      }
+      if (req.body.logoUrl !== undefined) {
+        proposedData.logoUrl = sanitizeImageUrl(req.body.logoUrl);
+      }
+      if (req.body.galleryImages !== undefined) {
+        proposedData.galleryImages = sanitizeTournamentGalleryImages(req.body.galleryImages);
+      }
+      if (req.body.venueId !== undefined) {
+        if (req.body.venueId && mongoose.Types.ObjectId.isValid(req.body.venueId)) {
+          const venue = await Venue.findById(req.body.venueId).lean();
+          if (venue) proposedData.venueId = String(venue._id);
+        } else {
+          proposedData.venueId = null;
+        }
+      }
+      if (req.body.organizerName !== undefined) {
+        proposedData.organizerName = sanitizeText(req.body.organizerName, 120) || tournament.organizerName;
+      }
+      if (req.body.season !== undefined) {
+        proposedData.season = sanitizeText(req.body.season, 60);
+      }
+      if (req.body.groupCount !== undefined) {
+        proposedData.groupCount = Math.max(1, Math.min(8, Number(req.body.groupCount) || 2));
+      }
+      if (req.body.qualificationRules !== undefined) {
+        proposedData.qualificationRules = sanitizeText(req.body.qualificationRules, 400);
+      }
+      if (typeof req.body.registrationOpen === 'boolean') {
+        proposedData.registrationOpen = req.body.registrationOpen;
+      }
+      if (
+        req.body.paymentMode !== undefined ||
+        req.body.registrationFee !== undefined ||
+        req.body.securityDepositAmount !== undefined ||
+        req.body.refundPolicy !== undefined ||
+        req.body.paymentInstructions !== undefined
+      ) {
+        const payCfg = resolveTournamentPaymentInput(req.body, tournament);
+        if (payCfg.error) {
+          res.status(400).json({ message: payCfg.error });
+          return;
+        }
+        proposedData.paymentMode = payCfg.paymentMode;
+        proposedData.registrationFee = payCfg.registrationFee;
+        proposedData.securityDepositAmount = payCfg.securityDepositAmount;
+        proposedData.refundPolicy = payCfg.refundPolicy;
+        proposedData.paymentInstructions = payCfg.paymentInstructions;
+      }
+      if (req.body.prizeMoney !== undefined) {
+        proposedData.prizeMoney = sanitizeText(req.body.prizeMoney, 120);
+      }
+      if (req.body.prizes !== undefined) {
+        proposedData.prizes = sanitizeTournamentPrizes(req.body.prizes) || {};
+      }
+      if (req.body.customAwardFields !== undefined) {
+        proposedData.customAwardFields = sanitizeCustomAwardFields(req.body.customAwardFields) || [];
+      }
+      if (req.body.description !== undefined) {
+        proposedData.description = sanitizeText(req.body.description, 1500);
+      }
+      if (req.body.rules !== undefined) {
+        proposedData.rules = sanitizeText(req.body.rules, 2000);
+      }
+      if (req.body.applicantPhone !== undefined) {
+        const cleanPhone = sanitizeText(req.body.applicantPhone, 30);
+        if (cleanPhone.replace(/\D/g, '').length < 7) {
+          res.status(400).json({ message: 'Please provide a valid phone number.' });
+          return;
+        }
+        proposedData.applicantPhone = cleanPhone;
+      }
+
+      const mergedPreview = { ...currentSnapshot, ...proposedData };
+      const diffs = computeTournamentOrganiserDiffs(currentSnapshot, mergedPreview);
+      if (diffs.length === 0) {
+        res.status(400).json({ message: 'No changes detected in your tournament update.' });
+        return;
+      }
+
+      const submittedAt = new Date();
+      tournament.pendingUpdates = {
+        data: proposedData,
+        changedFields: diffs,
+        submittedAt: submittedAt.toISOString(),
+        submittedBy: req.user!._id.toString(),
+        submittedByName: req.user!.name,
+      };
+      tournament.hasPendingPostApprovalEdit = true;
+      tournament.hasUnverifiedUpdates = true;
+      tournament.lastUpdatedFields = diffs;
+      tournament.lastUpdatedAt = submittedAt;
+      tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+      await tournament.save();
+
+      await recordVerificationAudit({
+        entityType: 'TOURNAMENT_ORGANISER',
+        entityId: tournament._id.toString(),
+        action: 'ORGANISER_POST_APPROVAL_EDIT_SUBMITTED',
+        actor: req.user!,
+        previousStatus: tournament.approvalStatus,
+        newStatus: tournament.approvalStatus,
+        remarks: `1-time post-approval edit requested (${diffs.length} field(s)): ${diffs.map((d) => d.label).join(', ')}`.slice(0, 480),
+        metadata: { changedFields: diffs, tournamentName: tournament.name },
+      });
+
+      await notifyTournamentAdminsAndOrganizers({
+        type: 'TOURNAMENT_APPLICATION_SUBMITTED',
+        title: `Post-Approval Edit Request · ${tournament.name}`,
+        message: `${req.user!.name} submitted their 1-time post-approval edit (${diffs.length} field(s)) for "${tournament.name}". Review to publish changes.`,
+        entityType: 'Tournament',
+        entityId: tournament._id.toString(),
+        link: `/admin/tournaments?tab=applications&highlight=${tournament._id.toString()}`,
+        dedupeKeyPrefix: `tour-post-edit-${tournament._id.toString()}-${Date.now()}`,
+        metadata: {
+          tournamentId: tournament._id.toString(),
+          view: 'applications',
+        },
+      });
+
+      res.json({
+        tournament: serializeTournamentApplication(tournament.toObject()),
+        message: 'Edit submitted for Admin verification. Live details will update after Admin approves.',
+      });
+    } catch (err) {
+      console.error('[TournamentPostApprovalEdit] Submit error:', err);
+      res.status(500).json({ message: 'Failed to submit tournament edit request.' });
+    }
+  }
+);
+
+router.post(
+  '/admin/tournament-applications/:id/review-post-approval-edit',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const canApprove =
+        req.user!.role === 'SUPER_ADMIN' ||
+        req.user!.role === 'ADMIN' ||
+        (await hasGranularPermission(req.user!, 'tournaments:approve'));
+      if (!canApprove) {
+        res.status(403).json({ message: 'Forbidden: Admin approval permission required.' });
+        return;
+      }
+
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid tournament ID.' });
+        return;
+      }
+
+      const decision = String(req.body?.decision || '').toUpperCase();
+      if (!['APPROVE', 'REJECT'].includes(decision)) {
+        res.status(400).json({ message: 'Decision must be APPROVE or REJECT.' });
+        return;
+      }
+
+      const tournament = await Tournament.findById(id).select(
+        '+applicantEmail +applicantPhone +aadhaarDocFileId +aadhaarDocMeta +aadhaarDriveLink +creationFeeProofFileId +creationFeeProofMeta +creationFeeProofLink +creationFeePaymentRef'
+      );
+      if (!tournament) {
+        res.status(404).json({ message: 'Tournament not found.' });
+        return;
+      }
+
+      if (!tournament.hasPendingPostApprovalEdit || !tournament.pendingUpdates?.data) {
+        res.status(400).json({ message: 'No pending post-approval edit found for this tournament.' });
+        return;
+      }
+
+      const reason = sanitizeText(req.body?.rejectionReason || req.body?.notes, 500);
+      if (decision === 'REJECT' && !reason) {
+        res.status(400).json({ message: 'Please provide a reason for rejecting this edit.' });
+        return;
+      }
+
+      const proposedData = tournament.pendingUpdates.data as Record<string, any>;
+      const pendingDiffs = Array.isArray(tournament.pendingUpdates.changedFields)
+        ? tournament.pendingUpdates.changedFields
+        : tournament.lastUpdatedFields || [];
+
+      if (decision === 'APPROVE') {
+        for (const [k, v] of Object.entries(proposedData)) {
+          if (k === 'startDate' || k === 'endDate') {
+            (tournament as any)[k] = v ? new Date(v) : null;
+          } else if (k === 'venueId') {
+            (tournament as any).venueId = v && mongoose.Types.ObjectId.isValid(v) ? v : null;
+          } else {
+            (tournament as any)[k] = v;
+          }
+        }
+        if (tournament.statusOverrideMode !== 'MANUAL') {
+          const autoStatus = computeDateDrivenTournamentStatus(
+            tournament.startDate,
+            tournament.endDate
+          );
+          if (autoStatus) tournament.status = autoStatus;
+        }
+        tournament.postApprovalEditCount = (tournament.postApprovalEditCount || 0) + 1;
+        tournament.reviewNotes = reason || 'Post-approval edit approved and published.';
+      } else {
+        tournament.reviewNotes = reason;
+      }
+
+      tournament.pendingUpdates = null;
+      tournament.hasPendingPostApprovalEdit = false;
+      tournament.hasUnverifiedUpdates = false;
+      tournament.lastUpdatedFields = [];
+      tournament.lastUpdatedAt = null;
+      tournament.reviewedBy = req.user!._id as mongoose.Types.ObjectId;
+      tournament.reviewedByName = req.user!.name;
+      tournament.reviewedAt = new Date();
+      tournament.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+
+      await tournament.save();
+
+      await recordVerificationAudit({
+        entityType: 'TOURNAMENT_ORGANISER',
+        entityId: tournament._id.toString(),
+        action: `ORGANISER_POST_APPROVAL_EDIT_${decision}`,
+        actor: req.user!,
+        previousStatus: tournament.approvalStatus,
+        newStatus: tournament.approvalStatus,
+        remarks:
+          reason ||
+          `${decision === 'APPROVE' ? 'Approved' : 'Rejected'} 1-time post-approval edit for ${tournament.name}`,
+        metadata: {
+          tournamentName: tournament.name,
+          changedFields: pendingDiffs,
+        },
+      });
+
+      const targetUserId = tournament.applicantUserId || tournament.createdBy;
+      if (targetUserId) {
+        await notifyUser({
+          userId: targetUserId,
+          type:
+            decision === 'APPROVE'
+              ? 'TOURNAMENT_APPLICATION_APPROVED'
+              : 'TOURNAMENT_APPLICATION_REJECTED',
+          title:
+            decision === 'APPROVE'
+              ? `Tournament Edit Published · ${tournament.name}`
+              : `Tournament Edit Declined · ${tournament.name}`,
+          message:
+            decision === 'APPROVE'
+              ? `Your 1-time tournament update for "${tournament.name}" was approved by Admin and is now live.`
+              : `Your post-approval edit for "${tournament.name}" was declined: ${reason}`,
+          entityType: 'Tournament',
+          entityId: tournament._id.toString(),
+          link: `/tournaments/${tournament._id.toString()}`,
+          dedupeKey: `tour-post-edit-review-${tournament._id.toString()}-${decision}-${Date.now()}`,
+        });
+      }
+
+      const serialized = serializeTournamentApplication(tournament.toObject());
+      if (decision === 'APPROVE') {
+        emitTournamentEvent(tournament._id.toString(), 'tournament:updated', {
+          tournament: stripPrivateTournamentFields(serialized),
+        });
+      }
+
+      res.json({
+        tournament: serialized,
+        message:
+          decision === 'APPROVE'
+            ? 'Post-approval edit approved and reflected live.'
+            : 'Post-approval edit rejected; live tournament unchanged.',
+      });
+    } catch (err) {
+      console.error('[AdminTournamentApps] Review post-approval edit error:', err);
+      res.status(500).json({ message: 'Failed to review post-approval tournament edit.' });
     }
   }
 );

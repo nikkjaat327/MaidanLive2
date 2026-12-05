@@ -12,6 +12,7 @@ import {
 interface ActiveMatchAlert {
   id: string;
   matchId: string;
+  targetRoute: string;
   title: string;
   sport: string;
   reason: string;
@@ -47,12 +48,36 @@ export function MatchStartAlertManager() {
       const alertItem: ActiveMatchAlert = {
         id: `${targetId}-live-${Date.now()}`,
         matchId: targetId,
+        targetRoute: matched.targetRoute || `/live/${targetId}`,
         title: matched.title,
         sport: matched.sport,
         reason: 'Match is LIVE now',
       };
       setAlerts((prev) => [alertItem, ...prev.filter((a) => a.matchId !== targetId)].slice(0, 3));
       sendBrowserAlert(`LIVE NOW · ${matched.sport}`, `${matched.title} just went live on MaidanLive.`);
+    };
+
+    const handleTournamentUpdated = (payload: any) => {
+      const tour = payload?.tournament;
+      const tourId = tour?.id || tour?._id;
+      if (!tourId || tour?.status !== 'ONGOING') return;
+      const key = `tournament:${tourId}`;
+      const stored = getStoredMatchReminders();
+      const matched = stored.find(
+        (item) => (item.matchId === key || item.matchId === tourId) && !item.notifiedLiveAt
+      );
+      if (!matched) return;
+      markReminderNotified(matched.matchId, 'live');
+      const alertItem: ActiveMatchAlert = {
+        id: `${matched.matchId}-live-${Date.now()}`,
+        matchId: matched.matchId,
+        targetRoute: matched.targetRoute || `/tournaments/${tourId}`,
+        title: matched.title,
+        sport: matched.sport,
+        reason: 'Tournament is LIVE now',
+      };
+      setAlerts((prev) => [alertItem, ...prev.filter((a) => a.matchId !== matched.matchId)].slice(0, 3));
+      sendBrowserAlert(`LIVE TOURNAMENT · ${matched.sport}`, `${matched.title} is now underway on MaidanLive.`);
     };
 
     const joinFeed = () => {
@@ -62,10 +87,12 @@ export function MatchStartAlertManager() {
 
     socket.on('connect', joinFeed);
     socket.on('live:started', handleLiveStarted);
+    socket.on('tournament:updated', handleTournamentUpdated);
 
     return () => {
       socket.off('connect', joinFeed);
       socket.off('live:started', handleLiveStarted);
+      socket.off('tournament:updated', handleTournamentUpdated);
     };
   }, [reminders.length]);
 
@@ -84,11 +111,17 @@ export function MatchStartAlertManager() {
           markReminderNotified(item.matchId, 'upcoming');
           const reason =
             diffMin <= 0 ? 'Scheduled to start right now' : `Starts in ${diffMin} min`;
+          const isTournament = item.entityType === 'tournament' || item.matchId.startsWith('tournament:');
           setAlerts((prev) =>
             [
               {
                 id: `${item.matchId}-upcoming-${Date.now()}`,
                 matchId: item.matchId,
+                targetRoute:
+                  item.targetRoute ||
+                  (isTournament
+                    ? `/tournaments/${item.matchId.replace(/^tournament:/, '')}`
+                    : `/live/${item.matchId}`),
                 title: item.title,
                 sport: item.sport,
                 reason,
@@ -96,7 +129,10 @@ export function MatchStartAlertManager() {
               ...prev.filter((a) => a.matchId !== item.matchId),
             ].slice(0, 3)
           );
-          sendBrowserAlert(`Match Starting Soon · ${item.sport}`, `${item.title} · ${reason}`);
+          sendBrowserAlert(
+            `${isTournament ? 'Tournament' : 'Match'} Starting Soon · ${item.sport}`,
+            `${item.title} · ${reason}`
+          );
         }
       }
     };
@@ -134,12 +170,12 @@ export function MatchStartAlertManager() {
 
           <div className="flex items-center gap-1.5 shrink-0">
             <Link
-              to={`/live/${alert.matchId}`}
+              to={alert.targetRoute}
               onClick={() => setAlerts((prev) => prev.filter((a) => a.id !== alert.id))}
               className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap"
             >
               <Radio className="w-3.5 h-3.5" />
-              <span>Watch</span>
+              <span>{alert.targetRoute.startsWith('/tournaments') ? 'Open' : 'Watch'}</span>
             </Link>
             <button
               type="button"

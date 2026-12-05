@@ -4,6 +4,7 @@ import type { LiveScoreData, LiveStreamData, ScoreHistoryItem } from '../../type
 import { LiveCommentaryFeed } from './LiveCommentaryFeed.tsx';
 import { LiveChatAndPollsPanel } from '../engagement/LiveChatAndPollsPanel.tsx';
 import { ScoreboardSummary } from '../scoreboard/ScoreboardSummary.tsx';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 interface FullscreenStatsDrawerProps {
   open: boolean;
@@ -24,6 +25,8 @@ export function FullscreenStatsDrawer({
   history,
   chatEnabled = true,
 }: FullscreenStatsDrawerProps) {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
   const [tab, setTab] = useState<DrawerTab>('timeline');
 
   if (!open) return null;
@@ -39,20 +42,20 @@ export function FullscreenStatsDrawer({
     >
       <aside
         onClick={(e) => e.stopPropagation()}
-        aria-label="Live Match Stats and Chat"
+        aria-label={isHi ? 'लाइव मैच आँकड़े और चैट' : 'Live Match Stats and Chat'}
         className="w-[310px] sm:w-[375px] max-w-[90vw] h-full bg-slate-950/95 backdrop-blur-md border-l border-white/15 text-white shadow-2xl flex flex-col safe-pt safe-pb"
       >
         <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-[#EA580C]" />
             <h2 className="font-display text-xs sm:text-sm font-bold tracking-wide">
-              Match Center
+              {isHi ? 'मैच सेंटर' : 'Match Center'}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close match stats drawer"
+            aria-label={isHi ? 'मैच आँकड़े बंद करें' : 'Close match stats drawer'}
             className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -61,9 +64,9 @@ export function FullscreenStatsDrawer({
 
         <div className="px-3 py-2 border-b border-white/10 grid grid-cols-3 gap-1.5 bg-slate-900/60">
           {[
-            { id: 'timeline' as const, label: 'Timeline', icon: Clock },
-            { id: 'summary' as const, label: 'Scorecard', icon: BarChart3 },
-            { id: 'chat' as const, label: 'Live Chat', icon: MessageCircle },
+            { id: 'timeline' as const, label: isHi ? 'टाइमलाइन' : 'Timeline', icon: Clock },
+            { id: 'summary' as const, label: isHi ? 'स्कोरकार्ड' : 'Scorecard', icon: BarChart3 },
+            { id: 'chat' as const, label: isHi ? 'लाइव चैट' : 'Live Chat', icon: MessageCircle },
           ].map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -90,7 +93,7 @@ export function FullscreenStatsDrawer({
             <div className="space-y-2">
               {history.length === 0 ? (
                 <p className="text-xs text-slate-400 text-center py-6">
-                  Live ball-by-ball / match events will appear here.
+                  {isHi ? 'लाइव बॉल-बाय-बॉल और मैच घटनाएं यहां दिखेंगी।' : 'Live ball-by-ball / match events will appear here.'}
                 </p>
               ) : (
                 <LiveCommentaryFeed history={history.slice(0, 30)} />
@@ -106,7 +109,11 @@ export function FullscreenStatsDrawer({
 
           {tab === 'chat' && (
             <div className="text-slate-900">
-              <LiveChatAndPollsPanel streamId={stream.id} chatEnabled={chatEnabled} />
+              <LiveChatAndPollsPanel
+                streamId={stream.id}
+                chatEnabled={chatEnabled}
+                sport={stream.gameName}
+              />
             </div>
           )}
         </div>
