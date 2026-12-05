@@ -3,6 +3,10 @@ import { Award, Check, Copy, Download, Send, Share2 } from 'lucide-react';
 import { TournamentPrizesConfig } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import {
+  saveBase64OrDataUrl,
+  shareNativeOrWeb,
+} from '../../services/native/fileAndShareService.ts';
 import { Modal } from './Modal.tsx';
 
 export type ShareCardPayload =
@@ -1053,14 +1057,20 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
     };
   }, [open, card, shareUrl, cardFormat]);
 
-  function handleDownloadPng() {
+  async function handleDownloadPng() {
     if (!previewUrl) return;
-    const link = document.createElement('a');
-    link.href = previewUrl;
-    link.download = `maidanlive-${card.type.toLowerCase()}${
+    const fileName = `maidanlive-${card.type.toLowerCase()}${
       cardFormat === 'status_9_16' ? '-status-9x16' : ''
     }.png`;
-    link.click();
+    try {
+      await saveBase64OrDataUrl({
+        dataUrlOrBase64: previewUrl,
+        fileName,
+        mimeType: 'image/png',
+      });
+    } catch {
+      // Non-blocking fallback
+    }
   }
 
   async function handleShareCard() {
@@ -1068,29 +1078,30 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
     const summary = getShareSummaryText(card);
     const textWithLink = `${summary}\n${shareUrl}`;
 
-    if (previewUrl && typeof navigator !== 'undefined' && navigator.share) {
+    let files: File[] | undefined;
+    if (previewUrl) {
       try {
         const res = await fetch(previewUrl);
         const blob = await res.blob();
-        const file = new File([blob], `maidanlive-${card.type.toLowerCase()}.png`, {
-          type: 'image/png',
-        });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ title, text: textWithLink, files: [file], url: shareUrl });
-          return;
-        }
-        await navigator.share({ title, text: textWithLink, url: shareUrl });
-        return;
+        files = [
+          new File([blob], `maidanlive-${card.type.toLowerCase()}.png`, {
+            type: 'image/png',
+          }),
+        ];
       } catch {
-        // Fallback to copy
+        files = undefined;
       }
     }
-    try {
-      await navigator.clipboard.writeText(textWithLink);
+
+    const outcome = await shareNativeOrWeb({
+      title,
+      text: textWithLink,
+      url: shareUrl,
+      files,
+    });
+    if (outcome === 'copied') {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      await handleCopy();
     }
   }
 

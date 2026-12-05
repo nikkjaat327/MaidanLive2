@@ -8,12 +8,15 @@ import { Modal } from '../../components/common/Modal.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { notifyAdminPendingChanged } from '../../utils/adminPendingEvents.ts';
+import { useAdminPendingCounts } from '../../hooks/useAdminPendingCounts.ts';
 
 const REPORT_STATUSES = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'DISMISSED'] as const;
 
 export function AdminReportsPage() {
   const [reports, setReports] = useState<MatchReportData[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const pendingCounts = useAdminPendingCounts();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -58,6 +61,7 @@ export function AdminReportsPage() {
       setSelectedReport(null);
       setSuccess('Issue report updated.');
       await loadReports();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to update report.'));
     } finally {
@@ -77,18 +81,40 @@ export function AdminReportsPage() {
           </p>
         </div>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-        >
-          <option value="">All Statuses</option>
-          {REPORT_STATUSES.map((st) => (
-            <option key={st} value={st}>
-              {st.replace(/_/g, ' ')}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-xl p-1">
+          {(['', ...REPORT_STATUSES] as const).map((st) => {
+            const count =
+              st === ''
+                ? pendingCounts?.reports || 0
+                : st === 'OPEN'
+                  ? pendingCounts?.reportsBreakdown?.open || 0
+                  : st === 'IN_REVIEW'
+                    ? pendingCounts?.reportsBreakdown?.inReview || 0
+                    : 0;
+            return (
+              <button
+                key={st || 'ALL'}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                  statusFilter === st
+                    ? 'bg-[#EA580C] text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {count > 0 && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      statusFilter === st ? 'bg-white' : 'bg-[#EA580C]'
+                    }`}
+                  />
+                )}
+                <span>{st ? st.replace(/_/g, ' ') : 'All Statuses'}</span>
+                {count > 0 && <span className="font-mono text-[10px] opacity-85">({count})</span>}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />

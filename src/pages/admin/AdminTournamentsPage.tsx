@@ -873,9 +873,10 @@ export function AdminTournamentsPage() {
         >
           <ClipboardCheck className="w-4 h-4" />
           <span>Verification Requests</span>
-          {pendingAppsCount + pendingEditsCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded bg-[#EA580C] text-white font-mono text-[11px] font-bold">
-              {pendingAppsCount + pendingEditsCount}
+          {pendingAppsCount + underReviewCount + pendingEditsCount > 0 && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EA580C] text-white font-mono text-[11px] font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+              {pendingAppsCount + underReviewCount + pendingEditsCount}
             </span>
           )}
         </button>
@@ -890,24 +891,27 @@ export function AdminTournamentsPage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             {[
-              { id: 'PENDING_VERIFICATION', label: `Pending (${pendingAppsCount})` },
-              { id: 'PENDING_EDITS', label: `Pending Post-Approval Edits (${pendingEditsCount})` },
-              { id: 'UNDER_REVIEW', label: `Under Review (${underReviewCount})` },
-              { id: '', label: `All (${applications.length})` },
-              { id: 'APPROVED', label: 'Approved' },
-              { id: 'REJECTED', label: 'Rejected' },
+              { id: 'PENDING_VERIFICATION', label: `Pending (${pendingAppsCount})`, hasPendingDot: pendingAppsCount > 0 },
+              { id: 'PENDING_EDITS', label: `Pending Post-Approval Edits (${pendingEditsCount})`, hasPendingDot: pendingEditsCount > 0 },
+              { id: 'UNDER_REVIEW', label: `Under Review (${underReviewCount})`, hasPendingDot: underReviewCount > 0 },
+              { id: '', label: `All (${applications.length})`, hasPendingDot: false },
+              { id: 'APPROVED', label: 'Approved', hasPendingDot: false },
+              { id: 'REJECTED', label: 'Rejected', hasPendingDot: false },
             ].map((opt) => (
               <button
                 key={opt.id || 'all'}
                 type="button"
                 onClick={() => setAppStatusFilter(opt.id)}
-                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
                   appStatusFilter === opt.id
                     ? 'bg-slate-900 text-white border-slate-900'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                 }`}
               >
-                {opt.label}
+                {opt.hasPendingDot && (
+                  <span className="w-2 h-2 rounded-full bg-[#EA580C] shrink-0" aria-hidden="true" />
+                )}
+                <span>{opt.label}</span>
               </button>
             ))}
           </div>

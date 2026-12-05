@@ -1,0 +1,1 @@
+function e(e){if(typeof navigator<`u`&&typeof navigator.vibrate==`function`)try{navigator.vibrate(e)}catch{}}function t(){e(8)}function n(t=`tap`){switch(t){case`boundary`:e([14,24,20]);break;case`wicket`:e([24,28,32]);break;case`undo`:e([12,20,12]);break;default:e(10)}}export{n,t};

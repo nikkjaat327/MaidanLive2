@@ -1,0 +1,1 @@
+var e=`maidanlive:admin-pending-changed`;function t(){typeof window<`u`&&window.dispatchEvent(new CustomEvent(e))}export{t as n,e as t};

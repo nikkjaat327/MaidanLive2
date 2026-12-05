@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
+  Camera,
   Eye,
   Film,
   ImagePlus,
@@ -19,6 +21,10 @@ import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import {
+  pickNativeGalleryImagesAsFiles,
+  pickNativeImageAsFile,
+} from '../../services/native/cameraMediaService.ts';
 import { PostCard } from './PostCard.tsx';
 import { ImageCropEditModal } from './ImageCropEditModal.tsx';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
@@ -336,6 +342,38 @@ export function CreatePostModal({
       setPendingTrimVideo(firstVideo);
     } else {
       stagePostVideo(firstVideo, duration);
+    }
+  }
+
+  async function handleNativeImagePick(source: 'CAMERA' | 'PHOTOS') {
+    setError(null);
+    const remainingSlots = Math.max(0, 10 - totalMediaCount);
+    if (remainingSlots <= 0) {
+      setError('Maximum 10 media items allowed per update.');
+      return;
+    }
+    try {
+      if (source === 'CAMERA') {
+        const file = await pickNativeImageAsFile({
+          source: 'CAMERA',
+          quality: 88,
+          fileNamePrefix: 'post',
+        });
+        if (file) {
+          setCropQueue((prev) => [...prev, file].slice(0, remainingSlots));
+        }
+      } else {
+        const files = await pickNativeGalleryImagesAsFiles({
+          limit: remainingSlots,
+          quality: 88,
+          fileNamePrefix: 'post',
+        });
+        if (files.length > 0) {
+          setCropQueue((prev) => [...prev, ...files.slice(0, remainingSlots)]);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
     }
   }
 
@@ -661,18 +699,41 @@ export function CreatePostModal({
               {/* Media Staging (uploads only when user saves/publishes) */}
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
-                    <ImagePlus className="w-4 h-4 text-[#EA580C]" />
-                    <span>Add Photos</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      disabled={preparingMedia || submitting}
-                      onChange={(e) => handleFilesSelected(e, 'image')}
-                      className="hidden"
-                    />
-                  </label>
+                  {Capacitor.isNativePlatform() ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={preparingMedia || submitting}
+                        onClick={() => void handleNativeImagePick('CAMERA')}
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <Camera className="w-4 h-4 text-[#EA580C]" />
+                        <span>Take Photo</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={preparingMedia || submitting}
+                        onClick={() => void handleNativeImagePick('PHOTOS')}
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                        <span>Add Photos</span>
+                      </button>
+                    </>
+                  ) : (
+                    <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
+                      <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                      <span>Add Photos</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={preparingMedia || submitting}
+                        onChange={(e) => handleFilesSelected(e, 'image')}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
                   <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
                     <Film className="w-4 h-4 text-[#EA580C]" />
                     <span>Add Short Video (≤ 15s)</span>

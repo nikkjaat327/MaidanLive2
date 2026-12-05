@@ -35,6 +35,8 @@ import {
   setStickyMatchId,
   subscribeStickyMatchId,
 } from '../../utils/activeMatchSelection.ts';
+import { notifyAdminPendingChanged } from '../../utils/adminPendingEvents.ts';
+import { useAdminPendingCounts } from '../../hooks/useAdminPendingCounts.ts';
 
 export function AdminModerationPage() {
   const [flaggedMessages, setFlaggedMessages] = useState<ChatMessageData[]>([]);
@@ -61,6 +63,7 @@ export function AdminModerationPage() {
   const [socialReports, setSocialReports] = useState<ContentReportItem[]>([]);
   const [socialStatusFilter, setSocialStatusFilter] = useState<string>('OPEN');
   const [socialBusyId, setSocialBusyId] = useState<string | null>(null);
+  const pendingCounts = useAdminPendingCounts();
 
   const [socialPosts, setSocialPosts] = useState<SocialPostData[]>([]);
   const [socialHuddles, setSocialHuddles] = useState<AdminHuddleItem[]>([]);
@@ -218,6 +221,7 @@ export function AdminModerationPage() {
       });
       setSuccess(`Community report updated (${action.replace(/_/g, ' ')}).`);
       await loadSocialReports(socialStatusFilter);
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to apply moderation action.'));
     } finally {
@@ -230,6 +234,7 @@ export function AdminModerationPage() {
       await engagementService.deleteChatMessage(id);
       setSuccess('Chat message deleted.');
       await loadModeration();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to delete message.'));
     }
@@ -321,6 +326,9 @@ export function AdminModerationPage() {
                 <h2 className="text-sm font-bold text-slate-900 inline-flex items-center gap-2">
                   <MessageSquareWarning className="w-4 h-4 text-red-600" />
                   <span>Flagged Messages ({flaggedMessages.length})</span>
+                  {flaggedMessages.length > 0 && (
+                    <span className="w-2 h-2 rounded-full bg-[#EA580C] animate-pulse" aria-label="Unresolved flagged chat messages" />
+                  )}
                 </h2>
               </div>
 
@@ -868,20 +876,29 @@ export function AdminModerationPage() {
             </p>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
-            {(['OPEN', 'RESOLVED', 'DISMISSED', 'ALL'] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setSocialStatusFilter(st)}
-                className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                  socialStatusFilter === st
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+            {(['OPEN', 'RESOLVED', 'DISMISSED', 'ALL'] as const).map((st) => {
+              const openSocialCount = st === 'OPEN' ? pendingCounts?.moderationBreakdown?.socialReportsOpen || 0 : 0;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setSocialStatusFilter(st)}
+                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                    socialStatusFilter === st
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {openSocialCount > 0 && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C] shrink-0" />
+                  )}
+                  <span>{st}</span>
+                  {openSocialCount > 0 && (
+                    <span className="font-mono text-[10px] opacity-80">({openSocialCount})</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 

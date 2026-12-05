@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LiveStreamData } from '../types/index.ts';
+import { requestPermission } from '../services/native/permissionService.ts';
 
 const SPOILER_FREE_STORAGE_KEY = 'maidanlive_spoiler_free_mode';
 const LOW_DATA_STORAGE_KEY = 'maidanlive_low_data_mode';
@@ -189,16 +190,10 @@ export function useMatchReminders() {
         return false;
       }
 
-      if (
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        window.Notification.permission === 'default'
-      ) {
-        try {
-          await window.Notification.requestPermission();
-        } catch {
-          // Safe fallback to in-app banner
-        }
+      try {
+        await requestPermission('notifications');
+      } catch {
+        // Safe fallback to in-app banner
       }
 
       const title =
@@ -240,16 +235,10 @@ export function useMatchReminders() {
         return false;
       }
 
-      if (
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        window.Notification.permission === 'default'
-      ) {
-        try {
-          await window.Notification.requestPermission();
-        } catch {
-          // Safe fallback to in-app banner
-        }
+      try {
+        await requestPermission('notifications');
+      } catch {
+        // Safe fallback to in-app banner
       }
 
       const entry: StoredMatchReminder = {

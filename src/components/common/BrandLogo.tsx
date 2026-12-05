@@ -18,10 +18,10 @@ interface BrandLogoProps {
 }
 
 const MARK_SIZE_CLASSES: Record<BrandLogoSize, string> = {
-  xs: 'h-7',
-  sm: 'h-8',
-  md: 'h-9',
-  lg: 'h-12',
+  xs: 'h-7 w-7',
+  sm: 'h-8 w-8',
+  md: 'h-9 w-9',
+  lg: 'h-12 w-12',
 };
 
 const HORIZONTAL_SIZE_CLASSES: Record<BrandLogoSize, string> = {
@@ -56,9 +56,7 @@ export function BrandLogo({
     variant === 'auto'
       ? themeTone === 'dark'
         ? 'white'
-        : showWordmark
-          ? 'horizontal'
-          : 'mark'
+        : 'mark'
       : variant;
 
   const bundledSrc =
@@ -96,7 +94,7 @@ export function BrandLogo({
         onError={() => {
           if (activeSrc !== bundledSrc) setEnvFailed(true);
         }}
-        className={`${heightClass} w-auto max-w-full object-contain shrink-0 ${imgClassName}`}
+        className={`${heightClass} ${isHorizontal ? 'w-auto max-w-full' : ''} object-contain shrink-0 ${imgClassName}`}
       />
       {shouldRenderTextWordmark && (
         <span

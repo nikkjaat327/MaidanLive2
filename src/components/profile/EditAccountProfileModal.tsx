@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   AlertCircle,
   AtSign,
   Camera,
   CheckCircle2,
+  ImagePlus,
   Loader2,
   Lock,
   Sparkles,
@@ -22,6 +24,7 @@ import { FeedbackBanner } from '../common/FeedbackBanner.tsx';
 import { AppImage } from '../common/AppImage.tsx';
 import { appQueryClient } from '../../cache/queryClient.ts';
 import { syncUserAvatarInQueryCaches } from '../../cache/socketCacheSync.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 
 interface EditAccountProfileModalProps {
   open: boolean;
@@ -223,6 +226,22 @@ export function EditAccountProfileModal({
     setPendingAvatarFile(file);
   }
 
+  async function handleNativeAvatarPick(source: 'CAMERA' | 'PHOTOS') {
+    try {
+      setError(null);
+      const file = await pickNativeImageAsFile({
+        source,
+        quality: 90,
+        fileNamePrefix: 'avatar',
+      });
+      if (file) {
+        setPendingAvatarFile(file);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const clientCheck = validateClientUsername(username);
@@ -348,21 +367,48 @@ export function EditAccountProfileModal({
                 fallbackClassName="bg-slate-900 text-white"
               />
               <div className="flex flex-wrap items-center gap-2">
-                <label className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 cursor-pointer">
-                  {uploadingAvatar ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
-                  ) : (
-                    <Camera className="w-4 h-4 text-[#EA580C]" />
-                  )}
-                  <span>{uploadingAvatar ? 'Uploading...' : 'Change Profile Photo'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={uploadingAvatar || saving}
-                    onChange={handleAvatarPick}
-                    className="hidden"
-                  />
-                </label>
+                {Capacitor.isNativePlatform() ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={uploadingAvatar || saving}
+                      onClick={() => void handleNativeAvatarPick('CAMERA')}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 disabled:opacity-50"
+                    >
+                      {uploadingAvatar ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                      ) : (
+                        <Camera className="w-4 h-4 text-[#EA580C]" />
+                      )}
+                      <span>{uploadingAvatar ? 'Uploading...' : 'Camera'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploadingAvatar || saving}
+                      onClick={() => void handleNativeAvatarPick('PHOTOS')}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                      <span>Gallery</span>
+                    </button>
+                  </>
+                ) : (
+                  <label className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 cursor-pointer">
+                    {uploadingAvatar ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                    ) : (
+                      <Camera className="w-4 h-4 text-[#EA580C]" />
+                    )}
+                    <span>{uploadingAvatar ? 'Uploading...' : 'Change Profile Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingAvatar || saving}
+                      onChange={handleAvatarPick}
+                      className="hidden"
+                    />
+                  </label>
+                )}
                 {avatarUrl && (
                   <button
                     type="button"

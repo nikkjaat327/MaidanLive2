@@ -1,8 +1,13 @@
 import React, { useId, useRef, useState } from 'react';
-import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { Camera, ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import {
+  pickNativeGalleryImagesAsFiles,
+  pickNativeImageAsFile,
+} from '../../services/native/cameraMediaService.ts';
 import { AppImage } from './AppImage.tsx';
 
 interface TournamentGalleryUploadFieldProps {
@@ -26,9 +31,7 @@ export function TournamentGalleryUploadField({
   const safeImages = Array.isArray(images) ? images.slice(0, maxCount) : [];
   const remaining = Math.max(0, maxCount - safeImages.length);
 
-  async function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>) {
-    const fileList = e.target.files ? Array.from(e.target.files) : [];
-    e.target.value = '';
+  async function uploadRawFiles(fileList: File[]) {
     if (fileList.length === 0) return;
 
     if (remaining <= 0) {
@@ -64,6 +67,36 @@ export function TournamentGalleryUploadField({
     }
   }
 
+  async function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const fileList = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    await uploadRawFiles(fileList);
+  }
+
+  async function handleNativePick(mode: 'CAMERA' | 'PHOTOS') {
+    if (remaining <= 0 || uploading) return;
+    setUploadError(null);
+    try {
+      if (mode === 'CAMERA') {
+        const file = await pickNativeImageAsFile({
+          source: 'CAMERA',
+          quality: 86,
+          fileNamePrefix: 'tournament',
+        });
+        if (file) await uploadRawFiles([file]);
+      } else {
+        const files = await pickNativeGalleryImagesAsFiles({
+          limit: remaining,
+          quality: 86,
+          fileNamePrefix: 'tournament',
+        });
+        if (files.length > 0) await uploadRawFiles(files);
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
+    }
+  }
+
   function handleRemove(idx: number) {
     setUploadError(null);
     onChange(safeImages.filter((_, i) => i !== idx));
@@ -95,10 +128,25 @@ export function TournamentGalleryUploadField({
             disabled={uploading || remaining <= 0}
             className="hidden"
           />
+          {Capacitor.isNativePlatform() && remaining > 0 && (
+            <button
+              type="button"
+              disabled={uploading || remaining <= 0}
+              onClick={() => void handleNativePick('CAMERA')}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold disabled:opacity-50"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>Camera</span>
+            </button>
+          )}
           <button
             type="button"
             disabled={uploading || remaining <= 0}
-            onClick={() => inputRef.current?.click()}
+            onClick={() =>
+              Capacitor.isNativePlatform()
+                ? void handleNativePick('PHOTOS')
+                : inputRef.current?.click()
+            }
             className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-50"
           >
             {uploading ? (

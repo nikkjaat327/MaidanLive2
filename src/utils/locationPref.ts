@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   calculateDistanceKm,
+  editDistanceBounded,
   extractCoordsFromMapsUrl,
   geocodePlaceAsync,
   isValidLatLng,
+  lookupCachedExactCoords,
   lookupLocalCoords,
+  normalizeGeoKey,
+  resolveNearMeTargetsBatchAsync,
   subscribeGeocodeUpdates,
   type LatLng,
 } from './geoDistance.ts';
@@ -221,11 +225,25 @@ export function matchesPreferredCity(
   locationOrCity: string | null | undefined,
   preferredCity: string | null | undefined
 ): boolean {
-  const city = String(preferredCity || '').trim().toLowerCase();
-  if (!city) return false;
-  const hay = String(locationOrCity || '').trim().toLowerCase();
-  if (!hay) return false;
-  return hay === city || hay.includes(city);
+  const rawQuery = normalizeGeoKey(preferredCity).replace(/,/g, ' ');
+  if (!rawQuery) return false;
+  const rawHay = normalizeGeoKey(locationOrCity).replace(/,/g, ' ');
+  if (!rawHay) return false;
+  if (rawHay === rawQuery || rawHay.includes(rawQuery)) return true;
+
+  const queryTokens = rawQuery.split(/\s+/).filter((t) => t.length >= 2);
+  const hayTokens = rawHay.split(/\s+/).filter(Boolean);
+  if (queryTokens.length === 0 || hayTokens.length === 0) return false;
+
+  return queryTokens.every((qt) =>
+    hayTokens.some((ht) => {
+      if (ht === qt || ht.includes(qt) || qt.includes(ht)) return true;
+      if (qt.length >= 6 && ht.length >= 6) {
+        return editDistanceBounded(qt, ht, 1) <= 1;
+      }
+      return false;
+    })
+  );
 }
 
 export function sortNearMeFirst<T>(
@@ -242,16 +260,30 @@ export function sortNearMeFirst<T>(
   });
 }
 
-function resolveTargetCoords(target: NearMeTarget): LatLng | null {
+function resolveTargetCoords(target: NearMeTarget): {
+  coords: LatLng | null;
+  needsExactResolution: boolean;
+} {
   if (isValidLatLng(target.lat, target.lng)) {
-    return { lat: target.lat!, lng: target.lng! };
+    return { coords: { lat: target.lat!, lng: target.lng! }, needsExactResolution: false };
   }
   const fromMap = extractCoordsFromMapsUrl(target.googleMapsUrl);
-  if (fromMap) return fromMap;
-  if (target.locationText) {
-    return lookupLocalCoords(target.locationText);
-  }
-  return null;
+  if (fromMap) return { coords: fromMap, needsExactResolution: false };
+
+  const cachedMap = target.googleMapsUrl ? lookupCachedExactCoords(target.googleMapsUrl) : null;
+  if (cachedMap) return { coords: cachedMap, needsExactResolution: false };
+
+  const cachedLoc = target.locationText ? lookupCachedExactCoords(target.locationText) : null;
+  if (cachedLoc) return { coords: cachedLoc, needsExactResolution: false };
+
+  // Fallback synchronously to built-in city dictionary while marking compound addresses or maps links for async pin resolution
+  const local = target.locationText ? lookupLocalCoords(target.locationText) : null;
+  const hasShortMapLink = Boolean(target.googleMapsUrl?.trim());
+  const isCompoundLocation = Boolean(target.locationText && target.locationText.includes(','));
+  return {
+    coords: local,
+    needsExactResolution: hasShortMapLink || isCompoundLocation || !local,
+  };
 }
 
 export function rankAndFilterNearMe<T>(
@@ -263,6 +295,7 @@ export function rankAndFilterNearMe<T>(
   originCoords: LatLng | null;
   isNearMeActive: boolean;
   missingLocations: string[];
+  unresolvedTargets: Array<{ googleMapsUrl?: string | null; locationText?: string | null }>;
 } {
   const originCoords: LatLng | null = isValidLatLng(pref.lat, pref.lng)
     ? { lat: pref.lat!, lng: pref.lng! }
@@ -272,6 +305,8 @@ export function rankAndFilterNearMe<T>(
 
   const isNearMeActive = Boolean(originCoords || pref.city.trim());
   const missingSet = new Set<string>();
+  const unresolvedTargets: Array<{ googleMapsUrl?: string | null; locationText?: string | null }> = [];
+  const seenTargetKeys = new Set<string>();
 
   if (!isNearMeActive) {
     return {
@@ -279,6 +314,7 @@ export function rankAndFilterNearMe<T>(
       originCoords: null,
       isNearMeActive: false,
       missingLocations: [],
+      unresolvedTargets: [],
     };
   }
 
@@ -287,10 +323,21 @@ export function rankAndFilterNearMe<T>(
 
   const evaluated = items.map((item, idx) => {
     const target = getTarget(item);
-    const coords = resolveTargetCoords(target);
-    if (!coords && target.locationText?.trim()) {
-      missingSet.add(target.locationText.trim());
+    const { coords, needsExactResolution } = resolveTargetCoords(target);
+    if (needsExactResolution && (target.googleMapsUrl?.trim() || target.locationText?.trim())) {
+      const targetKey = `${target.googleMapsUrl || ''}::${target.locationText || ''}`;
+      if (!seenTargetKeys.has(targetKey)) {
+        seenTargetKeys.add(targetKey);
+        unresolvedTargets.push({
+          googleMapsUrl: target.googleMapsUrl,
+          locationText: target.locationText,
+        });
+      }
+      if (!coords && target.locationText?.trim()) {
+        missingSet.add(target.locationText.trim());
+      }
     }
+
     let distanceKm: number | null = null;
     if (originCoords && coords) {
       distanceKm = calculateDistanceKm(originCoords, coords);
@@ -306,20 +353,25 @@ export function rankAndFilterNearMe<T>(
   const filtered =
     radiusLimit !== null
       ? evaluated.filter((entry) => {
-          if (entry.distanceKm !== null) {
+          if (entry.textMatch) {
+            // Exact text/village/city match is always retained unless measured coordinates are clearly outside radius
+            if (entry.distanceKm === null) return true;
             return entry.distanceKm <= radiusLimit;
           }
-          // When GPS / origin coords are unavailable, fallback to city text match if city typed
-          if (!originCoords && entry.textMatch) {
-            return true;
+          if (entry.distanceKm !== null) {
+            return entry.distanceKm <= radiusLimit;
           }
           return false;
         })
       : evaluated;
 
   filtered.sort((a, b) => {
+    if (a.textMatch !== b.textMatch && a.distanceKm === null && b.distanceKm === null) {
+      return a.textMatch ? -1 : 1;
+    }
     if (a.distanceKm !== null && b.distanceKm !== null) {
       if (a.distanceKm !== b.distanceKm) return a.distanceKm - b.distanceKm;
+      if (a.textMatch !== b.textMatch) return a.textMatch ? -1 : 1;
       return a.idx - b.idx;
     }
     if (a.distanceKm !== null) return -1;
@@ -333,6 +385,7 @@ export function rankAndFilterNearMe<T>(
     originCoords,
     isNearMeActive,
     missingLocations: Array.from(missingSet),
+    unresolvedTargets,
   };
 }
 
@@ -371,12 +424,20 @@ export function useNearMeRanked<T>(
     [items, pref, geoRev]
   );
 
-  // Best-effort background geocode of item locations missing coordinates while Near Me is active
+  // Best-effort background resolution of shortened Google Maps links + compound venue/village addresses
   useEffect(() => {
-    if (!result.isNearMeActive || result.missingLocations.length === 0) return;
+    if (!result.isNearMeActive) return;
+    const hasBatch = result.unresolvedTargets.length > 0;
+    const hasMissing = result.missingLocations.length > 0;
+    if (!hasBatch && !hasMissing) return;
+
     let cancelled = false;
-    const queue = result.missingLocations.slice(0, 12);
     void (async () => {
+      if (hasBatch) {
+        await resolveNearMeTargetsBatchAsync(result.unresolvedTargets);
+      }
+      if (cancelled || !hasMissing) return;
+      const queue = result.missingLocations.slice(0, 8);
       for (const loc of queue) {
         if (cancelled) break;
         await geocodePlaceAsync(loc);
@@ -385,7 +446,7 @@ export function useNearMeRanked<T>(
     return () => {
       cancelled = true;
     };
-  }, [result.isNearMeActive, result.missingLocations]);
+  }, [result.isNearMeActive, result.missingLocations, result.unresolvedTargets]);
 
   return result;
 }

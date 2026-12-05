@@ -42,6 +42,7 @@ import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
+import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
 import {
   ReportContentModal,
   type ReportTargetSpec,
@@ -465,19 +466,13 @@ export function UserProfilePage() {
       ? `/u/${encodeURIComponent(profile.username)}`
       : `/users/${profile.id}`;
     const url = `${window.location.origin}${path}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `${profile.name} on MaidanLive`,
-          text: `Follow ${profile.name} on MaidanLive`,
-          url,
-        });
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        showToast('Profile link copied.');
-      }
-    } catch {
-      // cancelled share
+    const outcome = await shareNativeOrWeb({
+      title: `${profile.name} on MaidanLive`,
+      text: `Follow ${profile.name} on MaidanLive`,
+      url,
+    });
+    if (outcome === 'copied') {
+      showToast('Profile link copied.');
     }
   }
 

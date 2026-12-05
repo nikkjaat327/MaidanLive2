@@ -29,6 +29,7 @@ import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
+import { notifyAdminPendingChanged } from '../../utils/adminPendingEvents.ts';
 
 export function AdminPlayerVerificationDetailPage() {
   const { id = '' } = useParams();
@@ -142,6 +143,7 @@ export function AdminPlayerVerificationDetailPage() {
           : `Player status updated (${decision.replace(/_/g, ' ')}).`
       );
       await loadDetail();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to process review decision.'));
     } finally {
@@ -165,6 +167,7 @@ export function AdminPlayerVerificationDetailPage() {
       await playerProfileService.adminVerifyAchievement(achId, status, note);
       setSuccess(`Achievement "${ach.title}" marked ${status.replace(/_/g, ' ')}.`);
       await loadDetail();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to update achievement verification.'));
     }

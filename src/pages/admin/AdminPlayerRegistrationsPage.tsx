@@ -61,25 +61,32 @@ export function AdminPlayerRegistrationsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-xl p-1">
           {[
-            { id: 'PENDING' as const, label: 'Pending', count: counts.pending },
-            { id: 'APPROVED' as const, label: 'Approved', count: counts.approved },
-            { id: 'INFO_REQUIRED' as const, label: 'Info Required', count: counts.infoRequired },
-            { id: 'REJECTED' as const, label: 'Rejected', count: counts.rejected },
-            { id: 'ALL' as const, label: 'All', count: counts.all },
+            { id: 'PENDING' as const, label: 'Pending', count: counts.pending, showDot: counts.pending > 0 },
+            { id: 'APPROVED' as const, label: 'Approved', count: counts.approved, showDot: false },
+            { id: 'INFO_REQUIRED' as const, label: 'Info Required', count: counts.infoRequired, showDot: counts.infoRequired > 0 },
+            { id: 'REJECTED' as const, label: 'Rejected', count: counts.rejected, showDot: false },
+            { id: 'ALL' as const, label: 'All', count: counts.all, showDot: false },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
               aria-pressed={statusTab === tab.id}
               onClick={() => setStatusTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 statusTab === tab.id
                   ? 'bg-[#EA580C] text-white'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              {tab.label}{' '}
-              <span className="ml-1 font-mono opacity-80 tabular-nums">({tab.count})</span>
+              {tab.showDot && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    statusTab === tab.id ? 'bg-white' : 'bg-[#EA580C]'
+                  }`}
+                />
+              )}
+              <span>{tab.label}</span>
+              <span className="font-mono opacity-80 tabular-nums">({tab.count})</span>
             </button>
           ))}
         </div>

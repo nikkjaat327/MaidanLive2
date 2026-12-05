@@ -8,8 +8,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { Modal } from './Modal.tsx';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
+import { saveBlobDownload } from '../../services/native/fileAndShareService.ts';
 
 interface PaymentProofViewerModalProps {
   open: boolean;
@@ -72,21 +74,22 @@ export function PaymentProofViewerModal({
     };
   }, [open, fileUrlPath, portal, mimeTypeHint]);
 
+  const [savedLabel, setSavedLabel] = useState('');
+
   const handleDownload = async () => {
+    setSavedLabel('');
     try {
       const res = await platformOpsService.fetchProtectedFileBlob(
         `${fileUrlPath}${fileUrlPath.includes('?') ? '&' : '?'}download=1`,
         portal
       );
-      const a = document.createElement('a');
-      a.href = res.objectUrl;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(res.objectUrl), 1500);
+      const saved = await saveBlobDownload(res.blob, fileName);
+      URL.revokeObjectURL(res.objectUrl);
+      if (Capacitor.isNativePlatform() && saved.saved) {
+        setSavedLabel(`Saved to ${saved.locationLabel}`);
+      }
     } catch {
-      // Ignore transient download issue
+      setError('Unable to download file right now.');
     }
   };
 
@@ -173,6 +176,11 @@ export function PaymentProofViewerModal({
             </button>
           </div>
         </div>
+        {savedLabel && (
+          <p className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
+            {savedLabel}
+          </p>
+        )}
 
         {loading ? (
           <div className="py-20 flex items-center justify-center gap-2 text-xs text-slate-500">

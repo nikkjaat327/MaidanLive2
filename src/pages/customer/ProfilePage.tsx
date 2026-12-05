@@ -34,6 +34,8 @@ import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.t
 import { useMyAcademySummaryQuery } from '../../hooks/queries/useEngagementQueries.ts';
 import { useBlockedUsersQuery, useFollowRequestsQuery } from '../../hooks/queries/useUserQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
+import { AppPermissionsPanel } from '../../components/common/AppPermissionsPanel.tsx';
 
 export function ProfilePage() {
   const { customerUser, customerLoading, refreshCustomer, logoutCustomer } = useAuth();
@@ -90,19 +92,13 @@ export function ProfilePage() {
       ? `/u/${encodeURIComponent(customerUser.username)}`
       : `/users/${customerUser.id}`;
     const url = `${window.location.origin}${path}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `${customerUser.name} on MaidanLive`,
-          text: `Check out ${customerUser.name}'s sports profile on MaidanLive`,
-          url,
-        });
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        setSuccess('Profile link copied to clipboard.');
-      }
-    } catch {
-      // cancelled share
+    const outcome = await shareNativeOrWeb({
+      title: `${customerUser.name} on MaidanLive`,
+      text: `Check out ${customerUser.name}'s sports profile on MaidanLive`,
+      url,
+    });
+    if (outcome === 'copied') {
+      setSuccess('Profile link copied to clipboard.');
     }
   }
 
@@ -438,6 +434,9 @@ export function ProfilePage() {
           </div>
         </div>
       )}
+
+      {/* App & Device Permissions */}
+      <AppPermissionsPanel portal="customer" />
 
       {/* Full-width Sign Out Button at Bottom */}
       <div className="pt-2">

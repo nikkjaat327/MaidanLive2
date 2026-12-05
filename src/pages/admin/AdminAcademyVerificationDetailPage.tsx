@@ -33,6 +33,7 @@ import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { UpdatedFieldsDiffPanel } from '../../components/common/UpdatedFieldsDiffPanel.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
+import { notifyAdminPendingChanged } from '../../utils/adminPendingEvents.ts';
 
 export function AdminAcademyVerificationDetailPage() {
   const { id = '' } = useParams();
@@ -125,6 +126,7 @@ export function AdminAcademyVerificationDetailPage() {
       remarksDirtyRef.current = false;
       setSuccess(`Academy decision applied (${decision.replace(/_/g, ' ')}).`);
       await loadDetail();
+      notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to process academy decision.'));
     } finally {

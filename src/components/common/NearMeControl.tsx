@@ -9,6 +9,12 @@ import {
   useNearMePreference,
 } from '../../utils/locationPref.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { LocationAccessError } from '../../services/native/locationService.ts';
+import {
+  isNativeAndroid,
+  openAppSettings,
+  openLocationSettings,
+} from '../../services/native/permissionService.ts';
 
 interface NearMeControlProps {
   defaultCityHint?: string;
@@ -40,6 +46,7 @@ export function NearMeControl({
   const [locating, setLocating] = useState(false);
   const [geocodingCity, setGeocodingCity] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackAction, setFeedbackAction] = useState<'app_settings' | 'location_settings' | null>(null);
 
   useEffect(() => {
     setCityInput(pref.city || '');
@@ -83,6 +90,7 @@ export function NearMeControl({
 
   async function handleUseCurrentLocation() {
     setFeedbackError(null);
+    setFeedbackAction(null);
     setLocating(true);
     try {
       const { coords, cityLabel } = await requestCurrentBrowserLocation();
@@ -97,6 +105,13 @@ export function NearMeControl({
       setCityInput(cityLabel);
       onChange?.();
     } catch (err) {
+      if (err instanceof LocationAccessError && isNativeAndroid()) {
+        if (err.code === 'PERMISSION_DENIED') {
+          setFeedbackAction('app_settings');
+        } else if (err.code === 'GPS_DISABLED') {
+          setFeedbackAction('location_settings');
+        }
+      }
       setFeedbackError(
         err instanceof Error
           ? err.message
@@ -317,9 +332,27 @@ export function NearMeControl({
                 </div>
 
                 {feedbackError && (
-                  <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
-                    {feedbackError}
-                  </p>
+                  <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2 space-y-1.5">
+                    <p>{feedbackError}</p>
+                    {feedbackAction === 'app_settings' && (
+                      <button
+                        type="button"
+                        onClick={() => void openAppSettings()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-600 text-white font-semibold hover:bg-red-700"
+                      >
+                        {isHi ? 'ऐप सेटिंग्स खोलें' : 'Open App Settings'}
+                      </button>
+                    )}
+                    {feedbackAction === 'location_settings' && (
+                      <button
+                        type="button"
+                        onClick={() => void openLocationSettings()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-600 text-white font-semibold hover:bg-red-700"
+                      >
+                        {isHi ? 'GPS सेटिंग्स खोलें' : 'Turn On GPS Location'}
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">

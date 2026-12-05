@@ -1468,6 +1468,26 @@ router.get('/academies', async (req: Request, res: Response) => {
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const slice = filtered.slice((page - 1) * limit, page * limit);
 
+    const academiesNeedingGeo = slice
+      .filter((a) => (a.latitude == null || a.longitude == null) && (a.googleMapsUrl || a.city))
+      .slice(0, 5);
+    if (academiesNeedingGeo.length > 0 && process.env.NODE_ENV !== 'test') {
+      void (async () => {
+        for (const a of academiesNeedingGeo) {
+          const coords = await resolveLocationCoordinates({
+            googleMapsUrl: a.googleMapsUrl,
+            location: [a.fullAddress, a.city, a.state].filter(Boolean).join(', '),
+          });
+          if (coords.latitude != null && coords.longitude != null) {
+            await Academy.updateOne(
+              { _id: a._id, $or: [{ latitude: null }, { latitude: { $exists: false } }] },
+              { $set: { latitude: coords.latitude, longitude: coords.longitude } }
+            ).catch(() => {});
+          }
+        }
+      })();
+    }
+
     res.json({
       academies: slice.map((a) =>
         sanitizePublicAcademy(

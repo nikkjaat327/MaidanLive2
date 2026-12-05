@@ -4108,4 +4108,42 @@ router.post('/sponsors/:id/click', async (req: Request, res: Response) => {
   }
 });
 
+// ==================== GEO LOCATION / GOOGLE MAPS URL RESOLUTION ====================
+router.post('/geo/resolve', async (req: Request, res: Response) => {
+  try {
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items.slice(0, 15) : [];
+    if (rawItems.length === 0) {
+      res.json({ results: {} });
+      return;
+    }
+
+    const entries = await Promise.all(
+      rawItems.map(async (entry: any) => {
+        const key = String(entry?.key || '').trim();
+        if (!key || key.length > 500) return null;
+        const googleMapsUrl = entry?.googleMapsUrl
+          ? sanitizeGoogleMapsUrl(entry.googleMapsUrl)
+          : { valid: true, url: '' };
+        const locationText = sanitizeText(entry?.locationText || '', 180);
+        const coords = await resolveLocationCoordinates({
+          googleMapsUrl: googleMapsUrl.valid ? googleMapsUrl.url : '',
+          location: locationText,
+        });
+        return [key, coords] as const;
+      })
+    );
+
+    const results: Record<string, { latitude: number | null; longitude: number | null }> = {};
+    for (const pair of entries) {
+      if (pair) {
+        results[pair[0]] = pair[1];
+      }
+    }
+    res.json({ results });
+  } catch (err) {
+    console.error('[Geo] Resolve error:', err);
+    res.status(500).json({ message: 'Failed to resolve location coordinates.' });
+  }
+});
+
 export default router;

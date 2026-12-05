@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { compressPlayerPhoto } from '../../utils/imageCompression.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import { AppImage } from './AppImage.tsx';
 
 interface PlayerPhotoUploadFieldProps {
@@ -98,6 +100,27 @@ export function PlayerPhotoUploadField({
     onChange({ avatarUrl: '', avatarPublicId: '' });
   }
 
+  async function handlePickTrigger() {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        setError(null);
+        const file = await pickNativeImageAsFile({
+          source: 'PROMPT',
+          quality: 88,
+          fileNamePrefix: 'player-photo',
+        });
+        if (file) {
+          await processAndUpload(file);
+        }
+        return;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to capture or select photo.');
+        return;
+      }
+    }
+    inputRef.current?.click();
+  }
+
   const displayUrl = localPreview || avatarUrl;
 
   return (
@@ -128,7 +151,7 @@ export function PlayerPhotoUploadField({
           <button
             type="button"
             disabled={stage !== 'idle'}
-            onClick={() => inputRef.current?.click()}
+            onClick={() => void handlePickTrigger()}
             className="min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             {stage !== 'idle' ? (

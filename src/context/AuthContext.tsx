@@ -17,6 +17,10 @@ import { getSocketClient } from '../services/socket/socketClient.ts';
 import { clearPortalQueryCaches } from '../cache/queryClient.ts';
 import { clearScrollRestorationCache } from '../hooks/useScrollRestoration.ts';
 import { invalidateCachedImageUrl } from '../utils/imageCache.ts';
+import {
+  syncNativePushRegistration,
+  unsubscribeNativePushToken,
+} from '../services/push/pushService.ts';
 
 interface LoginResult {
   user?: AuthUser;
@@ -614,6 +618,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled, customerUser?.notificationPreferences?.directMessages, refreshNotifications]);
 
   useEffect(() => {
+    if (!customerUser?.id) return;
+    void syncNativePushRegistration('customer', {
+      requestIfNeeded: customerUser.notificationPreferences?.browserPushEnabled !== false,
+      syncOnly: true,
+    });
+  }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled]);
+
+  useEffect(() => {
     if (!adminUser) return;
 
     let disposed = false;
@@ -693,6 +705,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
   }, [adminUser?.id, refreshAdminNotifications]);
+
+  useEffect(() => {
+    if (!adminUser?.id) return;
+    void syncNativePushRegistration('admin', {
+      requestIfNeeded: adminUser.notificationPreferences?.browserPushEnabled !== false,
+      syncOnly: true,
+    });
+  }, [adminUser?.id, adminUser?.notificationPreferences?.browserPushEnabled]);
 
   const updateCustomerUser = useCallback((user: AuthUser) => {
     authService.saveCustomerUserCache(user);
@@ -774,6 +794,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setHasUnseenUpdates(false);
     clearPortalQueryCaches('customer', leavingId);
     clearScrollRestorationCache();
+    unsubscribeNativePushToken('customer').catch(() => {});
     authService.logoutSession('customer').catch(() => {});
     authService.clearCustomerToken();
     setAuthNotice(null);
@@ -820,6 +841,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     clearPortalQueryCaches('admin', leavingId);
     clearScrollRestorationCache('/admin');
+    unsubscribeNativePushToken('admin').catch(() => {});
     authService.logoutSession('admin').catch(() => {});
     authService.clearAdminToken();
     setAdminUser(null);

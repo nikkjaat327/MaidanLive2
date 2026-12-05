@@ -1,3 +1,5 @@
+import net from 'net';
+
 export interface ServerCoords {
   latitude: number;
   longitude: number;
@@ -15,18 +17,22 @@ const INDIA_CITY_COORDS: Record<string, ServerCoords> = {
   meerut: { latitude: 28.9845, longitude: 77.7064 },
   muzaffarnagar: { latitude: 29.4727, longitude: 77.7085 },
   saharanpur: { latitude: 29.968, longitude: 77.5552 },
+  deoband: { latitude: 29.6952, longitude: 77.6788 },
   shamli: { latitude: 29.4502, longitude: 77.3119 },
   baghpat: { latitude: 28.9437, longitude: 77.2187 },
   bijnor: { latitude: 29.3732, longitude: 78.1362 },
   hapur: { latitude: 28.7306, longitude: 77.7759 },
+  bulandshahr: { latitude: 28.407, longitude: 77.8498 },
   roorkee: { latitude: 29.8543, longitude: 77.888 },
   haridwar: { latitude: 29.9457, longitude: 78.1642 },
   dehradun: { latitude: 30.3165, longitude: 78.0322 },
+  rishikesh: { latitude: 30.0869, longitude: 78.2676 },
   sonipat: { latitude: 28.9931, longitude: 77.0151 },
   panipat: { latitude: 29.3909, longitude: 76.9635 },
   karnal: { latitude: 29.6857, longitude: 76.9905 },
   kurukshetra: { latitude: 29.9695, longitude: 76.8783 },
   ambala: { latitude: 30.3782, longitude: 76.7767 },
+  yamunanagar: { latitude: 30.129, longitude: 77.2674 },
   rohtak: { latitude: 28.8955, longitude: 76.6066 },
   hisar: { latitude: 29.1492, longitude: 75.7217 },
   bhiwani: { latitude: 28.7975, longitude: 76.1322 },
@@ -91,7 +97,21 @@ const INDIA_CITY_COORDS: Record<string, ServerCoords> = {
   guwahati: { latitude: 26.1445, longitude: 91.7362 },
 };
 
+const CITY_TYPO_ALIASES: Record<string, string> = {
+  saharanput: 'saharanpur',
+  sharanpur: 'saharanpur',
+  muzafarnagar: 'muzaffarnagar',
+  muzzafarnagar: 'muzaffarnagar',
+  dehradoon: 'dehradun',
+  bagpat: 'baghpat',
+  rurkee: 'roorkee',
+  hardwar: 'haridwar',
+  guargon: 'gurgaon',
+  gurguram: 'gurugram',
+};
+
 const geocodeCache = new Map<string, ServerCoords | null>();
+const mapsUrlCache = new Map<string, ServerCoords | null>();
 
 export function isValidServerCoords(lat: unknown, lng: unknown): boolean {
   if (lat === null || lat === undefined || lat === '' || lng === null || lng === undefined || lng === '') {
@@ -105,21 +125,37 @@ export function isValidServerCoords(lat: unknown, lng: unknown): boolean {
 }
 
 export function extractCoordsFromMapsUrlServer(url?: string | null): ServerCoords | null {
-  const clean = String(url || '').trim();
-  if (!clean) return null;
+  const raw = String(url || '').trim();
+  if (!raw) return null;
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const candidates = decoded === raw ? [raw] : [raw, decoded];
   const patterns = [
     /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
-    /[?&](?:q|query|ll|center)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /[?&](?:q|query|ll|sll|cp|center)=(?:loc:)?(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
     /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
-    /\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:[,/]|$)/,
+    /!2d(-?\d+(?:\.\d+)?)!3d(-?\d+(?:\.\d+)?)/,
+    /\/(?:search|place)\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:[,/?]|$)/,
+    /\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:[,/?]|$)/,
   ];
-  for (const re of patterns) {
-    const m = clean.match(re);
-    if (m) {
-      const latitude = Number(m[1]);
-      const longitude = Number(m[2]);
-      if (isValidServerCoords(latitude, longitude)) {
-        return { latitude, longitude };
+  for (const target of candidates) {
+    for (let i = 0; i < patterns.length; i += 1) {
+      const m = target.match(patterns[i]);
+      if (m) {
+        // !2d<lng>!3d<lat> swaps order
+        const isLonLatOrder = i === 3;
+        const latitude = Number(isLonLatOrder ? m[2] : m[1]);
+        const longitude = Number(isLonLatOrder ? m[1] : m[2]);
+        if (isValidServerCoords(latitude, longitude)) {
+          return {
+            latitude: Number(latitude.toFixed(6)),
+            longitude: Number(longitude.toFixed(6)),
+          };
+        }
       }
     }
   }
@@ -134,6 +170,210 @@ function normalizeGeoPlaceKey(raw?: string | null): string {
     .trim();
 }
 
+function editDistanceBounded(a: string, b: string, maxDist = 2): number {
+  if (Math.abs(a.length - b.length) > maxDist) return maxDist + 1;
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  const dp: number[] = Array.from({ length: cols }, (_, j) => j);
+  for (let i = 1; i < rows; i += 1) {
+    let prev = dp[0];
+    dp[0] = i;
+    let rowMin = dp[0];
+    for (let j = 1; j < cols; j += 1) {
+      const temp = dp[j];
+      if (a[i - 1] === b[j - 1]) {
+        dp[j] = prev;
+      } else {
+        dp[j] = 1 + Math.min(prev, dp[j], dp[j - 1]);
+      }
+      prev = temp;
+      if (dp[j] < rowMin) rowMin = dp[j];
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+  }
+  return dp[cols - 1];
+}
+
+function resolveKnownCityToken(token: string): string | null {
+  const clean = token.trim().toLowerCase();
+  if (!clean) return null;
+  if (INDIA_CITY_COORDS[clean]) return clean;
+  if (CITY_TYPO_ALIASES[clean]) return CITY_TYPO_ALIASES[clean];
+  if (clean.length >= 6 && !clean.includes(',')) {
+    let bestKey: string | null = null;
+    let bestDist = 2;
+    for (const cityKey of Object.keys(INDIA_CITY_COORDS)) {
+      if (cityKey.length < 5) continue;
+      const dist = editDistanceBounded(clean, cityKey, 1);
+      if (dist <= 1 && dist < bestDist) {
+        bestDist = dist;
+        bestKey = cityKey;
+      }
+    }
+    if (bestKey) return bestKey;
+  }
+  return null;
+}
+
+function rewriteKnownCityTypos(text: string): string {
+  return text
+    .split(/(\s*,\s*|\s+)/)
+    .map((part) => {
+      const lower = part.trim().toLowerCase();
+      if (!lower || /^[\s,]+$/.test(part)) return part;
+      const canonical = resolveKnownCityToken(lower);
+      return canonical || part;
+    })
+    .join('');
+}
+
+function isAllowedGoogleMapsUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || net.isIP(host) !== 0) return null;
+    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return null;
+
+    if (host === 'maps.app.goo.gl') {
+      parsed.protocol = 'https:';
+      return parsed;
+    }
+    if (host === 'goo.gl' || host === 'g.co') {
+      if (!parsed.pathname.startsWith('/maps')) return null;
+      parsed.protocol = 'https:';
+      return parsed;
+    }
+    const isGoogleDomain = /^(www\.|maps\.)?google\.(com|co\.[a-z]{2}|com?\.[a-z]{2}|[a-z]{2,3})$/.test(host);
+    if (!isGoogleDomain) return null;
+    if (!host.startsWith('maps.') && !parsed.pathname.startsWith('/maps')) return null;
+    parsed.protocol = 'https:';
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function extractPlaceQueryFromGoogleMapsUrl(urlStr: string): string | null {
+  try {
+    const parsed = new URL(urlStr);
+    const qParam = parsed.searchParams.get('q') || parsed.searchParams.get('query');
+    if (qParam && !/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(qParam.trim())) {
+      return qParam.trim();
+    }
+    const placeMatch = parsed.pathname.match(/\/maps\/place\/([^/]+)/i);
+    if (placeMatch && placeMatch[1]) {
+      return decodeURIComponent(placeMatch[1]).replace(/\+/g, ' ').trim();
+    }
+    const searchMatch = parsed.pathname.match(/\/maps\/search\/([^/]+)/i);
+    if (searchMatch && searchMatch[1]) {
+      return decodeURIComponent(searchMatch[1]).replace(/\+/g, ' ').trim();
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return null;
+}
+
+export async function resolveCoordsFromMapsUrlAsync(url?: string | null): Promise<ServerCoords | null> {
+  const clean = String(url || '').trim();
+  if (!clean) return null;
+
+  const direct = extractCoordsFromMapsUrlServer(clean);
+  if (direct) return direct;
+
+  if (mapsUrlCache.has(clean)) {
+    return mapsUrlCache.get(clean) || null;
+  }
+
+  const safeInitial = isAllowedGoogleMapsUrl(clean);
+  if (!safeInitial) {
+    mapsUrlCache.set(clean, null);
+    return null;
+  }
+
+  let resolved: ServerCoords | null = null;
+  let lastAllowedUrl = safeInitial.toString();
+
+  if (process.env.NODE_ENV !== 'test' && typeof fetch === 'function') {
+    try {
+      let currentUrl: URL | null = safeInitial;
+      for (let hop = 0; hop < 6 && currentUrl; hop += 1) {
+        const currentStr = currentUrl.toString();
+        lastAllowedUrl = currentStr;
+        const hopDirect = extractCoordsFromMapsUrlServer(currentStr);
+        if (hopDirect) {
+          resolved = hopDirect;
+          break;
+        }
+        const resp = await fetch(currentStr, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: {
+            'User-Agent': 'MaidanLive/1.0 (+https://maidanlive.onrender.com)',
+            Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(4500),
+        });
+
+        const locationHeader = resp.headers.get('location');
+        if (locationHeader && resp.status >= 300 && resp.status < 400) {
+          let nextAbs: string;
+          try {
+            nextAbs = new URL(locationHeader, currentStr).toString();
+          } catch {
+            break;
+          }
+          const hopCoords = extractCoordsFromMapsUrlServer(nextAbs);
+          if (hopCoords) {
+            resolved = hopCoords;
+            break;
+          }
+          currentUrl = isAllowedGoogleMapsUrl(nextAbs);
+          continue;
+        }
+
+        if (resp.ok) {
+          const bodySnippet = (await resp.text()).slice(0, 65000);
+          const metaMatches = [
+            bodySnippet.match(/staticmap\?center=(-?\d+(?:\.\d+)?)(?:,|%2C)(-?\d+(?:\.\d+)?)/i),
+            bodySnippet.match(/content="[^"]*center=(-?\d+(?:\.\d+)?)(?:,|%2C)(-?\d+(?:\.\d+)?)/i),
+            bodySnippet.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/),
+          ];
+          for (const mm of metaMatches) {
+            if (mm) {
+              const lat = Number(mm[1]);
+              const lng = Number(mm[2]);
+              if (isValidServerCoords(lat, lng)) {
+                resolved = { latitude: Number(lat.toFixed(6)), longitude: Number(lng.toFixed(6)) };
+                break;
+              }
+            }
+          }
+        }
+        break;
+      }
+    } catch {
+      // Ignore network/timeout failure and fall back to place query if present
+    }
+  }
+
+  if (!resolved) {
+    const placeHint = extractPlaceQueryFromGoogleMapsUrl(lastAllowedUrl);
+    if (placeHint) {
+      resolved = await geocodePlaceServer(placeHint);
+    }
+  }
+
+  if (mapsUrlCache.size > 500) {
+    const firstKey = mapsUrlCache.keys().next().value;
+    if (firstKey) mapsUrlCache.delete(firstKey);
+  }
+  mapsUrlCache.set(clean, resolved);
+  return resolved;
+}
+
 export function lookupServerCoords(location?: string | null, googleMapsUrl?: string | null): ServerCoords | null {
   const fromUrl = extractCoordsFromMapsUrlServer(googleMapsUrl);
   if (fromUrl) return fromUrl;
@@ -141,8 +381,9 @@ export function lookupServerCoords(location?: string | null, googleMapsUrl?: str
   const normalized = normalizeGeoPlaceKey(location);
   if (!normalized) return null;
 
-  if (INDIA_CITY_COORDS[normalized]) {
-    return INDIA_CITY_COORDS[normalized];
+  const directCity = resolveKnownCityToken(normalized);
+  if (directCity && INDIA_CITY_COORDS[directCity]) {
+    return INDIA_CITY_COORDS[directCity];
   }
 
   const segments = normalized
@@ -150,15 +391,17 @@ export function lookupServerCoords(location?: string | null, googleMapsUrl?: str
     .map((s) => s.trim())
     .filter(Boolean);
   for (let i = segments.length - 1; i >= 0; i--) {
-    if (INDIA_CITY_COORDS[segments[i]]) {
-      return INDIA_CITY_COORDS[segments[i]];
+    const segCity = resolveKnownCityToken(segments[i]);
+    if (segCity && INDIA_CITY_COORDS[segCity]) {
+      return INDIA_CITY_COORDS[segCity];
     }
   }
 
-  const padded = ` ${normalized.replace(/,/g, ' ')} `;
-  for (const [city, coords] of Object.entries(INDIA_CITY_COORDS)) {
-    if (padded.includes(` ${city} `)) {
-      return coords;
+  const words = normalized.split(/[\s,]+/).filter(Boolean);
+  for (let i = words.length - 1; i >= 0; i--) {
+    const wordCity = resolveKnownCityToken(words[i]);
+    if (wordCity && INDIA_CITY_COORDS[wordCity]) {
+      return INDIA_CITY_COORDS[wordCity];
     }
   }
 
@@ -166,9 +409,6 @@ export function lookupServerCoords(location?: string | null, googleMapsUrl?: str
 }
 
 export async function geocodePlaceServer(placeName: string): Promise<ServerCoords | null> {
-  const local = lookupServerCoords(placeName, null);
-  if (local) return local;
-
   const key = normalizeGeoPlaceKey(placeName);
   if (!key || key.length < 2) return null;
 
@@ -176,8 +416,22 @@ export async function geocodePlaceServer(placeName: string): Promise<ServerCoord
     return geocodeCache.get(key) || null;
   }
 
+  const rawTrimmed = rewriteKnownCityTypos(placeName.trim());
+  const segments = rawTrimmed
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  // Fast exact single-city lookup (avoid skipping Nominatim for compound addresses like "SGV collage, Chandena, saharanpur")
+  if (segments.length <= 1) {
+    const exactKnown = resolveKnownCityToken(key);
+    if (exactKnown && INDIA_CITY_COORDS[exactKnown]) {
+      return INDIA_CITY_COORDS[exactKnown];
+    }
+  }
+
   if (process.env.NODE_ENV === 'test' || typeof fetch !== 'function') {
-    return null;
+    return lookupServerCoords(rawTrimmed, null);
   }
 
   try {
@@ -201,13 +455,34 @@ export async function geocodePlaceServer(placeName: string): Promise<ServerCoord
       const latitude = Number(rows[0].lat);
       const longitude = Number(rows[0].lon);
       if (!isValidServerCoords(latitude, longitude)) return null;
-      return { latitude, longitude };
+      return {
+        latitude: Number(latitude.toFixed(6)),
+        longitude: Number(longitude.toFixed(6)),
+      };
     };
 
-    let coords = await queryOnce(placeName.trim(), true);
-    if (!coords) {
-      coords = await queryOnce(placeName.trim(), false);
+    // Progressive query candidates: full address -> narrower suffix/village+district -> middle segments
+    const candidateQueries: string[] = [rawTrimmed];
+    if (segments.length >= 3) {
+      candidateQueries.push(segments.slice(1).join(', '));
+      candidateQueries.push(`${segments[segments.length - 2]}, ${segments[segments.length - 1]}`);
+      candidateQueries.push(segments[segments.length - 2]);
+    } else if (segments.length === 2) {
+      candidateQueries.push(segments[0]);
+      candidateQueries.push(segments[1]);
     }
+    const dedupedQueries = Array.from(new Set(candidateQueries.filter((q) => q.length >= 2)));
+
+    let coords: ServerCoords | null = null;
+    for (const q of dedupedQueries) {
+      coords = (await queryOnce(q, true)) || (await queryOnce(q, false));
+      if (coords) break;
+    }
+
+    if (!coords) {
+      coords = lookupServerCoords(rawTrimmed, null);
+    }
+
     if (geocodeCache.size > 500) {
       const firstKey = geocodeCache.keys().next().value;
       if (firstKey) geocodeCache.delete(firstKey);
@@ -215,7 +490,7 @@ export async function geocodePlaceServer(placeName: string): Promise<ServerCoord
     geocodeCache.set(key, coords || null);
     return coords;
   } catch {
-    return null;
+    return lookupServerCoords(rawTrimmed, null);
   }
 }
 
@@ -232,7 +507,7 @@ export async function resolveLocationCoordinates(params: {
     };
   }
 
-  const fromUrl = extractCoordsFromMapsUrlServer(params.googleMapsUrl);
+  const fromUrl = await resolveCoordsFromMapsUrlAsync(params.googleMapsUrl);
   if (fromUrl) return fromUrl;
 
   if (params.location && params.location.trim()) {

@@ -16,6 +16,7 @@ import { platformOpsService } from '../../services/platformOps/platformOpsServic
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { DatabaseDiagnosticsData, UserSessionData } from '../../types/index.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { AppPermissionsPanel } from '../../components/common/AppPermissionsPanel.tsx';
 
 export function AdminSettingsPage() {
   const { adminUser, refreshAdmin } = useAuth();
@@ -475,6 +476,9 @@ export function AdminSettingsPage() {
           </div>
         )}
       </div>
+
+      {/* App & Device Permissions */}
+      <AppPermissionsPanel portal="admin" />
     </div>
   );
 }
