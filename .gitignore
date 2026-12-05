@@ -9,3 +9,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Firebase Android Configuration
+android/app/google-services.json
