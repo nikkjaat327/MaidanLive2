@@ -21,7 +21,7 @@ const { Player } = await import('../models/Player.ts');
 const { TeamMembership } = await import('../models/TeamSocial.ts');
 const { LiveStream } = await import('../models/LiveStream.ts');
 const { PlayerMatchStat } = await import('../models/PlayerMatchStat.ts');
-const { Academy } = await import('../models/Academy.ts');
+const { Academy, AcademyMembership, AcademyConnectionRequest } = await import('../models/Academy.ts');
 const { StoredFile } = await import('../models/StoredFile.ts');
 const { UserFollow } = await import('../models/UserFollow.ts');
 const { signAuthToken } = await import('../middleware/auth.ts');
@@ -259,8 +259,8 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
     const profRes = await apiJson('GET', '/api/player-profiles/me', player1Token);
     const profId = profRes.json.profile.id;
 
-    // Link academy on profile directly & add match stat + tournament registration
-    await apiJson('PUT', '/api/player-profiles/me', player1Token, {
+    // Request academy on profile (Phase 5 approval-gated connection) + activate membership once approved
+    const reqUpd = await apiJson('PUT', '/api/player-profiles/me', player1Token, {
       fullName: 'Virat Tester',
       dateOfBirth: '1999-05-15',
       gender: 'Male',
@@ -278,6 +278,21 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
       ],
       achievements: [],
       linkedAcademyIds: [academy._id.toString()],
+    });
+    assert.equal(reqUpd.status, 200);
+    assert.equal(reqUpd.json.pendingConnectionRequests.length, 1);
+
+    await AcademyConnectionRequest.updateMany(
+      { academyId: academy._id, userId: player1Id },
+      { $set: { status: 'APPROVED', reviewedAt: new Date() } }
+    );
+    await AcademyMembership.create({
+      academyId: academy._id,
+      userId: player1Id,
+      playerProfileId: profId,
+      roleInAcademy: 'PLAYER',
+      status: 'ACTIVE',
+      joinedAt: new Date(),
     });
 
     await TeamMembership.create({

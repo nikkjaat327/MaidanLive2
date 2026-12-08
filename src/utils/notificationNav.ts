@@ -49,6 +49,29 @@ export function resolveNotificationTarget(
     const tid = meta.tournamentId || n.entityId || '';
     return tid ? `/tournaments/${tid}` : '/tournaments';
   }
+  if (n.type === 'ACADEMY_CONNECTION_REQUEST') {
+    if (link.startsWith('/')) return link;
+    if (meta.direction === 'ACADEMY_TO_PLAYER') {
+      return '/my-player-id?tab=academies';
+    }
+    return meta.academyId
+      ? `/my-academy?tab=connections&academyId=${meta.academyId}`
+      : '/my-academy?tab=connections';
+  }
+  if (
+    n.type === 'ACADEMY_CONNECTION_APPROVED' ||
+    n.type === 'ACADEMY_CONNECTION_REJECTED' ||
+    n.type === 'ACADEMY_MEMBER_REMOVED' ||
+    n.type === 'ACADEMY_MEMBER_LEFT'
+  ) {
+    if (link.startsWith('/')) return link;
+    if (n.type === 'ACADEMY_MEMBER_LEFT') {
+      return meta.academyId
+        ? `/my-academy?tab=connections&academyId=${meta.academyId}`
+        : '/my-academy?tab=connections';
+    }
+    return '/my-player-id?tab=academies';
+  }
   if (link.startsWith('/')) {
     if (
       n.type === 'FIXTURE_UPDATED' &&

@@ -12,11 +12,17 @@ import {
   Academy,
   AcademyBookmark,
   AcademyCoach,
+  AcademyConnectionRequest,
   AcademyEnquiryMessage,
   AcademyEnquiryThread,
+  AcademyMembership,
   AcademyReport,
   AcademySportProgram,
+  type AcademyRole,
 } from '../models/Academy.ts';
+import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
+import { SecurityPolicy } from '../models/SecurityPolicy.ts';
+import { User } from '../models/User.ts';
 import { StoredFile } from '../models/StoredFile.ts';
 import {
   VerificationAuditLog,
@@ -710,6 +716,19 @@ router.post(
             opt.coaches.map((c: any) => ({ ...c, academyId: created._id }))
           )
         : [];
+
+      const ownerProfile: any = await PlayerProfile.findOne({ userId: req.user!._id })
+        .select('_id')
+        .lean()
+        .catch(() => null);
+      await AcademyMembership.create({
+        academyId: created._id,
+        userId: req.user!._id,
+        playerProfileId: ownerProfile?._id || null,
+        roleInAcademy: 'OWNER',
+        joinedAt: new Date(),
+        status: 'ACTIVE',
+      }).catch(() => {});
 
       await recordVerificationAudit({
         entityType: 'ACADEMY',
@@ -1505,6 +1524,1538 @@ router.get('/academies', async (req: Request, res: Response) => {
     res.status(500).json({ message: 'Failed to load sports academies.' });
   }
 });
+
+// ==================== ACADEMY CONNECTION, ROLE & AFFILIATION NETWORK ====================
+
+async function getAcademyAffiliationMode(): Promise<'SINGLE' | 'MULTIPLE'> {
+  const policy: any = await SecurityPolicy.findOne({ key: 'default' }).lean().catch(() => null);
+  return policy?.academyAffiliationMode === 'SINGLE' ? 'SINGLE' : 'MULTIPLE';
+}
+
+async function resolveAcademyActorRole(academy: any, userId: string): Promise<AcademyRole | null> {
+  if (!academy || !userId) return null;
+  if (academy.ownerUserId?.toString() === userId) return 'OWNER';
+  if (!mongoose.Types.ObjectId.isValid(userId)) return null;
+  const membership: any = await AcademyMembership.findOne({
+    academyId: academy._id,
+    userId: new mongoose.Types.ObjectId(userId),
+    status: 'ACTIVE',
+  }).lean();
+  return (membership?.roleInAcademy as AcademyRole) || null;
+}
+
+async function getAcademyOwnerAndManagerIds(academy: any): Promise<string[]> {
+  const ids = new Set<string>();
+  if (academy?.ownerUserId) ids.add(academy.ownerUserId.toString());
+  const staffMembers: any[] = await AcademyMembership.find({
+    academyId: academy._id,
+    status: 'ACTIVE',
+  }).lean();
+  for (const m of staffMembers) {
+    if (m.roleInAcademy === 'OWNER' || m.roleInAcademy === 'MANAGER') {
+      ids.add(String(m.userId));
+    }
+  }
+  return Array.from(ids);
+}
+
+async function syncPlayerProfileLinkedAcademies(userId: mongoose.Types.ObjectId | string) {
+  const uidObj =
+    typeof userId === 'string' && mongoose.Types.ObjectId.isValid(userId)
+      ? new mongoose.Types.ObjectId(userId)
+      : userId;
+  const profile = await PlayerProfile.findOne({ userId: uidObj });
+  if (!profile) return;
+
+  const memberships: any[] = await AcademyMembership.find({ userId: uidObj }).lean();
+  const activeIds = new Set<string>();
+  const inactiveIds = new Set<string>();
+  for (const m of memberships) {
+    const aid = String(m.academyId || '');
+    if (!aid) continue;
+    if (m.status === 'ACTIVE') {
+      activeIds.add(aid);
+    } else if (m.status === 'REMOVED' || m.status === 'LEFT') {
+      inactiveIds.add(aid);
+    }
+  }
+
+  // Backward compatibility: retain legacy linkedAcademyIds unless explicitly REMOVED or LEFT
+  const legacyIds = Array.isArray(profile.linkedAcademyIds)
+    ? profile.linkedAcademyIds.map((x: any) => String(x)).filter(Boolean)
+    : [];
+  for (const legId of legacyIds) {
+    if (!inactiveIds.has(legId)) {
+      activeIds.add(legId);
+    }
+  }
+
+  profile.linkedAcademyIds = Array.from(activeIds)
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+  await profile.save();
+}
+
+async function getOtherActiveAffiliation(
+  userId: mongoose.Types.ObjectId | string,
+  excludeAcademyId?: string
+): Promise<{ academyId: string } | null> {
+  const uidObj =
+    typeof userId === 'string' && mongoose.Types.ObjectId.isValid(userId)
+      ? new mongoose.Types.ObjectId(userId)
+      : userId;
+  const uidStr = String(uidObj);
+  const excludeStr = String(excludeAcademyId || '');
+
+  const memberships: any[] = await AcademyMembership.find({
+    userId: uidObj,
+    status: 'ACTIVE',
+  }).lean();
+
+  const inactiveIds = new Set<string>();
+  const allMemberships: any[] = await AcademyMembership.find({ userId: uidObj }).lean();
+  for (const m of allMemberships) {
+    if (m.status === 'REMOVED' || m.status === 'LEFT') {
+      inactiveIds.add(String(m.academyId));
+    }
+  }
+
+  for (const m of memberships) {
+    const aid = String(m.academyId || '');
+    if (!aid || aid === excludeStr) continue;
+    // Do not block a player solely because they own their own separate academy
+    if (m.roleInAcademy !== 'OWNER') {
+      return { academyId: aid };
+    }
+  }
+
+  const profile: any = await PlayerProfile.findOne({ userId: uidObj })
+    .select('linkedAcademyIds')
+    .lean();
+  const legacyIds: string[] = Array.isArray(profile?.linkedAcademyIds)
+    ? profile.linkedAcademyIds.map((x: any) => String(x)).filter(Boolean)
+    : [];
+  if (legacyIds.length > 0) {
+    const candidateIds = legacyIds.filter((aid) => aid !== excludeStr && !inactiveIds.has(aid));
+    if (candidateIds.length > 0) {
+      const legacyAcademies: any[] = await Academy.find({
+        _id: { $in: candidateIds.filter((id) => mongoose.Types.ObjectId.isValid(id)) },
+      })
+        .select('ownerUserId')
+        .lean();
+      for (const ac of legacyAcademies) {
+        if (String(ac.ownerUserId || '') !== uidStr) {
+          return { academyId: ac._id.toString() };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function serializeConnectionRequest(reqDoc: any, academyMap: Map<string, any>, playerMap: Map<string, any>, userMap: Map<string, any>) {
+  const aid = String(reqDoc.academyId || '');
+  const uid = String(reqDoc.userId || '');
+  const ac = academyMap.get(aid);
+  const p = playerMap.get(uid);
+  const u = userMap.get(uid);
+  return {
+    id: reqDoc._id.toString(),
+    academyId: aid,
+    academy: ac
+      ? {
+          id: ac._id.toString(),
+          name: ac.name,
+          city: ac.city || '',
+          state: ac.state || '',
+          logoUrl: ac.logoUrl || '',
+          approvalStatus: ac.approvalStatus,
+          isVerified: ac.approvalStatus === 'APPROVED',
+        }
+      : null,
+    userId: uid,
+    playerProfileId: reqDoc.playerProfileId ? String(reqDoc.playerProfileId) : p?._id?.toString() || null,
+    uniquePlayerId: reqDoc.uniquePlayerId || p?.uniquePlayerId || '',
+    playerName: p?.fullName || u?.name || 'Player',
+    playerPhotoUrl: p?.profilePhotoUrl || u?.avatarUrl || '',
+    playerCity: p?.city || '',
+    playerState: p?.state || '',
+    isVerifiedPlayer: p?.approvalStatus === 'APPROVED' && Boolean(p?.uniquePlayerId),
+    direction: reqDoc.direction,
+    requestedRole: reqDoc.requestedRole || 'PLAYER',
+    message: reqDoc.message || '',
+    status: reqDoc.status,
+    rejectionReason: reqDoc.rejectionReason || '',
+    reviewedAt: reqDoc.reviewedAt || null,
+    createdAt: reqDoc.createdAt,
+    updatedAt: reqDoc.updatedAt,
+  };
+}
+
+router.get(
+  '/academies/connections/me',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const uid = req.user!._id;
+      const [affiliationMode, membershipsRaw, requestsRaw, myProfile] = await Promise.all([
+        getAcademyAffiliationMode(),
+        AcademyMembership.find({ userId: uid }).sort({ updatedAt: -1 }).lean(),
+        AcademyConnectionRequest.find({ userId: uid }).sort({ createdAt: -1 }).lean(),
+        PlayerProfile.findOne({ userId: uid }).select('linkedAcademyIds approvedAt createdAt').lean(),
+      ]);
+
+      const membershipByAcademy = new Map<string, any>();
+      for (const m of membershipsRaw as any[]) {
+        membershipByAcademy.set(String(m.academyId), m);
+      }
+
+      const extraLegacyAcademyIds: string[] = [];
+      for (const leg of (myProfile as any)?.linkedAcademyIds || []) {
+        const lid = String(leg || '');
+        if (lid && !membershipByAcademy.has(lid)) {
+          extraLegacyAcademyIds.push(lid);
+        }
+      }
+
+      const allAcademyIds = Array.from(
+        new Set([
+          ...(membershipsRaw as any[]).map((m) => String(m.academyId)),
+          ...(requestsRaw as any[]).map((r) => String(r.academyId)),
+          ...extraLegacyAcademyIds,
+        ])
+      ).filter((id) => mongoose.Types.ObjectId.isValid(id));
+
+      const academies: any[] = allAcademyIds.length
+        ? await Academy.find({ _id: { $in: allAcademyIds } })
+            .select('name city state logoUrl approvalStatus ownerUserId')
+            .lean()
+        : [];
+      const academyMap = new Map<string, any>();
+      for (const a of academies) academyMap.set(a._id.toString(), a);
+
+      const emptyPlayerMap = new Map<string, any>();
+      const emptyUserMap = new Map<string, any>();
+
+      const activeMemberships = (membershipsRaw as any[])
+        .filter((m) => m.status === 'ACTIVE')
+        .map((m) => {
+          const ac = academyMap.get(String(m.academyId));
+          if (!ac) return null;
+          return {
+            id: m._id.toString(),
+            academyId: String(m.academyId),
+            userId: String(m.userId),
+            roleInAcademy: m.roleInAcademy || 'PLAYER',
+            status: 'ACTIVE',
+            joinedAt: m.joinedAt || m.createdAt,
+            isOwner: String(ac.ownerUserId || '') === uid.toString(),
+            academy: {
+              id: ac._id.toString(),
+              name: ac.name,
+              city: ac.city || '',
+              state: ac.state || '',
+              logoUrl: ac.logoUrl || '',
+              approvalStatus: ac.approvalStatus,
+              isVerified: ac.approvalStatus === 'APPROVED',
+            },
+          };
+        })
+        .filter(Boolean);
+
+      for (const legId of extraLegacyAcademyIds) {
+        const ac = academyMap.get(legId);
+        if (!ac || ac.approvalStatus !== 'APPROVED') continue;
+        activeMemberships.push({
+          id: `legacy-${legId}`,
+          academyId: legId,
+          userId: uid.toString(),
+          roleInAcademy: String(ac.ownerUserId || '') === uid.toString() ? 'OWNER' : 'PLAYER',
+          status: 'ACTIVE',
+          joinedAt: (myProfile as any)?.approvedAt || (myProfile as any)?.createdAt || new Date().toISOString(),
+          isOwner: String(ac.ownerUserId || '') === uid.toString(),
+          academy: {
+            id: ac._id.toString(),
+            name: ac.name,
+            city: ac.city || '',
+            state: ac.state || '',
+            logoUrl: ac.logoUrl || '',
+            approvalStatus: ac.approvalStatus,
+            isVerified: ac.approvalStatus === 'APPROVED',
+          },
+        });
+      }
+
+      const incomingInvitations = (requestsRaw as any[])
+        .filter((r) => r.status === 'PENDING' && r.direction === 'ACADEMY_TO_PLAYER')
+        .map((r) => serializeConnectionRequest(r, academyMap, emptyPlayerMap, emptyUserMap));
+
+      const outgoingRequests = (requestsRaw as any[])
+        .filter((r) => r.status === 'PENDING' && r.direction === 'PLAYER_TO_ACADEMY')
+        .map((r) => serializeConnectionRequest(r, academyMap, emptyPlayerMap, emptyUserMap));
+
+      const history = [
+        ...(membershipsRaw as any[])
+          .filter((m) => m.status === 'REMOVED' || m.status === 'LEFT')
+          .map((m) => {
+            const ac = academyMap.get(String(m.academyId));
+            return {
+              id: m._id.toString(),
+              kind: 'MEMBERSHIP' as const,
+              academyId: String(m.academyId),
+              academyName: ac?.name || 'Academy',
+              status: m.status,
+              roleInAcademy: m.roleInAcademy || 'PLAYER',
+              reason: m.status === 'REMOVED' ? m.removedReason || '' : m.leftReason || '',
+              timestamp: m.status === 'REMOVED' ? m.removedAt || m.updatedAt : m.leftAt || m.updatedAt,
+            };
+          }),
+        ...(requestsRaw as any[])
+          .filter((r) => r.status === 'REJECTED' || r.status === 'CANCELLED')
+          .map((r) => {
+            const ac = academyMap.get(String(r.academyId));
+            return {
+              id: r._id.toString(),
+              kind: 'REQUEST' as const,
+              academyId: String(r.academyId),
+              academyName: ac?.name || 'Academy',
+              direction: r.direction,
+              status: r.status,
+              roleInAcademy: r.requestedRole || 'PLAYER',
+              reason: r.rejectionReason || '',
+              timestamp: r.reviewedAt || r.updatedAt,
+            };
+          }),
+      ].sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+
+      res.json({
+        affiliationMode,
+        memberships: activeMemberships,
+        incomingInvitations,
+        outgoingRequests,
+        history,
+      });
+    } catch (err) {
+      console.error('[MyAcademyConnections] Error:', err);
+      res.status(500).json({ message: 'Failed to load your academy connections.' });
+    }
+  }
+);
+
+router.post(
+  '/academies/connection-requests/:requestId/respond',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { requestId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(requestId)) {
+        res.status(400).json({ message: 'Invalid connection request ID.' });
+        return;
+      }
+
+      const rawDecision = String(req.body?.decision || '').trim().toUpperCase();
+      const decision =
+        rawDecision === 'ACCEPT' || rawDecision === 'APPROVE'
+          ? 'ACCEPT'
+          : rawDecision === 'REJECT' || rawDecision === 'DECLINE'
+            ? 'REJECT'
+            : '';
+      if (!decision) {
+        res.status(400).json({ message: 'Decision must be ACCEPT or REJECT.' });
+        return;
+      }
+
+      const reqDoc = await AcademyConnectionRequest.findById(requestId);
+      if (!reqDoc) {
+        res.status(404).json({ message: 'Academy connection request not found.' });
+        return;
+      }
+      if (reqDoc.status !== 'PENDING') {
+        res.status(409).json({ message: `This request has already been ${reqDoc.status.toLowerCase()}.` });
+        return;
+      }
+
+      const academy: any = await Academy.findById(reqDoc.academyId).lean();
+      if (!academy) {
+        res.status(404).json({ message: 'Associated academy not found.' });
+        return;
+      }
+
+      const actorUid = req.user!._id.toString();
+      if (reqDoc.direction === 'PLAYER_TO_ACADEMY') {
+        const actorRole = await resolveAcademyActorRole(academy, actorUid);
+        if (actorRole !== 'OWNER' && actorRole !== 'MANAGER') {
+          res.status(403).json({
+            message: 'Forbidden: Only the Academy Owner or Manager can approve or reject player connection requests.',
+          });
+          return;
+        }
+      } else {
+        if (reqDoc.userId.toString() !== actorUid) {
+          res.status(403).json({
+            message: 'Forbidden: Only the invited player can accept or decline this invitation.',
+          });
+          return;
+        }
+      }
+
+      const reason = sanitizeText(req.body?.reason || req.body?.remarks, 400);
+
+      if (decision === 'REJECT') {
+        reqDoc.status = 'REJECTED';
+        reqDoc.reviewedBy = req.user!._id as mongoose.Types.ObjectId;
+        reqDoc.reviewedAt = new Date();
+        reqDoc.rejectionReason = reason;
+        await reqDoc.save();
+
+        if (reqDoc.direction === 'PLAYER_TO_ACADEMY') {
+          await notifyUser({
+            userId: reqDoc.userId,
+            type: 'ACADEMY_CONNECTION_REJECTED',
+            title: `Academy Request Declined · ${academy.name}`,
+            message: reason
+              ? `${academy.name} declined your connection request: ${reason}`
+              : `${academy.name} declined your connection request.`,
+            entityType: 'Academy',
+            entityId: academy._id.toString(),
+            link: '/my-player-id?tab=academies',
+            dedupeKey: `acad-conn-rej-${reqDoc._id.toString()}`,
+            metadata: { academyId: academy._id.toString(), direction: reqDoc.direction },
+          });
+        } else {
+          const staffIds = await getAcademyOwnerAndManagerIds(academy);
+          await Promise.all(
+            staffIds.map((sid) =>
+              notifyUser({
+                userId: sid,
+                type: 'ACADEMY_CONNECTION_REJECTED',
+                title: `Invitation Declined · ${academy.name}`,
+                message: `${req.user!.name} declined your academy invitation${reason ? `: ${reason}` : '.'}`,
+                entityType: 'Academy',
+                entityId: academy._id.toString(),
+                link: `/my-academy?tab=connections&academyId=${academy._id.toString()}`,
+                dedupeKey: `acad-inv-rej-${reqDoc._id.toString()}-${sid}`,
+                metadata: { academyId: academy._id.toString(), direction: reqDoc.direction },
+              })
+            )
+          );
+        }
+
+        res.json({ request: { ...reqDoc.toObject(), id: reqDoc._id.toString() } });
+        return;
+      }
+
+      // ACCEPT path
+      if (academy.approvalStatus === 'SUSPENDED') {
+        res.status(400).json({ message: 'Cannot activate membership while academy is suspended.' });
+        return;
+      }
+
+      const affiliationMode = await getAcademyAffiliationMode();
+      if (affiliationMode === 'SINGLE') {
+        const conflict = await getOtherActiveAffiliation(reqDoc.userId, academy._id.toString());
+        if (conflict) {
+          res.status(409).json({
+            message:
+              'Single-academy affiliation policy is enabled. The player must leave their current academy before joining another.',
+            code: 'SINGLE_ACADEMY_CONFLICT',
+          });
+          return;
+        }
+      }
+
+      const targetProfile: any = await PlayerProfile.findOne({ userId: reqDoc.userId })
+        .select('_id fullName')
+        .lean();
+
+      let membership = await AcademyMembership.findOne({
+        academyId: academy._id,
+        userId: reqDoc.userId,
+      });
+      const now = new Date();
+      const assignedRole: AcademyRole = ['PLAYER', 'COACH', 'MANAGER'].includes(reqDoc.requestedRole)
+        ? (reqDoc.requestedRole as AcademyRole)
+        : 'PLAYER';
+
+      if (membership) {
+        const wasActive = membership.status === 'ACTIVE';
+        membership.status = 'ACTIVE';
+        if (membership.roleInAcademy !== 'OWNER') {
+          membership.roleInAcademy = assignedRole;
+        }
+        if (!wasActive) {
+          membership.joinedAt = now;
+        }
+        membership.playerProfileId = (targetProfile?._id || reqDoc.playerProfileId || null) as any;
+        membership.removedReason = '';
+        membership.leftReason = '';
+        membership.removedByUserId = null;
+        membership.removedAt = null;
+        membership.leftAt = null;
+        await membership.save();
+      } else {
+        membership = await AcademyMembership.create({
+          academyId: academy._id,
+          userId: reqDoc.userId,
+          playerProfileId: targetProfile?._id || reqDoc.playerProfileId || null,
+          roleInAcademy:
+            academy.ownerUserId?.toString() === reqDoc.userId.toString() ? 'OWNER' : assignedRole,
+          joinedAt: now,
+          status: 'ACTIVE',
+        });
+      }
+
+      reqDoc.status = 'APPROVED';
+      reqDoc.reviewedBy = req.user!._id as mongoose.Types.ObjectId;
+      reqDoc.reviewedAt = now;
+      await reqDoc.save();
+
+      // Cancel any other redundant pending requests between the same academy & user
+      const extraPending = await AcademyConnectionRequest.find({
+        academyId: academy._id,
+        userId: reqDoc.userId,
+        status: 'PENDING',
+      });
+      for (const ep of extraPending) {
+        if (ep._id.toString() !== reqDoc._id.toString()) {
+          ep.status = 'CANCELLED';
+          await ep.save();
+        }
+      }
+
+      await syncPlayerProfileLinkedAcademies(reqDoc.userId);
+
+      if (reqDoc.direction === 'PLAYER_TO_ACADEMY') {
+        await notifyUser({
+          userId: reqDoc.userId,
+          type: 'ACADEMY_CONNECTION_APPROVED',
+          title: `Academy Connected · ${academy.name}`,
+          message: `Your connection request to ${academy.name} was approved as ${membership.roleInAcademy}.`,
+          entityType: 'Academy',
+          entityId: academy._id.toString(),
+          link: '/my-player-id?tab=academies',
+          dedupeKey: `acad-conn-app-${reqDoc._id.toString()}`,
+          metadata: { academyId: academy._id.toString(), direction: reqDoc.direction },
+        });
+      } else {
+        const staffIds = await getAcademyOwnerAndManagerIds(academy);
+        const memberName = targetProfile?.fullName || req.user!.name;
+        await Promise.all(
+          staffIds.map((sid) =>
+            notifyUser({
+              userId: sid,
+              type: 'ACADEMY_CONNECTION_APPROVED',
+              title: `Invitation Accepted · ${memberName}`,
+              message: `${memberName} accepted your invitation to join ${academy.name} as ${membership!.roleInAcademy}.`,
+              entityType: 'Academy',
+              entityId: academy._id.toString(),
+              link: `/my-academy?tab=connections&academyId=${academy._id.toString()}`,
+              dedupeKey: `acad-inv-app-${reqDoc._id.toString()}-${sid}`,
+              metadata: { academyId: academy._id.toString(), direction: reqDoc.direction },
+            })
+          )
+        );
+      }
+
+      res.json({
+        request: { ...reqDoc.toObject(), id: reqDoc._id.toString() },
+        membership: {
+          ...membership.toObject(),
+          id: membership._id.toString(),
+          academyId: academy._id.toString(),
+          userId: reqDoc.userId.toString(),
+        },
+      });
+    } catch (err) {
+      console.error('[RespondAcademyConnection] Error:', err);
+      res.status(500).json({ message: 'Failed to process academy connection response.' });
+    }
+  }
+);
+
+router.delete(
+  '/academies/connection-requests/:requestId',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { requestId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(requestId)) {
+        res.status(400).json({ message: 'Invalid request ID.' });
+        return;
+      }
+
+      const reqDoc = await AcademyConnectionRequest.findById(requestId);
+      if (!reqDoc) {
+        res.status(404).json({ message: 'Connection request not found.' });
+        return;
+      }
+      if (reqDoc.status !== 'PENDING') {
+        res.status(409).json({ message: 'Only pending connection requests can be cancelled.' });
+        return;
+      }
+
+      const academy: any = await Academy.findById(reqDoc.academyId).lean();
+      const actorUid = req.user!._id.toString();
+      const actorRole = academy ? await resolveAcademyActorRole(academy, actorUid) : null;
+      const canCancel =
+        reqDoc.userId.toString() === actorUid ||
+        reqDoc.initiatedByUserId?.toString() === actorUid ||
+        actorRole === 'OWNER' ||
+        actorRole === 'MANAGER';
+
+      if (!canCancel) {
+        res.status(403).json({ message: 'Forbidden: You cannot cancel this request.' });
+        return;
+      }
+
+      reqDoc.status = 'CANCELLED';
+      await reqDoc.save();
+      res.json({ ok: true, id: reqDoc._id.toString() });
+    } catch (err) {
+      console.error('[CancelAcademyConnection] Error:', err);
+      res.status(500).json({ message: 'Failed to cancel connection request.' });
+    }
+  }
+);
+
+router.get(
+  '/academies/players/lookup',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const q = sanitizeText(req.query.q || req.query.search, 80).toLowerCase();
+      if (!q || q.length < 2) {
+        res.json({ players: [] });
+        return;
+      }
+
+      const approvedProfiles: any[] = await PlayerProfile.find({ approvalStatus: 'APPROVED' })
+        .select('userId uniquePlayerId fullName profilePhotoUrl city state privacySettings')
+        .lean();
+
+      const exactIdMatch = /^ml-ply-\d+$/i.test(q);
+      const matched = approvedProfiles.filter((p) => {
+        const allowSearch = p.privacySettings?.allowPublicSearch !== false;
+        if (!allowSearch && !exactIdMatch) return false;
+        const pid = String(p.uniquePlayerId || '').toLowerCase();
+        if (exactIdMatch) return pid === q;
+        return [p.fullName, p.uniquePlayerId, p.city, p.state]
+          .filter(Boolean)
+          .some((val) => String(val).toLowerCase().includes(q));
+      });
+
+      const slice = matched.slice(0, 20);
+      const profileIds = slice.map((p) => p._id);
+      const sportsList: any[] = profileIds.length
+        ? await PlayerSportProfile.find({ playerProfileId: { $in: profileIds } })
+            .select('playerProfileId sportName playingRole')
+            .lean()
+        : [];
+      const sportsByProfile = new Map<string, any[]>();
+      for (const s of sportsList) {
+        const k = String(s.playerProfileId);
+        const arr = sportsByProfile.get(k) || [];
+        arr.push({ sportName: s.sportName, playingRole: s.playingRole || '' });
+        sportsByProfile.set(k, arr);
+      }
+
+      res.json({
+        players: slice.map((p) => ({
+          playerProfileId: p._id.toString(),
+          userId: String(p.userId),
+          uniquePlayerId: p.uniquePlayerId || '',
+          fullName: p.fullName,
+          profilePhotoUrl: p.profilePhotoUrl || '',
+          city: p.privacySettings?.showCity !== false ? p.city || '' : '',
+          state: p.privacySettings?.showCity !== false ? p.state || '' : '',
+          sports: sportsByProfile.get(p._id.toString()) || [],
+        })),
+      });
+    } catch (err) {
+      console.error('[AcademyPlayerLookup] Error:', err);
+      res.status(500).json({ message: 'Failed to search players.' });
+    }
+  }
+);
+
+router.get(
+  '/academies/:id/members',
+  optionalAuthenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+
+      const academy: any = await Academy.findById(id).lean();
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      const callerUid = req.user?._id?.toString() || '';
+      const actorRole = callerUid ? await resolveAcademyActorRole(academy, callerUid) : null;
+      const isStaff = actorRole === 'OWNER' || actorRole === 'MANAGER' || actorRole === 'COACH';
+      const isAdmin = req.user && req.authPortal === 'admin' && (await canVerifyAcademies(req.user));
+
+      if (academy.approvalStatus !== 'APPROVED' && !isStaff && !isAdmin) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      const activeMemberships: any[] = await AcademyMembership.find({
+        academyId: academy._id,
+        status: 'ACTIVE',
+      })
+        .sort({ joinedAt: 1 })
+        .lean();
+
+      const memberUserIds = Array.from(new Set(activeMemberships.map((m) => String(m.userId)))).filter(
+        (uid) => mongoose.Types.ObjectId.isValid(uid)
+      );
+
+      // Include legacy PlayerProfiles linked directly via linkedAcademyIds if no explicit membership exists yet
+      const explicitUsers = new Set<string>(memberUserIds);
+      const removedOrLeft: any[] = await AcademyMembership.find({
+        academyId: academy._id,
+      }).lean();
+      const excludedUsers = new Set<string>();
+      for (const rm of removedOrLeft) {
+        if (rm.status === 'REMOVED' || rm.status === 'LEFT') {
+          excludedUsers.add(String(rm.userId));
+        }
+      }
+
+      const allProfiles: any[] = await PlayerProfile.find({ approvalStatus: 'APPROVED' })
+        .select('userId uniquePlayerId fullName profilePhotoUrl city state privacySettings approvedAt createdAt')
+        .lean();
+
+      const profileByUser = new Map<string, any>();
+      for (const p of allProfiles) {
+        profileByUser.set(String(p.userId), p);
+      }
+
+      const legacyMembers: any[] = [];
+      for (const p of allProfiles) {
+        const uid = String(p.userId);
+        if (explicitUsers.has(uid) || excludedUsers.has(uid)) continue;
+        const linked = Array.isArray(p.linkedAcademyIds)
+          ? p.linkedAcademyIds.map((x: any) => String(x))
+          : [];
+        if (linked.includes(academy._id.toString())) {
+          legacyMembers.push({
+            id: `legacy-${p._id.toString()}`,
+            userId: uid,
+            roleInAcademy: academy.ownerUserId?.toString() === uid ? 'OWNER' : 'PLAYER',
+            joinedAt: p.approvedAt || p.createdAt,
+            profile: p,
+          });
+        }
+      }
+
+      const allRelevantUserIds = Array.from(
+        new Set([...memberUserIds, ...legacyMembers.map((l) => l.userId)])
+      ).filter((uid) => mongoose.Types.ObjectId.isValid(uid));
+
+      const users: any[] = allRelevantUserIds.length
+        ? await User.find({ _id: { $in: allRelevantUserIds } })
+            .select('name avatarUrl')
+            .lean()
+        : [];
+      const userMap = new Map<string, any>();
+      for (const u of users) userMap.set(u._id.toString(), u);
+
+      const profileIds = allRelevantUserIds
+        .map((uid) => profileByUser.get(uid)?._id)
+        .filter(Boolean);
+      const sportsList: any[] = profileIds.length
+        ? await PlayerSportProfile.find({ playerProfileId: { $in: profileIds } })
+            .select('playerProfileId sportName playingRole')
+            .lean()
+        : [];
+      const sportsByProfile = new Map<string, any[]>();
+      for (const s of sportsList) {
+        const k = String(s.playerProfileId);
+        const arr = sportsByProfile.get(k) || [];
+        arr.push({ sportName: s.sportName, playingRole: s.playingRole || '' });
+        sportsByProfile.set(k, arr);
+      }
+
+      const serializeMember = (m: {
+        id: string;
+        userId: string;
+        roleInAcademy: AcademyRole;
+        joinedAt: any;
+        profile?: any;
+      }) => {
+        const p = m.profile || profileByUser.get(m.userId);
+        const u = userMap.get(m.userId);
+        // Respect player privacy unless academy staff/admin is viewing
+        if (p && p.privacySettings?.showAcademyAffiliations === false && !isStaff && !isAdmin) {
+          return null;
+        }
+        // Only show players with approved player profiles on public listing unless they hold coaching/management role
+        if (!p && m.roleInAcademy === 'PLAYER' && !isStaff && !isAdmin) {
+          return null;
+        }
+        return {
+          id: m.id,
+          userId: m.userId,
+          playerProfileId: p?._id?.toString() || null,
+          uniquePlayerId: p?.uniquePlayerId || '',
+          fullName: p?.fullName || u?.name || 'Member',
+          profilePhotoUrl: p?.profilePhotoUrl || u?.avatarUrl || '',
+          city: p?.privacySettings?.showCity !== false ? p?.city || '' : '',
+          state: p?.privacySettings?.showCity !== false ? p?.state || '' : '',
+          roleInAcademy: m.roleInAcademy,
+          joinedAt: m.joinedAt,
+          isVerifiedPlayer: Boolean(p?.uniquePlayerId),
+          sports: p?._id ? sportsByProfile.get(p._id.toString()) || [] : [],
+        };
+      };
+
+      const members = [
+        ...activeMemberships.map((m) =>
+          serializeMember({
+            id: m._id.toString(),
+            userId: String(m.userId),
+            roleInAcademy: (m.roleInAcademy || 'PLAYER') as AcademyRole,
+            joinedAt: m.joinedAt || m.createdAt,
+          })
+        ),
+        ...legacyMembers.map((l) => serializeMember(l)),
+      ].filter(Boolean);
+
+      res.json({ members });
+    } catch (err) {
+      console.error('[AcademyPublicMembers] Error:', err);
+      res.status(500).json({ message: 'Failed to load academy members.' });
+    }
+  }
+);
+
+router.get(
+  '/academies/:id/connections',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+
+      const academy: any = await Academy.findById(id).lean();
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      const actorUid = req.user!._id.toString();
+      const myRole = await resolveAcademyActorRole(academy, actorUid);
+      const isAdmin = req.authPortal === 'admin' && (await canVerifyAcademies(req.user));
+      if (!myRole && !isAdmin) {
+        res.status(403).json({ message: 'Forbidden: Only academy management or coaching staff can view connections.' });
+        return;
+      }
+      if (myRole === 'PLAYER' && !isAdmin) {
+        res.status(403).json({ message: 'Forbidden: Players cannot access academy management controls.' });
+        return;
+      }
+
+      const [affiliationMode, membershipsRaw, requestsRaw] = await Promise.all([
+        getAcademyAffiliationMode(),
+        AcademyMembership.find({ academyId: academy._id }).sort({ updatedAt: -1 }).lean(),
+        AcademyConnectionRequest.find({ academyId: academy._id }).sort({ createdAt: -1 }).lean(),
+      ]);
+
+      const userIds = Array.from(
+        new Set([
+          ...(membershipsRaw as any[]).map((m) => String(m.userId)),
+          ...(requestsRaw as any[]).map((r) => String(r.userId)),
+          String(academy.ownerUserId),
+        ])
+      ).filter((uid) => mongoose.Types.ObjectId.isValid(uid));
+
+      const [users, profiles] = await Promise.all([
+        userIds.length ? User.find({ _id: { $in: userIds } }).select('name avatarUrl').lean() : Promise.resolve([]),
+        userIds.length
+          ? PlayerProfile.find({ userId: { $in: userIds } })
+              .select('userId uniquePlayerId fullName profilePhotoUrl city state approvalStatus')
+              .lean()
+          : Promise.resolve([]),
+      ]);
+
+      const userMap = new Map<string, any>();
+      for (const u of users as any[]) userMap.set(u._id.toString(), u);
+      const playerMap = new Map<string, any>();
+      for (const p of profiles as any[]) playerMap.set(String(p.userId), p);
+      const academyMap = new Map<string, any>([[academy._id.toString(), academy]]);
+
+      const profileIds = (profiles as any[]).map((p) => p._id);
+      const sportsList: any[] = profileIds.length
+        ? await PlayerSportProfile.find({ playerProfileId: { $in: profileIds } })
+            .select('playerProfileId sportName playingRole')
+            .lean()
+        : [];
+      const sportsByProfile = new Map<string, any[]>();
+      for (const s of sportsList) {
+        const k = String(s.playerProfileId);
+        const arr = sportsByProfile.get(k) || [];
+        arr.push({ sportName: s.sportName, playingRole: s.playingRole || '' });
+        sportsByProfile.set(k, arr);
+      }
+
+      const activeMembers = (membershipsRaw as any[])
+        .filter((m) => m.status === 'ACTIVE')
+        .map((m) => {
+          const uid = String(m.userId);
+          const p = playerMap.get(uid);
+          const u = userMap.get(uid);
+          return {
+            id: m._id.toString(),
+            academyId: academy._id.toString(),
+            userId: uid,
+            playerProfileId: p?._id?.toString() || (m.playerProfileId ? String(m.playerProfileId) : null),
+            uniquePlayerId: p?.uniquePlayerId || '',
+            fullName: p?.fullName || u?.name || academy.ownerManagerName || 'Member',
+            profilePhotoUrl: p?.profilePhotoUrl || u?.avatarUrl || '',
+            city: p?.city || '',
+            state: p?.state || '',
+            roleInAcademy:
+              uid === String(academy.ownerUserId) ? ('OWNER' as AcademyRole) : (m.roleInAcademy || 'PLAYER'),
+            isOwner: uid === String(academy.ownerUserId),
+            isVerifiedPlayer: p?.approvalStatus === 'APPROVED' && Boolean(p?.uniquePlayerId),
+            joinedAt: m.joinedAt || m.createdAt,
+            sports: p?._id ? sportsByProfile.get(p._id.toString()) || [] : [],
+          };
+        });
+
+      const incomingRequests = (requestsRaw as any[])
+        .filter((r) => r.status === 'PENDING' && r.direction === 'PLAYER_TO_ACADEMY')
+        .map((r) => serializeConnectionRequest(r, academyMap, playerMap, userMap));
+
+      const outgoingInvitations = (requestsRaw as any[])
+        .filter((r) => r.status === 'PENDING' && r.direction === 'ACADEMY_TO_PLAYER')
+        .map((r) => serializeConnectionRequest(r, academyMap, playerMap, userMap));
+
+      const history = [
+        ...(membershipsRaw as any[])
+          .filter((m) => m.status === 'REMOVED' || m.status === 'LEFT')
+          .map((m) => {
+            const uid = String(m.userId);
+            const p = playerMap.get(uid);
+            const u = userMap.get(uid);
+            return {
+              id: m._id.toString(),
+              kind: 'MEMBERSHIP' as const,
+              userId: uid,
+              playerName: p?.fullName || u?.name || 'Member',
+              uniquePlayerId: p?.uniquePlayerId || '',
+              status: m.status,
+              roleInAcademy: m.roleInAcademy || 'PLAYER',
+              reason: m.status === 'REMOVED' ? m.removedReason || '' : m.leftReason || '',
+              timestamp: m.status === 'REMOVED' ? m.removedAt || m.updatedAt : m.leftAt || m.updatedAt,
+            };
+          }),
+        ...(requestsRaw as any[])
+          .filter((r) => r.status === 'REJECTED' || r.status === 'CANCELLED')
+          .map((r) => {
+            const uid = String(r.userId);
+            const p = playerMap.get(uid);
+            const u = userMap.get(uid);
+            return {
+              id: r._id.toString(),
+              kind: 'REQUEST' as const,
+              userId: uid,
+              playerName: p?.fullName || u?.name || 'Player',
+              uniquePlayerId: r.uniquePlayerId || p?.uniquePlayerId || '',
+              direction: r.direction,
+              status: r.status,
+              roleInAcademy: r.requestedRole || 'PLAYER',
+              reason: r.rejectionReason || '',
+              timestamp: r.reviewedAt || r.updatedAt,
+            };
+          }),
+      ].sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+
+      res.json({
+        myRole: myRole || (isAdmin ? 'OWNER' : null),
+        affiliationMode,
+        members: activeMembers,
+        incomingRequests,
+        outgoingInvitations,
+        history,
+      });
+    } catch (err) {
+      console.error('[AcademyConnections] Error:', err);
+      res.status(500).json({ message: 'Failed to load academy connections.' });
+    }
+  }
+);
+
+router.post(
+  '/academies/:id/connection-requests',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+
+      const academy: any = await Academy.findById(id).lean();
+      if (!academy || academy.approvalStatus !== 'APPROVED') {
+        res.status(404).json({ message: 'Approved academy not found.' });
+        return;
+      }
+
+      const uid = req.user!._id;
+      const uidStr = uid.toString();
+
+      const profile: any = await PlayerProfile.findOne({ userId: uid })
+        .select('_id uniquePlayerId fullName approvalStatus')
+        .lean();
+      if (!profile) {
+        res.status(400).json({
+          message: 'Please complete your Player ID registration before requesting an academy connection.',
+        });
+        return;
+      }
+
+      const existingMember = await AcademyMembership.findOne({
+        academyId: academy._id,
+        userId: uid,
+        status: 'ACTIVE',
+      }).lean();
+      if (existingMember) {
+        res.status(409).json({ message: 'You are already connected to this academy.' });
+        return;
+      }
+
+      const existingPending = await AcademyConnectionRequest.findOne({
+        academyId: academy._id,
+        userId: uid,
+        status: 'PENDING',
+      }).lean();
+      if (existingPending) {
+        res.status(409).json({
+          message:
+            existingPending.direction === 'ACADEMY_TO_PLAYER'
+              ? 'This academy has already sent you an invitation. Please respond from My Player ID.'
+              : 'You already have a pending connection request for this academy.',
+        });
+        return;
+      }
+
+      const affiliationMode = await getAcademyAffiliationMode();
+      if (affiliationMode === 'SINGLE') {
+        const conflict = await getOtherActiveAffiliation(uid, academy._id.toString());
+        if (conflict) {
+          res.status(409).json({
+            message:
+              'Single-academy affiliation policy is active. Please leave your current academy before requesting to join another.',
+            code: 'SINGLE_ACADEMY_CONFLICT',
+          });
+          return;
+        }
+      }
+
+      const message = sanitizeText(req.body?.message, 500);
+      const created = await AcademyConnectionRequest.create({
+        academyId: academy._id,
+        userId: uid,
+        playerProfileId: profile._id,
+        uniquePlayerId: profile.uniquePlayerId || '',
+        direction: 'PLAYER_TO_ACADEMY',
+        requestedRole: 'PLAYER',
+        message,
+        status: 'PENDING',
+        initiatedByUserId: uid,
+      });
+
+      const staffIds = await getAcademyOwnerAndManagerIds(academy);
+      await Promise.all(
+        staffIds
+          .filter((sid) => sid !== uidStr)
+          .map((sid) =>
+            notifyUser({
+              userId: sid,
+              type: 'ACADEMY_CONNECTION_REQUEST',
+              title: `New Player Connection Request · ${academy.name}`,
+              message: `${profile.fullName}${profile.uniquePlayerId ? ` (${profile.uniquePlayerId})` : ''} requested to join ${academy.name}.`,
+              entityType: 'Academy',
+              entityId: academy._id.toString(),
+              link: `/my-academy?tab=connections&academyId=${academy._id.toString()}`,
+              dedupeKey: `acad-req-${created._id.toString()}-${sid}`,
+              metadata: {
+                direction: 'PLAYER_TO_ACADEMY',
+                academyId: academy._id.toString(),
+                requestId: created._id.toString(),
+              },
+            })
+          )
+      );
+
+      res.status(201).json({
+        request: {
+          ...created.toObject(),
+          id: created._id.toString(),
+          academyId: academy._id.toString(),
+          userId: uidStr,
+        },
+      });
+    } catch (err) {
+      console.error('[RequestAcademyConnection] Error:', err);
+      res.status(500).json({ message: 'Failed to submit academy connection request.' });
+    }
+  }
+);
+
+router.post(
+  '/academies/:id/invitations',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+
+      const academy: any = await Academy.findById(id).lean();
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+      if (academy.approvalStatus === 'SUSPENDED' || academy.approvalStatus === 'REJECTED') {
+        res.status(400).json({ message: 'Cannot send invitations from a rejected or suspended academy.' });
+        return;
+      }
+
+      const actorUid = req.user!._id.toString();
+      const actorRole = await resolveAcademyActorRole(academy, actorUid);
+      if (actorRole !== 'OWNER' && actorRole !== 'MANAGER' && actorRole !== 'COACH') {
+        res.status(403).json({
+          message: 'Forbidden: Only Academy Owners, Managers, or Coaches can invite players.',
+        });
+        return;
+      }
+
+      const rawRole = String(req.body?.requestedRole || 'PLAYER').trim().toUpperCase();
+      const requestedRole: 'PLAYER' | 'COACH' | 'MANAGER' = ['PLAYER', 'COACH', 'MANAGER'].includes(rawRole)
+        ? (rawRole as 'PLAYER' | 'COACH' | 'MANAGER')
+        : 'PLAYER';
+
+      if (actorRole === 'COACH' && requestedRole !== 'PLAYER') {
+        res.status(403).json({ message: 'Coaches can only invite players.' });
+        return;
+      }
+      if (actorRole === 'MANAGER' && requestedRole === 'MANAGER') {
+        res.status(403).json({ message: 'Only the Academy Owner can invite Managers.' });
+        return;
+      }
+
+      const uniquePlayerId = sanitizeText(req.body?.uniquePlayerId, 40).toUpperCase();
+      const playerProfileId = String(req.body?.playerProfileId || '').trim();
+      const targetUserIdInput = String(req.body?.userId || '').trim();
+
+      let targetProfile: any = null;
+      if (uniquePlayerId) {
+        targetProfile = await PlayerProfile.findOne({ uniquePlayerId }).lean();
+      } else if (playerProfileId && mongoose.Types.ObjectId.isValid(playerProfileId)) {
+        targetProfile = await PlayerProfile.findById(playerProfileId).lean();
+      } else if (targetUserIdInput && mongoose.Types.ObjectId.isValid(targetUserIdInput)) {
+        targetProfile = await PlayerProfile.findOne({
+          userId: new mongoose.Types.ObjectId(targetUserIdInput),
+        }).lean();
+      }
+
+      const resolvedUserId =
+        targetProfile?.userId?.toString() ||
+        (mongoose.Types.ObjectId.isValid(targetUserIdInput) ? targetUserIdInput : '');
+      if (!resolvedUserId) {
+        res.status(404).json({ message: 'Player profile or user not found.' });
+        return;
+      }
+      if (targetProfile && targetProfile.approvalStatus !== 'APPROVED') {
+        res.status(400).json({ message: 'Only approved Player ID profiles can be invited.' });
+        return;
+      }
+      if (resolvedUserId === academy.ownerUserId?.toString()) {
+        res.status(400).json({ message: 'The academy owner is already part of this academy.' });
+        return;
+      }
+
+      const targetUidObj = new mongoose.Types.ObjectId(resolvedUserId);
+      const existingMember = await AcademyMembership.findOne({
+        academyId: academy._id,
+        userId: targetUidObj,
+        status: 'ACTIVE',
+      }).lean();
+      if (existingMember) {
+        res.status(409).json({ message: 'This player is already connected to your academy.' });
+        return;
+      }
+
+      const existingPending = await AcademyConnectionRequest.findOne({
+        academyId: academy._id,
+        userId: targetUidObj,
+        status: 'PENDING',
+      }).lean();
+      if (existingPending) {
+        res.status(409).json({
+          message:
+            existingPending.direction === 'PLAYER_TO_ACADEMY'
+              ? 'This player already requested to join. Approve their incoming request instead.'
+              : 'An active invitation has already been sent to this player.',
+        });
+        return;
+      }
+
+      const affiliationMode = await getAcademyAffiliationMode();
+      if (affiliationMode === 'SINGLE') {
+        const conflict = await getOtherActiveAffiliation(targetUidObj, academy._id.toString());
+        if (conflict) {
+          res.status(409).json({
+            message:
+              'Single-academy affiliation policy is active. This player is already connected to another academy.',
+            code: 'SINGLE_ACADEMY_CONFLICT',
+          });
+          return;
+        }
+      }
+
+      const message = sanitizeText(req.body?.message, 500);
+      const created = await AcademyConnectionRequest.create({
+        academyId: academy._id,
+        userId: targetUidObj,
+        playerProfileId: targetProfile?._id || null,
+        uniquePlayerId: targetProfile?.uniquePlayerId || uniquePlayerId || '',
+        direction: 'ACADEMY_TO_PLAYER',
+        requestedRole,
+        message,
+        status: 'PENDING',
+        initiatedByUserId: req.user!._id,
+      });
+
+      await notifyUser({
+        userId: targetUidObj,
+        type: 'ACADEMY_CONNECTION_REQUEST',
+        title: `Academy Invitation · ${academy.name}`,
+        message: `${academy.name} invited you to connect as ${requestedRole}. Accept or decline from My Player ID.`,
+        entityType: 'Academy',
+        entityId: academy._id.toString(),
+        link: '/my-player-id?tab=academies',
+        dedupeKey: `acad-inv-${created._id.toString()}`,
+        metadata: {
+          direction: 'ACADEMY_TO_PLAYER',
+          academyId: academy._id.toString(),
+          requestId: created._id.toString(),
+        },
+      });
+
+      res.status(201).json({
+        request: {
+          ...created.toObject(),
+          id: created._id.toString(),
+          academyId: academy._id.toString(),
+          userId: resolvedUserId,
+        },
+      });
+    } catch (err) {
+      console.error('[InvitePlayerToAcademy] Error:', err);
+      res.status(500).json({ message: 'Failed to send academy invitation.' });
+    }
+  }
+);
+
+router.patch(
+  '/academies/:id/members/:userId/role',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id, userId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(userId)) {
+        res.status(400).json({ message: 'Invalid academy or user ID.' });
+        return;
+      }
+
+      const academy: any = await Academy.findById(id).lean();
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      const actorUid = req.user!._id.toString();
+      const actorRole = await resolveAcademyActorRole(academy, actorUid);
+      if (actorRole !== 'OWNER') {
+        res.status(403).json({
+          message: 'Forbidden: Only the Academy Owner can assign or change member roles.',
+        });
+        return;
+      }
+
+      if (academy.ownerUserId?.toString() === userId) {
+        res.status(400).json({ message: 'Academy owner role cannot be reassigned here.' });
+        return;
+      }
+
+      const nextRole = String(req.body?.roleInAcademy || '').trim().toUpperCase();
+      if (!['PLAYER', 'COACH', 'MANAGER'].includes(nextRole)) {
+        res.status(400).json({ message: 'Role must be PLAYER, COACH, or MANAGER.' });
+        return;
+      }
+
+      const membership = await AcademyMembership.findOne({
+        academyId: academy._id,
+        userId: new mongoose.Types.ObjectId(userId),
+        status: 'ACTIVE',
+      });
+      if (!membership) {
+        res.status(404).json({ message: 'Active academy member not found.' });
+        return;
+      }
+
+      membership.roleInAcademy = nextRole as AcademyRole;
+      await membership.save();
+
+      res.json({
+        membership: {
+          ...membership.toObject(),
+          id: membership._id.toString(),
+          academyId: academy._id.toString(),
+          userId,
+        },
+      });
+    } catch (err) {
+      console.error('[UpdateAcademyMemberRole] Error:', err);
+      res.status(500).json({ message: 'Failed to update member role.' });
+    }
+  }
+);
+
+router.post(
+  '/academies/:id/members/:userId/remove',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id, userId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(userId)) {
+        res.status(400).json({ message: 'Invalid academy or user ID.' });
+        return;
+      }
+
+      const reason = sanitizeText(req.body?.reason, 400);
+      if (!reason || reason.length < 3) {
+        res.status(400).json({ message: 'A removal reason (minimum 3 characters) is required.' });
+        return;
+      }
+
+      const academy: any = await Academy.findById(id).lean();
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      if (academy.ownerUserId?.toString() === userId) {
+        res.status(400).json({ message: 'The Academy Owner cannot be removed from their own academy.' });
+        return;
+      }
+
+      const actorUid = req.user!._id.toString();
+      const actorRole = await resolveAcademyActorRole(academy, actorUid);
+      if (actorRole !== 'OWNER' && actorRole !== 'MANAGER') {
+        res.status(403).json({
+          message: 'Forbidden: Only Academy Owners or Managers can remove members.',
+        });
+        return;
+      }
+
+      const targetUidObj = new mongoose.Types.ObjectId(userId);
+      let membership = await AcademyMembership.findOne({
+        academyId: academy._id,
+        userId: targetUidObj,
+        status: 'ACTIVE',
+      });
+
+      if (!membership) {
+        // Check legacy PlayerProfile linkedAcademyIds
+        const legacyProfile: any = await PlayerProfile.findOne({ userId: targetUidObj }).lean();
+        const isLegacyLinked =
+          Array.isArray(legacyProfile?.linkedAcademyIds) &&
+          legacyProfile.linkedAcademyIds.map((x: any) => String(x)).includes(academy._id.toString());
+        if (!isLegacyLinked) {
+          res.status(404).json({ message: 'Active academy member not found.' });
+          return;
+        }
+        membership = await AcademyMembership.create({
+          academyId: academy._id,
+          userId: targetUidObj,
+          playerProfileId: legacyProfile._id,
+          roleInAcademy: 'PLAYER',
+          joinedAt: legacyProfile.approvedAt || legacyProfile.createdAt || new Date(),
+          status: 'ACTIVE',
+        });
+      }
+
+      if (actorRole === 'MANAGER' && membership.roleInAcademy !== 'PLAYER') {
+        res.status(403).json({
+          message: 'Forbidden: Managers can only remove players. Only the Academy Owner can remove coaches or managers.',
+        });
+        return;
+      }
+
+      const now = new Date();
+      membership.status = 'REMOVED';
+      membership.removedReason = reason;
+      membership.removedByUserId = req.user!._id as mongoose.Types.ObjectId;
+      membership.removedAt = now;
+      await membership.save();
+
+      await syncPlayerProfileLinkedAcademies(targetUidObj);
+
+      await notifyUser({
+        userId: targetUidObj,
+        type: 'ACADEMY_MEMBER_REMOVED',
+        title: `Removed from ${academy.name}`,
+        message: `You were removed from ${academy.name}. Reason: ${reason}`,
+        entityType: 'Academy',
+        entityId: academy._id.toString(),
+        link: '/my-player-id?tab=academies',
+        dedupeKey: `acad-rem-${academy._id.toString()}-${userId}-${Date.now()}`,
+        metadata: { academyId: academy._id.toString(), reason },
+      });
+
+      if (academy.ownerUserId?.toString() && academy.ownerUserId.toString() !== actorUid) {
+        await notifyUser({
+          userId: academy.ownerUserId,
+          type: 'ACADEMY_MEMBER_REMOVED',
+          title: `Member Removed · ${academy.name}`,
+          message: `${req.user!.name} removed a member from ${academy.name}. Reason: ${reason}`,
+          entityType: 'Academy',
+          entityId: academy._id.toString(),
+          link: `/my-academy?tab=connections&academyId=${academy._id.toString()}`,
+          dedupeKey: `acad-rem-owner-${academy._id.toString()}-${userId}-${Date.now()}`,
+        });
+      }
+
+      res.json({
+        ok: true,
+        membership: {
+          ...membership.toObject(),
+          id: membership._id.toString(),
+          academyId: academy._id.toString(),
+          userId,
+        },
+      });
+    } catch (err) {
+      console.error('[RemoveAcademyMember] Error:', err);
+      res.status(500).json({ message: 'Failed to remove academy member.' });
+    }
+  }
+);
+
+router.post(
+  '/academies/:id/leave',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+
+      const reason = sanitizeText(req.body?.reason, 400);
+      if (!reason || reason.length < 3) {
+        res.status(400).json({ message: 'Please provide a reason for leaving (minimum 3 characters).' });
+        return;
+      }
+
+      const academy: any = await Academy.findById(id).lean();
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+
+      const uid = req.user!._id;
+      const uidStr = uid.toString();
+      if (academy.ownerUserId?.toString() === uidStr) {
+        res.status(400).json({ message: 'Academy owners cannot leave their own academy.' });
+        return;
+      }
+
+      let membership = await AcademyMembership.findOne({
+        academyId: academy._id,
+        userId: uid,
+        status: 'ACTIVE',
+      });
+
+      if (!membership) {
+        const legacyProfile: any = await PlayerProfile.findOne({ userId: uid }).lean();
+        const isLegacyLinked =
+          Array.isArray(legacyProfile?.linkedAcademyIds) &&
+          legacyProfile.linkedAcademyIds.map((x: any) => String(x)).includes(academy._id.toString());
+        if (!isLegacyLinked) {
+          res.status(404).json({ message: 'Active academy membership not found.' });
+          return;
+        }
+        membership = await AcademyMembership.create({
+          academyId: academy._id,
+          userId: uid,
+          playerProfileId: legacyProfile._id,
+          roleInAcademy: 'PLAYER',
+          joinedAt: legacyProfile.approvedAt || legacyProfile.createdAt || new Date(),
+          status: 'ACTIVE',
+        });
+      }
+
+      const now = new Date();
+      membership.status = 'LEFT';
+      membership.leftReason = reason;
+      membership.leftAt = now;
+      await membership.save();
+
+      await syncPlayerProfileLinkedAcademies(uid);
+
+      const staffIds = await getAcademyOwnerAndManagerIds(academy);
+      await Promise.all(
+        staffIds
+          .filter((sid) => sid !== uidStr)
+          .map((sid) =>
+            notifyUser({
+              userId: sid,
+              type: 'ACADEMY_MEMBER_LEFT',
+              title: `Member Left · ${academy.name}`,
+              message: `${req.user!.name} left ${academy.name}. Reason: ${reason}`,
+              entityType: 'Academy',
+              entityId: academy._id.toString(),
+              link: `/my-academy?tab=connections&academyId=${academy._id.toString()}`,
+              dedupeKey: `acad-left-${academy._id.toString()}-${uidStr}-${Date.now()}-${sid}`,
+              metadata: { academyId: academy._id.toString(), reason, userId: uidStr },
+            })
+          )
+      );
+
+      res.json({
+        ok: true,
+        membership: {
+          ...membership.toObject(),
+          id: membership._id.toString(),
+          academyId: academy._id.toString(),
+          userId: uidStr,
+        },
+      });
+    } catch (err) {
+      console.error('[LeaveAcademy] Error:', err);
+      res.status(500).json({ message: 'Failed to leave academy.' });
+    }
+  }
+);
 
 router.get(
   '/academies/:id',

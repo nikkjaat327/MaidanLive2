@@ -22,14 +22,18 @@ import {
   Phone,
   Send,
   Share2,
+  ShieldAlert,
   ShieldCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  AcademyConnectionRequestData,
   AcademyEnquiryMessage,
   AcademyEnquiryThread,
+  AcademyMembershipData,
 } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -123,6 +127,41 @@ export function AcademyDetailPage() {
   const customerIdRef = useRef<string | undefined>(customerUser?.id);
   customerIdRef.current = customerUser?.id;
 
+  // Phase 5 Academy Connections & Public Roster
+  const [publicMembers, setPublicMembers] = useState<AcademyMembershipData[]>([]);
+  const [myMembership, setMyMembership] = useState<AcademyMembershipData | null>(null);
+  const [myIncomingInvite, setMyIncomingInvite] = useState<AcademyConnectionRequestData | null>(null);
+  const [myOutgoingReq, setMyOutgoingReq] = useState<AcademyConnectionRequestData | null>(null);
+  const [joinModalOpen, setJoinModalOpen] = useState(false);
+  const [joinMessage, setJoinMessage] = useState('');
+  const [submittingJoin, setSubmittingJoin] = useState(false);
+
+  const loadConnectionsState = useCallback(async () => {
+    if (!id) return;
+    try {
+      const members = await academyService.getAcademyPublicMembers(id);
+      setPublicMembers(members);
+    } catch {
+      setPublicMembers([]);
+    }
+    if (customerUser) {
+      try {
+        const mine = await academyService.getMyConnections();
+        setMyMembership(mine.memberships.find((m) => m.academyId === id) || null);
+        setMyIncomingInvite(mine.incomingInvitations.find((r) => r.academyId === id) || null);
+        setMyOutgoingReq(mine.outgoingRequests.find((r) => r.academyId === id) || null);
+      } catch {
+        setMyMembership(null);
+        setMyIncomingInvite(null);
+        setMyOutgoingReq(null);
+      }
+    } else {
+      setMyMembership(null);
+      setMyIncomingInvite(null);
+      setMyOutgoingReq(null);
+    }
+  }, [id, customerUser]);
+
   useScrollRestoration(id ? `academy_detail:${id}` : undefined, { ready: !loading });
 
   useEffect(() => {
@@ -131,6 +170,10 @@ export function AcademyDetailPage() {
       setSportInterest((prev) => prev || academy.sports[0].sportName);
     }
   }, [id, academy]);
+
+  useEffect(() => {
+    void loadConnectionsState();
+  }, [loadConnectionsState]);
 
   useEffect(() => {
     if (!shareOpen || !academy) return;
@@ -599,10 +642,15 @@ export function AcademyDetailPage() {
                     ? 'प्रवेश बंद'
                     : 'Admissions Closed'}
               </span>
-              {academy.approvalStatus === 'APPROVED' && (
+              {academy.approvalStatus === 'APPROVED' ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   {isHi ? 'सत्यापित अकादमी' : 'Verified Academy'}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  {isHi ? 'सत्यापन लंबित' : 'Unverified · Verification Pending'}
                 </span>
               )}
               {typeof academy.viewsCount === 'number' && (
@@ -664,24 +712,139 @@ export function AcademyDetailPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => openEnquiryDrawer()}
-              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold flex items-center justify-center gap-2"
-            >
-              <MessageCircle className="w-4 h-4" />
-              {isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire About Admission'}
-            </button>
-            <a
-              href={buildAcademyMapUrl(academy)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5"
-            >
-              <MapPin className="w-4 h-4" />
-              {isHi ? 'मानचित्र में खोलें' : 'Open in Maps'}
-            </a>
+          <div className="space-y-2.5 pt-3 border-t border-slate-100">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => openEnquiryDrawer()}
+                className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold flex items-center justify-center gap-2"
+              >
+                <MessageCircle className="w-4 h-4" />
+                {isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire About Admission'}
+              </button>
+              <a
+                href={buildAcademyMapUrl(academy)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <MapPin className="w-4 h-4" />
+                {isHi ? 'मानचित्र में खोलें' : 'Open in Maps'}
+              </a>
+            </div>
+
+            {academy.approvalStatus === 'APPROVED' && (
+              <div className="flex flex-wrap items-center gap-2">
+                {!customerUser ? (
+                  <Link
+                    to="/login"
+                    className="w-full min-h-[40px] px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50/70 hover:bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    {isHi ? 'अकादमी से जुड़ने के लिए साइन इन करें' : 'Sign in to Request Academy Connection'}
+                  </Link>
+                ) : myMembership ? (
+                  <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                    <span className="font-bold text-emerald-800 inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Connected as {myMembership.roleInAcademy}
+                      {myMembership.joinedAt
+                        ? ` · Since ${new Date(myMembership.joinedAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`
+                        : ''}
+                    </span>
+                    <Link
+                      to={myMembership.isOwner ? `/my-academy?tab=connections&academyId=${academy.id}` : '/my-player-id?tab=academies'}
+                      className="font-bold text-emerald-700 hover:underline"
+                    >
+                      Manage →
+                    </Link>
+                  </div>
+                ) : myIncomingInvite ? (
+                  <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs">
+                    <span className="font-semibold text-amber-900">
+                      Invited you as <strong>{myIncomingInvite.requestedRole}</strong>
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={submittingJoin}
+                        onClick={async () => {
+                          setSubmittingJoin(true);
+                          setError(null);
+                          try {
+                            await academyService.respondToConnectionRequest(myIncomingInvite.id, 'ACCEPT');
+                            setSuccess(`You are now connected with ${academy.name}.`);
+                            await loadConnectionsState();
+                          } catch (err) {
+                            setError(extractApiError(err, 'Unable to accept academy invitation.'));
+                          } finally {
+                            setSubmittingJoin(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                      >
+                        Accept Invite
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submittingJoin}
+                        onClick={async () => {
+                          setSubmittingJoin(true);
+                          setError(null);
+                          try {
+                            await academyService.respondToConnectionRequest(myIncomingInvite.id, 'REJECT');
+                            setSuccess('Invitation declined.');
+                            await loadConnectionsState();
+                          } catch (err) {
+                            setError(extractApiError(err, 'Unable to decline invitation.'));
+                          } finally {
+                            setSubmittingJoin(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                ) : myOutgoingReq ? (
+                  <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-xs">
+                    <span className="font-semibold text-sky-900">Connection Request Pending Approval</span>
+                    <button
+                      type="button"
+                      disabled={submittingJoin}
+                      onClick={async () => {
+                        setSubmittingJoin(true);
+                        try {
+                          await academyService.cancelConnectionRequest(myOutgoingReq.id);
+                          setSuccess('Connection request cancelled.');
+                          await loadConnectionsState();
+                        } catch (err) {
+                          setError(extractApiError(err, 'Unable to cancel request.'));
+                        } finally {
+                          setSubmittingJoin(false);
+                        }
+                      }}
+                      className="text-red-700 font-bold hover:underline"
+                    >
+                      Cancel Request
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setJoinModalOpen(true);
+                    }}
+                    className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    {isHi ? 'अकादमी से जुड़ने का अनुरोध करें' : 'Request to Join Academy (Player / Member)'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -838,6 +1001,74 @@ export function AcademyDetailPage() {
                     </div>
                   </div>
                 ))}
+              </div>
+            </section>
+          )}
+
+          {/* Connected Players & Verified Roster */}
+          {publicMembers.length > 0 && (
+            <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                  {isHi
+                    ? `जुड़े खिलाड़ी व सदस्य (${publicMembers.length})`
+                    : `Connected Players & Roster (${publicMembers.length})`}
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {publicMembers.map((m) => {
+                  const playerHref =
+                    m.uniquePlayerId || m.playerProfileId
+                      ? `/players/${encodeURIComponent(m.uniquePlayerId || m.playerProfileId || '')}`
+                      : null;
+                  const inner = (
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex items-center gap-3 hover:border-emerald-300 transition-colors">
+                      <AppImage
+                        src={m.profilePhotoUrl}
+                        name={m.fullName || 'Member'}
+                        alt={m.fullName || 'Member'}
+                        variant="avatar"
+                        maxWidth={120}
+                        showSkeleton={false}
+                        className="w-11 h-11 rounded-xl border border-slate-200 shrink-0 text-xs font-bold"
+                        fallbackClassName="bg-emerald-100 text-emerald-800"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-sm text-slate-900 truncate">
+                            {m.fullName}
+                          </span>
+                          {m.isVerifiedPlayer && (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-800 font-semibold">
+                            {m.roleInAcademy}
+                          </span>
+                          {m.uniquePlayerId && (
+                            <span className="font-mono font-semibold text-emerald-700">
+                              {m.uniquePlayerId}
+                            </span>
+                          )}
+                          {m.joinedAt && (
+                            <span>
+                              · {new Date(m.joinedAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                  return playerHref ? (
+                    <Link key={m.id} to={playerHref} className="block">
+                      {inner}
+                    </Link>
+                  ) : (
+                    <div key={m.id}>{inner}</div>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1252,6 +1483,72 @@ export function AcademyDetailPage() {
           city: academy.city,
         }}
       />
+
+      <Modal
+        open={joinModalOpen}
+        onClose={() => !submittingJoin && setJoinModalOpen(false)}
+        title={`Request to Join ${academy.name}`}
+        subtitle="Your MaidanLive Player ID card will be shared with the academy owner/manager for approval."
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setSubmittingJoin(true);
+            setError(null);
+            try {
+              await academyService.requestAcademyConnection(academy.id, joinMessage.trim());
+              setJoinModalOpen(false);
+              setJoinMessage('');
+              setSuccess(`Connection request sent to ${academy.name}. You will be notified once reviewed.`);
+              await loadConnectionsState();
+            } catch (err) {
+              setError(extractApiError(err, 'Unable to send academy connection request.'));
+            } finally {
+              setSubmittingJoin(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Note for Academy Coach / Owner (Optional)
+            </label>
+            <textarea
+              rows={3}
+              maxLength={400}
+              value={joinMessage}
+              onChange={(e) => setJoinMessage(e.target.value)}
+              placeholder="e.g. Left-arm medium pacer from Jaipur, joined U-19 batch..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Don&apos;t have a Player ID yet?{' '}
+            <Link to="/players/register" className="text-[#EA580C] font-semibold hover:underline">
+              Create your Player ID first
+            </Link>
+            .
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={submittingJoin}
+              onClick={() => setJoinModalOpen(false)}
+              className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submittingJoin}
+              className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold disabled:opacity-50"
+            >
+              {submittingJoin ? 'Sending...' : 'Send Connection Request'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

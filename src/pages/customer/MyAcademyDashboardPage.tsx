@@ -3,28 +3,40 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
+  CheckCircle2,
   Clock,
   Edit3,
   ExternalLink,
   Eye,
   MessageCircle,
   Plus,
+  Search,
   Send,
   ShieldCheck,
   ToggleLeft,
   ToggleRight,
+  UserMinus,
+  UserPlus,
+  Users,
+  XCircle,
 } from 'lucide-react';
 import {
+  AcademyConnectionHistoryItem,
+  AcademyConnectionRequestData,
   AcademyData,
   AcademyEnquiryMessage,
   AcademyEnquiryThread,
+  AcademyMembershipData,
+  AcademyRole,
 } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { authService } from '../../services/auth/authService.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { Modal } from '../../components/common/Modal.tsx';
+import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMyAcademiesQuery, useMyEnquiriesQuery } from '../../hooks/queries/useEngagementQueries.ts';
@@ -50,14 +62,50 @@ export function MyAcademyDashboardPage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTabParam = searchParams.get('tab');
+  const academyIdParam = searchParams.get('academyId');
   const threadParam = searchParams.get('thread');
 
   const myAcademiesQuery = useMyAcademiesQuery(Boolean(customerUser));
   const myEnquiriesQuery = useMyEnquiriesQuery(Boolean(customerUser));
 
-  const [tab, setTab] = useState<'academies' | 'enquiries'>(
-    initialTabParam === 'enquiries' || Boolean(threadParam) ? 'enquiries' : 'academies'
+  const [tab, setTab] = useState<'academies' | 'connections' | 'enquiries'>(
+    initialTabParam === 'enquiries' || Boolean(threadParam)
+      ? 'enquiries'
+      : initialTabParam === 'connections'
+        ? 'connections'
+        : 'academies'
   );
+  const [selectedConnAcademyId, setSelectedConnAcademyId] = useState<string>(academyIdParam || '');
+  const [connData, setConnData] = useState<{
+    myRole: AcademyRole | null;
+    affiliationMode: 'SINGLE' | 'MULTIPLE';
+    members: AcademyMembershipData[];
+    incomingRequests: AcademyConnectionRequestData[];
+    outgoingInvitations: AcademyConnectionRequestData[];
+    history: AcademyConnectionHistoryItem[];
+  } | null>(null);
+  const [connLoading, setConnLoading] = useState(false);
+  const [connActionBusy, setConnActionBusy] = useState(false);
+  const [playerSearchQ, setPlayerSearchQ] = useState('');
+  const [playerSearchResults, setPlayerSearchResults] = useState<
+    Array<{
+      playerProfileId: string;
+      userId: string;
+      uniquePlayerId: string;
+      fullName: string;
+      profilePhotoUrl?: string;
+      city?: string;
+      state?: string;
+      sports?: Array<{ sportName: string; playingRole?: string }>;
+    }>
+  >([]);
+  const [searchingPlayers, setSearchingPlayers] = useState(false);
+  const [inviteRole, setInviteRole] = useState<'PLAYER' | 'COACH' | 'MANAGER'>('PLAYER');
+  const [inviteMessage, setInviteMessage] = useState('');
+  const [rejectTarget, setRejectTarget] = useState<AcademyConnectionRequestData | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [removeTarget, setRemoveTarget] = useState<AcademyMembershipData | null>(null);
+  const [removeReason, setRemoveReason] = useState('');
   const [academies, setAcademies] = useState<AcademyData[]>(() => myAcademiesQuery.data || []);
   const [receivedThreads, setReceivedThreads] = useState<AcademyEnquiryThread[]>(() =>
     sortThreadsByLatest(myEnquiriesQuery.data?.receivedThreads || [])
@@ -166,12 +214,44 @@ export function MyAcademyDashboardPage() {
     myEnquiriesQuery.isLoading,
   ]);
 
-  // Sync URL query params (?tab=enquiries&thread=...)
+  // Sync URL query params (?tab=enquiries&thread=... or ?tab=connections&academyId=...)
   useEffect(() => {
     if (initialTabParam === 'enquiries' || threadParam) {
       setTab('enquiries');
+    } else if (initialTabParam === 'connections') {
+      setTab('connections');
+    } else if (initialTabParam === 'academies') {
+      setTab('academies');
     }
-  }, [initialTabParam, threadParam]);
+    if (academyIdParam) {
+      setSelectedConnAcademyId(academyIdParam);
+    }
+  }, [initialTabParam, threadParam, academyIdParam]);
+
+  useEffect(() => {
+    if (!selectedConnAcademyId && academies.length > 0) {
+      setSelectedConnAcademyId(academies[0].id);
+    }
+  }, [academies, selectedConnAcademyId]);
+
+  const loadAcademyConnections = useCallback(async (targetAcademyId: string) => {
+    if (!targetAcademyId || !customerUser) return;
+    setConnLoading(true);
+    try {
+      const res = await academyService.getAcademyConnections(targetAcademyId);
+      setConnData(res);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to load academy connections.'));
+    } finally {
+      setConnLoading(false);
+    }
+  }, [customerUser]);
+
+  useEffect(() => {
+    if (tab === 'connections' && selectedConnAcademyId) {
+      void loadAcademyConnections(selectedConnAcademyId);
+    }
+  }, [tab, selectedConnAcademyId, loadAcademyConnections]);
 
   useEffect(() => {
     if (!customerUser || loading || !threadParam) return;
@@ -422,7 +502,7 @@ export function MyAcademyDashboardPage() {
       </div>
 
       {/* Tabs */}
-      <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+      <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 gap-1">
         <button
           type="button"
           onClick={() => {
@@ -435,6 +515,29 @@ export function MyAcademyDashboardPage() {
         >
           <Building2 className="w-4 h-4" />
           <span>My Academies ({academies.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTab('connections');
+            setSearchParams(
+              selectedConnAcademyId
+                ? { tab: 'connections', academyId: selectedConnAcademyId }
+                : { tab: 'connections' },
+              { replace: true }
+            );
+          }}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
+            tab === 'connections' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Connections &amp; Roster</span>
+          {(connData?.incomingRequests.length || 0) > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-[#EA580C] text-white text-[11px] font-bold tabular-nums">
+              {connData?.incomingRequests.length}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -540,6 +643,19 @@ export function MyAcademyDashboardPage() {
                         {ac.admissionOpen ? 'Admission Open' : 'Admission Closed'}
                       </button>
 
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedConnAcademyId(ac.id);
+                          setTab('connections');
+                          setSearchParams({ tab: 'connections', academyId: ac.id }, { replace: true });
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold"
+                      >
+                        <Users className="w-4 h-4" />
+                        Connections
+                      </button>
+
                       <Link
                         to={`/academies/${ac.id}/edit`}
                         className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
@@ -561,6 +677,477 @@ export function MyAcademyDashboardPage() {
                   </div>
                 </div>
             ))}
+          </div>
+        )
+      ) : tab === 'connections' ? (
+        academies.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
+            <Users className="w-10 h-10 text-slate-400 mx-auto" />
+            <h2 className="font-display text-lg font-bold text-slate-900">Register an Academy First</h2>
+            <p className="text-sm text-slate-500">
+              Create your sports academy listing to approve player join requests, invite athletes, and manage coaching staff roles.
+            </p>
+            <Link
+              to="/academies/register"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#EA580C] text-white text-sm font-semibold"
+            >
+              <Plus className="w-4 h-4" />
+              Register Sports Academy
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Academy selector & policy bar */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Managing Academy
+                </label>
+                <select
+                  value={selectedConnAcademyId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedConnAcademyId(nextId);
+                    setSearchParams({ tab: 'connections', academyId: nextId }, { replace: true });
+                  }}
+                  className="min-h-[40px] px-3 py-1.5 text-sm font-bold text-slate-900 border border-slate-300 rounded-xl bg-white"
+                >
+                  {academies.map((ac) => (
+                    <option key={ac.id} value={ac.id}>
+                      {ac.name} ({ac.city})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {connData && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 font-semibold">
+                    Your Role: {connData.myRole || 'OWNER'}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                    Policy: {connData.affiliationMode === 'SINGLE' ? 'Single Academy' : 'Multiple Academies'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {connLoading || !connData ? (
+              <div className="h-48 rounded-2xl bg-slate-100 animate-pulse" />
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Incoming Player Connection Requests */}
+                <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-lg font-bold text-slate-900">
+                      Incoming Player Requests ({connData.incomingRequests.length})
+                    </h2>
+                  </div>
+                  {connData.incomingRequests.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      No pending join requests from players right now.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {connData.incomingRequests.map((reqItem) => (
+                        <div
+                          key={reqItem.id}
+                          className="border border-slate-200 rounded-xl p-3.5 space-y-2.5 bg-slate-50/70"
+                        >
+                          <div className="flex items-center gap-3">
+                            <TeamAvatar
+                              logoUrl={resolveApiMediaUrl(reqItem.playerPhotoUrl)}
+                              name={reqItem.playerName || 'Player'}
+                              size="sm"
+                              variant="player"
+                              fallbackMode="placeholder"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-bold text-sm text-slate-900 truncate">
+                                  {reqItem.playerName}
+                                </span>
+                                {reqItem.isVerifiedPlayer && (
+                                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 flex flex-wrap gap-2">
+                                {reqItem.uniquePlayerId && (
+                                  <span className="font-mono font-semibold text-emerald-700">
+                                    {reqItem.uniquePlayerId}
+                                  </span>
+                                )}
+                                {(reqItem.playerCity || reqItem.playerState) && (
+                                  <span>
+                                    {[reqItem.playerCity, reqItem.playerState].filter(Boolean).join(', ')}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          {reqItem.message && (
+                            <p className="text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-3 py-2">
+                              &ldquo;{reqItem.message}&rdquo;
+                            </p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={connActionBusy}
+                              onClick={async () => {
+                                setConnActionBusy(true);
+                                setError(null);
+                                try {
+                                  await academyService.respondToConnectionRequest(reqItem.id, 'ACCEPT');
+                                  setSuccess(`${reqItem.playerName} is now connected to your academy.`);
+                                  await loadAcademyConnections(selectedConnAcademyId);
+                                } catch (err) {
+                                  setError(extractApiError(err, 'Unable to approve player connection request.'));
+                                } finally {
+                                  setConnActionBusy(false);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              disabled={connActionBusy}
+                              onClick={() => {
+                                setRejectReason('');
+                                setRejectTarget(reqItem);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold disabled:opacity-50"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              Reject
+                            </button>
+                            {(reqItem.uniquePlayerId || reqItem.playerProfileId) && (
+                              <Link
+                                to={`/players/${encodeURIComponent(reqItem.uniquePlayerId || reqItem.playerProfileId || '')}`}
+                                className="ml-auto text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline"
+                              >
+                                View Player Card →
+                              </Link>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Search & Invite Players / Coaches / Managers */}
+                <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                  <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <UserPlus className="w-5 h-5 text-[#EA580C]" />
+                    Invite Player by ID or Name
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={playerSearchQ}
+                        onChange={(e) => setPlayerSearchQ(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (playerSearchQ.trim().length >= 2) {
+                              setSearchingPlayers(true);
+                              academyService
+                                .searchPlayersForAcademy(playerSearchQ.trim())
+                                .then((list) => setPlayerSearchResults(list))
+                                .catch((err) => setError(extractApiError(err, 'Search failed.')))
+                                .finally(() => setSearchingPlayers(false));
+                            }
+                          }
+                        }}
+                        placeholder="ML-PLY-000001 or player name..."
+                        className="w-full min-h-[40px] pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-xl"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={searchingPlayers || playerSearchQ.trim().length < 2}
+                      onClick={() => {
+                        setSearchingPlayers(true);
+                        academyService
+                          .searchPlayersForAcademy(playerSearchQ.trim())
+                          .then((list) => setPlayerSearchResults(list))
+                          .catch((err) => setError(extractApiError(err, 'Player search failed.')))
+                          .finally(() => setSearchingPlayers(false));
+                      }}
+                      className="min-h-[40px] px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      {searchingPlayers ? 'Searching...' : 'Search Players'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      value={inviteRole}
+                      onChange={(e) => setInviteRole(e.target.value as 'PLAYER' | 'COACH' | 'MANAGER')}
+                      className="min-h-[38px] px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="PLAYER">Invite as Player</option>
+                      {(connData.myRole === 'OWNER' || connData.myRole === 'MANAGER') && (
+                        <option value="COACH">Invite as Coach</option>
+                      )}
+                      {connData.myRole === 'OWNER' && (
+                        <option value="MANAGER">Invite as Manager</option>
+                      )}
+                    </select>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={inviteMessage}
+                      onChange={(e) => setInviteMessage(e.target.value)}
+                      placeholder="Optional invitation note..."
+                      className="min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                    />
+                  </div>
+
+                  {playerSearchResults.length > 0 && (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl max-h-56 overflow-y-auto">
+                      {playerSearchResults.map((pl) => (
+                        <div key={pl.playerProfileId} className="p-3 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <TeamAvatar
+                              logoUrl={resolveApiMediaUrl(pl.profilePhotoUrl)}
+                              name={pl.fullName}
+                              size="sm"
+                              variant="player"
+                              fallbackMode="placeholder"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-bold text-xs text-slate-900 truncate">{pl.fullName}</div>
+                              <div className="text-[11px] text-slate-500 font-mono">
+                                {pl.uniquePlayerId}
+                                {pl.city ? ` · ${pl.city}` : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={connActionBusy}
+                            onClick={async () => {
+                              setConnActionBusy(true);
+                              setError(null);
+                              try {
+                                await academyService.invitePlayerToAcademy(selectedConnAcademyId, {
+                                  playerProfileId: pl.playerProfileId,
+                                  uniquePlayerId: pl.uniquePlayerId,
+                                  requestedRole: inviteRole,
+                                  message: inviteMessage.trim() || undefined,
+                                });
+                                setSuccess(`Invitation sent to ${pl.fullName} (${pl.uniquePlayerId}).`);
+                                setInviteMessage('');
+                                await loadAcademyConnections(selectedConnAcademyId);
+                              } catch (err) {
+                                setError(extractApiError(err, 'Unable to send academy invitation.'));
+                              } finally {
+                                setConnActionBusy(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-xs font-bold shrink-0 disabled:opacity-50"
+                          >
+                            Invite
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {connData.outgoingInvitations.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                      <div className="text-xs font-bold text-slate-700">
+                        Pending Outgoing Invitations ({connData.outgoingInvitations.length})
+                      </div>
+                      <div className="space-y-1.5">
+                        {connData.outgoingInvitations.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="flex items-center justify-between gap-2 text-xs bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2"
+                          >
+                            <span className="truncate font-medium text-slate-800">
+                              {inv.playerName} {inv.uniquePlayerId ? `(${inv.uniquePlayerId})` : ''} ·{' '}
+                              <strong>{inv.requestedRole}</strong>
+                            </span>
+                            <button
+                              type="button"
+                              disabled={connActionBusy}
+                              onClick={async () => {
+                                setConnActionBusy(true);
+                                try {
+                                  await academyService.cancelConnectionRequest(inv.id);
+                                  setSuccess('Invitation cancelled.');
+                                  await loadAcademyConnections(selectedConnAcademyId);
+                                } catch (err) {
+                                  setError(extractApiError(err, 'Unable to cancel invitation.'));
+                                } finally {
+                                  setConnActionBusy(false);
+                                }
+                              }}
+                              className="text-red-700 font-bold hover:underline shrink-0"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Active Connected Members & Role Management */}
+                <section className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                  <h2 className="font-display text-lg font-bold text-slate-900">
+                    Connected Academy Roster ({connData.members.length})
+                  </h2>
+                  {connData.members.length === 0 ? (
+                    <p className="text-xs text-slate-500">No connected members yet.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {connData.members.map((m) => {
+                        const canOwnerChangeRole = connData.myRole === 'OWNER' && !m.isOwner;
+                        const canRemoveMember =
+                          !m.isOwner &&
+                          (connData.myRole === 'OWNER' ||
+                            (connData.myRole === 'MANAGER' && m.roleInAcademy === 'PLAYER'));
+                        return (
+                          <div
+                            key={m.id}
+                            className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <TeamAvatar
+                                logoUrl={resolveApiMediaUrl(m.profilePhotoUrl)}
+                                name={m.fullName || 'Member'}
+                                size="sm"
+                                variant="player"
+                                fallbackMode="placeholder"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-sm text-slate-900 truncate">
+                                    {m.fullName}
+                                  </span>
+                                  {m.isVerifiedPlayer && (
+                                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  )}
+                                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-bold">
+                                    {m.roleInAcademy}
+                                  </span>
+                                </div>
+                                <div className="text-xs text-slate-500 flex flex-wrap gap-2 mt-0.5">
+                                  {m.uniquePlayerId && (
+                                    <Link
+                                      to={`/players/${encodeURIComponent(m.uniquePlayerId)}`}
+                                      className="font-mono font-semibold text-emerald-700 hover:underline"
+                                    >
+                                      {m.uniquePlayerId}
+                                    </Link>
+                                  )}
+                                  {m.joinedAt && (
+                                    <span>
+                                      Joined{' '}
+                                      {new Date(m.joinedAt).toLocaleDateString('en-IN', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                      })}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {canOwnerChangeRole && (
+                                <select
+                                  aria-label={`Change role for ${m.fullName}`}
+                                  disabled={connActionBusy}
+                                  value={m.roleInAcademy}
+                                  onChange={async (e) => {
+                                    const nextRole = e.target.value as 'PLAYER' | 'COACH' | 'MANAGER';
+                                    setConnActionBusy(true);
+                                    setError(null);
+                                    try {
+                                      await academyService.updateMemberRole(
+                                        selectedConnAcademyId,
+                                        m.userId,
+                                        nextRole
+                                      );
+                                      setSuccess(`${m.fullName} role updated to ${nextRole}.`);
+                                      await loadAcademyConnections(selectedConnAcademyId);
+                                    } catch (err) {
+                                      setError(extractApiError(err, 'Unable to update member role.'));
+                                    } finally {
+                                      setConnActionBusy(false);
+                                    }
+                                  }}
+                                  className="min-h-[36px] px-2.5 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white"
+                                >
+                                  <option value="PLAYER">Player</option>
+                                  <option value="COACH">Coach</option>
+                                  <option value="MANAGER">Manager</option>
+                                </select>
+                              )}
+
+                              {canRemoveMember && (
+                                <button
+                                  type="button"
+                                  disabled={connActionBusy}
+                                  onClick={() => {
+                                    setRemoveReason('');
+                                    setRemoveTarget(m);
+                                  }}
+                                  className="inline-flex items-center gap-1 min-h-[36px] px-3 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold"
+                                >
+                                  <UserMinus className="w-3.5 h-3.5" />
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                {/* Connection / Removal / Leave History */}
+                {connData.history.length > 0 && (
+                  <section className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                    <h3 className="font-display text-base font-bold text-slate-900">
+                      Connection &amp; Removal History
+                    </h3>
+                    <div className="divide-y divide-slate-100 text-xs">
+                      {connData.history.slice(0, 15).map((h) => (
+                        <div key={h.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-slate-800">{h.playerName}</span>{' '}
+                            {h.uniquePlayerId && (
+                              <span className="font-mono text-slate-500">({h.uniquePlayerId})</span>
+                            )}{' '}
+                            ·{' '}
+                            <span className="font-semibold text-slate-700">{h.status}</span>
+                            {h.reason && <span className="text-slate-600"> — {h.reason}</span>}
+                          </div>
+                          {h.timestamp && (
+                            <span className="text-slate-400">
+                              {new Date(h.timestamp).toLocaleDateString('en-IN')}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
           </div>
         )
       ) : (
@@ -687,6 +1274,138 @@ export function MyAcademyDashboardPage() {
         </div>
       )}
 
+      {/* Reject Request Modal */}
+      <Modal
+        open={Boolean(rejectTarget)}
+        onClose={() => !connActionBusy && setRejectTarget(null)}
+        title="Reject Player Connection Request"
+        subtitle={rejectTarget ? `${rejectTarget.playerName} (${rejectTarget.uniquePlayerId || ''})` : ''}
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!rejectTarget) return;
+            setConnActionBusy(true);
+            setError(null);
+            try {
+              await academyService.respondToConnectionRequest(
+                rejectTarget.id,
+                'REJECT',
+                rejectReason.trim() || undefined
+              );
+              setSuccess(`Connection request from ${rejectTarget.playerName} declined.`);
+              setRejectTarget(null);
+              await loadAcademyConnections(selectedConnAcademyId);
+            } catch (err) {
+              setError(extractApiError(err, 'Unable to reject request.'));
+            } finally {
+              setConnActionBusy(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Reason (Optional)
+            </label>
+            <textarea
+              rows={3}
+              maxLength={350}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="e.g. Batch currently full, please apply next season..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={connActionBusy}
+              onClick={() => setRejectTarget(null)}
+              className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={connActionBusy}
+              className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50"
+            >
+              {connActionBusy ? 'Declining...' : 'Confirm Reject'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Remove Member Modal (Mandatory Reason) */}
+      <Modal
+        open={Boolean(removeTarget)}
+        onClose={() => !connActionBusy && setRemoveTarget(null)}
+        title="Remove Member from Academy"
+        subtitle={removeTarget ? `${removeTarget.fullName} · ${removeTarget.roleInAcademy}` : ''}
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!removeTarget || removeReason.trim().length < 3) return;
+            setConnActionBusy(true);
+            setError(null);
+            try {
+              await academyService.removeAcademyMember(
+                selectedConnAcademyId,
+                removeTarget.userId,
+                removeReason.trim()
+              );
+              setSuccess(`${removeTarget.fullName} was removed from the academy. Match stats remain preserved.`);
+              setRemoveTarget(null);
+              await loadAcademyConnections(selectedConnAcademyId);
+            } catch (err) {
+              setError(extractApiError(err, 'Unable to remove member.'));
+            } finally {
+              setConnActionBusy(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <p className="text-xs text-slate-600">
+            Removing a member unlinks this academy from their Player ID card while preserving all historical match stats and achievements.
+          </p>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Removal Reason (Required) *
+            </label>
+            <textarea
+              rows={3}
+              required
+              minLength={3}
+              maxLength={350}
+              value={removeReason}
+              onChange={(e) => setRemoveReason(e.target.value)}
+              placeholder="Explain why this member is being removed..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={connActionBusy}
+              onClick={() => setRemoveTarget(null)}
+              className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={connActionBusy || removeReason.trim().length < 3}
+              className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50"
+            >
+              {connActionBusy ? 'Removing...' : 'Confirm Remove'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

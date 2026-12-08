@@ -14,6 +14,7 @@ import {
   Plus,
   Search,
   Share2,
+  ShieldCheck,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -629,6 +630,16 @@ export function AcademyDirectoryPage() {
                       className="w-full h-full"
                     />
                     <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                      {ac.approvalStatus === 'APPROVED' ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/95 text-emerald-800 text-[11px] font-bold shadow-sm">
+                          <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                          {isHi ? 'सत्यापित' : 'Verified'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold shadow-sm">
+                          {isHi ? 'असत्यापित' : 'Unverified'}
+                        </span>
+                      )}
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-sm ${
                           ac.admissionOpen

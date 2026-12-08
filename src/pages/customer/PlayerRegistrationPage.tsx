@@ -9,6 +9,7 @@ import {
   FileText,
   Lock,
   Plus,
+  Search,
   Shield,
   ShieldCheck,
   Trash2,
@@ -95,8 +96,9 @@ export function PlayerRegistrationPage() {
 
   const [existingProfile, setExistingProfile] = useState<PlayerProfileData | null>(null);
   const [availableAcademies, setAvailableAcademies] = useState<
-    Array<{ id: string; name: string; city: string; state: string }>
+    Array<{ id: string; name: string; city: string; state: string; approvalStatus?: string }>
   >([]);
+  const [academySearch, setAcademySearch] = useState('');
 
   // Step 1: Basic Info
   const [fullName, setFullName] = useState('');
@@ -155,7 +157,7 @@ export function PlayerRegistrationPage() {
       .catch(() => {});
 
     academyService
-      .listPublicAcademies({ limit: 50, sort: 'alpha' })
+      .listPublicAcademies({ limit: 80, sort: 'alpha' })
       .then((res) =>
         setAvailableAcademies(
           (res.academies || []).map((a) => ({
@@ -163,6 +165,7 @@ export function PlayerRegistrationPage() {
             name: a.name,
             city: a.city,
             state: a.state,
+            approvalStatus: a.approvalStatus,
           }))
         )
       )
@@ -1806,45 +1809,78 @@ export function PlayerRegistrationPage() {
               </div>
             )}
 
-            {/* Optional Academy Affiliation */}
+            {/* Optional Academy Connection Request */}
             {availableAcademies.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    {isHi ? 'स्पोर्ट्स अकादमियों से लिंक करें (वैकल्पिक)' : 'Link to Sports Academies (Optional)'}
-                  </label>
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {isHi ? 'स्पोर्ट्स अकादमियों से जुड़ने का अनुरोध करें (वैकल्पिक)' : 'Request Academy Connection (Optional)'}
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      {isHi
+                        ? 'चयनित अकादमियों को कनेक्शन अनुरोध भेजा जाएगा (अकादमी मालिक की स्वीकृति के बाद लिंक दिखेगा)।'
+                        : 'Selected academies receive a connection request and appear on your card once accepted by the academy.'}
+                    </p>
+                  </div>
                   {registrationPolicy.academyAffiliationMode === 'SINGLE' && (
                     <span className="text-[11px] font-semibold text-amber-700">
                       {isHi ? 'एक समय में अधिकतम 1 अकादमी' : 'Single academy policy active (max 1)'}
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto border border-slate-200 rounded-xl p-3">
-                  {availableAcademies.map((ac) => {
-                    const checked = linkedAcademyIds.includes(ac.id);
-                    return (
-                      <label
-                        key={ac.id}
-                        className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer p-1.5 rounded hover:bg-slate-50"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setLinkedAcademyIds((prev) => {
-                              if (checked) return prev.filter((id) => id !== ac.id);
-                              if (registrationPolicy.academyAffiliationMode === 'SINGLE') {
-                                return [ac.id];
-                              }
-                              return [...prev, ac.id];
-                            })
-                          }
-                        />
-                        <span className="truncate font-medium">{ac.name}</span>
-                        <span className="text-slate-400 shrink-0">({ac.city})</span>
-                      </label>
-                    );
-                  })}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={academySearch}
+                    onChange={(e) => setAcademySearch(e.target.value)}
+                    placeholder={isHi ? 'नाम या शहर से अकादमी खोजें...' : 'Search academy by name, city, or state...'}
+                    className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto border border-slate-200 rounded-xl p-3">
+                  {availableAcademies
+                    .filter((ac) => {
+                      const q = academySearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${ac.name} ${ac.city} ${ac.state}`.toLowerCase().includes(q);
+                    })
+                    .map((ac) => {
+                      const checked = linkedAcademyIds.includes(ac.id);
+                      return (
+                        <label
+                          key={ac.id}
+                          className={`flex items-center gap-2 text-xs text-slate-700 cursor-pointer p-2 rounded-lg border transition-colors ${
+                            checked
+                              ? 'bg-emerald-50/70 border-emerald-300'
+                              : 'border-transparent hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setLinkedAcademyIds((prev) => {
+                                if (checked) return prev.filter((id) => id !== ac.id);
+                                if (registrationPolicy.academyAffiliationMode === 'SINGLE') {
+                                  return [ac.id];
+                                }
+                                return [...prev, ac.id];
+                              })
+                            }
+                          />
+                          <span className="truncate font-medium flex-1">{ac.name}</span>
+                          {ac.approvalStatus === 'APPROVED' && (
+                            <ShieldCheck
+                              className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                              aria-label="Verified Academy"
+                            />
+                          )}
+                          <span className="text-slate-400 shrink-0">({ac.city})</span>
+                        </label>
+                      );
+                    })}
                 </div>
               </div>
             )}

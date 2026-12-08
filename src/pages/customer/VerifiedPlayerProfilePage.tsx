@@ -527,7 +527,7 @@ export function VerifiedPlayerProfilePage() {
 
               {/* Player Name & Primary Sport Role */}
               <div>
-                <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white truncate">
+                <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white break-words leading-tight">
                   {player.fullName}
                 </h1>
                 {primarySport && (
@@ -1171,30 +1171,69 @@ export function VerifiedPlayerProfilePage() {
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2">
-                  <h3 className="font-display font-bold text-slate-900">Cricket Totals</h3>
-                  <p className="text-xs text-slate-600 tabular-nums">
-                    Matches: <strong>{cardStats.cricket.matches}</strong> · Runs: <strong>{cardStats.cricket.runs}</strong> · Avg: <strong>{cardStats.cricket.battingAverage}</strong> · SR: <strong>{cardStats.cricket.strikeRate}</strong> · HS: <strong>{cardStats.cricket.highestScore}</strong>
-                  </p>
-                  <p className="text-xs text-slate-600 tabular-nums">
-                    Wickets: <strong>{cardStats.cricket.wickets}</strong> · Bowl Avg: <strong>{cardStats.cricket.bowlingAverage}</strong> · Econ: <strong>{cardStats.cricket.economy}</strong> · BBI: <strong>{cardStats.cricket.bestBowling}</strong> · Catches: <strong>{cardStats.cricket.catches}</strong>
-                  </p>
-                </div>
+              {(() => {
+                const sportNamesLower = player.sports.map((s) => (s.sportName || '').toLowerCase());
+                const showCricket =
+                  sportNamesLower.some((s) => s.includes('cricket')) || cardStats.cricket.matches > 0;
+                const showKabaddi =
+                  sportNamesLower.some((s) => s.includes('kabaddi')) || cardStats.kabaddi.matches > 0;
+                const showFootball =
+                  sportNamesLower.some((s) => s.includes('football')) || cardStats.football.matches > 0;
+                const showVolleyball =
+                  sportNamesLower.some((s) => s.includes('volleyball')) || cardStats.volleyball.matches > 0;
 
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2">
-                  <h3 className="font-display font-bold text-slate-900">Kabaddi, Football &amp; Volleyball</h3>
-                  <p className="text-xs text-slate-600 tabular-nums">
-                    <strong>Kabaddi:</strong> {cardStats.kabaddi.matches}M · {cardStats.kabaddi.raidPoints} Raid · {cardStats.kabaddi.tacklePoints} Tackle · {cardStats.kabaddi.superRaids} Super Raids
-                  </p>
-                  <p className="text-xs text-slate-600 tabular-nums">
-                    <strong>Football:</strong> {cardStats.football.matches}M · {cardStats.football.goals} Goals · {cardStats.football.assists} Assists · {cardStats.football.saves} Saves
-                  </p>
-                  <p className="text-xs text-slate-600 tabular-nums">
-                    <strong>Volleyball:</strong> {cardStats.volleyball.matches}M · {cardStats.volleyball.attackPoints} Attack · {cardStats.volleyball.blockPoints} Block · {cardStats.volleyball.serveAces} Aces
-                  </p>
-                </div>
-              </div>
+                if (!showCricket && !showKabaddi && !showFootball && !showVolleyball) {
+                  return null;
+                }
+
+                return (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {showCricket && (
+                      <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2">
+                        <h3 className="font-display font-bold text-slate-900">
+                          {isHi ? 'क्रिकेट आँकड़े' : 'Cricket Totals'}
+                        </h3>
+                        <p className="text-xs text-slate-600 tabular-nums leading-relaxed">
+                          Matches: <strong>{cardStats.cricket.matches}</strong> · Runs: <strong>{cardStats.cricket.runs}</strong> · Avg: <strong>{cardStats.cricket.battingAverage}</strong> · SR: <strong>{cardStats.cricket.strikeRate}</strong> · HS: <strong>{cardStats.cricket.highestScore}</strong>
+                        </p>
+                        <p className="text-xs text-slate-600 tabular-nums leading-relaxed">
+                          Wickets: <strong>{cardStats.cricket.wickets}</strong> · Bowl Avg: <strong>{cardStats.cricket.bowlingAverage}</strong> · Econ: <strong>{cardStats.cricket.economy}</strong> · BBI: <strong>{cardStats.cricket.bestBowling}</strong> · Catches: <strong>{cardStats.cricket.catches}</strong>
+                        </p>
+                      </div>
+                    )}
+
+                    {(showKabaddi || showFootball || showVolleyball) && (
+                      <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2">
+                        <h3 className="font-display font-bold text-slate-900">
+                          {[
+                            showKabaddi ? 'Kabaddi' : '',
+                            showFootball ? 'Football' : '',
+                            showVolleyball ? 'Volleyball' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}{' '}
+                          {isHi ? 'आँकड़े' : 'Totals'}
+                        </h3>
+                        {showKabaddi && (
+                          <p className="text-xs text-slate-600 tabular-nums">
+                            <strong>Kabaddi:</strong> {cardStats.kabaddi.matches}M · {cardStats.kabaddi.raidPoints} Raid · {cardStats.kabaddi.tacklePoints} Tackle · {cardStats.kabaddi.superRaids} Super Raids
+                          </p>
+                        )}
+                        {showFootball && (
+                          <p className="text-xs text-slate-600 tabular-nums">
+                            <strong>Football:</strong> {cardStats.football.matches}M · {cardStats.football.goals} Goals · {cardStats.football.assists} Assists · {cardStats.football.saves} Saves
+                          </p>
+                        )}
+                        {showVolleyball && (
+                          <p className="text-xs text-slate-600 tabular-nums">
+                            <strong>Volleyball:</strong> {cardStats.volleyball.matches}M · {cardStats.volleyball.attackPoints} Attack · {cardStats.volleyball.blockPoints} Block · {cardStats.volleyball.serveAces} Aces
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 

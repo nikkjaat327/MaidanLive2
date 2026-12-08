@@ -1450,9 +1450,84 @@ export interface PublicPlayerProfileData {
     state: string;
     logoUrl?: string;
     joinedAt?: string | null;
+    roleInAcademy?: AcademyRole;
     isVerified?: boolean;
   }>;
   cardStats?: PublicPlayerCardStats;
+}
+
+export type AcademyRole = 'OWNER' | 'COACH' | 'MANAGER' | 'PLAYER';
+
+export interface AcademyMembershipData {
+  id: string;
+  academyId: string;
+  userId: string;
+  playerProfileId?: string | null;
+  uniquePlayerId?: string;
+  fullName?: string;
+  profilePhotoUrl?: string;
+  city?: string;
+  state?: string;
+  roleInAcademy: AcademyRole;
+  status?: 'ACTIVE' | 'REMOVED' | 'LEFT';
+  isOwner?: boolean;
+  isVerifiedPlayer?: boolean;
+  joinedAt?: string | null;
+  sports?: Array<{ sportName: string; playingRole?: string }>;
+  academy?: {
+    id: string;
+    name: string;
+    city: string;
+    state: string;
+    logoUrl?: string;
+    approvalStatus: string;
+    isVerified?: boolean;
+  };
+}
+
+export interface AcademyConnectionRequestData {
+  id: string;
+  academyId: string;
+  academy?: {
+    id: string;
+    name: string;
+    city: string;
+    state: string;
+    logoUrl?: string;
+    approvalStatus: string;
+    isVerified?: boolean;
+  } | null;
+  userId: string;
+  playerProfileId?: string | null;
+  uniquePlayerId?: string;
+  playerName?: string;
+  playerPhotoUrl?: string;
+  playerCity?: string;
+  playerState?: string;
+  isVerifiedPlayer?: boolean;
+  direction: 'PLAYER_TO_ACADEMY' | 'ACADEMY_TO_PLAYER';
+  requestedRole: 'PLAYER' | 'COACH' | 'MANAGER';
+  message?: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  rejectionReason?: string;
+  reviewedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AcademyConnectionHistoryItem {
+  id: string;
+  kind: 'MEMBERSHIP' | 'REQUEST';
+  academyId?: string;
+  academyName?: string;
+  userId?: string;
+  playerName?: string;
+  uniquePlayerId?: string;
+  direction?: 'PLAYER_TO_ACADEMY' | 'ACADEMY_TO_PLAYER';
+  status: string;
+  roleInAcademy: string;
+  reason?: string;
+  timestamp?: string | null;
 }
 
 // ==================== SPORTS ACADEMIES & REAL-TIME ENQUIRIES ====================

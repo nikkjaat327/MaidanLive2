@@ -1,7 +1,11 @@
 import type {
+  AcademyConnectionHistoryItem,
+  AcademyConnectionRequestData,
   AcademyData,
   AcademyEnquiryMessage,
   AcademyEnquiryThread,
+  AcademyMembershipData,
+  AcademyRole,
   VerificationAuditLogEntry,
 } from '../../types/index.ts';
 import { adminApi, customerApi, getViewerApi, publicApi } from '../api/httpClient.ts';
@@ -105,6 +109,132 @@ export const academyService = {
       reason,
       details,
     });
+    return data;
+  },
+
+  // Academy Connection, Role & Affiliation Network
+  async getMyConnections(): Promise<{
+    affiliationMode: 'SINGLE' | 'MULTIPLE';
+    memberships: AcademyMembershipData[];
+    incomingInvitations: AcademyConnectionRequestData[];
+    outgoingRequests: AcademyConnectionRequestData[];
+    history: AcademyConnectionHistoryItem[];
+  }> {
+    const { data } = await customerApi.get('/academies/connections/me');
+    return data;
+  },
+
+  async getAcademyPublicMembers(academyId: string): Promise<AcademyMembershipData[]> {
+    const { data } = await getViewerApi().get<{ members: AcademyMembershipData[] }>(
+      `/academies/${encodeURIComponent(academyId)}/members`
+    );
+    return data.members || [];
+  },
+
+  async getAcademyConnections(academyId: string): Promise<{
+    myRole: AcademyRole | null;
+    affiliationMode: 'SINGLE' | 'MULTIPLE';
+    members: AcademyMembershipData[];
+    incomingRequests: AcademyConnectionRequestData[];
+    outgoingInvitations: AcademyConnectionRequestData[];
+    history: AcademyConnectionHistoryItem[];
+  }> {
+    const { data } = await customerApi.get(
+      `/academies/${encodeURIComponent(academyId)}/connections`
+    );
+    return data;
+  },
+
+  async searchPlayersForAcademy(q: string): Promise<
+    Array<{
+      playerProfileId: string;
+      userId: string;
+      uniquePlayerId: string;
+      fullName: string;
+      profilePhotoUrl?: string;
+      city?: string;
+      state?: string;
+      sports?: Array<{ sportName: string; playingRole?: string }>;
+    }>
+  > {
+    const { data } = await customerApi.get('/academies/players/lookup', {
+      params: { q },
+    });
+    return data.players || [];
+  },
+
+  async requestAcademyConnection(academyId: string, message?: string) {
+    const { data } = await customerApi.post<{ request: AcademyConnectionRequestData }>(
+      `/academies/${encodeURIComponent(academyId)}/connection-requests`,
+      { message }
+    );
+    return data;
+  },
+
+  async invitePlayerToAcademy(
+    academyId: string,
+    payload: {
+      uniquePlayerId?: string;
+      playerProfileId?: string;
+      userId?: string;
+      requestedRole?: 'PLAYER' | 'COACH' | 'MANAGER';
+      message?: string;
+    }
+  ) {
+    const { data } = await customerApi.post<{ request: AcademyConnectionRequestData }>(
+      `/academies/${encodeURIComponent(academyId)}/invitations`,
+      payload
+    );
+    return data;
+  },
+
+  async respondToConnectionRequest(
+    requestId: string,
+    decision: 'ACCEPT' | 'REJECT',
+    reason?: string
+  ) {
+    const { data } = await customerApi.post<{
+      request: AcademyConnectionRequestData;
+      membership?: AcademyMembershipData;
+    }>(`/academies/connection-requests/${encodeURIComponent(requestId)}/respond`, {
+      decision,
+      reason,
+    });
+    return data;
+  },
+
+  async cancelConnectionRequest(requestId: string) {
+    const { data } = await customerApi.delete<{ ok: boolean; id: string }>(
+      `/academies/connection-requests/${encodeURIComponent(requestId)}`
+    );
+    return data;
+  },
+
+  async updateMemberRole(
+    academyId: string,
+    userId: string,
+    roleInAcademy: 'PLAYER' | 'COACH' | 'MANAGER'
+  ) {
+    const { data } = await customerApi.patch<{ membership: AcademyMembershipData }>(
+      `/academies/${encodeURIComponent(academyId)}/members/${encodeURIComponent(userId)}/role`,
+      { roleInAcademy }
+    );
+    return data;
+  },
+
+  async removeAcademyMember(academyId: string, userId: string, reason: string) {
+    const { data } = await customerApi.post<{ ok: boolean; membership: AcademyMembershipData }>(
+      `/academies/${encodeURIComponent(academyId)}/members/${encodeURIComponent(userId)}/remove`,
+      { reason }
+    );
+    return data;
+  },
+
+  async leaveAcademy(academyId: string, reason: string) {
+    const { data } = await customerApi.post<{ ok: boolean; membership: AcademyMembershipData }>(
+      `/academies/${encodeURIComponent(academyId)}/leave`,
+      { reason }
+    );
     return data;
   },
 

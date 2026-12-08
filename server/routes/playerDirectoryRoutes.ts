@@ -21,7 +21,7 @@ import {
   type AchievementVerificationStatus,
 } from '../models/PlayerProfile.ts';
 import { SecurityPolicy } from '../models/SecurityPolicy.ts';
-import { Academy } from '../models/Academy.ts';
+import { Academy, AcademyConnectionRequest, AcademyMembership } from '../models/Academy.ts';
 import { PlayerMatchStat } from '../models/PlayerMatchStat.ts';
 import { LiveStream } from '../models/LiveStream.ts';
 import { LiveScore } from '../models/LiveScore.ts';
@@ -566,11 +566,165 @@ function sanitizePublicPlayerProfile(
             state: ac.state,
             logoUrl: ac.logoUrl || '',
             joinedAt: ac.joinedAt || joinedAt,
+            roleInAcademy: ac.roleInAcademy || 'PLAYER',
             isVerified: ac.approvalStatus === 'APPROVED',
           }))
         : [],
     ...(extra?.cardStats ? { cardStats: extra.cardStats } : {}),
   };
+}
+
+async function resolvePlayerLinkedAcademies(profile: any, onlyApproved = true) {
+  if (!profile) return [];
+  const memberships: any[] = profile.userId
+    ? await AcademyMembership.find({ userId: profile.userId }).lean()
+    : [];
+
+  const activeMeta = new Map<string, { roleInAcademy: string; joinedAt: any }>();
+  const inactiveIds = new Set<string>();
+  for (const m of memberships) {
+    const aid = String(m.academyId || '');
+    if (!aid) continue;
+    if (m.status === 'ACTIVE') {
+      activeMeta.set(aid, {
+        roleInAcademy: m.roleInAcademy || 'PLAYER',
+        joinedAt: m.joinedAt || m.createdAt,
+      });
+    } else if (m.status === 'REMOVED' || m.status === 'LEFT') {
+      inactiveIds.add(aid);
+    }
+  }
+
+  const allIds = new Set<string>(activeMeta.keys());
+  if (Array.isArray(profile.linkedAcademyIds)) {
+    for (const rawAid of profile.linkedAcademyIds) {
+      const aid = String(rawAid || '');
+      if (aid && !inactiveIds.has(aid)) {
+        allIds.add(aid);
+      }
+    }
+  }
+
+  const validIds = Array.from(allIds).filter((id) => mongoose.Types.ObjectId.isValid(id));
+  if (validIds.length === 0) return [];
+
+  const query: Record<string, any> = { _id: { $in: validIds } };
+  if (onlyApproved) query.approvalStatus = 'APPROVED';
+
+  const academies: any[] = await Academy.find(query)
+    .select('name city state logoUrl approvalStatus createdAt')
+    .lean();
+
+  return academies.map((ac) => {
+    const meta = activeMeta.get(ac._id.toString());
+    return {
+      ...ac,
+      id: ac._id.toString(),
+      joinedAt: meta?.joinedAt || profile.approvedAt || profile.createdAt || null,
+      roleInAcademy: meta?.roleInAcademy || 'PLAYER',
+      isVerified: ac.approvalStatus === 'APPROVED',
+    };
+  });
+}
+
+async function queuePendingAcademyRequestsForPlayer(opts: {
+  userId: mongoose.Types.ObjectId;
+  playerProfile: any;
+  requestedAcademyIds: mongoose.Types.ObjectId[];
+  policyMode: 'SINGLE' | 'MULTIPLE';
+}) {
+  const { userId, playerProfile, requestedAcademyIds, policyMode } = opts;
+  if (!requestedAcademyIds.length) return [];
+
+  const [existingMemberships, existingPending] = await Promise.all([
+    AcademyMembership.find({ userId, status: 'ACTIVE' }).lean(),
+    AcademyConnectionRequest.find({ userId, status: 'PENDING' }).lean(),
+  ]);
+
+  const activeSet = new Set<string>(
+    (existingMemberships as any[]).map((m) => String(m.academyId))
+  );
+  for (const leg of playerProfile?.linkedAcademyIds || []) {
+    activeSet.add(String(leg));
+  }
+  const pendingSet = new Set<string>(
+    (existingPending as any[]).map((r) => String(r.academyId))
+  );
+
+  // Under SINGLE policy, do not enqueue new requests if user already has an active non-owner affiliation
+  if (policyMode === 'SINGLE') {
+    const nonOwnerActive = (existingMemberships as any[]).some(
+      (m) => m.roleInAcademy !== 'OWNER'
+    );
+    if (nonOwnerActive || activeSet.size > 0) {
+      // Check if any active membership is non-owner; if none in memberships but linkedAcademyIds has one, skip
+      if (nonOwnerActive || (playerProfile?.linkedAcademyIds || []).length > 0) {
+        return [];
+      }
+    }
+  }
+
+  const candidateIds = requestedAcademyIds
+    .map((id) => id.toString())
+    .filter((aid) => !activeSet.has(aid) && !pendingSet.has(aid));
+  const limitedIds = policyMode === 'SINGLE' ? candidateIds.slice(0, 1) : candidateIds;
+  if (!limitedIds.length) return [];
+
+  const validAcademies: any[] = await Academy.find({
+    _id: { $in: limitedIds.map((id) => new mongoose.Types.ObjectId(id)) },
+    approvalStatus: 'APPROVED',
+  })
+    .select('name ownerUserId')
+    .lean();
+
+  const createdRequests: any[] = [];
+  for (const ac of validAcademies) {
+    const reqDoc = await AcademyConnectionRequest.create({
+      academyId: ac._id,
+      userId,
+      playerProfileId: playerProfile._id,
+      uniquePlayerId: playerProfile.uniquePlayerId || '',
+      direction: 'PLAYER_TO_ACADEMY',
+      requestedRole: 'PLAYER',
+      message: 'Requested during Player ID profile setup.',
+      status: 'PENDING',
+      initiatedByUserId: userId,
+    });
+    createdRequests.push(reqDoc);
+
+    const staffMembers: any[] = await AcademyMembership.find({
+      academyId: ac._id,
+      status: 'ACTIVE',
+    }).lean();
+    const staffIds = new Set<string>();
+    if (ac.ownerUserId) staffIds.add(ac.ownerUserId.toString());
+    for (const sm of staffMembers) {
+      if (sm.roleInAcademy === 'OWNER' || sm.roleInAcademy === 'MANAGER') {
+        staffIds.add(String(sm.userId));
+      }
+    }
+
+    for (const sid of staffIds) {
+      if (sid === userId.toString()) continue;
+      await notifyUser({
+        userId: sid,
+        type: 'ACADEMY_CONNECTION_REQUEST',
+        title: `New Player Connection Request · ${ac.name}`,
+        message: `${playerProfile.fullName}${playerProfile.uniquePlayerId ? ` (${playerProfile.uniquePlayerId})` : ''} requested to connect with ${ac.name}.`,
+        entityType: 'Academy',
+        entityId: ac._id.toString(),
+        link: `/my-academy?tab=connections&academyId=${ac._id.toString()}`,
+        dedupeKey: `acad-reg-req-${reqDoc._id.toString()}-${sid}`,
+        metadata: {
+          direction: 'PLAYER_TO_ACADEMY',
+          academyId: ac._id.toString(),
+          requestId: reqDoc._id.toString(),
+        },
+      });
+    }
+  }
+
+  return createdRequests;
 }
 
 // ==================== SHARED MEDIA / RESTRICTED DOC UPLOAD ROUTES ====================
@@ -800,11 +954,7 @@ router.get(
       const [sports, achievements, linkedAcademies] = await Promise.all([
         PlayerSportProfile.find({ playerProfileId: profile._id }).sort({ createdAt: 1 }).lean(),
         PlayerAchievement.find({ playerProfileId: profile._id }).sort({ year: -1, createdAt: -1 }).lean(),
-        Array.isArray(profile.linkedAcademyIds) && profile.linkedAcademyIds.length > 0
-          ? Academy.find({ _id: { $in: profile.linkedAcademyIds }, approvalStatus: 'APPROVED' })
-              .select('name city state logoUrl')
-              .lean()
-          : Promise.resolve([]),
+        resolvePlayerLinkedAcademies(profile, false),
       ]);
 
       const isAdminCaller = req.authPortal === 'admin';
@@ -1201,7 +1351,7 @@ router.post(
           showAcademyAffiliations: true,
           allowPublicSearch: true,
         },
-        linkedAcademyIds: d.linkedAcademyIds,
+        linkedAcademyIds: [],
         approvalStatus: instantApprove ? 'APPROVED' : 'PENDING_APPROVAL',
         approvalCycle: instantApprove ? 1 : 0,
         submittedAt: now,
@@ -1303,6 +1453,15 @@ router.post(
         });
       }
 
+      const pendingRequests = d.linkedAcademyIds.length
+        ? await queuePendingAcademyRequestsForPlayer({
+            userId: req.user!._id as mongoose.Types.ObjectId,
+            playerProfile: created,
+            requestedAcademyIds: d.linkedAcademyIds,
+            policyMode: policy.academyAffiliationMode,
+          })
+        : [];
+
       const outObj: any = created.toObject();
       delete outObj.identityVerification?.aadhaarEncrypted;
       delete outObj.identityVerification?.aadhaarHash;
@@ -1314,6 +1473,13 @@ router.post(
         achievements: createdAchievements.map((a: any) => ({
           ...a.toObject(),
           id: a._id.toString(),
+        })),
+        linkedAcademies: [],
+        pendingConnectionRequests: pendingRequests.map((r: any) => ({
+          id: r._id.toString(),
+          academyId: String(r.academyId),
+          direction: r.direction,
+          status: r.status,
         })),
       });
     } catch (err) {
@@ -1373,7 +1539,7 @@ router.put(
       existing.fullAddress = d.fullAddress;
       existing.emergencyContact = d.emergencyContact;
       existing.minorProtection = d.minorProtection;
-      existing.linkedAcademyIds = d.linkedAcademyIds;
+      // Preserve approved/active linkedAcademyIds; newly selected academies queue pending connection requests below
 
       const prevIdStatus = existing.identityVerification?.status || 'NOT_SUBMITTED';
       existing.identityVerification = {
@@ -1582,6 +1748,18 @@ router.put(
         });
       }
 
+      const editPolicy = await getPlayerRegistrationPolicy();
+      const pendingRequests = d.linkedAcademyIds.length
+        ? await queuePendingAcademyRequestsForPlayer({
+            userId: req.user!._id as mongoose.Types.ObjectId,
+            playerProfile: existing,
+            requestedAcademyIds: d.linkedAcademyIds,
+            policyMode: editPolicy.academyAffiliationMode,
+          })
+        : [];
+
+      const updatedLinkedAcademies = await resolvePlayerLinkedAcademies(existing, false);
+
       const outObj: any = existing.toObject();
       delete outObj.identityVerification?.aadhaarEncrypted;
       delete outObj.identityVerification?.aadhaarHash;
@@ -1591,6 +1769,12 @@ router.put(
         profile: { ...outObj, id: existing._id.toString() },
         sports: savedSports.map((s: any) => ({ ...s.toObject(), id: s._id.toString() })),
         achievements: savedAchievements.map((a: any) => ({ ...a, id: a._id.toString() })),
+        linkedAcademies: updatedLinkedAcademies,
+        pendingConnectionRequests: pendingRequests.map((r: any) => ({
+          id: r._id.toString(),
+          academyId: String(r.academyId),
+          status: r.status,
+        })),
       });
     } catch (err) {
       console.error('[UpdatePlayerProfile] Error:', err);
@@ -2066,11 +2250,7 @@ router.get(
         })
           .sort({ year: -1 })
           .lean(),
-        Array.isArray(profile.linkedAcademyIds) && profile.linkedAcademyIds.length > 0
-          ? Academy.find({ _id: { $in: profile.linkedAcademyIds }, approvalStatus: 'APPROVED' })
-              .select('name city state logoUrl approvalStatus createdAt')
-              .lean()
-          : Promise.resolve([]),
+        resolvePlayerLinkedAcademies(profile, true),
         computePlayerCardStats(profile),
       ]);
 
