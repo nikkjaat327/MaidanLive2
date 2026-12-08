@@ -404,7 +404,7 @@ export async function allocateNextUniquePlayerId(): Promise<{
 
   let retiredMaxSeq = 0;
   for (const rid of retiredSet) {
-    const m = /^ML-PLY-(\d+)$/i.exec(rid);
+    const m = /^(?:MLP|ML-PLY)-(\d+)$/i.exec(rid);
     if (m) {
       const n = Number(m[1]);
       if (Number.isFinite(n) && n > retiredMaxSeq) retiredMaxSeq = n;
@@ -419,7 +419,7 @@ export async function allocateNextUniquePlayerId(): Promise<{
     ) + 1;
 
   for (let attempt = 0; attempt < 50; attempt++) {
-    const candidate = `ML-PLY-${String(nextSeq).padStart(6, '0')}`;
+    const candidate = `MLP-${String(nextSeq).padStart(7, '0')}`;
     if (!retiredSet.has(candidate)) {
       const exists = await PlayerProfile.findOne({ uniquePlayerId: candidate }).select('_id').lean();
       if (!exists) {
@@ -446,10 +446,10 @@ export async function allocateNextUniquePlayerId(): Promise<{
     nextSeq += 1;
   }
 
-  const fallbackSeq = Math.max(nextSeq, (Date.now() % 900000) + 100000);
+  const fallbackSeq = Math.max(nextSeq, (Date.now() % 9000000) + 1000000);
   return {
     uniquePlayerSeq: fallbackSeq,
-    uniquePlayerId: `ML-PLY-${String(fallbackSeq).padStart(6, '0')}`,
+    uniquePlayerId: `MLP-${String(fallbackSeq).padStart(7, '0')}`,
   };
 }
 
@@ -472,7 +472,7 @@ export async function retireUniquePlayerId(uniquePlayerId?: string | null, uniqu
     existingRetired.push(cleanId);
     policy.retiredUniquePlayerIds = existingRetired;
   }
-  const seqFromIdMatch = /^ML-PLY-(\d+)$/i.exec(cleanId);
+  const seqFromIdMatch = /^(?:MLP|ML-PLY)-(\d+)$/i.exec(cleanId);
   const seqNum = Math.max(
     Number(policy.lastPlayerSeq || 0),
     Number(uniquePlayerSeq || 0),

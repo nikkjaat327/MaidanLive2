@@ -11,6 +11,7 @@ interface ShareButtonProps {
   compact?: boolean;
   variant?: 'default' | 'card-icon';
   cardOnly?: boolean;
+  shareCardOnlyWithIconCopy?: boolean;
   iconLabel?: string;
   shareCard?: ShareCardPayload;
   onSendInChat?: () => void;
@@ -23,6 +24,7 @@ export function ShareButton({
   compact = false,
   variant = 'default',
   cardOnly = false,
+  shareCardOnlyWithIconCopy = false,
   iconLabel,
   shareCard,
   onSendInChat,
@@ -90,6 +92,33 @@ export function ShareButton({
           )}
           <span>{iconLabel || (isHi ? 'शेयर' : 'Share')}</span>
         </button>
+      ) : shareCardOnlyWithIconCopy && shareCard ? (
+        <div
+          className="inline-flex items-center gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={handleOpenCard}
+            className={`${
+              compact ? 'min-h-[34px] px-3 py-1.5 text-xs' : 'min-h-[36px] px-3.5 py-1.5 text-xs'
+            } inline-flex items-center gap-1.5 font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap`}
+          >
+            <Award className="w-3.5 h-3.5 text-orange-400" />
+            <span>{isHi ? 'शेयर कार्ड' : 'Share Card'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={(e) => void handleCopy(e)}
+            aria-label={copied ? 'Copied link' : 'Copy link'}
+            title={copied ? 'Copied' : 'Copy link'}
+            className={`${
+              compact ? 'min-h-[34px] w-[34px]' : 'min-h-[36px] w-[36px]'
+            } inline-flex items-center justify-center text-slate-600 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 transition-colors shrink-0`}
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+          </button>
+        </div>
       ) : cardOnly && shareCard ? (
         <button
           type="button"

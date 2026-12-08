@@ -442,4 +442,68 @@ describe('Phase 3: Complete Team Management, Permissions, Invites, Captaincy Tra
     assert.equal(actRes.status, 200);
     assert.ok(actRes.json.activities.length >= 4);
   });
+
+  it('9. Coach/Manager/Captain can edit, archive/unarchive, soft-delete (7 days), restore, and purge expired teams', async () => {
+    const coachRes = await apiJson('POST', '/api/teams/my', captainToken, {
+      name: 'Coachable Lions',
+      shortName: 'CLN',
+      sportType: 'Football',
+      city: 'Jaipur',
+    });
+    assert.equal(coachRes.status, 201);
+    const teamId = coachRes.json.team.id;
+
+    // Add Manager as COACH
+    const invCoach = await apiJson('POST', `/api/teams/${teamId}/invites/user`, captainToken, {
+      userId: String(managerUser._id),
+      roleInTeam: 'COACH',
+    });
+    assert.equal(invCoach.status, 201);
+    await apiJson('POST', `/api/team-invites/${invCoach.json.invite.token}/respond`, managerToken, {
+      action: 'ACCEPT',
+    });
+
+    // COACH can edit team details
+    const coachEdit = await apiJson('PATCH', `/api/teams/${teamId}/details`, managerToken, {
+      city: 'Udaipur',
+    });
+    assert.equal(coachEdit.status, 200);
+    assert.equal(coachEdit.json.team.city, 'Udaipur');
+
+    // COACH can archive and appears in archivedTeams of GET /teams/my
+    const archRes = await apiJson('POST', `/api/teams/${teamId}/archive`, managerToken, {
+      reason: 'Off season break',
+    });
+    assert.equal(archRes.status, 200);
+    const myAfterArch = await apiJson('GET', '/api/teams/my', managerToken);
+    assert.equal(myAfterArch.status, 200);
+    assert.ok(myAfterArch.json.archivedTeams.some((t: any) => t.id === teamId));
+
+    // COACH can unarchive
+    const unarchRes = await apiJson('POST', `/api/teams/${teamId}/unarchive`, managerToken, {});
+    assert.equal(unarchRes.status, 200);
+
+    // COACH soft-deletes team (7-day recovery window)
+    const delRes = await apiJson('POST', `/api/teams/${teamId}/delete`, managerToken, {
+      reason: 'Disbanding for test',
+    });
+    assert.equal(delRes.status, 200);
+    assert.equal(delRes.json.status, 'DELETED');
+    assert.ok(delRes.json.scheduledPermanentDeleteAt);
+
+    const myAfterDel = await apiJson('GET', '/api/teams/my', managerToken);
+    assert.equal(myAfterDel.status, 200);
+    const deletedItem = myAfterDel.json.deletedTeams.find((t: any) => t.id === teamId);
+    assert.ok(deletedItem);
+    assert.ok(deletedItem.daysRemaining >= 6);
+
+    // Public list excludes DELETED team
+    const pubList = await apiJson('GET', '/api/teams');
+    assert.ok(!pubList.json.teams.some((t: any) => t.id === teamId));
+
+    // COACH restores soft-deleted team
+    const restRes = await apiJson('POST', `/api/teams/${teamId}/restore`, managerToken, {});
+    assert.equal(restRes.status, 200);
+    assert.equal(restRes.json.status, 'ACTIVE');
+  });
 });

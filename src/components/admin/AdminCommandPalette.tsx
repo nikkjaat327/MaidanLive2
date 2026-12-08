@@ -354,9 +354,9 @@ export function AdminCommandPalette({
           {
             id: 'nav-player-registrations',
             label: 'Player Registrations & IDs',
-            subtitle: 'Approve KYC and issue ML-PLY Player IDs',
+            subtitle: 'Approve KYC and issue MLP Player IDs',
             section: 'Pages',
-            keywords: 'player registrations kyc verification ml-ply',
+            keywords: 'player registrations kyc verification mlp ml-ply',
             icon: ShieldCheck,
             onExecute: () => go('/admin/player-registrations'),
           },

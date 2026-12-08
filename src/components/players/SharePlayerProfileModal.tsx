@@ -256,13 +256,8 @@ export function SharePlayerProfileModal({
         ctx.font = '800 64px Inter, system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const initials = player.fullName
-          .split(' ')
-          .slice(0, 2)
-          .map((n) => n[0] || '')
-          .join('')
-          .toUpperCase();
-        ctx.fillText(initials || 'ML', avatarCx, avatarCy);
+        const firstLetter = player.fullName.trim().charAt(0).toUpperCase();
+        ctx.fillText(firstLetter || 'P', avatarCx, avatarCy);
       }
       ctx.restore();
 

@@ -19,7 +19,9 @@ export type TeamActivityActionType =
   | 'USER_BLOCKED'
   | 'USER_UNBLOCKED'
   | 'TEAM_ARCHIVED'
-  | 'TEAM_UNARCHIVED';
+  | 'TEAM_UNARCHIVED'
+  | 'TEAM_DELETED'
+  | 'TEAM_RESTORED';
 
 export interface ITeamActivity extends Document {
   teamId: mongoose.Types.ObjectId;
@@ -59,6 +61,8 @@ const teamActivitySchema = new Schema<ITeamActivity>(
         'USER_UNBLOCKED',
         'TEAM_ARCHIVED',
         'TEAM_UNARCHIVED',
+        'TEAM_DELETED',
+        'TEAM_RESTORED',
       ],
       required: true,
       index: true,

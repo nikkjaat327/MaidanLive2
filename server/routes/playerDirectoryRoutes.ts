@@ -2229,7 +2229,7 @@ router.get(
       }
 
       let profile: any = null;
-      if (/^ML-PLY-\d+$/i.test(rawId)) {
+      if (/^(?:MLP|ML-PLY)-\d+$/i.test(rawId)) {
         profile = await PlayerProfile.findOne({ uniquePlayerId: rawId.toUpperCase() }).lean();
       } else if (mongoose.Types.ObjectId.isValid(rawId)) {
         profile = await PlayerProfile.findById(rawId).lean();
@@ -2298,7 +2298,7 @@ router.get('/player-profiles/public/:identifier/card-stats', async (req: Request
   try {
     const rawId = decodeURIComponent(String(req.params.identifier || '').trim());
     let profile: any = null;
-    if (/^ML-PLY-\d+$/i.test(rawId)) {
+    if (/^(?:MLP|ML-PLY)-\d+$/i.test(rawId)) {
       profile = await PlayerProfile.findOne({ uniquePlayerId: rawId.toUpperCase() }).lean();
     } else if (mongoose.Types.ObjectId.isValid(rawId)) {
       profile = await PlayerProfile.findById(rawId).lean();
@@ -2367,9 +2367,14 @@ router.get(
         infoRequired: 0,
       };
       for (const p of profiles) {
-        if (['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW'].includes(p.approvalStatus)) {
+        const isPendingQueue =
+          ['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW'].includes(p.approvalStatus) ||
+          p.identityVerification?.status === 'PENDING' ||
+          Boolean(p.hasUnverifiedUpdates);
+        if (isPendingQueue) {
           counts.pending += 1;
-        } else if (p.approvalStatus === 'APPROVED') {
+        }
+        if (p.approvalStatus === 'APPROVED') {
           counts.approved += 1;
         } else if (p.approvalStatus === 'REJECTED') {
           counts.rejected += 1;
@@ -2381,7 +2386,9 @@ router.get(
       const filtered = profiles.filter((p) => {
         if (
           statusFilter === 'PENDING' &&
-          !['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW'].includes(p.approvalStatus)
+          !['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW'].includes(p.approvalStatus) &&
+          p.identityVerification?.status !== 'PENDING' &&
+          !p.hasUnverifiedUpdates
         ) {
           return false;
         }
@@ -2426,6 +2433,7 @@ router.get(
           state: p.state,
           country: p.country,
           approvalStatus: p.approvalStatus,
+          identityVerificationStatus: p.identityVerification?.status || 'NOT_SUBMITTED',
           hasUnverifiedUpdates: Boolean(p.hasUnverifiedUpdates),
           lastUpdatedFieldsCount: Array.isArray(p.lastUpdatedFields) ? p.lastUpdatedFields.length : 0,
           lastUpdatedAt: p.lastUpdatedAt || null,
@@ -2661,7 +2669,7 @@ router.post(
         return;
       }
 
-      const profile = await PlayerProfile.findById(id);
+      const profile = await PlayerProfile.findById(id).select('+identityVerification.identityDocFileId');
       if (!profile) {
         res.status(404).json({ message: 'Player registration not found.' });
         return;
@@ -2669,6 +2677,7 @@ router.post(
 
       const policy = await getPlayerRegistrationPolicy();
       const previousStatus = profile.approvalStatus;
+      const previousIdentityStatus = profile.identityVerification?.status || 'NOT_SUBMITTED';
       const keepActiveInstantId =
         previousStatus === 'APPROVED' &&
         !policy.requirePlayerAdminApproval &&
@@ -2676,6 +2685,7 @@ router.post(
       const verifiedDiffs = Array.isArray(profile.lastUpdatedFields)
         ? profile.lastUpdatedFields
         : [];
+      let identityJustVerified = false;
 
       if (decision === 'APPROVE') {
         if (!profile.uniquePlayerId) {
@@ -2688,7 +2698,13 @@ router.post(
         profile.rejectionReason = '';
         profile.infoRequestReason = '';
         profile.adminRemarks = remarks || profile.adminRemarks || '';
-        if (profile.identityVerification?.verificationMethod !== 'NONE') {
+        const hasSubmittedIdDoc = Boolean(
+          profile.identityVerification?.verificationMethod &&
+            profile.identityVerification.verificationMethod !== 'NONE' &&
+            profile.identityVerification?.identityDocFileId
+        );
+        if (hasSubmittedIdDoc) {
+          identityJustVerified = previousIdentityStatus !== 'VERIFIED';
           profile.identityVerification.status = 'VERIFIED';
           profile.identityVerification.verifiedBy = req.user!._id as mongoose.Types.ObjectId;
           profile.identityVerification.verifiedAt = new Date();
@@ -2751,7 +2767,7 @@ router.post(
       });
 
       const uid = profile.userId.toString();
-      if (decision === 'APPROVE' && previousStatus !== 'APPROVED') {
+      if (decision === 'APPROVE' && (previousStatus !== 'APPROVED' || identityJustVerified)) {
         await triggerApprovalCelebration({
           userId: uid,
           entityType: 'player',

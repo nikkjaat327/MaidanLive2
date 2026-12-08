@@ -9,15 +9,23 @@ self.addEventListener('push', (event) => {
     payload = { title: 'MaidanLive', body: event.data.text() };
   }
 
-  const title = payload.title || 'MaidanLive Update';
+  const data = payload.data && typeof payload.data === 'object' ? payload.data : {};
+  const targetUrl =
+    (typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//') && data.url) ||
+    (typeof payload.url === 'string' && payload.url.startsWith('/') && !payload.url.startsWith('//') && payload.url) ||
+    '/';
+
+  const title = payload.title || 'MaidanLive';
   const options = {
-    body: payload.body || 'Tap to view live match updates on MaidanLive.',
-    icon: payload.icon || '/pwa-192x192.png',
+    body: payload.body || 'Tap to view updates on MaidanLive.',
+    icon: payload.icon || data.senderAvatar || '/pwa-192x192.png',
     badge: payload.badge || '/favicon-64.png',
-    tag: payload.tag || 'maidanlive-push',
+    tag: payload.tag || (data.conversationId ? `dm-${data.conversationId}` : 'maidanlive-push'),
     renotify: true,
+    timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
     data: {
-      url: payload.url || '/',
+      url: targetUrl,
+      conversationId: data.conversationId || '',
     },
   };
 
@@ -26,7 +34,11 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetPath = (event.notification.data && event.notification.data.url) || '/';
+  const rawPath = (event.notification.data && event.notification.data.url) || '/';
+  const targetPath =
+    typeof rawPath === 'string' && rawPath.startsWith('/') && !rawPath.startsWith('//')
+      ? rawPath
+      : '/';
   const fullUrl = new URL(targetPath, self.location.origin).href;
 
   event.waitUntil(
@@ -34,8 +46,13 @@ self.addEventListener('notificationclick', (event) => {
       for (const client of clientList) {
         if ('focus' in client) {
           client.focus();
+          try {
+            client.postMessage({ type: 'maidanlive:push-navigate', url: targetPath });
+          } catch {
+            // Ignore postMessage failure
+          }
           if ('navigate' in client && client.url !== fullUrl) {
-            return client.navigate(fullUrl);
+            return client.navigate(fullUrl).catch(() => client);
           }
           return client;
         }

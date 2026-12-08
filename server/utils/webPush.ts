@@ -1,10 +1,96 @@
 import crypto from 'crypto';
 import * as webpush from 'web-push';
 import { PushSubscription } from '../models/PushSubscription.ts';
+import { SecurityPolicy } from '../models/SecurityPolicy.ts';
 import { User } from '../models/User.ts';
 
 let initializedKeys: { publicKey: string; privateKey: string; subject: string } | null = null;
+let loadingVapidPromise: Promise<{ publicKey: string; privateKey: string; subject: string }> | null = null;
 let ephemeralWarned = false;
+
+function applyVapidDetails(keys: { publicKey: string; privateKey: string; subject: string }) {
+  try {
+    webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
+  } catch (err) {
+    console.warn('[WebPush] Failed to apply VAPID details:', err);
+  }
+}
+
+export async function ensureVapidKeysAsync(): Promise<{
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+}> {
+  if (initializedKeys) return initializedKeys;
+  if (loadingVapidPromise) return loadingVapidPromise;
+
+  loadingVapidPromise = (async () => {
+    const envPub = String(process.env.VAPID_PUBLIC_KEY || '').trim();
+    const envPriv = String(process.env.VAPID_PRIVATE_KEY || '').trim();
+    const subject = String(process.env.VAPID_SUBJECT || '').trim() || 'mailto:support@maidanlive.app';
+
+    if (envPub && envPriv) {
+      initializedKeys = { publicKey: envPub, privateKey: envPriv, subject };
+      applyVapidDetails(initializedKeys);
+      return initializedKeys;
+    }
+
+    try {
+      const existing: any = await SecurityPolicy.findOne({ key: 'default' })
+        .select('vapidPublicKey vapidPrivateKey')
+        .lean();
+      if (existing?.vapidPublicKey && existing?.vapidPrivateKey) {
+        initializedKeys = {
+          publicKey: String(existing.vapidPublicKey).trim(),
+          privateKey: String(existing.vapidPrivateKey).trim(),
+          subject,
+        };
+        applyVapidDetails(initializedKeys);
+        return initializedKeys;
+      }
+
+      const generated = webpush.generateVAPIDKeys();
+      initializedKeys = {
+        publicKey: generated.publicKey,
+        privateKey: generated.privateKey,
+        subject,
+      };
+      applyVapidDetails(initializedKeys);
+
+      await SecurityPolicy.findOneAndUpdate(
+        { key: 'default' },
+        {
+          $setOnInsert: { key: 'default' },
+          $set: {
+            vapidPublicKey: generated.publicKey,
+            vapidPrivateKey: generated.privateKey,
+          },
+        },
+        { upsert: true, new: true }
+      ).catch(async () => {
+        const cur = await SecurityPolicy.findOne({ key: 'default' });
+        if (cur) {
+          cur.vapidPublicKey = generated.publicKey;
+          cur.vapidPrivateKey = generated.privateKey;
+          await cur.save();
+        } else {
+          await SecurityPolicy.create({
+            key: 'default',
+            vapidPublicKey: generated.publicKey,
+            vapidPrivateKey: generated.privateKey,
+          });
+        }
+      });
+      return initializedKeys;
+    } catch {
+      return ensureVapidKeys();
+    } finally {
+      loadingVapidPromise = null;
+    }
+  })();
+
+  return loadingVapidPromise;
+}
 
 function ensureVapidKeys(): { publicKey: string; privateKey: string; subject: string } {
   if (initializedKeys) return initializedKeys;
@@ -30,20 +116,17 @@ function ensureVapidKeys(): { publicKey: string; privateKey: string; subject: st
     }
   }
 
-  try {
-    webpush.setVapidDetails(
-      initializedKeys.subject,
-      initializedKeys.publicKey,
-      initializedKeys.privateKey
-    );
-  } catch (err) {
-    console.warn('[WebPush] Failed to apply VAPID details:', err);
-  }
+  applyVapidDetails(initializedKeys);
   return initializedKeys;
 }
 
 export function getPublicVapidKey(): string {
   return ensureVapidKeys().publicKey;
+}
+
+export async function getPublicVapidKeyAsync(): Promise<string> {
+  const keys = await ensureVapidKeysAsync();
+  return keys.publicKey;
 }
 
 interface FcmServiceAccount {

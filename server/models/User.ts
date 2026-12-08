@@ -217,7 +217,7 @@ const userSchema = new Schema<IUser>(
       scoreUpdates: { type: Boolean, default: false },
       matchResults: { type: Boolean, default: true },
       tournamentUpdates: { type: Boolean, default: true },
-      browserPushEnabled: { type: Boolean, default: false },
+      browserPushEnabled: { type: Boolean, default: true },
       socialFollows: { type: Boolean, default: true },
       socialLikes: { type: Boolean, default: true },
       socialComments: { type: Boolean, default: true },

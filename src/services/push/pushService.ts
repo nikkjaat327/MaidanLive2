@@ -6,9 +6,13 @@ import {
   adminApi,
   customerApi,
 } from '../api/httpClient.ts';
-import { MaidanNative } from '../native/maidanNativePlugin.ts';
+import {
+  MaidanNative,
+  type LocalNotificationPayload,
+} from '../native/maidanNativePlugin.ts';
 import { requestPermission } from '../native/permissionService.ts';
 import { resolveNotificationTarget } from '../../utils/notificationNav.ts';
+import { getBackendOrigin } from '../../utils/appOrigin.ts';
 import type { NotificationData } from '../../types/index.ts';
 
 const NATIVE_FCM_TOKEN_STORAGE_KEY = 'maidanlive_native_fcm_token';
@@ -66,6 +70,61 @@ function getPushApi(portal?: 'customer' | 'admin') {
     if (hasAdmin) return adminApi;
   }
   return customerApi;
+}
+
+function resolveActiveAuthToken(portal?: 'customer' | 'admin'): string {
+  if (typeof window === 'undefined') return '';
+  if (portal === 'admin') return window.localStorage.getItem(ADMIN_TOKEN_KEY) || '';
+  if (portal === 'customer') return window.localStorage.getItem(CUSTOMER_TOKEN_KEY) || '';
+  const path = window.location.pathname || '';
+  if (path.startsWith('/admin') || path.startsWith('/broadcast')) {
+    return window.localStorage.getItem(ADMIN_TOKEN_KEY) || window.localStorage.getItem(CUSTOMER_TOKEN_KEY) || '';
+  }
+  return window.localStorage.getItem(CUSTOMER_TOKEN_KEY) || window.localStorage.getItem(ADMIN_TOKEN_KEY) || '';
+}
+
+export async function syncNativeBackgroundFeedConfig(
+  portal?: 'customer' | 'admin',
+  userId?: string
+): Promise<boolean> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return false;
+  }
+  const authToken = resolveActiveAuthToken(portal);
+  const apiOrigin = getBackendOrigin();
+  if (!authToken || !apiOrigin) {
+    return false;
+  }
+  try {
+    const res = await MaidanNative.configureBackgroundNotifications({
+      apiOrigin,
+      authToken,
+      userId,
+    });
+    return Boolean(res?.configured);
+  } catch {
+    return false;
+  }
+}
+
+export async function clearNativeBackgroundNotifications(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  try {
+    await MaidanNative.clearBackgroundNotifications();
+  } catch {
+    // Non-blocking on logout
+  }
+}
+
+export async function showNativeInstagramNotification(
+  payload: LocalNotificationPayload
+): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  try {
+    await MaidanNative.showLocalNotification(payload);
+  } catch {
+    // Ignore native local notification errors
+  }
 }
 
 function saveNativeFcmToken(token: string) {
@@ -224,7 +283,7 @@ export function initializeNativePushListeners(
         const data = (action?.notification?.data || {}) as Record<string, string>;
         const rawUrl = String(data.url || '').trim();
         const portal: 'admin' | 'customer' = rawUrl.startsWith('/admin') ? 'admin' : 'customer';
-        const target = rawUrl.startsWith('/')
+        const target = rawUrl.startsWith('/') && !rawUrl.startsWith('//')
           ? rawUrl
           : resolveNotificationTarget(
               {
@@ -267,27 +326,34 @@ export function initializeNativePushListeners(
 
 export async function syncNativePushRegistration(
   portal?: 'customer' | 'admin',
-  options?: { requestIfNeeded?: boolean; syncOnly?: boolean }
+  options?: { requestIfNeeded?: boolean; syncOnly?: boolean; userId?: string }
 ): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) return false;
   try {
     await ensureAndroidNotificationChannels();
 
+    const snap = await MaidanNative.getAllPermissionStatuses().catch(() => null);
+    let granted = snap?.notifications === 'granted';
+    if (!granted && options?.requestIfNeeded) {
+      const req = await requestPermission('notifications');
+      granted = req.status === 'granted';
+    }
+
+    if (granted) {
+      await syncNativeBackgroundFeedConfig(portal, options?.userId);
+    }
+
     const pushConfigured = await isNativePushConfigured();
     if (!pushConfigured) {
-      return false;
+      return granted;
     }
 
     let perm = await PushNotifications.checkPermissions();
     if (perm.receive !== 'granted' && options?.requestIfNeeded) {
-      await requestPermission('notifications');
-      perm = await PushNotifications.checkPermissions();
-      if (perm.receive !== 'granted') {
-        perm = await PushNotifications.requestPermissions();
-      }
+      perm = await PushNotifications.requestPermissions();
     }
     if (perm.receive !== 'granted') {
-      return false;
+      return granted;
     }
 
     if (nativeTokenCache) {
@@ -306,6 +372,7 @@ export async function unsubscribeNativePushToken(
 ): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
+    await clearNativeBackgroundNotifications();
     const api = getPushApi(portal);
     await api.delete('/v1/notifications/device-token', {
       data: nativeTokenCache
@@ -381,14 +448,16 @@ export async function subscribeToWebPush(
         };
       }
 
+      const bgConfigured = await syncNativeBackgroundFeedConfig(portal);
       const pushConfigured = await isNativePushConfigured();
       if (!pushConfigured) {
-        return {
-          ok: false,
-          platform: 'android',
-          reason:
-            'Push notifications require Firebase configuration (android/app/google-services.json) in the APK build.',
-        };
+        return bgConfigured
+          ? { ok: true, platform: 'android' }
+          : {
+              ok: false,
+              platform: 'android',
+              reason: 'Sign in required to sync background notifications.',
+            };
       }
 
       const api = getPushApi(portal);
@@ -413,11 +482,7 @@ export async function subscribeToWebPush(
         };
         const timeout = window.setTimeout(() => {
           cleanup();
-          reject(
-            new Error(
-              'Firebase FCM token not received. Verify android/app/google-services.json is configured in your APK build.'
-            )
-          );
+          reject(new Error('FCM registration timed out'));
         }, 8000);
 
         Promise.all([
@@ -460,13 +525,15 @@ export async function subscribeToWebPush(
             cleanup();
             reject(err);
           });
+      }).catch(() => {
+        // Fallback: native background sync service remains active even if FCM registration fails
       });
       return { ok: true, platform: 'android' };
     } catch (err: any) {
       return {
         ok: false,
         platform: 'android',
-        reason: err?.message || 'Unable to register Android push notifications on this build.',
+        reason: err?.message || 'Unable to enable notifications on this device.',
       };
     }
   }
@@ -521,6 +588,7 @@ export async function subscribeToWebPush(
 export async function unsubscribeFromWebPush(portal?: 'customer' | 'admin'): Promise<void> {
   const api = getPushApi(portal);
   if (Capacitor.isNativePlatform()) {
+    await clearNativeBackgroundNotifications();
     await api.delete('/push/unsubscribe', {
       data: nativeTokenCache
         ? { platform: 'android', fcmToken: nativeTokenCache }

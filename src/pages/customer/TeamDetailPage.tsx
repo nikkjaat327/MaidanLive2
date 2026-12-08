@@ -138,6 +138,8 @@ export function TeamDetailPage() {
   const [editTeamDraft, setEditTeamDraft] = useState({ name: '', shortName: '', city: '', bio: '' });
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [archiveReason, setArchiveReason] = useState('');
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteReason, setDeleteReason] = useState('');
   const [mgmtActionBusy, setMgmtActionBusy] = useState(false);
 
   const [activityItems, setActivityItems] = useState<TeamActivityItem[]>([]);
@@ -677,11 +679,49 @@ export function TeamDetailPage() {
         await communityService.archiveTeam(id, archiveReason.trim() || undefined);
         setArchiveModalOpen(false);
         setArchiveReason('');
-        setNotice('Team archived safely. All match and tournament records remain intact.');
+        setNotice('Team archived safely. You can unarchive it anytime from your Profile.');
       }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: ['teamsList'] });
       await loadTeamProfile(true);
     } catch (err) {
       setError(extractApiError(err, 'Failed to update team archive state.'));
+    } finally {
+      setMgmtActionBusy(false);
+    }
+  }
+
+  async function handleDeleteTeam() {
+    if (!id || !team) return;
+    try {
+      setMgmtActionBusy(true);
+      setError(null);
+      await communityService.deleteTeam(id, deleteReason.trim() || undefined);
+      setDeleteModalOpen(false);
+      setDeleteReason('');
+      setNotice('Team moved to Deleted Teams. Coach, Manager, or Captain can restore it within 7 days.');
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: ['teamsList'] });
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to delete team.'));
+    } finally {
+      setMgmtActionBusy(false);
+    }
+  }
+
+  async function handleRestoreTeam() {
+    if (!id || !team) return;
+    try {
+      setMgmtActionBusy(true);
+      setError(null);
+      await communityService.restoreTeam(id);
+      setNotice('Team restored successfully.');
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: ['teamsList'] });
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to restore team.'));
     } finally {
       setMgmtActionBusy(false);
     }
@@ -942,52 +982,88 @@ export function TeamDetailPage() {
             {isFollowing ? <Check className="w-3.5 h-3.5" /> : <BellPlus className="w-3.5 h-3.5" />}
             <span>{isFollowing ? 'Following Team' : 'Follow Team'}</span>
           </button>
-          {rosterMgmt?.myPermissions?.editTeam && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditTeamDraft({
-                  name: team.name,
-                  shortName: team.shortName || '',
-                  city: team.city || '',
-                  bio: team.bio || '',
-                });
-                setEditTeamModalOpen(true);
-              }}
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>Edit Team</span>
-            </button>
-          )}
-          {rosterMgmt?.myPermissions?.transferCaptain && connectedMembers.length > 1 && (
-            <button
-              type="button"
-              onClick={() => setTransferModalOpen(true)}
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-semibold"
-            >
-              <Crown className="w-3.5 h-3.5" />
-              <span>Transfer Captain</span>
-            </button>
-          )}
-          {(rosterMgmt?.myPermissions?.editTeam || rosterMgmt?.myPermissions?.transferCaptain) && (
-            <button
-              type="button"
-              onClick={() =>
-                rosterMgmt?.teamStatus === 'ARCHIVED' || team.status === 'ARCHIVED'
-                  ? handleArchiveToggle()
-                  : setArchiveModalOpen(true)
-              }
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold"
-            >
-              <Archive className="w-3.5 h-3.5" />
-              <span>
-                {rosterMgmt?.teamStatus === 'ARCHIVED' || team.status === 'ARCHIVED'
-                  ? 'Restore Team'
-                  : 'Archive Team'}
-              </span>
-            </button>
-          )}
+          {(() => {
+            const isLeader = Boolean(
+              rosterMgmt?.myPermissions?.editTeam ||
+                rosterMgmt?.myPermissions?.transferCaptain ||
+                ['CAPTAIN', 'MANAGER', 'COACH'].includes(
+                  String(rosterMgmt?.myMembership?.roleInTeam || '')
+                )
+            );
+            const isDeleted =
+              rosterMgmt?.teamStatus === 'DELETED' || team.status === 'DELETED';
+            const isArchived =
+              rosterMgmt?.teamStatus === 'ARCHIVED' || team.status === 'ARCHIVED';
+            return (
+              <>
+                {isLeader && !isDeleted && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditTeamDraft({
+                        name: team.name,
+                        shortName: team.shortName || '',
+                        city: team.city || '',
+                        bio: team.bio || '',
+                      });
+                      setEditTeamModalOpen(true);
+                    }}
+                    aria-label="Edit Team"
+                    title="Edit Team"
+                    className="min-h-[34px] w-[34px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {rosterMgmt?.myPermissions?.transferCaptain &&
+                  !isDeleted &&
+                  connectedMembers.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setTransferModalOpen(true)}
+                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-semibold"
+                    >
+                      <Crown className="w-3.5 h-3.5" />
+                      <span>Transfer Captain</span>
+                    </button>
+                  )}
+                {isLeader && !isDeleted && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      isArchived ? handleArchiveToggle() : setArchiveModalOpen(true)
+                    }
+                    className="min-h-[34px] inline-flex items-center justify-center px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold whitespace-nowrap"
+                  >
+                    {isArchived ? 'Unarchive' : 'Archive'}
+                  </button>
+                )}
+                {isLeader && !isDeleted && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteModalOpen(true)}
+                    aria-label="Delete Team"
+                    title="Delete Team"
+                    className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 text-xs font-semibold whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                )}
+                {isLeader && isDeleted && (
+                  <button
+                    type="button"
+                    disabled={mgmtActionBusy}
+                    onClick={() => void handleRestoreTeam()}
+                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold whitespace-nowrap disabled:opacity-60"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>{mgmtActionBusy ? 'Restoring...' : 'Restore Team'}</span>
+                  </button>
+                )}
+              </>
+            );
+          })()}
           {isApprovedMember && !isCreator && (
             <button
               type="button"
@@ -998,7 +1074,7 @@ export function TeamDetailPage() {
                   ? 'Roster is locked in an active tournament'
                   : 'Leave this team'
               }
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {rosterMgmt?.isMyRosterLocked ? (
                 <Lock className="w-3.5 h-3.5 text-amber-600" />
@@ -1010,6 +1086,7 @@ export function TeamDetailPage() {
           )}
           <ShareButton
             compact
+            shareCardOnlyWithIconCopy
             title={team.name}
             text={`Follow ${team.name} on MaidanLive`}
             url={buildTeamUrl(team.id)}
@@ -1082,7 +1159,31 @@ export function TeamDetailPage() {
         </form>
       )}
 
-      {/* Locked Tournament Roster Notice & Archived Status Banner */}
+      {/* Locked Tournament Roster Notice, Archived & Deleted Status Banners */}
+      {(rosterMgmt?.teamStatus === 'DELETED' || team.status === 'DELETED') && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-red-900">
+          <div className="flex items-center gap-3">
+            <Trash2 className="w-5 h-5 text-red-600 shrink-0" />
+            <span>
+              This team is in <strong>Deleted Teams</strong> and will be permanently removed after the 7-day recovery window.
+            </span>
+          </div>
+          {(rosterMgmt?.myPermissions?.editTeam ||
+            rosterMgmt?.myPermissions?.transferCaptain ||
+            ['CAPTAIN', 'MANAGER', 'COACH'].includes(
+              String(rosterMgmt?.myMembership?.roleInTeam || '')
+            )) && (
+            <button
+              type="button"
+              disabled={mgmtActionBusy}
+              onClick={() => void handleRestoreTeam()}
+              className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-60"
+            >
+              {mgmtActionBusy ? 'Restoring...' : 'Restore Team'}
+            </button>
+          )}
+        </div>
+      )}
       {(rosterMgmt?.teamStatus === 'ARCHIVED' || team.status === 'ARCHIVED') && (
         <div className="bg-slate-100 border border-slate-300 rounded-xl p-4 flex items-center gap-3 text-sm text-slate-800">
           <Archive className="w-5 h-5 text-slate-600 shrink-0" />
@@ -1198,7 +1299,7 @@ export function TeamDetailPage() {
                   type="text"
                   value={candidateQuery}
                   onChange={(e) => setCandidateQuery(e.target.value)}
-                  placeholder="Search @username, player name, or ML-PLY-..."
+                  placeholder="Search @username, player name, or MLP-..."
                   className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]/30"
                 />
               </div>
@@ -2197,7 +2298,43 @@ export function TeamDetailPage() {
               onClick={() => void handleArchiveToggle()}
               className="min-h-[40px] px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold disabled:opacity-60"
             >
-              {mgmtActionBusy ? 'Archiving...' : 'Archive Team'}
+              {mgmtActionBusy ? 'Archiving...' : 'Archive'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Team (7-Day Soft Delete) Modal */}
+      <Modal
+        open={deleteModalOpen}
+        onClose={() => setDeleteModalOpen(false)}
+        title={`Delete ${team.name}?`}
+        subtitle="Deleted teams are moved to Deleted Teams for 7 days and automatically deleted permanently after 7 days. Coach, Manager, or Captain can restore it anytime within 7 days from Profile."
+      >
+        <div className="space-y-4">
+          <input
+            type="text"
+            maxLength={300}
+            value={deleteReason}
+            onChange={(e) => setDeleteReason(e.target.value)}
+            placeholder="Optional delete reason..."
+            className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteModalOpen(false)}
+              className="min-h-[40px] px-4 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={mgmtActionBusy}
+              onClick={() => void handleDeleteTeam()}
+              className="min-h-[40px] px-4 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-60"
+            >
+              {mgmtActionBusy ? 'Deleting...' : 'Delete Team'}
             </button>
           </div>
         </div>

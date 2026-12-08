@@ -197,6 +197,7 @@ export const playerProfileService = {
         state: string;
         country: string;
         approvalStatus: string;
+        identityVerificationStatus?: string;
         submittedAt: string;
         approvedAt: string | null;
         aadhaarMasked: string;

@@ -692,13 +692,15 @@ export interface TeamData {
   isFull?: boolean;
   squadLimits?: TeamSquadLimits;
   tournamentId?: { _id: string; name: string } | string | null;
-  status?: 'ACTIVE' | 'ARCHIVED';
+  status?: 'ACTIVE' | 'ARCHIVED' | 'DELETED';
   createdAt: string;
 }
 
 export interface PlayerData {
   id: string;
   _id?: string;
+  userId?: string;
+  uniquePlayerId?: string | null;
   name: string;
   teamId?: { _id: string; id?: string; name: string; shortName?: string } | string | null;
   sportType: SportOption;

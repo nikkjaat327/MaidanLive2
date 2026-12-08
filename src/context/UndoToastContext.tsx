@@ -53,7 +53,7 @@ export function UndoToastProvider({ children }: { children: React.ReactNode }) {
     (options: UndoToastOptions) => {
       clearTimer();
       const id = nextIdRef.current++;
-      const durationMs = Math.max(1500, options.durationMs ?? 4000);
+      const durationMs = Math.min(4000, Math.max(1500, options.durationMs ?? 3800));
       setUndoBusy(false);
       setToast({
         id,

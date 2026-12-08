@@ -764,11 +764,15 @@ export const communityService = {
 
   async getMyTeams(includeArchived = false): Promise<{
     teams: MyTeamItem[];
+    archivedTeams?: MyTeamItem[];
+    deletedTeams?: MyTeamItem[];
     pendingInvites: PendingTeamInviteItem[];
     pendingRequests: PendingTeamRequestItem[];
   }> {
     const { data } = await customerApi.get<{
       teams: MyTeamItem[];
+      archivedTeams?: MyTeamItem[];
+      deletedTeams?: MyTeamItem[];
       pendingInvites: PendingTeamInviteItem[];
       pendingRequests: PendingTeamRequestItem[];
     }>('/teams/my', { params: includeArchived ? { includeArchived: 'true' } : undefined });
@@ -812,6 +816,28 @@ export const communityService = {
 
   async unarchiveTeam(teamId: string): Promise<void> {
     await customerApi.post(`/teams/${encodeURIComponent(teamId)}/unarchive`);
+  },
+
+  async deleteTeam(
+    teamId: string,
+    reason?: string
+  ): Promise<{ ok: boolean; status: 'DELETED'; deletedAt: string; scheduledPermanentDeleteAt: string }> {
+    const { data } = await customerApi.post<{
+      ok: boolean;
+      status: 'DELETED';
+      deletedAt: string;
+      scheduledPermanentDeleteAt: string;
+    }>(`/teams/${encodeURIComponent(teamId)}/delete`, {
+      ...(reason ? { reason } : {}),
+    });
+    return data;
+  },
+
+  async restoreTeam(teamId: string): Promise<{ ok: boolean; status: 'ACTIVE' | 'ARCHIVED' }> {
+    const { data } = await customerApi.post<{ ok: boolean; status: 'ACTIVE' | 'ARCHIVED' }>(
+      `/teams/${encodeURIComponent(teamId)}/restore`
+    );
+    return data;
   },
 
   async getTeamRosterManagement(
@@ -1523,7 +1549,13 @@ export interface MyTeamItem {
   sportType: string;
   city: string;
   captainName: string;
-  status?: 'ACTIVE' | 'ARCHIVED';
+  status?: 'ACTIVE' | 'ARCHIVED' | 'DELETED';
+  archivedAt?: string | null;
+  archiveReason?: string;
+  deletedAt?: string | null;
+  deleteReason?: string;
+  scheduledPermanentDeleteAt?: string | null;
+  daysRemaining?: number;
   tournamentName: string;
   myRoleInTeam: TeamRoleInTeam;
   myPermissions?: TeamMemberPermissions;
@@ -1613,7 +1645,7 @@ export interface TeamActiveInviteItem {
 
 export interface TeamRosterManagementPayload {
   isCaptainOrManager: boolean;
-  teamStatus?: 'ACTIVE' | 'ARCHIVED';
+  teamStatus?: 'ACTIVE' | 'ARCHIVED' | 'DELETED';
   myPermissions?: TeamMemberPermissions;
   isTeamRosterLocked?: boolean;
   isMyRosterLocked?: boolean;

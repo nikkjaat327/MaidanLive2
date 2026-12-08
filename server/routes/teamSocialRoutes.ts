@@ -31,6 +31,11 @@ import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { normalizeUsername } from '../utils/username.ts';
 import { getTeamSquadLimits } from '../utils/teamSquadLimits.ts';
+import {
+  purgeTeamPermanently,
+  runDeletedTeamExpirationCleanup,
+  TEAM_SOFT_DELETE_GRACE_MS,
+} from '../services/teamCleanupWorker.ts';
 
 const router = Router();
 
@@ -426,42 +431,70 @@ router.get('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Res
       if (tid) playerCountByTeam.set(tid, (playerCountByTeam.get(tid) || 0) + 1);
     }
 
+    // Clean up any expired deleted teams before returning list
+    await runDeletedTeamExpirationCleanup().catch(() => {});
+
     const includeArchived = req.query.includeArchived === 'true';
-    const myTeams = (
+    const includeDeleted = req.query.includeDeleted === 'true';
+    const buildTeamSummary = async (m: any, t: any) => {
+      const tr = t.tournamentId ? tourMap.get(String(t.tournamentId)) : null;
+      const squadLimits = await getTeamSquadLimits(t);
+      const isCreator = Boolean(t.createdBy && String(t.createdBy) === uid);
+      const myPermissions = resolveMemberPermissions(m, isCreator);
+      const permDeleteAt = t.scheduledPermanentDeleteAt ? new Date(t.scheduledPermanentDeleteAt) : null;
+      const msLeft = permDeleteAt ? Math.max(0, permDeleteAt.getTime() - Date.now()) : 0;
+      const daysRemaining = permDeleteAt ? Math.max(1, Math.ceil(msLeft / (24 * 60 * 60 * 1000))) : 7;
+      return {
+        id: String(t._id),
+        name: t.name,
+        shortName: t.shortName || '',
+        logoUrl: t.logoUrl || '',
+        sportType: t.sportType || 'Cricket',
+        city: t.city || '',
+        captainName: t.captainName || '',
+        status: t.status || 'ACTIVE',
+        archivedAt: t.archivedAt || null,
+        archiveReason: t.archiveReason || '',
+        deletedAt: t.deletedAt || null,
+        deleteReason: t.deleteReason || '',
+        scheduledPermanentDeleteAt: t.scheduledPermanentDeleteAt || null,
+        daysRemaining: t.status === 'DELETED' ? daysRemaining : undefined,
+        tournamentName: tr?.name || '',
+        myRoleInTeam: m.roleInTeam || 'PLAYER',
+        myPermissions,
+        joinedVia: m.joinedVia || 'CREATOR',
+        joinedAt: m.joinedAt || m.createdAt,
+        memberCount: memberCountByTeam.get(String(t._id)) || 1,
+        playerCount: squadLimits.currentCount,
+        maxSquadSize: squadLimits.maxSquadSize,
+        slotsAvailable: squadLimits.slotsAvailable,
+        isFull: squadLimits.isFull,
+        squadLimits,
+        membersPreview: membersPreviewByTeam.get(String(t._id)) || [],
+      };
+    };
+
+    const allSummaries = (
       await Promise.all(
         approvedMems.map(async (m) => {
           const t = teamMap.get(String(m.teamId));
           if (!t) return null;
-          if (!includeArchived && t.status === 'ARCHIVED') return null;
-          const tr = t.tournamentId ? tourMap.get(String(t.tournamentId)) : null;
-          const squadLimits = await getTeamSquadLimits(t);
-          const isCreator = Boolean(t.createdBy && String(t.createdBy) === uid);
-          const myPermissions = resolveMemberPermissions(m, isCreator);
-          return {
-            id: String(t._id),
-            name: t.name,
-            shortName: t.shortName || '',
-            logoUrl: t.logoUrl || '',
-            sportType: t.sportType || 'Cricket',
-            city: t.city || '',
-            captainName: t.captainName || '',
-            status: t.status || 'ACTIVE',
-            tournamentName: tr?.name || '',
-            myRoleInTeam: m.roleInTeam || 'PLAYER',
-            myPermissions,
-            joinedVia: m.joinedVia || 'CREATOR',
-            joinedAt: m.joinedAt || m.createdAt,
-            memberCount: memberCountByTeam.get(String(t._id)) || 1,
-            playerCount: squadLimits.currentCount,
-            maxSquadSize: squadLimits.maxSquadSize,
-            slotsAvailable: squadLimits.slotsAvailable,
-            isFull: squadLimits.isFull,
-            squadLimits,
-            membersPreview: membersPreviewByTeam.get(String(t._id)) || [],
-          };
+          return buildTeamSummary(m, t);
         })
       )
-    ).filter(Boolean);
+    ).filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+    const myTeams = allSummaries.filter((t) => {
+      if (t.status === 'DELETED') return includeDeleted;
+      if (!includeArchived && t.status === 'ARCHIVED') return false;
+      return true;
+    });
+    const archivedTeams = allSummaries.filter((t) => t.status === 'ARCHIVED');
+    const deletedTeams = allSummaries.filter(
+      (t) =>
+        t.status === 'DELETED' &&
+        (t.myPermissions.editTeam || ['CAPTAIN', 'MANAGER', 'COACH'].includes(String(t.myRoleInTeam)))
+    );
 
     // Fetch active direct invitations for invitedMems
     const activeDirectInvites: any[] =
@@ -484,7 +517,7 @@ router.get('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Res
       .map((m) => {
         const tid = String(m.teamId);
         const t = teamMap.get(tid);
-        if (!t) return null;
+        if (!t || t.status === 'DELETED') return null;
         const inv = inviteByTeamId.get(tid);
         const inviter = m.invitedByUserId ? userMap.get(String(m.invitedByUserId)) : null;
         return {
@@ -509,7 +542,7 @@ router.get('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Res
       .map((m) => {
         const tid = String(m.teamId);
         const t = teamMap.get(tid);
-        if (!t) return null;
+        if (!t || t.status === 'DELETED') return null;
         return {
           membershipId: String(m._id),
           teamId: tid,
@@ -522,7 +555,7 @@ router.get('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Res
       })
       .filter(Boolean);
 
-    res.json({ teams: myTeams, pendingInvites, pendingRequests });
+    res.json({ teams: myTeams, archivedTeams, deletedTeams, pendingInvites, pendingRequests });
   } catch (err) {
     console.error('[TeamSocial] GET /teams/my error:', err);
     res.status(500).json({ message: 'Failed to load your teams.' });
@@ -561,6 +594,11 @@ router.get(
             transferCaptain: false,
             lockRoster: false,
           };
+
+      if (team.status === 'DELETED' && !myPermissions.editTeam) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
       const isCaptainOrManager = Boolean(
         myPermissions.editTeam ||
           myPermissions.invitePlayers ||
@@ -2563,6 +2601,10 @@ router.patch(
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
+      if (team.status === 'DELETED') {
+        res.status(400).json({ message: 'Restore this team before editing its details.' });
+        return;
+      }
       if (!(await hasTeamPermission(req.user, team, 'editTeam'))) {
         res.status(403).json({ message: 'You do not have permission to edit team details.' });
         return;
@@ -2637,6 +2679,10 @@ router.post(
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
+      if (team.status === 'DELETED') {
+        res.status(400).json({ message: 'Deleted teams must be restored before archiving.' });
+        return;
+      }
       const canArchive =
         (await hasTeamPermission(req.user, team, 'editTeam')) ||
         (await hasTeamPermission(req.user, team, 'transferCaptain'));
@@ -2689,6 +2735,10 @@ router.post(
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
+      if (team.status === 'DELETED') {
+        res.status(400).json({ message: 'Restore this deleted team from Deleted Teams first.' });
+        return;
+      }
       const canUnarchive =
         (await hasTeamPermission(req.user, team, 'editTeam')) ||
         (await hasTeamPermission(req.user, team, 'transferCaptain'));
@@ -2720,6 +2770,134 @@ router.post(
     } catch (err) {
       console.error('[TeamSocial] POST /teams/:teamId/unarchive error:', err);
       res.status(500).json({ message: 'Failed to unarchive team.' });
+    }
+  }
+);
+
+// 15b. Soft delete team (7-day recovery window) & Restore (Coach, Manager, Captain)
+router.post(
+  '/teams/:teamId/delete',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      const canDelete =
+        (await hasTeamPermission(req.user, team, 'editTeam')) ||
+        (await hasTeamPermission(req.user, team, 'transferCaptain'));
+      if (!canDelete) {
+        res.status(403).json({ message: 'Only Coach, Manager, or Captain can delete this team.' });
+        return;
+      }
+
+      const now = new Date();
+      const scheduledPermanentDeleteAt = new Date(now.getTime() + TEAM_SOFT_DELETE_GRACE_MS);
+      const reason = sanitizeText(req.body?.reason, 300);
+
+      await Team.updateOne(
+        { _id: teamId },
+        {
+          $set: {
+            status: 'DELETED',
+            deletedAt: now,
+            deletedBy: req.user!._id,
+            deleteReason: reason,
+            scheduledPermanentDeleteAt,
+          },
+        }
+      );
+
+      await logTeamActivity({
+        teamId,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'TEAM_DELETED',
+        reason,
+        metadata: { scheduledPermanentDeleteAt: scheduledPermanentDeleteAt.toISOString() },
+      });
+
+      res.json({
+        ok: true,
+        status: 'DELETED',
+        deletedAt: now.toISOString(),
+        scheduledPermanentDeleteAt: scheduledPermanentDeleteAt.toISOString(),
+      });
+    } catch (err) {
+      console.error('[TeamSocial] POST /teams/:teamId/delete error:', err);
+      res.status(500).json({ message: 'Failed to delete team.' });
+    }
+  }
+);
+
+router.post(
+  '/teams/:teamId/restore',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      const canRestore =
+        (await hasTeamPermission(req.user, team, 'editTeam')) ||
+        (await hasTeamPermission(req.user, team, 'transferCaptain'));
+      if (!canRestore) {
+        res.status(403).json({ message: 'Only Coach, Manager, or Captain can restore this team.' });
+        return;
+      }
+
+      if (team.status !== 'DELETED') {
+        res.json({ ok: true, status: team.status || 'ACTIVE' });
+        return;
+      }
+
+      if (
+        team.scheduledPermanentDeleteAt &&
+        new Date(team.scheduledPermanentDeleteAt).getTime() <= Date.now()
+      ) {
+        await purgeTeamPermanently(team);
+        res.status(410).json({ message: 'The 7-day recovery window for this team has expired.' });
+        return;
+      }
+
+      await Team.updateOne(
+        { _id: teamId },
+        {
+          $set: {
+            status: 'ACTIVE',
+            deletedAt: null,
+            deletedBy: null,
+            deleteReason: '',
+            scheduledPermanentDeleteAt: null,
+          },
+        }
+      );
+
+      await logTeamActivity({
+        teamId,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'TEAM_RESTORED',
+      });
+
+      res.json({ ok: true, status: 'ACTIVE' });
+    } catch (err) {
+      console.error('[TeamSocial] POST /teams/:teamId/restore error:', err);
+      res.status(500).json({ message: 'Failed to restore team.' });
     }
   }
 );

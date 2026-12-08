@@ -357,7 +357,9 @@ router.get('/community/entity-options', authenticate, async (req: AuthenticatedR
         .sort({ createdAt: -1 })
         .limit(12)
         .lean(),
-      Team.find(regex ? { name: regex } : {})
+      Team.find(
+        regex ? { name: regex, status: { $ne: 'DELETED' } } : { status: { $ne: 'DELETED' } }
+      )
         .select('name shortName sportType city logoUrl')
         .sort({ createdAt: -1 })
         .limit(12)

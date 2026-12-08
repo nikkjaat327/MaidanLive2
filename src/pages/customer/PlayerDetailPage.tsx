@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Award, BarChart3, BellPlus, Check } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Award, BarChart3, BellPlus, Check, MessageCircle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -20,6 +20,7 @@ import { buildPlayerUrl } from '../../utils/shareUrl.ts';
 
 export function PlayerDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
   const qc = useQueryClient();
@@ -166,7 +167,7 @@ export function PlayerDetailPage() {
             logoUrl={player.avatarUrl}
             size="lg"
             variant="player"
-            fallbackMode="placeholder"
+            fallbackMode="initials"
           />
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -221,6 +222,22 @@ export function PlayerDetailPage() {
             {isFollowing ? <Check className="w-4 h-4" /> : <BellPlus className="w-4 h-4" />}
             <span>{isFollowing ? 'Following Player' : 'Follow Player'}</span>
           </button>
+          {player.userId && player.userId !== customerUser?.id && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(
+                  customerUser
+                    ? `/messages?userId=${encodeURIComponent(player.userId || '')}`
+                    : '/login'
+                )
+              }
+              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-xs font-bold transition-colors"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>Chat</span>
+            </button>
+          )}
           <ShareButton
             title={player.name}
             text={`View ${player.name}'s stats on MaidanLive`}

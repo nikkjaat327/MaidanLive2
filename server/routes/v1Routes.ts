@@ -36,6 +36,8 @@ import {
 } from '../models/TeamSocial.ts';
 import { TeamBlock } from '../models/TeamBlock.ts';
 import { TeamActivity } from '../models/TeamActivity.ts';
+import { Notification } from '../models/Notification.ts';
+import { DirectConversation, DirectMessage } from '../models/DirectChat.ts';
 import {
   authenticate,
   canManageTournament,
@@ -1476,7 +1478,7 @@ router.get(
           .sort({ createdAt: -1 })
           .limit(30)
           .lean(),
-        Team.find({ createdBy: uid, status: { $ne: 'ARCHIVED' } })
+        Team.find({ createdBy: uid, status: { $nin: ['ARCHIVED', 'DELETED'] } })
           .select('name shortName logoUrl city captainName sportType status createdAt')
           .sort({ createdAt: -1 })
           .limit(30)
@@ -1502,7 +1504,7 @@ router.get(
 
       const extraManagedTeams: any[] =
         extraTeamIds.length > 0
-          ? await Team.find({ _id: { $in: extraTeamIds }, status: { $ne: 'ARCHIVED' } })
+          ? await Team.find({ _id: { $in: extraTeamIds }, status: { $nin: ['ARCHIVED', 'DELETED'] } })
               .select('name shortName logoUrl city captainName sportType status createdAt')
               .lean()
           : [];
@@ -4921,6 +4923,152 @@ router.post('/geo/resolve', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[Geo] Resolve error:', err);
     res.status(500).json({ message: 'Failed to resolve location coordinates.' });
+  }
+});
+
+// ==================== BACKGROUND NOTIFICATION FEED FOR NATIVE SYNC ====================
+router.get('/notifications/background-feed', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = String(req.user!._id);
+    if (req.user?.notificationPreferences?.browserPushEnabled === false) {
+      res.json({ items: [], serverTime: new Date().toISOString() });
+      return;
+    }
+
+    const rawSince = typeof req.query.since === 'string' ? req.query.since.trim() : '';
+    const parsedSince = rawSince ? new Date(rawSince) : null;
+    const defaultSince = new Date(Date.now() - 10 * 60 * 1000);
+    const sinceDate =
+      parsedSince && Number.isFinite(parsedSince.getTime()) && parsedSince.getTime() > Date.now() - 48 * 60 * 60 * 1000
+        ? parsedSince
+        : defaultSince;
+
+    const items: Array<{
+      id: string;
+      title: string;
+      body: string;
+      url: string;
+      tag: string;
+      channelId: string;
+      createdAt: string;
+      senderAvatar?: string;
+    }> = [];
+
+    // 1. Recent unread direct messages in unmuted & unarchived conversations
+    if (req.user?.notificationPreferences?.directMessages !== false) {
+      const myConvs: any[] = await DirectConversation.find({
+        participantIds: req.user!._id,
+        lastMessageAt: { $gt: sinceDate },
+      })
+        .sort({ lastMessageAt: -1 })
+        .limit(12)
+        .lean();
+
+      const notifyConvIds: string[] = [];
+      const convMap = new Map<string, any>();
+      for (const c of myConvs) {
+        const cid = String(c._id);
+        if (c.archivedByUser?.[uid] || c.deletedForUser?.[uid]) continue;
+        const isMutedFlag = Boolean(c.mutedByUser?.[uid]);
+        const mutedUntilStr = c.mutedUntilByUser?.[uid];
+        const mutedUntilMs = mutedUntilStr ? new Date(mutedUntilStr).getTime() : null;
+        const isMutedActive = isMutedFlag && (!mutedUntilMs || mutedUntilMs > Date.now());
+        if (isMutedActive) continue;
+        if (Number(c.unreadByUser?.[uid] || 0) <= 0) continue;
+        notifyConvIds.push(cid);
+        convMap.set(cid, c);
+      }
+
+      if (notifyConvIds.length > 0) {
+        const recentMsgs: any[] = await DirectMessage.find({
+          conversationId: { $in: notifyConvIds },
+          senderUserId: { $ne: req.user!._id },
+          isDeleted: { $ne: true },
+          createdAt: { $gt: sinceDate },
+        })
+          .sort({ createdAt: -1 })
+          .limit(8)
+          .lean();
+
+        const senderIds = Array.from(new Set(recentMsgs.map((m) => String(m.senderUserId))));
+        const senders: any[] =
+          senderIds.length > 0
+            ? await User.find({ _id: { $in: senderIds } }).select('name avatarUrl').lean()
+            : [];
+        const senderMap = new Map<string, any>(senders.map((u) => [String(u._id), u]));
+
+        const seenConv = new Set<string>();
+        for (const m of recentMsgs) {
+          if (Array.isArray(m.deletedForUserIds) && m.deletedForUserIds.includes(uid)) continue;
+          const cid = String(m.conversationId);
+          if (seenConv.has(cid)) continue;
+          seenConv.add(cid);
+          const conv = convMap.get(cid);
+          const sender = senderMap.get(String(m.senderUserId));
+          const isGroup = conv?.conversationType === 'group';
+          const senderName = sender?.name || 'MaidanLive User';
+          const preview =
+            m.messageType === 'image'
+              ? 'Sent a photo'
+              : m.messageType === 'video'
+                ? 'Sent a video'
+                : m.messageType === 'audio'
+                  ? 'Sent a voice message'
+                  : String(m.text || conv?.lastMessageText || 'Sent a new message');
+
+          items.push({
+            id: `dm:${String(m._id)}`,
+            title: isGroup ? `${senderName} in ${conv?.groupName || 'Sports Group'}` : senderName,
+            body: preview.slice(0, 220),
+            url: `/messages/${encodeURIComponent(cid)}`,
+            tag: `dm-${cid}`,
+            channelId: 'chat_messages',
+            createdAt: new Date(m.createdAt).toISOString(),
+            senderAvatar: (!isGroup ? sender?.avatarUrl : conv?.groupAvatarUrl) || '',
+          });
+        }
+      }
+    }
+
+    // 2. Unread platform & social notifications since `sinceDate`
+    const recentNotifs: any[] = await Notification.find({
+      userId: req.user!._id,
+      isRead: false,
+      createdAt: { $gt: sinceDate },
+    })
+      .sort({ createdAt: -1 })
+      .limit(6)
+      .lean();
+
+    for (const n of recentNotifs) {
+      const t = String(n.type || '').toUpperCase();
+      const channelId =
+        t === 'MATCH_LIVE' || t === 'SCORE_UPDATE' || t === 'WICKET' || t === 'MATCH_RESULT'
+          ? 'live_match_alerts'
+          : t === 'MATCH_STARTING'
+            ? 'upcoming_match_reminders'
+            : t === 'DIRECT_MESSAGE'
+              ? 'chat_messages'
+              : 'general_notifications';
+      items.push({
+        id: `notif:${String(n._id)}`,
+        title: String(n.title || 'MaidanLive').slice(0, 120),
+        body: String(n.message || '').slice(0, 220),
+        url: String(n.link || '/notifications'),
+        tag: String(n.dedupeKey || `notif-${String(n._id)}`),
+        channelId,
+        createdAt: new Date(n.createdAt).toISOString(),
+      });
+    }
+
+    items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    res.json({
+      items: items.slice(0, 6),
+      serverTime: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error('[BackgroundFeed] Error:', err);
+    res.status(500).json({ message: 'Failed to load background notifications.' });
   }
 });
 

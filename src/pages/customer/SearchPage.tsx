@@ -468,7 +468,7 @@ export function SearchPage() {
                             name={u.name}
                             logoUrl={u.avatarUrl}
                             variant="player"
-                            fallbackMode="placeholder"
+                            fallbackMode="initials"
                           />
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-900 truncate">{u.name}</p>
@@ -598,7 +598,7 @@ export function SearchPage() {
                         name={p.name}
                         logoUrl={p.avatarUrl}
                         variant="player"
-                        fallbackMode="placeholder"
+                        fallbackMode="initials"
                       />
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-900 truncate">{p.name}</p>

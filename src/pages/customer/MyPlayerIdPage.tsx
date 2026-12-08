@@ -163,7 +163,7 @@ export function MyPlayerIdPage() {
             You haven&apos;t registered as a player yet
           </h1>
           <p className="text-sm text-slate-600">
-            Complete player registration to receive your permanent Verified MaidanLive Player ID (`ML-PLY-XXXXXX`).
+            Complete player registration to receive your permanent Verified MaidanLive Player ID (`MLP-XXXXXXX`).
           </p>
           <Link
             to="/players/register"
@@ -336,6 +336,7 @@ export function MyPlayerIdPage() {
               name={profile.fullName}
               logoUrl={resolveApiMediaUrl(profile.profilePhotoUrl)}
               size="lg"
+              variant="player"
             />
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -351,12 +352,21 @@ export function MyPlayerIdPage() {
                   </span>
                 )}
                 <span className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-semibold">
-                  {profile.approvalStatus === 'APPROVED' &&
-                  profile.identityVerification?.status === 'NOT_SUBMITTED'
-                    ? 'Player ID Active · Identity Docs Not Submitted'
-                    : profile.identityVerification?.status === 'VERIFIED'
-                      ? 'Verified ✓ Identity'
-                      : `Status: ${profile.approvalStatus.replace(/_/g, ' ')}`}
+                  {profile.identityVerification?.status === 'VERIFIED'
+                    ? 'Verified ✓ Identity'
+                    : profile.approvalStatus === 'APPROVED' &&
+                        profile.identityVerification?.status === 'PENDING'
+                      ? 'Player ID Active · Identity Verification Pending'
+                      : profile.approvalStatus === 'APPROVED' &&
+                          profile.identityVerification?.status === 'NOT_SUBMITTED'
+                        ? 'Player ID Active · Identity Docs Not Submitted'
+                        : profile.approvalStatus === 'APPROVED' &&
+                            profile.identityVerification?.status === 'REJECTED'
+                          ? 'Player ID Active · Identity Rejected'
+                          : profile.approvalStatus === 'APPROVED' &&
+                              profile.identityVerification?.status === 'INFO_REQUIRED'
+                            ? 'Player ID Active · Info Requested'
+                            : `Status: ${profile.approvalStatus.replace(/_/g, ' ')}`}
                 </span>
               </div>
 

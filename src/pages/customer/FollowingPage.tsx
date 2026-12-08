@@ -445,7 +445,7 @@ export function FollowingPage() {
                         logoUrl={p.avatarUrl}
                         size="sm"
                         variant="player"
-                        fallbackMode="placeholder"
+                        fallbackMode="initials"
                       />
                       <div>
                         <span className="text-sm font-semibold text-slate-900 block leading-tight">

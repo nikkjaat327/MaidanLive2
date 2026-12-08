@@ -1,5 +1,6 @@
 package com.maidanlive.app;
 
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -30,10 +31,20 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private void handleNotificationIntent(Intent intent) {
+        if (intent == null) return;
+        String url = intent.getStringExtra(MaidanPushJobService.EXTRA_NOTIFICATION_URL);
+        if (url != null && !url.trim().isEmpty()) {
+            intent.removeExtra(MaidanPushJobService.EXTRA_NOTIFICATION_URL);
+            MaidanNativePlugin.dispatchNavigationToBridge(this, url);
+        }
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MaidanNativePlugin.class);
         super.onCreate(savedInstanceState);
+        handleNotificationIntent(getIntent());
 
         Bridge activeBridge = getBridge();
         if (activeBridge != null) {
@@ -65,6 +76,13 @@ public class MainActivity extends BridgeActivity {
         if (pendingRendererRecovery) {
             triggerDeferredRendererRecovery();
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleNotificationIntent(intent);
     }
 
     @Override

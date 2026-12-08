@@ -41,6 +41,11 @@ import {
   stopHuddleCleanupWorker,
 } from './server/services/huddleCleanupWorker.ts';
 import {
+  initTeamCleanupWorker,
+  stopTeamCleanupWorker,
+} from './server/services/teamCleanupWorker.ts';
+import { ensureVapidKeysAsync } from './server/utils/webPush.ts';
+import {
   initServerTelemetry,
   recordApiMetric,
   stopServerTelemetry,
@@ -234,7 +239,7 @@ async function resolveShareMetadata(
     if (teamMatch) {
       const teamId = decodeURIComponent(teamMatch[1]);
       const team: any = await Team.findById(teamId).catch(() => null);
-      if (team) {
+      if (team && team.status !== 'DELETED') {
         const squadCount = await Player.countDocuments({ teamId: team._id || teamId }).catch(() => 0);
         const parts = [
           team.sportType ? `${team.sportType} Squad` : 'Team Squad',
@@ -392,6 +397,8 @@ async function startServer() {
     console.warn('[AdSchedule] Engine init warning:', err);
   });
   initHuddleCleanupWorker();
+  initTeamCleanupWorker();
+  void ensureVapidKeysAsync().catch(() => {});
 
   if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET?.trim()) {
     console.warn('[Auth] WARNING: JWT_SECRET is not set in production — active tokens will reset on server restart.');
@@ -803,6 +810,7 @@ export class ErrorOverlay extends HTMLElement {}
     stopServerTelemetry();
     stopAdScheduleEngine();
     stopHuddleCleanupWorker();
+    stopTeamCleanupWorker();
     await closeSocketServer();
     await new Promise<void>((resolve) => {
       try {

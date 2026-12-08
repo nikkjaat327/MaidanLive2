@@ -179,7 +179,7 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('enforces achievement proof, encrypts/masks Aadhaar, assigns ML-PLY-000001, filters unverified achievements, and protects minor privacy', async () => {
+  it('enforces achievement proof, encrypts/masks Aadhaar, assigns MLP-0000001, filters unverified achievements, and protects minor privacy', async () => {
     const idDoc = await uploadMedia('/api/media/restricted-doc', playerUserToken, 'PLAYER_IDENTITY_DOC', 'aadhaar.png');
     assert.equal(idDoc.status, 201);
     const achProof1 = await uploadMedia('/api/media/restricted-doc', playerUserToken, 'ACHIEVEMENT_PROOF', 'cert1.png');
@@ -293,13 +293,13 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     const docFetch = await fetch(`${baseUrl}${docTokenRes.json.url}`);
     assert.equal(docFetch.status, 200);
 
-    // Admin approves player -> allocates ML-PLY-000001
+    // Admin approves player -> allocates MLP-0000001
     const approve1 = await apiJson('POST', `/api/admin/player-profiles/${profileId}/review`, adminToken, {
       decision: 'APPROVE',
       remarks: 'Identity verified',
     });
     assert.equal(approve1.status, 200);
-    assert.equal(approve1.json.profile.uniquePlayerId, 'ML-PLY-000001');
+    assert.equal(approve1.json.profile.uniquePlayerId, 'MLP-0000001');
 
     // Repeated approve does NOT create a new Player ID or duplicate celebration
     const approve2 = await apiJson('POST', `/api/admin/player-profiles/${profileId}/review`, adminToken, {
@@ -307,7 +307,7 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
       remarks: 'Re-click approve',
     });
     assert.equal(approve2.status, 200);
-    assert.equal(approve2.json.profile.uniquePlayerId, 'ML-PLY-000001');
+    assert.equal(approve2.json.profile.uniquePlayerId, 'MLP-0000001');
 
     const celCount = await ApprovalCelebrationEvent.countDocuments({
       userId: playerUserId,
@@ -333,9 +333,9 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
     });
 
     // Public profile redacts Aadhaar, phone/email unless opted in, and excludes rejected achievement
-    const pubDetail = await apiJson('GET', '/api/player-profiles/public/ML-PLY-000001');
+    const pubDetail = await apiJson('GET', '/api/player-profiles/public/MLP-0000001');
     assert.equal(pubDetail.status, 200);
-    assert.equal(pubDetail.json.player.uniquePlayerId, 'ML-PLY-000001');
+    assert.equal(pubDetail.json.player.uniquePlayerId, 'MLP-0000001');
     assert.equal(pubDetail.json.player.identityVerification, undefined);
     assert.equal(pubDetail.json.player.verifiedAchievements.length, 1);
     assert.equal(pubDetail.json.player.verifiedAchievements[0].title, 'Rajasthan T20 Gold');
@@ -396,14 +396,14 @@ describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations'
       { decision: 'APPROVE', remarks: 'Guardian verified' }
     );
     assert.equal(minorApproved.status, 200);
-    assert.equal(minorApproved.json.profile.uniquePlayerId, 'ML-PLY-000002');
+    assert.equal(minorApproved.json.profile.uniquePlayerId, 'MLP-0000002');
 
     // Even if minor tries enabling showPhone/showEmail, public endpoint strictly masks them
     await apiJson('PATCH', '/api/player-profiles/me/privacy', minorUserToken, {
       showPhone: true,
       showEmail: true,
     });
-    const pubMinor = await apiJson('GET', '/api/player-profiles/public/ML-PLY-000002');
+    const pubMinor = await apiJson('GET', '/api/player-profiles/public/MLP-0000002');
     assert.equal(pubMinor.status, 200);
     assert.equal(pubMinor.json.player.isMinor, true);
     assert.equal(pubMinor.json.player.mobileNumber, '');

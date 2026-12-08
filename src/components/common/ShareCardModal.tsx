@@ -245,12 +245,13 @@ function wrapChars(
   return currentY;
 }
 
-function getInitials(name: string): string {
-  const parts = String(name || '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return 'ML';
+function getInitials(name: string, singleLetter = false): string {
+  const clean = String(name || '').trim();
+  if (!clean) return singleLetter ? 'P' : 'ML';
+  if (singleLetter) {
+    return clean.charAt(0).toUpperCase();
+  }
+  const parts = clean.split(/\s+/).filter(Boolean);
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
 }
@@ -299,7 +300,8 @@ function drawCircularAvatar(
   cy: number,
   radius: number,
   bgColor = '#1E293B',
-  borderColor = 'rgba(255,255,255,0.2)'
+  borderColor = 'rgba(255,255,255,0.2)',
+  singleLetter = false
 ) {
   ctx.save();
   ctx.beginPath();
@@ -319,7 +321,7 @@ function drawCircularAvatar(
     ctx.font = `800 ${Math.round(radius * 0.72)}px system-ui, -apple-system, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(getInitials(fallbackName), cx, cy + 1);
+    ctx.fillText(getInitials(fallbackName, singleLetter), cx, cy + 1);
   }
   ctx.restore();
 
@@ -776,7 +778,8 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
               y + rowH / 2,
               avatarR,
               '#1E293B',
-              'rgba(255,255,255,0.2)'
+              'rgba(255,255,255,0.2)',
+              true
             );
 
             const textX = avatarCx + avatarR + 12;
@@ -941,7 +944,8 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
           292,
           74,
           '#1E293B',
-          'rgba(249,115,22,0.6)'
+          'rgba(249,115,22,0.6)',
+          true
         );
 
         ctx.fillStyle = '#F97316';

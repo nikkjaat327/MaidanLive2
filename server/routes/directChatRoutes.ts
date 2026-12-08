@@ -2673,6 +2673,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
         message: messagePayload,
         senderName: me?.name || 'MaidanLive User',
         senderUsername: me?.username || '',
+        senderAvatar: me?.avatarUrl || '',
         conversationStatus: conv.status || 'ACTIVE',
         lastMessageText: conv.lastMessageText,
         lastMessageType: messageType,
@@ -2710,9 +2711,17 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
               ? `${me?.name || 'Member'} in ${conv.groupName || 'Sports Group'}`
               : me?.name || 'New Message',
             body: conv.lastMessageText || 'Sent a new message',
-            url: `/messages?conversation=${encodeURIComponent(convId)}`,
-            tag: `dm-${msg._id.toString()}-${rid}`,
-            data: { entityType: 'DirectConversation', entityId: convId, type: 'DIRECT_MESSAGE' },
+            icon: (!isGroup && me?.avatarUrl) || (isGroup && conv.groupAvatarUrl) || undefined,
+            url: `/messages/${encodeURIComponent(convId)}`,
+            tag: `dm-${convId}`,
+            data: {
+              entityType: 'DirectConversation',
+              entityId: convId,
+              conversationId: convId,
+              senderName: me?.name || 'MaidanLive User',
+              senderAvatar: (!isGroup && me?.avatarUrl) || (isGroup && conv.groupAvatarUrl) || '',
+              type: 'DIRECT_MESSAGE',
+            },
           });
         } catch {
           // Non-critical push delivery failure

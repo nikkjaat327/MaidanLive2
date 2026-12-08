@@ -10,7 +10,8 @@ interface LiveNotificationToastProps {
 
 const TOAST_DURATION_MS = (() => {
   const parsed = Number(import.meta.env.VITE_NOTIFICATION_TOAST_MS);
-  return Number.isFinite(parsed) && parsed >= 1000 ? parsed : 3000;
+  const resolved = Number.isFinite(parsed) && parsed >= 1000 ? parsed : 3500;
+  return Math.min(4000, resolved);
 })();
 
 export function LiveNotificationToast({ portal }: LiveNotificationToastProps) {

@@ -32,6 +32,16 @@ export interface SaveDownloadResult {
   fileName: string;
 }
 
+export interface LocalNotificationPayload {
+  id: string;
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+  channelId?: string;
+  senderAvatar?: string;
+}
+
 export interface MaidanNativePluginInterface {
   isPushConfigured(): Promise<{ configured: boolean }>;
   getAllPermissionStatuses(): Promise<MaidanNativePermissionSnapshot>;
@@ -45,6 +55,15 @@ export interface MaidanNativePluginInterface {
     fileName: string;
     mimeType?: string;
   }): Promise<SaveDownloadResult>;
+  configureBackgroundNotifications(options: {
+    apiOrigin: string;
+    authToken: string;
+    userId?: string;
+  }): Promise<{ configured: boolean }>;
+  clearBackgroundNotifications(): Promise<{ cleared: boolean }>;
+  showLocalNotification(options: LocalNotificationPayload): Promise<{ shown: boolean }>;
+  getPendingNotificationUrl(): Promise<{ url: string }>;
+  clearPendingNotificationUrl(): Promise<{ cleared: boolean }>;
 }
 
 export const MaidanNative = registerPlugin<MaidanNativePluginInterface>('MaidanNative');

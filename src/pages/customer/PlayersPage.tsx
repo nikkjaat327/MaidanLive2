@@ -164,7 +164,7 @@ export function PlayersPage() {
                 type="text"
                 value={verifiedSearch}
                 onChange={(e) => setVerifiedSearch(e.target.value)}
-                placeholder="Name or ML-PLY-ID..."
+                placeholder="Name or MLP-ID..."
                 className="min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-48 sm:w-56"
               />
             </div>
@@ -276,14 +276,15 @@ export function PlayersPage() {
                       logoUrl={resolveApiMediaUrl(vp.profilePhotoUrl)}
                       size="lg"
                       variant="player"
-                      fallbackMode="placeholder"
+                      fallbackMode="initials"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {vp.uniquePlayerId && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[11px] font-bold tabular-nums">
-                            <ShieldCheck className="w-3 h-3" />
+                            {vp.isIdentityVerified && <ShieldCheck className="w-3 h-3" />}
                             {vp.uniquePlayerId}
+                            {vp.isIdentityVerified && <span className="ml-0.5">✓</span>}
                           </span>
                         )}
                         {vp.isMinor && (
@@ -378,7 +379,7 @@ export function PlayersPage() {
                   logoUrl={player.avatarUrl}
                   size="lg"
                   variant="player"
-                  fallbackMode="placeholder"
+                  fallbackMode="initials"
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 text-xs text-slate-500">

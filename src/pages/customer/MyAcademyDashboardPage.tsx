@@ -759,7 +759,7 @@ export function MyAcademyDashboardPage() {
                               name={reqItem.playerName || 'Player'}
                               size="sm"
                               variant="player"
-                              fallbackMode="placeholder"
+                              fallbackMode="initials"
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
@@ -864,7 +864,7 @@ export function MyAcademyDashboardPage() {
                             }
                           }
                         }}
-                        placeholder="ML-PLY-000001 or player name..."
+                        placeholder="MLP-0000001 or player name..."
                         className="w-full min-h-[40px] pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-xl"
                       />
                     </div>
@@ -919,7 +919,7 @@ export function MyAcademyDashboardPage() {
                               name={pl.fullName}
                               size="sm"
                               variant="player"
-                              fallbackMode="placeholder"
+                              fallbackMode="initials"
                             />
                             <div className="min-w-0">
                               <div className="font-bold text-xs text-slate-900 truncate">{pl.fullName}</div>
@@ -1027,7 +1027,7 @@ export function MyAcademyDashboardPage() {
                                 name={m.fullName || 'Member'}
                                 size="sm"
                                 variant="player"
-                                fallbackMode="placeholder"
+                                fallbackMode="initials"
                               />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">

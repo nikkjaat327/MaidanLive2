@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { authenticate, type AuthenticatedRequest } from '../middleware/auth.ts';
 import { PushSubscription } from '../models/PushSubscription.ts';
 import { User } from '../models/User.ts';
-import { getPublicVapidKey, sendWebPushToUser } from '../utils/webPush.ts';
+import { getPublicVapidKeyAsync, sendWebPushToUser } from '../utils/webPush.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
 import { invalidateAuthUserCache } from '../middleware/auth.ts';
 
@@ -121,9 +121,9 @@ async function handleUnsubscribe(req: AuthenticatedRequest, res: Response): Prom
   }
 }
 
-router.get('/push/vapid-public-key', (_req: Request, res: Response) => {
+router.get('/push/vapid-public-key', async (_req: Request, res: Response) => {
   try {
-    const publicKey = getPublicVapidKey();
+    const publicKey = await getPublicVapidKeyAsync();
     res.json({ publicKey });
   } catch (err) {
     console.error('[Push] VAPID public key error:', err);

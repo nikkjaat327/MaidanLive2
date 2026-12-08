@@ -165,7 +165,13 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id: string) {
-            if (id.includes('node_modules/react') || id.includes('node_modules/react-router')) {
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/react-router/') ||
+              id.includes('node_modules/react-router-dom/') ||
+              id.includes('node_modules/scheduler/')
+            ) {
               return 'react-vendor';
             }
             if (id.includes('node_modules/hls.js') || id.includes('node_modules/socket.io-client')) {
@@ -186,9 +192,39 @@ export default defineConfig(({ mode }) => {
       },
     },
     resolve: {
+      dedupe: ['react', 'react-dom', 'react-router', 'react-router-dom'],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-router-dom',
+        '@tanstack/react-query',
+        'axios',
+        'hls.js',
+        'leaflet',
+        'lucide-react',
+        'motion/react',
+        'qrcode',
+        'recharts',
+        'socket.io-client',
+        '@capacitor/app',
+        '@capacitor/browser',
+        '@capacitor/camera',
+        '@capacitor/core',
+        '@capacitor/filesystem',
+        '@capacitor/geolocation',
+        '@capacitor/push-notifications',
+        '@capacitor/share',
+        '@firebase/app',
+        '@firebase/auth',
+      ],
     },
     server: {
       host: '0.0.0.0',

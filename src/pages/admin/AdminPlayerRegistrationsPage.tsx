@@ -44,7 +44,7 @@ export function AdminPlayerRegistrationsPage() {
             Player Registrations &amp; Player ID Verification
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Review athlete profiles, inspect encrypted identity proofs, and issue official `ML-PLY-XXXXXX` Player IDs.
+            Review athlete profiles, inspect encrypted identity proofs, and issue official `MLP-XXXXXXX` Player IDs.
           </p>
         </div>
 
@@ -97,7 +97,7 @@ export function AdminPlayerRegistrationsPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, city, or ML-PLY-ID..."
+            placeholder="Search name, city, or MLP-ID..."
             className="min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-64"
           />
         </div>
@@ -125,6 +125,7 @@ export function AdminPlayerRegistrationsPage() {
                       name={p.fullName}
                       logoUrl={resolveApiMediaUrl(p.profilePhotoUrl)}
                       size="sm"
+                      variant="player"
                     />
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 truncate">{p.fullName}</div>
@@ -147,6 +148,16 @@ export function AdminPlayerRegistrationsPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {p.identityVerificationStatus === 'PENDING' && (
+                    <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 font-bold">
+                      ID Doc Pending
+                    </span>
+                  )}
+                  {p.identityVerificationStatus === 'VERIFIED' && (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold">
+                      ID Verified ✓
+                    </span>
+                  )}
                   {(p.lastUpdatedFieldsCount || 0) > 0 && (
                     <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold">
                       Updated ({p.lastUpdatedFieldsCount} fields)
@@ -190,6 +201,7 @@ export function AdminPlayerRegistrationsPage() {
                           name={p.fullName}
                           logoUrl={resolveApiMediaUrl(p.profilePhotoUrl)}
                           size="sm"
+                          variant="player"
                         />
                         <div className="min-w-0">
                           <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
@@ -233,17 +245,29 @@ export function AdminPlayerRegistrationsPage() {
                       <span className="font-semibold text-amber-700">{p.achievementsSummary.pending}</span> pending
                     </td>
                     <td className="py-3 px-4">
-                      <span
-                        className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                          p.approvalStatus === 'APPROVED'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : p.approvalStatus === 'REJECTED'
-                            ? 'bg-red-100 text-red-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {p.approvalStatus.replace(/_/g, ' ')}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                            p.approvalStatus === 'APPROVED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : p.approvalStatus === 'REJECTED'
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {p.approvalStatus.replace(/_/g, ' ')}
+                        </span>
+                        {p.identityVerificationStatus === 'PENDING' && (
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[10px] font-bold">
+                            ID Pending
+                          </span>
+                        )}
+                        {p.identityVerificationStatus === 'VERIFIED' && (
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                            ID ✓
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-right">
                       <Link

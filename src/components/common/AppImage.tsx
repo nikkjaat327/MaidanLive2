@@ -85,9 +85,12 @@ function mapPlaceholderVariant(variant: AppImageVariant): PlaceholderVariant | n
   }
 }
 
-function computeInitials(raw?: string): string {
+function computeInitials(raw?: string, singleLetter = false): string {
   const clean = String(raw || '').trim();
   if (!clean) return '';
+  if (singleLetter) {
+    return clean.charAt(0).toUpperCase();
+  }
   return clean
     .split(/\s+/)
     .filter(Boolean)
@@ -199,7 +202,7 @@ export function AppImage({
     return 'icon';
   }, [fallbackMode, variant, placeholderKey]);
 
-  const initials = computeInitials(name || alt);
+  const initials = computeInitials(name || alt, variant === 'player');
 
   function handleImgLoad(e: React.SyntheticEvent<HTMLImageElement>) {
     const img = e.currentTarget;

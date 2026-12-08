@@ -17,10 +17,16 @@ import { getSocketClient } from '../services/socket/socketClient.ts';
 import { clearPortalQueryCaches } from '../cache/queryClient.ts';
 import { clearScrollRestorationCache } from '../hooks/useScrollRestoration.ts';
 import { invalidateCachedImageUrl } from '../utils/imageCache.ts';
+import { Capacitor } from '@capacitor/core';
 import {
+  clearNativeBackgroundNotifications,
+  showNativeInstagramNotification,
+  subscribeToWebPush,
+  syncNativeBackgroundFeedConfig,
   syncNativePushRegistration,
   unsubscribeNativePushToken,
 } from '../services/push/pushService.ts';
+import { resolveNotificationTarget } from '../utils/notificationNav.ts';
 
 interface LoginResult {
   user?: AuthUser;
@@ -345,16 +351,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
+      const isBackgrounded =
+        typeof document !== 'undefined' && document.visibilityState !== 'visible';
+
       if (
         notif?.title &&
-        customerUser.notificationPreferences?.browserPushEnabled &&
+        customerUser.notificationPreferences?.browserPushEnabled !== false &&
+        Capacitor.isNativePlatform() &&
+        isBackgrounded
+      ) {
+        const channelId =
+          notif.type === 'MATCH_LIVE'
+            ? 'live_match_alerts'
+            : notif.type === 'MATCH_REMINDER'
+              ? 'upcoming_match_reminders'
+              : 'general_notifications';
+        void showNativeInstagramNotification({
+          id: notif.id || `notif-${Date.now()}`,
+          title: notif.title,
+          body: notif.message || 'Tap to view on MaidanLive',
+          url: resolveNotificationTarget(notif, 'customer'),
+          tag: `notif-${notif.id || Date.now()}`,
+          channelId,
+        });
+      } else if (
+        notif?.title &&
+        customerUser.notificationPreferences?.browserPushEnabled !== false &&
+        !Capacitor.isNativePlatform() &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
-        window.Notification.permission === 'granted'
+        window.Notification.permission === 'granted' &&
+        isBackgrounded
       ) {
         try {
           new window.Notification(notif.title, {
             body: notif.message,
+            icon: '/pwa-192x192.png',
+            tag: `notif-${notif.id || Date.now()}`,
           });
         } catch {
           // Ignore browser notification restrictions
@@ -482,6 +515,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         text?: string;
       };
       senderName?: string;
+      senderAvatar?: string;
       conversationStatus?: string;
       mutedUserIds?: string[];
       archivedUserIds?: string[];
@@ -563,14 +597,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
+      const isAppBackgrounded =
+        typeof document !== 'undefined' && document.visibilityState !== 'visible';
+
       if (
-        customerUser.notificationPreferences?.browserPushEnabled &&
+        customerUser.notificationPreferences?.browserPushEnabled !== false &&
+        Capacitor.isNativePlatform() &&
+        (isAppBackgrounded || window.location.pathname !== `/messages/${convId}`)
+      ) {
+        void showNativeInstagramNotification({
+          id: dmNotif.id,
+          title,
+          body: preview,
+          url: `/messages/${convId}`,
+          tag: `dm-${convId}`,
+          channelId: 'chat_messages',
+          senderAvatar: payload.senderAvatar,
+        });
+      } else if (
+        customerUser.notificationPreferences?.browserPushEnabled !== false &&
+        !Capacitor.isNativePlatform() &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
-        window.Notification.permission === 'granted'
+        window.Notification.permission === 'granted' &&
+        isAppBackgrounded
       ) {
         try {
-          new window.Notification(title, { body: preview });
+          new window.Notification(title, {
+            body: preview,
+            icon: payload.senderAvatar || '/pwa-192x192.png',
+            tag: `dm-${convId}`,
+          });
         } catch {
           // Ignore browser notification restrictions
         }
@@ -627,10 +684,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!customerUser?.id) return;
-    void syncNativePushRegistration('customer', {
-      requestIfNeeded: customerUser.notificationPreferences?.browserPushEnabled !== false,
-      syncOnly: true,
-    });
+    const enabled = customerUser.notificationPreferences?.browserPushEnabled !== false;
+    if (Capacitor.isNativePlatform()) {
+      if (enabled) {
+        void syncNativePushRegistration('customer', {
+          requestIfNeeded: true,
+          syncOnly: true,
+          userId: customerUser.id,
+        });
+        void syncNativeBackgroundFeedConfig('customer', customerUser.id);
+      } else {
+        void clearNativeBackgroundNotifications();
+      }
+      return;
+    }
+    if (
+      enabled &&
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      window.Notification.permission === 'granted'
+    ) {
+      void subscribeToWebPush('customer').catch(() => {});
+    }
   }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled]);
 
   useEffect(() => {

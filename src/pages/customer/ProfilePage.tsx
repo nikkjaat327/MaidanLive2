@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  Archive,
   ArrowRight,
   Ban,
   Building2,
@@ -9,8 +10,10 @@ import {
   ExternalLink,
   LogOut,
   Pencil,
+  RefreshCw,
   Share2,
   ShieldCheck,
+  Trash2,
   Trophy,
   UserCheck,
   UserPlus,
@@ -21,6 +24,7 @@ import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
+import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import {
   communityService,
   type FollowRequestItem,
@@ -32,6 +36,7 @@ import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { useMyAcademySummaryQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useMyTeamsQuery } from '../../hooks/queries/useTeamsQueries.ts';
 import { useBlockedUsersQuery, useFollowRequestsQuery } from '../../hooks/queries/useUserQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
@@ -46,11 +51,13 @@ export function ProfilePage() {
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
+  const [teamActionBusyId, setTeamActionBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
   const academySummaryQuery = useMyAcademySummaryQuery(Boolean(customerUser));
+  const myTeamsQuery = useMyTeamsQuery(Boolean(customerUser));
   const followRequestsQuery = useFollowRequestsQuery(Boolean(customerUser));
   const blockedUsersQuery = useBlockedUsersQuery(Boolean(customerUser));
 
@@ -63,6 +70,16 @@ export function ProfilePage() {
     : null;
   const followRequests: FollowRequestItem[] = followRequestsQuery.data || [];
   const blockedUsers: FollowUserItem[] = blockedUsersQuery.data || [];
+  const archivedTeams = (myTeamsQuery.data?.archivedTeams || []).filter(
+    (t) =>
+      t.myPermissions?.editTeam ||
+      ['CAPTAIN', 'MANAGER', 'COACH'].includes(String(t.myRoleInTeam || ''))
+  );
+  const deletedTeams = (myTeamsQuery.data?.deletedTeams || []).filter(
+    (t) =>
+      t.myPermissions?.editTeam ||
+      ['CAPTAIN', 'MANAGER', 'COACH'].includes(String(t.myRoleInTeam || ''))
+  );
 
   useScrollRestoration('profile', { ready: !customerLoading });
 
@@ -124,6 +141,38 @@ export function ProfilePage() {
       void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
     } catch (err) {
       setError(extractApiError(err, 'Unable to unblock user.'));
+    }
+  }
+
+  async function handleUnarchiveTeam(teamId: string, teamName: string) {
+    try {
+      setTeamActionBusyId(teamId);
+      setError(null);
+      await communityService.unarchiveTeam(teamId);
+      setSuccess(`${teamName} unarchived and restored to active teams.`);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: ['teamsList'] });
+      void queryClient.invalidateQueries({ queryKey: ['teamDetail'] });
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to unarchive team.'));
+    } finally {
+      setTeamActionBusyId(null);
+    }
+  }
+
+  async function handleRestoreDeletedTeam(teamId: string, teamName: string) {
+    try {
+      setTeamActionBusyId(teamId);
+      setError(null);
+      await communityService.restoreTeam(teamId);
+      setSuccess(`${teamName} restored successfully.`);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: ['teamsList'] });
+      void queryClient.invalidateQueries({ queryKey: ['teamDetail'] });
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to restore team.'));
+    } finally {
+      setTeamActionBusyId(null);
     }
   }
 
@@ -338,7 +387,7 @@ export function ProfilePage() {
                   ? `Official ID: ${playerSummary.uniquePlayerId}`
                   : playerSummary?.hasProfile
                     ? `Registration status: ${playerSummary.approvalStatus?.replace(/_/g, ' ')}`
-                    : 'Get your official ML-PLY ID, verified sport profile, and shareable QR card.'}
+                    : 'Get your official MLP ID, verified sport profile, and shareable QR card.'}
               </p>
             </div>
           </div>
@@ -426,6 +475,99 @@ export function ProfilePage() {
                   className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
                 >
                   Unblock
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Archived Teams */}
+      {archivedTeams.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <h2 className="font-display font-bold text-slate-900 text-base flex items-center gap-2">
+            <Archive className="w-4 h-4 text-slate-700" />
+            <span>Archived Teams ({archivedTeams.length})</span>
+          </h2>
+          <div className="space-y-2">
+            {archivedTeams.map((t) => (
+              <div
+                key={t.id}
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200"
+              >
+                <Link to={`/teams/${t.id}`} className="flex items-center gap-3 min-w-0">
+                  <TeamAvatar
+                    name={t.name}
+                    logoUrl={t.logoUrl}
+                    size="sm"
+                    variant="team"
+                    fallbackMode="placeholder"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 truncate">{t.name}</p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {t.sportType} · {t.myRoleInTeam.replace('_', ' ')}
+                    </p>
+                  </div>
+                </Link>
+                <button
+                  type="button"
+                  disabled={teamActionBusyId === t.id}
+                  onClick={() => void handleUnarchiveTeam(t.id, t.name)}
+                  className="min-h-[34px] px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-60 shrink-0"
+                >
+                  {teamActionBusyId === t.id ? 'Updating...' : 'Unarchive'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Deleted Teams (7-Day Auto Purge + Restore) */}
+      {deletedTeams.length > 0 && (
+        <div className="bg-white border border-red-200 rounded-xl p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display font-bold text-slate-900 text-base flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-red-600" />
+              <span>Deleted Teams ({deletedTeams.length})</span>
+            </h2>
+            <span className="text-[11px] text-red-600 font-medium">
+              Auto-deletes permanently after 7 days
+            </span>
+          </div>
+          <div className="space-y-2">
+            {deletedTeams.map((t) => (
+              <div
+                key={t.id}
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-red-50/50 border border-red-200"
+              >
+                <Link to={`/teams/${t.id}`} className="flex items-center gap-3 min-w-0">
+                  <TeamAvatar
+                    name={t.name}
+                    logoUrl={t.logoUrl}
+                    size="sm"
+                    variant="team"
+                    fallbackMode="placeholder"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 truncate">{t.name}</p>
+                    <p className="text-[11px] text-slate-600 truncate">
+                      {t.sportType} · {t.myRoleInTeam.replace('_', ' ')} ·{' '}
+                      <span className="text-red-700 font-semibold">
+                        {t.daysRemaining ?? 7} day{(t.daysRemaining ?? 7) === 1 ? '' : 's'} left
+                      </span>
+                    </p>
+                  </div>
+                </Link>
+                <button
+                  type="button"
+                  disabled={teamActionBusyId === t.id}
+                  onClick={() => void handleRestoreDeletedTeam(t.id, t.name)}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-60 shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>{teamActionBusyId === t.id ? 'Restoring...' : 'Restore'}</span>
                 </button>
               </div>
             ))}

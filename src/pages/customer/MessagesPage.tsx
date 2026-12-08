@@ -880,7 +880,28 @@ export function MessagesPage() {
   useEffect(() => {
     if (!customerUser) return;
     const socket = getSocketClient();
-    const releaseDmPresence = retainDmPresenceRoom();
+    let releaseDmPresence: (() => void) | null = null;
+    const syncDmPresence = () => {
+      const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+      if (visible && !releaseDmPresence) {
+        releaseDmPresence = retainDmPresenceRoom();
+      } else if (!visible && releaseDmPresence) {
+        releaseDmPresence();
+        releaseDmPresence = null;
+      }
+    };
+    syncDmPresence();
+    const onVisibilityForPresence = () => syncDmPresence();
+    const onPageHideForPresence = () => {
+      if (releaseDmPresence) {
+        releaseDmPresence();
+        releaseDmPresence = null;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityForPresence);
+    window.addEventListener('pagehide', onPageHideForPresence);
+    window.addEventListener('focus', onVisibilityForPresence);
+
     const token = authService.getCustomerToken();
     if (token) {
       socket.emit('user:join', { token });
@@ -1028,7 +1049,13 @@ export function MessagesPage() {
     socket.on('dm:group-removed', onGroupRemoved);
 
     return () => {
-      releaseDmPresence();
+      document.removeEventListener('visibilitychange', onVisibilityForPresence);
+      window.removeEventListener('pagehide', onPageHideForPresence);
+      window.removeEventListener('focus', onVisibilityForPresence);
+      if (releaseDmPresence) {
+        releaseDmPresence();
+        releaseDmPresence = null;
+      }
       if (conversationId) socket.emit('dm:leave', { conversationId });
       socket.off('dm:message', onDmMessage);
       socket.off('dm:message-deleted', onDmDeleted);

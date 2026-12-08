@@ -310,8 +310,8 @@ export function PlayerRegistrationPage() {
           </h1>
           <p className="text-sm text-slate-600">
             {isHi
-              ? 'अपनी स्थायी सत्यापित प्लेयर आईडी (ML-PLY-XXXXXX) प्राप्त करने के लिए MaidanLive खाता बनाएं या साइन इन करें।'
-              : 'Create or sign in to your MaidanLive account to apply for your permanent Verified Player ID (`ML-PLY-XXXXXX`).'}
+              ? 'अपनी स्थायी सत्यापित प्लेयर आईडी (MLP-XXXXXXX) प्राप्त करने के लिए MaidanLive खाता बनाएं या साइन इन करें।'
+              : 'Create or sign in to your MaidanLive account to apply for your permanent Verified Player ID (`MLP-XXXXXXX`).'}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <Link

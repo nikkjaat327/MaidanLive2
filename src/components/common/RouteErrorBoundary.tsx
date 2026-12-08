@@ -25,6 +25,27 @@ export class RouteErrorBoundary extends React.Component<
     return { hasError: true };
   }
 
+  componentDidCatch(error: Error) {
+    if (typeof window === 'undefined') return;
+    const msg = String(error?.message || '').toLowerCase();
+    const isStaleBundleMismatch =
+      msg.includes("reading 'usecontext'") ||
+      msg.includes('invalid hook call') ||
+      msg.includes('failed to fetch dynamically imported module') ||
+      msg.includes('importing a module script failed');
+    if (!isStaleBundleMismatch) return;
+    try {
+      const key = 'maidanlive_chunk_reload_at';
+      const lastTs = Number(window.sessionStorage.getItem(key) || '0');
+      if (!Number.isFinite(lastTs) || Date.now() - lastTs >= 15000) {
+        window.sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   componentDidUpdate(prevProps: RouteErrorBoundaryProps) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
       this.setState({ hasError: false });

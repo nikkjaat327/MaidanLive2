@@ -38,7 +38,7 @@ export function getDefaultPermissionsForRole(role: TeamRoleInTeam): TeamMemberPe
       };
     case 'COACH':
       return {
-        editTeam: false,
+        editTeam: true,
         invitePlayers: true,
         removePlayers: true,
         transferCaptain: false,
@@ -82,8 +82,13 @@ export function resolveMemberPermissions(
   const role = (membership?.roleInTeam || 'PLAYER') as TeamRoleInTeam;
   const defaults = getDefaultPermissionsForRole(role);
   const custom = membership?.permissions || {};
+  const isLeaderRole = role === 'MANAGER' || role === 'COACH';
   return {
-    editTeam: typeof custom.editTeam === 'boolean' ? custom.editTeam : defaults.editTeam,
+    editTeam: isLeaderRole
+      ? true
+      : typeof custom.editTeam === 'boolean'
+        ? custom.editTeam
+        : defaults.editTeam,
     invitePlayers: typeof custom.invitePlayers === 'boolean' ? custom.invitePlayers : defaults.invitePlayers,
     removePlayers: typeof custom.removePlayers === 'boolean' ? custom.removePlayers : defaults.removePlayers,
     transferCaptain: typeof custom.transferCaptain === 'boolean' ? custom.transferCaptain : defaults.transferCaptain,

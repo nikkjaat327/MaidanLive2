@@ -14,6 +14,8 @@ export interface ISecurityPolicy extends Document {
   academyAffiliationMode: AcademyAffiliationMode;
   lastPlayerSeq: number;
   retiredUniquePlayerIds: string[];
+  vapidPublicKey?: string;
+  vapidPrivateKey?: string;
   updatedBy?: mongoose.Types.ObjectId | null;
   updatedByName: string;
   createdAt: Date;
@@ -35,6 +37,8 @@ const securityPolicySchema = new Schema<ISecurityPolicy>(
     },
     lastPlayerSeq: { type: Number, default: 0, min: 0 },
     retiredUniquePlayerIds: { type: [String], default: [] },
+    vapidPublicKey: { type: String, trim: true, default: '' },
+    vapidPrivateKey: { type: String, trim: true, default: '' },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     updatedByName: { type: String, trim: true, default: '' },
   },

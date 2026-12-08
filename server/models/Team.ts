@@ -13,10 +13,14 @@ export interface ITeam extends Document {
   bio: string;
   followersCount: number;
   tournamentId?: mongoose.Types.ObjectId | null;
-  status: 'ACTIVE' | 'ARCHIVED';
+  status: 'ACTIVE' | 'ARCHIVED' | 'DELETED';
   archivedAt?: Date | null;
   archivedBy?: mongoose.Types.ObjectId | null;
   archiveReason?: string;
+  deletedAt?: Date | null;
+  deletedBy?: mongoose.Types.ObjectId | null;
+  deleteReason?: string;
+  scheduledPermanentDeleteAt?: Date | null;
   lastUpdatedFields?: Array<Record<string, unknown>>;
   lastUpdatedAt?: Date | null;
   createdBy: mongoose.Types.ObjectId;
@@ -43,13 +47,17 @@ const teamSchema = new Schema<ITeam>(
     tournamentId: { type: Schema.Types.ObjectId, ref: 'Tournament', default: null },
     status: {
       type: String,
-      enum: ['ACTIVE', 'ARCHIVED'],
+      enum: ['ACTIVE', 'ARCHIVED', 'DELETED'],
       default: 'ACTIVE',
       index: true,
     },
     archivedAt: { type: Date, default: null },
     archivedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     archiveReason: { type: String, trim: true, default: '', maxlength: 300 },
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    deleteReason: { type: String, trim: true, default: '', maxlength: 300 },
+    scheduledPermanentDeleteAt: { type: Date, default: null, index: true },
     lastUpdatedFields: { type: [Schema.Types.Mixed], default: [] },
     lastUpdatedAt: { type: Date, default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
@@ -60,6 +68,7 @@ const teamSchema = new Schema<ITeam>(
 
 teamSchema.index({ name: 1, sportType: 1 });
 teamSchema.index({ createdBy: 1, status: 1 });
+teamSchema.index({ status: 1, scheduledPermanentDeleteAt: 1 });
 
 const MongooseTeam = mongoose.model<ITeam>('Team', teamSchema);
 export const Team = createDualModel<ITeam>('teams', MongooseTeam);

@@ -143,7 +143,7 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
           .select('name sportType role jerseyNumber avatarUrl isVerified')
           .lean()
           .catch(() => null),
-        Team.find({ createdBy: targetId })
+        Team.find({ createdBy: targetId, status: { $ne: 'DELETED' } })
           .select('name shortName logoUrl sportType city')
           .limit(20)
           .lean()
@@ -173,7 +173,7 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
       .map((m: any) => (m.teamId ? String(m.teamId) : ''))
       .filter((tid: string) => tid && !teamMap.has(tid) && mongoose.Types.ObjectId.isValid(tid));
     if (extraTeamIds.length > 0) {
-      const extraTeams = await Team.find({ _id: { $in: extraTeamIds } })
+      const extraTeams = await Team.find({ _id: { $in: extraTeamIds }, status: { $ne: 'DELETED' } })
         .select('name shortName logoUrl sportType city')
         .lean()
         .catch(() => []);
@@ -780,7 +780,7 @@ router.get('/community/discover', optionalAuthenticate, async (req: Authenticate
     }
     if (cityRegex) playerProfileFilter.city = cityRegex;
 
-    const teamFilter: Record<string, unknown> = {};
+    const teamFilter: Record<string, unknown> = { status: { $ne: 'DELETED' } };
     if (regex) teamFilter.$or = [{ name: regex }, { shortName: regex }, { city: regex }];
     if (sportRegex) teamFilter.sportType = sportRegex;
     if (cityRegex) teamFilter.city = cityRegex;

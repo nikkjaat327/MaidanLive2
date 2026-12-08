@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { Tournament } from '../models/Tournament.ts';
 import { TournamentTemplate } from '../models/TournamentTemplate.ts';
 import { Team } from '../models/Team.ts';
+import { TeamMembership, resolveMemberPermissions } from '../models/TeamSocial.ts';
 import { Player } from '../models/Player.ts';
 import { PlayerProfile, PlayerSportProfile, PlayerAchievement } from '../models/PlayerProfile.ts';
 import { Academy, AcademyReport } from '../models/Academy.ts';
@@ -641,10 +642,10 @@ router.get('/tournaments/:id', optionalAuthenticate, async (req: AuthenticatedRe
 
     const tMatch = buildIdMatchFilter(id);
     const teamIdList = Array.isArray(tournament.teamIds) ? tournament.teamIds : [];
-    const teamFilter =
+    const teamFilter: Record<string, any> =
       teamIdList.length > 0
-        ? { $or: [{ tournamentId: tMatch }, { _id: { $in: teamIdList } }] }
-        : { tournamentId: tMatch };
+        ? { status: { $ne: 'DELETED' }, $or: [{ tournamentId: tMatch }, { _id: { $in: teamIdList } }] }
+        : { status: { $ne: 'DELETED' }, tournamentId: tMatch };
 
     const [streamsRaw, rawTeamsRaw, fixturesRaw, venue, nonApprovedRegs] = await Promise.all([
       LiveStream.find({ tournamentId: tMatch }).sort({ createdAt: -1 }).lean(),
@@ -1582,8 +1583,10 @@ router.delete(
 router.get('/teams', async (req: Request, res: Response) => {
   try {
     const query: Record<string, unknown> = {};
-    if (req.query.includeArchived !== 'true') {
-      query.status = { $ne: 'ARCHIVED' };
+    if (req.query.includeArchived === 'true') {
+      query.status = { $ne: 'DELETED' };
+    } else {
+      query.status = { $nin: ['ARCHIVED', 'DELETED'] };
     }
     if (typeof req.query.sportType === 'string' && VALID_SPORTS.includes(req.query.sportType)) {
       query.sportType = req.query.sportType;
@@ -1659,6 +1662,32 @@ router.get('/teams/:id', optionalAuthenticate, async (req: AuthenticatedRequest,
     if (!team) {
       res.status(404).json({ message: 'Team not found.' });
       return;
+    }
+
+    if ((team as any).status === 'DELETED') {
+      let canViewDeleted = false;
+      if (req.user) {
+        const uid = String(req.user._id);
+        if (
+          ADMIN_PORTAL_ROLES.includes(req.user.role) ||
+          ((team as any).createdBy && String((team as any).createdBy) === uid)
+        ) {
+          canViewDeleted = true;
+        } else {
+          const mem: any = await TeamMembership.findOne({
+            teamId: String(team._id),
+            userId: uid,
+            status: 'APPROVED',
+          }).lean();
+          if (mem && resolveMemberPermissions(mem, false).editTeam) {
+            canViewDeleted = true;
+          }
+        }
+      }
+      if (!canViewDeleted) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
     }
 
     const tmMatch = buildIdMatchFilter(id);
@@ -2091,8 +2120,50 @@ router.get('/players/:id', async (req: Request, res: Response) => {
       }
     );
 
+    let linkedUserId: string | null = null;
+    let linkedUniquePlayerId: string | null = null;
+    const memWithUser: any = await TeamMembership.findOne({
+      playerId: player._id,
+      status: 'APPROVED',
+    })
+      .select('userId playerProfileId')
+      .lean()
+      .catch(() => null);
+    if (memWithUser?.userId) {
+      linkedUserId = String(memWithUser.userId);
+    } else if ((player as any).createdBy) {
+      const creatorProfile: any = await PlayerProfile.findOne({
+        userId: (player as any).createdBy,
+      })
+        .select('userId uniquePlayerId approvalStatus')
+        .lean()
+        .catch(() => null);
+      if (creatorProfile?.userId) {
+        linkedUserId = String(creatorProfile.userId);
+        if (creatorProfile.approvalStatus === 'APPROVED' && creatorProfile.uniquePlayerId) {
+          linkedUniquePlayerId = creatorProfile.uniquePlayerId;
+        }
+      }
+    }
+    if (linkedUserId && !linkedUniquePlayerId) {
+      const linkedProf: any = await PlayerProfile.findOne({
+        userId: linkedUserId,
+        approvalStatus: 'APPROVED',
+      })
+        .select('uniquePlayerId')
+        .lean()
+        .catch(() => null);
+      if (linkedProf?.uniquePlayerId) {
+        linkedUniquePlayerId = linkedProf.uniquePlayerId;
+      }
+    }
+
     res.json({
-      player: sanitizePublicPlayer(player),
+      player: {
+        ...sanitizePublicPlayer(player),
+        userId: linkedUserId,
+        uniquePlayerId: linkedUniquePlayerId,
+      },
       totals,
       matchStats: matchStats.map((st) => ({ ...st, id: st._id.toString() })),
     });
@@ -2720,6 +2791,7 @@ router.get('/search', optionalAuthenticate, async (req: AuthenticatedRequest, re
         : Promise.resolve([]),
       want('teams')
         ? Team.find({
+            status: { $ne: 'DELETED' },
             $or: [
               { name: regex },
               { shortName: regex },

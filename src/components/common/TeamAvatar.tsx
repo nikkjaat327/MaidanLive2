@@ -27,7 +27,7 @@ export function TeamAvatar({
   return (
     <AppImage
       src={logoUrl}
-      name={name || (variant === 'player' ? 'PL' : 'TM')}
+      name={name || (variant === 'player' ? 'P' : 'TM')}
       alt={`${name} ${variant === 'player' ? 'avatar' : 'logo'}`}
       variant={variant}
       fallbackMode={fallbackMode}

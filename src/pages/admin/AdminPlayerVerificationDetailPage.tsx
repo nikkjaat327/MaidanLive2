@@ -227,6 +227,7 @@ export function AdminPlayerVerificationDetailPage() {
               name={profile.fullName}
               logoUrl={resolveApiMediaUrl(profile.profilePhotoUrl)}
               size="lg"
+              variant="player"
             />
             <div className="flex-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -285,6 +286,17 @@ export function AdminPlayerVerificationDetailPage() {
               <div className="font-bold text-slate-900 flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 text-emerald-700" />
                 Identity Verification ({profile.identityVerification.verificationMethod})
+                <span
+                  className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    profile.identityVerification.status === 'VERIFIED'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : profile.identityVerification.status === 'REJECTED'
+                        ? 'bg-red-100 text-red-800'
+                        : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {profile.identityVerification.status || 'NOT_SUBMITTED'}
+                </span>
               </div>
               <div className="text-slate-600">
                 Reference:{' '}
@@ -296,7 +308,7 @@ export function AdminPlayerVerificationDetailPage() {
                 </strong>
               </div>
               <div className="text-slate-500">
-                Document: {profile.identityVerification.identityDocName || 'Restricted File'} · Access is audit-logged
+                Document: {profile.identityVerification.identityDocName || 'Not uploaded'} · Access is audit-logged
               </div>
             </div>
 
@@ -357,7 +369,9 @@ export function AdminPlayerVerificationDetailPage() {
               className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Approve &amp; Issue Player ID
+              {profile.identityVerification.hasIdentityDoc
+                ? 'Verify Identity Doc & Approve'
+                : 'Approve Player Profile'}
             </button>
             <button
               type="button"

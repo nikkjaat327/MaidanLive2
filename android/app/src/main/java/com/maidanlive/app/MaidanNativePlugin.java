@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.media.MediaScannerConnection;
@@ -19,6 +20,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 
+import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -31,6 +33,9 @@ import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
+
+import org.json.JSONObject;
 
 @CapacitorPlugin(
     name = "MaidanNative",
@@ -47,6 +52,30 @@ import java.io.OutputStream;
     }
 )
 public class MaidanNativePlugin extends Plugin {
+    private static WeakReference<Bridge> activeBridgeRef = new WeakReference<>(null);
+
+    @Override
+    public void load() {
+        super.load();
+        activeBridgeRef = new WeakReference<>(getBridge());
+        MaidanPushJobService.ensureNotificationChannels(getContext());
+    }
+
+    public static void dispatchNavigationToBridge(Context ctx, String rawUrl) {
+        if (ctx == null || rawUrl == null || rawUrl.trim().isEmpty()) return;
+        String safeUrl = MaidanPushJobService.sanitizeInternalUrl(rawUrl);
+        SharedPreferences prefs = ctx.getSharedPreferences(MaidanPushJobService.PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putString(MaidanPushJobService.KEY_PENDING_URL, safeUrl).apply();
+        Bridge bridge = activeBridgeRef.get();
+        if (bridge != null) {
+            try {
+                String payload = new JSONObject().put("url", safeUrl).toString();
+                bridge.triggerWindowJSEvent("maidanlive:push-navigate", payload);
+            } catch (Exception ignored) {
+                // Pending URL remains persisted for polling on resume
+            }
+        }
+    }
 
     private boolean isPushConfiguredInternal() {
         try {
@@ -369,6 +398,145 @@ public class MaidanNativePlugin extends Plugin {
             call.resolve(res);
         } catch (Exception e) {
             call.reject("Failed to save file to Downloads: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void configureBackgroundNotifications(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) {
+                call.reject("Context unavailable");
+                return;
+            }
+            String apiOrigin = call.getString("apiOrigin", "");
+            String authToken = call.getString("authToken", "");
+            String userId = call.getString("userId", "");
+
+            if (!MaidanPushJobService.isAllowedApiOrigin(apiOrigin) || authToken == null || authToken.trim().isEmpty()) {
+                call.reject("Valid HTTPS apiOrigin and authToken are required");
+                return;
+            }
+
+            SharedPreferences prefs = ctx.getSharedPreferences(MaidanPushJobService.PREFS_NAME, Context.MODE_PRIVATE);
+            String prevUserId = prefs.getString(MaidanPushJobService.KEY_USER_ID, "");
+            SharedPreferences.Editor editor = prefs.edit()
+                .putString(MaidanPushJobService.KEY_API_ORIGIN, apiOrigin.trim().replaceAll("/+$", ""))
+                .putString(MaidanPushJobService.KEY_AUTH_TOKEN, authToken.trim())
+                .putString(MaidanPushJobService.KEY_USER_ID, userId != null ? userId.trim() : "");
+
+            if (!prevUserId.equals(userId != null ? userId.trim() : "")
+                || prefs.getString(MaidanPushJobService.KEY_LAST_CHECKED_ISO, "").isEmpty()) {
+                editor.putString(MaidanPushJobService.KEY_LAST_CHECKED_ISO, MaidanPushJobService.nowIsoUtc(-2L * 60L * 1000L));
+                if (!prevUserId.equals(userId != null ? userId.trim() : "")) {
+                    editor.putString(MaidanPushJobService.KEY_SEEN_IDS, "[]");
+                }
+            }
+            editor.apply();
+
+            MaidanPushJobService.ensureNotificationChannels(ctx);
+            MaidanPushJobService.scheduleJob(ctx);
+
+            JSObject out = new JSObject();
+            out.put("configured", true);
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("Failed to configure background notifications: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void clearBackgroundNotifications(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            if (ctx != null) {
+                MaidanPushJobService.cancelJob(ctx);
+                SharedPreferences prefs = ctx.getSharedPreferences(MaidanPushJobService.PREFS_NAME, Context.MODE_PRIVATE);
+                prefs.edit()
+                    .remove(MaidanPushJobService.KEY_AUTH_TOKEN)
+                    .remove(MaidanPushJobService.KEY_USER_ID)
+                    .remove(MaidanPushJobService.KEY_LAST_CHECKED_ISO)
+                    .remove(MaidanPushJobService.KEY_SEEN_IDS)
+                    .remove(MaidanPushJobService.KEY_PENDING_URL)
+                    .apply();
+            }
+            JSObject out = new JSObject();
+            out.put("cleared", true);
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("Failed to clear background notifications", e);
+        }
+    }
+
+    @PluginMethod
+    public void showLocalNotification(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) {
+                call.reject("Context unavailable");
+                return;
+            }
+            String id = call.getString("id", "local-" + System.currentTimeMillis());
+            String title = call.getString("title", "MaidanLive");
+            String body = call.getString("body", "");
+            String url = call.getString("url", "/notifications");
+            String tag = call.getString("tag", id);
+            String channelId = call.getString("channelId", "general_notifications");
+            String senderAvatar = call.getString("senderAvatar", "");
+
+            new Thread(() -> MaidanPushJobService.showInstagramStyleNotification(
+                ctx.getApplicationContext(),
+                id,
+                title,
+                body,
+                url,
+                tag,
+                channelId,
+                senderAvatar,
+                true
+            )).start();
+
+            JSObject out = new JSObject();
+            out.put("shown", true);
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("Failed to show notification", e);
+        }
+    }
+
+    @PluginMethod
+    public void getPendingNotificationUrl(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            String url = "";
+            if (ctx != null) {
+                SharedPreferences prefs = ctx.getSharedPreferences(MaidanPushJobService.PREFS_NAME, Context.MODE_PRIVATE);
+                url = prefs.getString(MaidanPushJobService.KEY_PENDING_URL, "");
+                if (url != null && !url.isEmpty()) {
+                    prefs.edit().remove(MaidanPushJobService.KEY_PENDING_URL).apply();
+                }
+            }
+            JSObject out = new JSObject();
+            out.put("url", url != null ? url : "");
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("Failed to read pending notification url", e);
+        }
+    }
+
+    @PluginMethod
+    public void clearPendingNotificationUrl(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            if (ctx != null) {
+                SharedPreferences prefs = ctx.getSharedPreferences(MaidanPushJobService.PREFS_NAME, Context.MODE_PRIVATE);
+                prefs.edit().remove(MaidanPushJobService.KEY_PENDING_URL).apply();
+            }
+            JSObject out = new JSObject();
+            out.put("cleared", true);
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("Failed to clear pending notification url", e);
         }
     }
 }

@@ -7,6 +7,7 @@ interface BannerProps {
   message: string | null;
   onDismiss?: () => void;
   inline?: boolean;
+  autoDismissMs?: number;
 }
 
 const TOAST_CONTAINER_ID = 'maidanlive-floating-toast-root';
@@ -30,6 +31,7 @@ export function FeedbackBanner({
   message,
   onDismiss,
   inline = false,
+  autoDismissMs,
 }: BannerProps) {
   const [toastRoot, setToastRoot] = useState<HTMLElement | null>(() =>
     inline ? null : getOrCreateToastRoot()
@@ -39,6 +41,16 @@ export function FeedbackBanner({
     if (inline) return;
     setToastRoot(getOrCreateToastRoot());
   }, [inline, message]);
+
+  useEffect(() => {
+    if (!message || !onDismiss) return;
+    if (inline && typeof autoDismissMs !== 'number') return;
+    const ms = Math.min(4000, Math.max(800, autoDismissMs ?? 3800));
+    const timer = window.setTimeout(() => {
+      onDismiss();
+    }, ms);
+    return () => window.clearTimeout(timer);
+  }, [message, onDismiss, inline, autoDismissMs]);
 
   if (!message) return null;
 

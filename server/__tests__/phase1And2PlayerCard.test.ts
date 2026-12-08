@@ -159,7 +159,7 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
     assert.ok(!webOrigin.includes('localhost'));
     assert.ok(!webOrigin.includes('127.0.0.1'));
 
-    const pUrl = buildVerifiedPlayerUrl('ML-PLY-000001');
+    const pUrl = buildVerifiedPlayerUrl('MLP-0000001');
     const tUrl = buildTeamInviteUrl('/teams/team123?invite=tok_abc', true);
     const postUrl = buildPostUrl('post123');
     const huddleUrl = buildHuddleUrl('huddle123');
@@ -168,7 +168,7 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
       assert.ok(u.startsWith('https://'));
       assert.ok(!u.includes('localhost'));
     }
-    assert.ok(pUrl.endsWith('/players/id/ML-PLY-000001'));
+    assert.ok(pUrl.endsWith('/players/id/MLP-0000001'));
     assert.ok(tUrl.includes('qr=1'));
   });
 
@@ -201,13 +201,13 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
 
     assert.equal(created.status, 201);
     assert.equal(created.json.profile.approvalStatus, 'APPROVED');
-    assert.equal(created.json.profile.uniquePlayerId, 'ML-PLY-000001');
+    assert.equal(created.json.profile.uniquePlayerId, 'MLP-0000001');
     assert.equal(created.json.profile.identityVerification.verificationMethod, 'NONE');
     assert.equal(created.json.profile.identityVerification.status, 'NOT_SUBMITTED');
 
-    const pub = await apiJson('GET', '/api/player-profiles/public/ML-PLY-000001');
+    const pub = await apiJson('GET', '/api/player-profiles/public/MLP-0000001');
     assert.equal(pub.status, 200);
-    assert.equal(pub.json.player.uniquePlayerId, 'ML-PLY-000001');
+    assert.equal(pub.json.player.uniquePlayerId, 'MLP-0000001');
     assert.equal(pub.json.player.isIdentityVerified, false);
     assert.equal(pub.json.player.identityStatus, 'NOT_SUBMITTED');
   });
@@ -350,7 +350,7 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
       status: 'ACCEPTED',
     });
 
-    const pubRes = await apiJson('GET', '/api/player-profiles/public/ML-PLY-000001', followerToken);
+    const pubRes = await apiJson('GET', '/api/player-profiles/public/MLP-0000001', followerToken);
     assert.equal(pubRes.status, 200);
     const card = pubRes.json.player;
     assert.equal(card.followersCount, 1);
@@ -393,7 +393,7 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
     assert.equal(upd.json.profile.identityVerification.status, 'PENDING');
     const profId = upd.json.profile.id;
 
-    // Reject optional ID doc -> loses verified status, keeps ML-PLY-000001 active
+    // Reject optional ID doc -> loses verified status, keeps MLP-0000001 active
     const rej = await apiJson('POST', `/api/admin/player-profiles/${profId}/review`, adminToken, {
       decision: 'REJECT',
       remarks: 'Blurry Aadhaar photo',
@@ -410,13 +410,13 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
     assert.equal(app.status, 200);
     assert.equal(app.json.profile.identityVerification.status, 'VERIFIED');
 
-    const pub = await apiJson('GET', '/api/player-profiles/public/ML-PLY-000001');
+    const pub = await apiJson('GET', '/api/player-profiles/public/MLP-0000001');
     assert.equal(pub.status, 200);
     assert.equal(pub.json.player.isIdentityVerified, true);
   });
 
   it('blocks deletion when captain of active tournament team, deletes safely otherwise, preserves match stats, and never reuses deleted Player IDs', async () => {
-    // Player 2 registers instantly -> gets ML-PLY-000002
+    // Player 2 registers instantly -> gets MLP-0000002 (never verified badge without admin doc approval)
     const p2Create = await apiJson('POST', '/api/player-profiles', player2Token, {
       fullName: 'Shubman Tester',
       dateOfBirth: '2000-09-08',
@@ -429,7 +429,15 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
       achievements: [],
     });
     assert.equal(p2Create.status, 201);
-    assert.equal(p2Create.json.profile.uniquePlayerId, 'ML-PLY-000002');
+    assert.equal(p2Create.json.profile.uniquePlayerId, 'MLP-0000002');
+    const p2ApproveNoDoc = await apiJson(
+      'POST',
+      `/api/admin/player-profiles/${p2Create.json.profile.id}/review`,
+      adminToken,
+      { decision: 'APPROVE', remarks: 'Profile ok without ID doc' }
+    );
+    assert.equal(p2ApproveNoDoc.status, 200);
+    assert.equal(p2ApproveNoDoc.json.profile.identityVerification.status, 'NOT_SUBMITTED');
 
     // Make Player 2 an APPROVED CAPTAIN on the active tournament team
     await TeamMembership.create({
@@ -445,21 +453,21 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
     const blocked = await apiJson('DELETE', '/api/player-profiles/me', player2Token);
     assert.equal(blocked.status, 409);
 
-    // Player 1 is regular PLAYER (not captain) -> delete must succeed and retire ML-PLY-000001
+    // Player 1 is regular PLAYER (not captain) -> delete must succeed and retire MLP-0000001
     const del1 = await apiJson('DELETE', '/api/player-profiles/me', player1Token);
     assert.equal(del1.status, 200);
-    assert.equal(del1.json.retiredUniquePlayerId, 'ML-PLY-000001');
+    assert.equal(del1.json.retiredUniquePlayerId, 'MLP-0000001');
 
     // Match stats remain preserved cleanly!
     const preservedStats = await PlayerMatchStat.find({ tournamentId: createdTournamentId }).lean();
     assert.equal(preservedStats.length, 1);
     assert.equal(preservedStats[0].runs, 84);
 
-    // Public lookup for retired ML-PLY-000001 returns 404
-    const missing = await apiJson('GET', '/api/player-profiles/public/ML-PLY-000001');
+    // Public lookup for retired MLP-0000001 returns 404
+    const missing = await apiJson('GET', '/api/player-profiles/public/MLP-0000001');
     assert.equal(missing.status, 404);
 
-    // Re-registering player 1 must assign ML-PLY-000003 (NEVER reuse ML-PLY-000001!)
+    // Re-registering player 1 must assign MLP-0000003 (NEVER reuse MLP-0000001!)
     const reReg = await apiJson('POST', '/api/player-profiles', player1Token, {
       fullName: 'Virat Tester Reborn',
       dateOfBirth: '1999-05-15',
@@ -472,7 +480,7 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
       achievements: [],
     });
     assert.equal(reReg.status, 201);
-    assert.equal(reReg.json.profile.uniquePlayerId, 'ML-PLY-000003');
+    assert.equal(reReg.json.profile.uniquePlayerId, 'MLP-0000003');
 
     // StoredFile private identity doc count for player1 should have been cleaned up
     const remainingDocs = await StoredFile.countDocuments({

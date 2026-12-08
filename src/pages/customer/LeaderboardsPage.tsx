@@ -170,7 +170,7 @@ export function LeaderboardsPage() {
                           logoUrl={entry.avatarUrl}
                           size="sm"
                           variant="player"
-                          fallbackMode="placeholder"
+                          fallbackMode="initials"
                         />
                         <span>{entry.playerName}</span>
                       </Link>

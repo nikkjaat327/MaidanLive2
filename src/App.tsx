@@ -31,6 +31,7 @@ import { FloatingCustomerPlayer } from "./components/streaming/FloatingCustomerP
 import { FloatingScoreboardLogoPreview } from "./components/broadcast/FloatingScoreboardLogoPreview.tsx";
 
 import { offlineScoreService } from "./services/scoreboard/offlineScoreService.ts";
+import { MaidanNative } from "./services/native/maidanNativePlugin.ts";
 import { initializeNativePushListeners } from "./services/push/pushService.ts";
 import { openExternalUrl } from "./services/native/fileAndShareService.ts";
 import { useAuth } from "./hooks/useAuth.ts";
@@ -310,19 +311,68 @@ function AndroidBackButtonHandler() {
   );
 }
 
+function sanitizePushNavPath(raw: unknown): string | null {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value || !value.startsWith("/") || value.startsWith("//")) return null;
+  return value;
+}
+
 function NativePushRouterBridge() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const stopPush = initializeNativePushListeners((targetPath) => {
-      if (targetPath && targetPath.startsWith('/')) {
-        navigate(targetPath);
+    const navigateSafe = (rawPath: unknown) => {
+      const safe = sanitizePushNavPath(rawPath);
+      if (safe) {
+        navigate(safe);
       }
+    };
+
+    const stopPush = initializeNativePushListeners((targetPath) => {
+      navigateSafe(targetPath);
     });
 
-    if (!Capacitor.isNativePlatform() || typeof document === 'undefined') {
-      return stopPush;
+    const onWindowPushNavigate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ url?: string }>)?.detail;
+      navigateSafe(detail?.url);
+    };
+    window.addEventListener("maidanlive:push-navigate", onWindowPushNavigate as EventListener);
+
+    let onSwMessage: ((ev: MessageEvent) => void) | null = null;
+    if ("serviceWorker" in navigator) {
+      onSwMessage = (ev: MessageEvent) => {
+        if (ev.data && ev.data.type === "maidanlive:push-navigate") {
+          navigateSafe(ev.data.url);
+        }
+      };
+      navigator.serviceWorker.addEventListener("message", onSwMessage);
     }
+
+    if (!Capacitor.isNativePlatform() || typeof document === 'undefined') {
+      return () => {
+        stopPush();
+        window.removeEventListener("maidanlive:push-navigate", onWindowPushNavigate as EventListener);
+        if (onSwMessage && "serviceWorker" in navigator) {
+          navigator.serviceWorker.removeEventListener("message", onSwMessage);
+        }
+      };
+    }
+
+    const checkPendingNativeNav = () => {
+      MaidanNative.getPendingNotificationUrl()
+        .then((res) => {
+          navigateSafe(res?.url);
+        })
+        .catch(() => {});
+    };
+    checkPendingNativeNav();
+
+    let resumeHandle: { remove: () => Promise<void> } | null = null;
+    CapacitorApp.addListener("resume", checkPendingNativeNav)
+      .then((h) => {
+        resumeHandle = h;
+      })
+      .catch(() => {});
 
     const onDocumentClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -344,6 +394,11 @@ function NativePushRouterBridge() {
     document.addEventListener('click', onDocumentClick);
     return () => {
       stopPush();
+      window.removeEventListener("maidanlive:push-navigate", onWindowPushNavigate as EventListener);
+      if (onSwMessage && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", onSwMessage);
+      }
+      resumeHandle?.remove().catch(() => {});
       document.removeEventListener('click', onDocumentClick);
     };
   }, [navigate]);

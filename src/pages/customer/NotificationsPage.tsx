@@ -28,7 +28,7 @@ const DEFAULT_PREFS: NotificationPreferences = {
   scoreUpdates: false,
   matchResults: true,
   tournamentUpdates: true,
-  browserPushEnabled: false,
+  browserPushEnabled: true,
   socialFollows: true,
   socialLikes: true,
   socialComments: true,

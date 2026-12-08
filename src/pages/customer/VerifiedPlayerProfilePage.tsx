@@ -17,6 +17,7 @@ import {
   Mail,
   MapPin,
   Medal,
+  MessageCircle,
   Phone,
   Play,
   QrCode,
@@ -55,15 +56,8 @@ function formatShortDate(raw?: string | null): string {
 }
 
 function getInitials(name: string): string {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0] || '')
-      .join('')
-      .toUpperCase() || 'ML'
-  );
+  const first = name.trim().charAt(0).toUpperCase();
+  return first || 'P';
 }
 
 const EMPTY_CARD_STATS: PublicPlayerCardStats = {
@@ -1476,6 +1470,23 @@ export function VerifiedPlayerProfilePage() {
               <QrCode className="w-4 h-4 text-[#4F46E5]" />
               <span>{isHi ? 'QR देखें' : 'View QR'}</span>
             </button>
+
+            {!isOwnCard && player.userId && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    customerUser
+                      ? `/messages?userId=${encodeURIComponent(player.userId || '')}`
+                      : '/login'
+                  )
+                }
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold transition-colors shadow-xs"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>{isHi ? 'चैट' : 'Chat'}</span>
+              </button>
+            )}
 
             <button
               type="button"
