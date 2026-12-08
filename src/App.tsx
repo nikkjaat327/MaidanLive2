@@ -53,13 +53,55 @@ const UserProfilePage = lazyNamed(() => import("./pages/customer/UserProfilePage
 const MessagesPage = lazyNamed(() => import("./pages/customer/MessagesPage.tsx"), "MessagesPage");
 const GroupInvitePreviewPage = lazyNamed(() => import("./pages/customer/GroupInvitePreviewPage.tsx"), "GroupInvitePreviewPage");
 
+const CHUNK_RELOAD_GUARD_KEY = "maidanlive_chunk_reload_at";
+
+function isDynamicImportError(err: unknown): boolean {
+  const msg = String((err as { message?: unknown } | null)?.message || err || "").toLowerCase();
+  return (
+    msg.includes("failed to fetch dynamically imported module") ||
+    msg.includes("importing a module script failed") ||
+    msg.includes("loading chunk") ||
+    msg.includes("error loading dynamically imported module")
+  );
+}
+
+function attemptSingleChunkReload(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const lastTs = Number(window.sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY) || "0");
+    if (Number.isFinite(lastTs) && Date.now() - lastTs < 15000) {
+      return false;
+    }
+    window.sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now()));
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function lazyNamed<T extends Record<string, any>>(
   loader: () => Promise<T>,
   exportName: keyof T
 ) {
   return lazy(async () => {
-    const mod = await loader();
-    return { default: mod[exportName] };
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const mod = await loader();
+        return { default: mod[exportName] };
+      } catch (err) {
+        lastError = err;
+        if (!isDynamicImportError(err) || attempt === 2) {
+          break;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 250 * (attempt + 1)));
+      }
+    }
+    if (isDynamicImportError(lastError) && attemptSingleChunkReload()) {
+      return new Promise<never>(() => {});
+    }
+    throw lastError;
   });
 }
 
@@ -444,6 +486,25 @@ function EnvHeadIconsSync() {
   return null;
 }
 
+function RouterAwareErrorBoundary({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  useEffect(() => {
+    const handlePreloadError = (event: Event) => {
+      event.preventDefault();
+      attemptSingleChunkReload();
+    };
+    window.addEventListener("vite:preloadError", handlePreloadError);
+    return () => {
+      window.removeEventListener("vite:preloadError", handlePreloadError);
+    };
+  }, []);
+  return (
+    <RouteErrorBoundary resetKey={`${location.pathname}${location.search}`}>
+      {children}
+    </RouteErrorBoundary>
+  );
+}
+
 export default function App() {
   useEffect(() => {
     offlineScoreService.ensureLifecycleListeners();
@@ -472,7 +533,7 @@ export default function App() {
                   <AndroidBackButtonHandler />
                   <NativePushRouterBridge />
 
-                  <RouteErrorBoundary>
+                  <RouterAwareErrorBoundary>
                   <Suspense fallback={<RouteLoadingFallback />}>
                     <Routes>
                       {/* Isolated Public OBS Studio Browser Source Route */}
@@ -716,7 +777,7 @@ export default function App() {
                       <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                   </Suspense>
-                </RouteErrorBoundary>
+                </RouterAwareErrorBoundary>
 
                   <ApprovalCelebrationOverlay />
                   <GlobalLiveMonitor />

@@ -43,6 +43,10 @@ function preferenceKeyForType(type: NotificationType): string {
     case 'TEAM_JOIN_APPROVED':
     case 'TEAM_JOIN_REJECTED':
     case 'TEAM_MEMBER_REMOVED':
+    case 'TEAM_MEMBER_LEFT':
+    case 'TEAM_CAPTAIN_TRANSFERRED':
+    case 'TEAM_USER_BLOCKED':
+    case 'TEAM_USER_UNBLOCKED':
       return 'teamInvites';
     case 'TOURNAMENT_PUBLISHED':
     case 'TOURNAMENT_APPLICATION_SUBMITTED':
@@ -52,6 +56,9 @@ function preferenceKeyForType(type: NotificationType): string {
     case 'TOURNAMENT_FEE_REFUNDED':
     case 'FIXTURE_PUBLISHED':
     case 'FIXTURE_UPDATED':
+    case 'ROSTER_LOCKED':
+    case 'ROSTER_UNLOCKED':
+    case 'ROSTER_PLAYER_REPLACED':
     case 'PLAYER_PROFILE_SUBMITTED':
     case 'PLAYER_PROFILE_APPROVED':
     case 'PLAYER_PROFILE_REJECTED':
@@ -65,6 +72,11 @@ function preferenceKeyForType(type: NotificationType): string {
     case 'ACADEMY_INFO_REQUIRED':
     case 'ACADEMY_SUSPENDED':
     case 'ACADEMY_ENQUIRY_NEW':
+    case 'ACADEMY_CONNECTION_REQUEST':
+    case 'ACADEMY_CONNECTION_APPROVED':
+    case 'ACADEMY_CONNECTION_REJECTED':
+    case 'ACADEMY_MEMBER_REMOVED':
+    case 'ACADEMY_MEMBER_LEFT':
     case 'APPROVAL_CELEBRATION':
       return 'tournamentUpdates';
     default:

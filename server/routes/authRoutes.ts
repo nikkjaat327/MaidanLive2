@@ -250,6 +250,8 @@ async function getOrCreateSecurityPolicy() {
       maxFailedLoginAttempts: 5,
       lockoutMinutes: 15,
       providerSwitchGraceSeconds: 15,
+      requirePlayerAdminApproval: false,
+      academyAffiliationMode: 'MULTIPLE',
     });
   }
   return policy;
@@ -2090,6 +2092,9 @@ router.get(
           maxFailedLoginAttempts: policy.maxFailedLoginAttempts,
           lockoutMinutes: policy.lockoutMinutes,
           providerSwitchGraceSeconds: policy.providerSwitchGraceSeconds,
+          requirePlayerAdminApproval: Boolean(policy.requirePlayerAdminApproval),
+          academyAffiliationMode:
+            policy.academyAffiliationMode === 'SINGLE' ? 'SINGLE' : 'MULTIPLE',
           updatedByName: policy.updatedByName,
           updatedAt: policy.updatedAt,
         },
@@ -2112,6 +2117,12 @@ router.patch(
       const policy = await getOrCreateSecurityPolicy();
       if (typeof req.body.enforceAdmin2FA === 'boolean') {
         policy.enforceAdmin2FA = req.body.enforceAdmin2FA;
+      }
+      if (typeof req.body.requirePlayerAdminApproval === 'boolean') {
+        policy.requirePlayerAdminApproval = req.body.requirePlayerAdminApproval;
+      }
+      if (req.body.academyAffiliationMode === 'SINGLE' || req.body.academyAffiliationMode === 'MULTIPLE') {
+        policy.academyAffiliationMode = req.body.academyAffiliationMode;
       }
       if (req.body.maxFailedLoginAttempts !== undefined) {
         policy.maxFailedLoginAttempts = Math.min(
@@ -2137,9 +2148,21 @@ router.patch(
         'UPDATE_SECURITY_POLICY',
         'SecurityPolicy',
         policy._id.toString(),
-        `2FA enforce=${policy.enforceAdmin2FA}, maxFails=${policy.maxFailedLoginAttempts}`
+        `2FA enforce=${policy.enforceAdmin2FA}, maxFails=${policy.maxFailedLoginAttempts}, playerApproval=${Boolean(policy.requirePlayerAdminApproval)}, academyMode=${policy.academyAffiliationMode}`
       );
-      res.json({ policy });
+      res.json({
+        policy: {
+          enforceAdmin2FA: policy.enforceAdmin2FA,
+          maxFailedLoginAttempts: policy.maxFailedLoginAttempts,
+          lockoutMinutes: policy.lockoutMinutes,
+          providerSwitchGraceSeconds: policy.providerSwitchGraceSeconds,
+          requirePlayerAdminApproval: Boolean(policy.requirePlayerAdminApproval),
+          academyAffiliationMode:
+            policy.academyAffiliationMode === 'SINGLE' ? 'SINGLE' : 'MULTIPLE',
+          updatedByName: policy.updatedByName,
+          updatedAt: policy.updatedAt,
+        },
+      });
     } catch (err) {
       console.error('[Auth] Security policy update error:', err);
       res.status(500).json({ message: 'Failed to update security policy.' });

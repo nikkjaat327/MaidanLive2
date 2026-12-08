@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  BadgeCheck,
   Bell,
   BellPlus,
   BellRing,
@@ -22,12 +23,14 @@ import {
   GitBranch,
   History,
   Loader2,
+  Lock,
   MapPin,
   Medal,
   Play,
   Plus,
   Radio,
   RefreshCw,
+  Search,
   Send,
   ShieldCheck,
   SlidersHorizontal,
@@ -35,6 +38,7 @@ import {
   Table2,
   Trash2,
   Trophy,
+  Unlock,
   Users,
 } from 'lucide-react';
 import {
@@ -42,6 +46,7 @@ import {
   LeaderboardEntry,
   LiveStreamData,
   PointsTableRow,
+  RosterLockHistoryEntry,
   RosterPlayerEntry,
   SponsorData,
   StoredDocMeta,
@@ -138,6 +143,10 @@ function emptyPlayer(): RosterPlayerEntry {
     guardianName: '',
     guardianPhone: '',
     guardianConsent: false,
+    userId: '',
+    uniquePlayerId: '',
+    phone: '',
+    sourceType: 'MANUAL',
   };
 }
 
@@ -314,6 +323,12 @@ export function TournamentDetailPage() {
   const initialTabResolvedRef = useRef(Boolean(normalizeTabParam(searchParams.get('tab'))));
 
   // Captain Registration Form state
+  const [registrationMode, setRegistrationMode] = useState<'MY_TEAM' | 'CREATE_NEW_TEAM' | 'MANUAL'>('MANUAL');
+  const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+  const [playerIdQuery, setPlayerIdQuery] = useState('');
+  const [playerIdLookupBusy, setPlayerIdLookupBusy] = useState(false);
+  const [playerIdLookupError, setPlayerIdLookupError] = useState<string | null>(null);
+
   const [teamName, setTeamName] = useState('');
   const [teamShortName, setTeamShortName] = useState('');
   const [teamLogoUrl, setTeamLogoUrl] = useState('');
@@ -348,6 +363,32 @@ export function TournamentDetailPage() {
   } | null>(null);
   const [paymentViewerOpen, setPaymentViewerOpen] = useState(false);
 
+  // Organizer Roster Lock & Replacement Controls state
+  const [orgRegs, setOrgRegs] = useState<TournamentRegistrationData[]>([]);
+  const [orgRegsLoading, setOrgRegsLoading] = useState(false);
+  const [orgRegsError, setOrgRegsError] = useState<string | null>(null);
+  const [tournamentRosterLocked, setTournamentRosterLocked] = useState(false);
+  const [tournamentLockHistory, setTournamentLockHistory] = useState<RosterLockHistoryEntry[]>([]);
+  const [expandedOrgRegId, setExpandedOrgRegId] = useState<string | null>(null);
+  const [lockModalTarget, setLockModalTarget] = useState<{
+    scope: 'TOURNAMENT' | 'REGISTRATION';
+    regId?: string;
+    teamName?: string;
+    nextLocked: boolean;
+  } | null>(null);
+  const [lockReason, setLockReason] = useState('');
+  const [lockBusy, setLockBusy] = useState(false);
+  const [replaceModalTarget, setReplaceModalTarget] = useState<{
+    reg: TournamentRegistrationData;
+    outgoingIndex: number;
+  } | null>(null);
+  const [replacePlayerIdQuery, setReplacePlayerIdQuery] = useState('');
+  const [replaceLookupBusy, setReplaceLookupBusy] = useState(false);
+  const [replaceIncoming, setReplaceIncoming] = useState<RosterPlayerEntry>(emptyPlayer());
+  const [replaceReason, setReplaceReason] = useState('');
+  const [replaceBusy, setReplaceBusy] = useState(false);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+
   // Schedule & Bracket Filters + Chat Forward + Post-Approval Edit + Roster Import
   const [scheduleFilter, setScheduleFilter] = useState<'ALL' | 'TODAY' | 'KNOCKOUT'>('ALL');
   const [scheduleTeamFilter, setScheduleTeamFilter] = useState('');
@@ -358,6 +399,7 @@ export function TournamentDetailPage() {
   const [savedRosters, setSavedRosters] = useState<
     Array<{
       id: string;
+      teamId?: string;
       source: 'PAST_REGISTRATION' | 'MY_TEAM';
       sourceLabel: string;
       sportType: string;
@@ -501,6 +543,12 @@ export function TournamentDetailPage() {
   const hydrateFormFromRegistration = useCallback(
     (reg: TournamentRegistrationData | null) => {
       if (reg) {
+        setRegistrationMode(reg.registrationMode || (reg.teamId ? 'MY_TEAM' : 'MANUAL'));
+        const resolvedTid =
+          typeof reg.teamId === 'object' && reg.teamId
+            ? getEntityId(reg.teamId)
+            : String(reg.teamId || '');
+        setSelectedTeamId(resolvedTid);
         setTeamName(reg.teamName || '');
         setTeamShortName(reg.teamShortName || '');
         setTeamLogoUrl(reg.teamLogoUrl || '');
@@ -517,12 +565,18 @@ export function TournamentDetailPage() {
                 ...r,
                 avatarUrl: r.avatarUrl || '',
                 avatarPublicId: r.avatarPublicId || '',
+                userId: r.userId || '',
+                uniquePlayerId: r.uniquePlayerId || '',
+                phone: r.phone || '',
+                sourceType: r.sourceType || 'MANUAL',
               }))
             : []
         );
         setPaymentRefNote(reg.paymentReferenceNote || '');
         setStagedPaymentDoc(reg.paymentProofMeta || null);
       } else {
+        setRegistrationMode('MANUAL');
+        setSelectedTeamId('');
         setTeamName('');
         setTeamShortName('');
         setTeamLogoUrl('');
@@ -539,6 +593,7 @@ export function TournamentDetailPage() {
       }
       setNewPlayer(emptyPlayer());
       setNewPlayerError(null);
+      setPlayerIdLookupError(null);
     },
     [customerUser]
   );
@@ -867,11 +922,93 @@ export function TournamentDetailPage() {
     );
   }
 
+  async function handleLookupAndAddPlayer() {
+    setPlayerIdLookupError(null);
+    const code = playerIdQuery.trim().toUpperCase();
+    if (code.length < 3) {
+      setPlayerIdLookupError(
+        isHi ? 'मान्य Player ID दर्ज करें (जैसे MLP100458)।' : 'Enter a valid Player ID (e.g. MLP100458).'
+      );
+      return;
+    }
+    const maxAllowed = getSportSquadLimits(tournament?.sportType).maxSquadSize;
+    if (roster.length >= maxAllowed) {
+      setPlayerIdLookupError(
+        isHi
+          ? `${tournament?.sportType || 'इस खेल'} के लिए अधिकतम स्क्वाड सीमा (${maxAllowed}) पूरी हो गई है।`
+          : `Maximum squad limit (${maxAllowed}) reached for ${tournament?.sportType || 'this sport'}.`
+      );
+      return;
+    }
+    if (roster.some((p) => (p.uniquePlayerId || '').toUpperCase() === code)) {
+      setPlayerIdLookupError(
+        isHi ? `Player ID "${code}" पहले से रोस्टर में है।` : `Player ID "${code}" is already on the roster.`
+      );
+      return;
+    }
+    try {
+      setPlayerIdLookupBusy(true);
+      const found = await platformOpsService.lookupPlayerByUniqueId(code);
+      if (roster.some((p) => p.name.trim().toLowerCase() === found.name.trim().toLowerCase())) {
+        setPlayerIdLookupError(
+          isHi ? `खिलाड़ी "${found.name}" पहले से रोस्टर में मौजूद है।` : `Player "${found.name}" is already in the roster.`
+        );
+        return;
+      }
+      setRoster((prev) => [
+        ...prev,
+        {
+          name: found.name,
+          role: found.role || 'Player',
+          jerseyNumber: null,
+          avatarUrl: found.avatarUrl || '',
+          avatarPublicId: '',
+          dateOfBirth: found.dateOfBirth || '',
+          isMinor: Boolean(found.isMinor),
+          guardianName: '',
+          guardianPhone: '',
+          guardianConsent: false,
+          userId: found.userId || '',
+          uniquePlayerId: found.uniquePlayerId || code,
+          phone: '',
+          sourceType: 'PLAYER_ID',
+        },
+      ]);
+      setPlayerIdQuery('');
+    } catch (err) {
+      setPlayerIdLookupError(
+        extractApiError(err, isHi ? `Player ID "${code}" नहीं मिला।` : `No player found with Player ID "${code}".`)
+      );
+    } finally {
+      setPlayerIdLookupBusy(false);
+    }
+  }
+
   async function handleSubmitRegistration(e: React.FormEvent) {
     e.preventDefault();
     if (!id) return;
     setRegMessage(null);
     setNewPlayerError(null);
+
+    if (myRegistration?.rosterLocked || tournament?.rosterLocked) {
+      setRegMessage({
+        type: 'error',
+        text: isHi
+          ? 'टीम रोस्टर लॉक है। केवल टूर्नामेंट आयोजक या एडमिन इसे अनलॉक या खिलाड़ी बदल सकते हैं।'
+          : 'This team roster is locked. Only the tournament organizer or admin can unlock it or replace a player.',
+      });
+      return;
+    }
+
+    if (!myRegistration && registrationMode === 'MY_TEAM' && !selectedTeamId) {
+      setRegMessage({
+        type: 'error',
+        text: isHi
+          ? 'कृपया "मेरी टीम" मोड में अपनी सहेजी गई टीम चुनें या टीम मोड बदलें।'
+          : 'Please pick a saved team for "My Team" mode, or switch to Create New Team / Manual Entry.',
+      });
+      return;
+    }
 
     if (!myRegistration && tournament && tournament.status !== 'UPCOMING') {
       setRegMessage({
@@ -916,7 +1053,9 @@ export function TournamentDetailPage() {
 
     try {
       setRegBusy(true);
-      const payload = {
+      const payload: Record<string, unknown> = {
+        registrationMode,
+        ...(registrationMode === 'MY_TEAM' && selectedTeamId ? { teamId: selectedTeamId } : {}),
         teamName: teamName.trim(),
         teamShortName: teamShortName.trim().toUpperCase(),
         teamLogoUrl: teamLogoUrl.trim(),
@@ -1110,6 +1249,139 @@ export function TournamentDetailPage() {
     customerUser?.id && publisherIds.includes(String(customerUser.id))
   );
 
+  const loadOrganizerRegistrations = useCallback(async () => {
+    if (!id || !isTournamentPublisher) return;
+    setOrgRegsLoading(true);
+    setOrgRegsError(null);
+    try {
+      const data = await platformOpsService.listOrganizerRegistrations(id, 'customer');
+      setOrgRegs(data.registrations || []);
+      setTournamentRosterLocked(Boolean(data.tournamentRosterLocked));
+      setTournamentLockHistory(data.rosterLockHistory || []);
+    } catch (err) {
+      setOrgRegsError(
+        extractApiError(
+          err,
+          isHi ? 'पंजीकृत रोस्टर लोड करने में असमर्थ।' : 'Unable to load organizer registration rosters.'
+        )
+      );
+    } finally {
+      setOrgRegsLoading(false);
+    }
+  }, [id, isTournamentPublisher, isHi]);
+
+  useEffect(() => {
+    if (isTournamentPublisher && (activeTab === 'register' || activeTab === 'teams')) {
+      void loadOrganizerRegistrations();
+    }
+  }, [isTournamentPublisher, activeTab, loadOrganizerRegistrations]);
+
+  async function handleSaveRosterLock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id || !lockModalTarget) return;
+    if (lockReason.trim().length < 3) {
+      setOrgRegsError(
+        isHi ? 'कृपया कम से कम 3 अक्षरों का कारण दर्ज करें।' : 'Please enter a reason (at least 3 characters).'
+      );
+      return;
+    }
+    try {
+      setLockBusy(true);
+      setOrgRegsError(null);
+      if (lockModalTarget.scope === 'TOURNAMENT') {
+        await platformOpsService.setTournamentRosterLock(
+          id,
+          { rosterLocked: lockModalTarget.nextLocked, reason: lockReason.trim(), applyToRegistrations: true },
+          'customer'
+        );
+      } else if (lockModalTarget.regId) {
+        await platformOpsService.setRegistrationRosterLock(
+          id,
+          lockModalTarget.regId,
+          { rosterLocked: lockModalTarget.nextLocked, reason: lockReason.trim() },
+          'customer'
+        );
+      }
+      setLockModalTarget(null);
+      setLockReason('');
+      await Promise.all([loadOrganizerRegistrations(), loadTournament(), loadMyRegistration()]);
+    } catch (err) {
+      setOrgRegsError(extractApiError(err, isHi ? 'रोस्टर लॉक अपडेट करने में विफल।' : 'Failed to update roster lock.'));
+    } finally {
+      setLockBusy(false);
+    }
+  }
+
+  async function handleLookupReplacementPlayer() {
+    const code = replacePlayerIdQuery.trim().toUpperCase();
+    if (code.length < 3) {
+      setReplaceError(isHi ? 'मान्य Player ID दर्ज करें।' : 'Enter a valid Player ID.');
+      return;
+    }
+    try {
+      setReplaceLookupBusy(true);
+      setReplaceError(null);
+      const found = await platformOpsService.lookupPlayerByUniqueId(code);
+      setReplaceIncoming((prev) => ({
+        ...prev,
+        name: found.name,
+        role: found.role || prev.role,
+        avatarUrl: found.avatarUrl || '',
+        dateOfBirth: found.dateOfBirth || '',
+        isMinor: Boolean(found.isMinor),
+        userId: found.userId || '',
+        uniquePlayerId: found.uniquePlayerId || code,
+        sourceType: 'PLAYER_ID',
+      }));
+    } catch (err) {
+      setReplaceError(
+        extractApiError(err, isHi ? `Player ID "${code}" नहीं मिला।` : `No player found with Player ID "${code}".`)
+      );
+    } finally {
+      setReplaceLookupBusy(false);
+    }
+  }
+
+  async function handleSubmitReplacePlayer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id || !replaceModalTarget) return;
+    setReplaceError(null);
+    if (!replaceIncoming.name.trim()) {
+      setReplaceError(isHi ? 'नए खिलाड़ी का नाम आवश्यक है।' : 'Incoming player name is required.');
+      return;
+    }
+    if (replaceReason.trim().length < 3) {
+      setReplaceError(isHi ? 'कम से कम 3 अक्षरों का कारण दर्ज करें।' : 'Reason (at least 3 characters) is required.');
+      return;
+    }
+    try {
+      setReplaceBusy(true);
+      await platformOpsService.replaceRegistrationPlayer(
+        id,
+        replaceModalTarget.reg.id,
+        {
+          outgoingIndex: replaceModalTarget.outgoingIndex,
+          incomingPlayer: {
+            ...replaceIncoming,
+            name: replaceIncoming.name.trim(),
+            uniquePlayerId: replaceIncoming.uniquePlayerId?.trim().toUpperCase() || '',
+            sourceType: replaceIncoming.uniquePlayerId?.trim() ? 'PLAYER_ID' : 'MANUAL',
+          },
+          reason: replaceReason.trim(),
+        },
+        'customer'
+      );
+      setReplaceModalTarget(null);
+      setReplaceReason('');
+      setReplacePlayerIdQuery('');
+      await Promise.all([loadOrganizerRegistrations(), loadTournament(), loadMyRegistration()]);
+    } catch (err) {
+      setReplaceError(extractApiError(err, isHi ? 'खिलाड़ी बदलने में विफल।' : 'Failed to replace player.'));
+    } finally {
+      setReplaceBusy(false);
+    }
+  }
+
   async function handleOpenImportRoster() {
     setImportRosterOpen(true);
     setLoadingSavedRosters(true);
@@ -1146,8 +1418,19 @@ export function TournamentDetailPage() {
         guardianName: String(p.guardianName || ''),
         guardianPhone: String(p.guardianPhone || ''),
         guardianConsent: Boolean(p.guardianConsent),
+        userId: String(p.userId || ''),
+        uniquePlayerId: String(p.uniquePlayerId || '').toUpperCase(),
+        phone: String(p.phone || ''),
+        sourceType: item.source === 'MY_TEAM' ? 'TEAM_MEMBER' : (p.sourceType || 'MANUAL'),
       }));
 
+    if (item.source === 'MY_TEAM' && (item.teamId || item.id)) {
+      setRegistrationMode('MY_TEAM');
+      setSelectedTeamId(item.teamId || item.id);
+    } else {
+      setRegistrationMode('MANUAL');
+      setSelectedTeamId('');
+    }
     if (item.teamName) setTeamName(item.teamName);
     if (item.teamShortName) setTeamShortName(item.teamShortName.toUpperCase());
     if (item.teamLogoUrl) setTeamLogoUrl(item.teamLogoUrl);
@@ -2955,6 +3238,25 @@ export function TournamentDetailPage() {
                 />
               )}
 
+              {/* Roster Locked Banner when locked by Organizer/Admin */}
+              {myRegistration && Boolean(myRegistration.rosterLocked || tournament.rosterLocked) && (
+                <div className="p-4 rounded-xl bg-slate-900 text-white border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <Lock className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">
+                        {isHi ? 'टीम रोस्टर लॉक है' : 'Team Roster Locked by Organizer'}
+                      </p>
+                      <p className="mt-0.5 text-slate-300">
+                        {isHi
+                          ? 'रोस्टर संपादन बंद है। किसी भी खिलाड़ी को बदलने या अनलॉक करने के लिए केवल टूर्नामेंट आयोजक या एडमिन से संपर्क करें।'
+                          : 'Roster edits are disabled. Only the tournament organizer or admin can unlock this roster or authorize a player replacement.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Approved / Pending Reapproval Status & Max-2 Edit Controls */}
               {myRegistration && isPostApprovalLocked && (
                 <div className="space-y-3">
@@ -2980,7 +3282,10 @@ export function TournamentDetailPage() {
                       </div>
                       <button
                         type="button"
-                        disabled={remainingEdits <= 0}
+                        disabled={
+                          remainingEdits <= 0 ||
+                          Boolean(myRegistration.rosterLocked || tournament.rosterLocked)
+                        }
                         onClick={() => {
                           if (!isEditingApproved) hydrateFormFromRegistration(myRegistration);
                           setIsEditingApproved((v) => !v);
@@ -2989,17 +3294,21 @@ export function TournamentDetailPage() {
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>
-                          {remainingEdits <= 0
+                          {myRegistration.rosterLocked || tournament.rosterLocked
                             ? isHi
-                              ? 'संपादन सीमा पूरी (2/2)'
-                              : 'Edit Limit Reached (2/2)'
-                            : isEditingApproved
+                              ? 'रोस्टर लॉक है'
+                              : 'Roster Locked'
+                            : remainingEdits <= 0
                               ? isHi
-                                ? 'संपादन रद्द करें'
-                                : 'Cancel Editing'
-                              : isHi
-                                ? 'टीम विवरण संपादित करें'
-                                : 'Edit Team Details'}
+                                ? 'संपादन सीमा पूरी (2/2)'
+                                : 'Edit Limit Reached (2/2)'
+                              : isEditingApproved
+                                ? isHi
+                                  ? 'संपादन रद्द करें'
+                                  : 'Cancel Editing'
+                                : isHi
+                                  ? 'टीम विवरण संपादित करें'
+                                  : 'Edit Team Details'}
                         </span>
                       </button>
                     </div>
@@ -3025,7 +3334,10 @@ export function TournamentDetailPage() {
                       </div>
                       <button
                         type="button"
-                        disabled={remainingEdits <= 0}
+                        disabled={
+                          remainingEdits <= 0 ||
+                          Boolean(myRegistration.rosterLocked || tournament.rosterLocked)
+                        }
                         onClick={() => {
                           if (!isEditingApproved) hydrateFormFromRegistration(myRegistration);
                           setIsEditingApproved((v) => !v);
@@ -3034,17 +3346,21 @@ export function TournamentDetailPage() {
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>
-                          {remainingEdits <= 0
+                          {myRegistration.rosterLocked || tournament.rosterLocked
                             ? isHi
-                              ? 'संपादन सीमा पूरी (2/2)'
-                              : 'Edit Limit Reached (2/2)'
-                            : isEditingApproved
+                              ? 'रोस्टर लॉक है'
+                              : 'Roster Locked'
+                            : remainingEdits <= 0
                               ? isHi
-                                ? 'संपादन रद्द करें'
-                                : 'Cancel Editing'
-                              : isHi
-                                ? 'फिर से संपादित करें'
-                                : 'Edit Again'}
+                                ? 'संपादन सीमा पूरी (2/2)'
+                                : 'Edit Limit Reached (2/2)'
+                              : isEditingApproved
+                                ? isHi
+                                  ? 'संपादन रद्द करें'
+                                  : 'Cancel Editing'
+                                : isHi
+                                  ? 'फिर से संपादित करें'
+                                  : 'Edit Again'}
                         </span>
                       </button>
                     </div>
@@ -3376,6 +3692,81 @@ export function TournamentDetailPage() {
                     </div>
                   )}
 
+                  {!myRegistration && (
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-slate-800">
+                          {isHi ? 'पंजीकरण तरीका चुनें (प्राथमिकता क्रम)' : 'Registration Mode'}
+                        </p>
+                        {registrationMode === 'MY_TEAM' && selectedTeamId && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>{isHi ? 'मेरी टीम लिंक की गई' : 'Linked to My Team'}</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegistrationMode('MY_TEAM');
+                            void handleOpenImportRoster();
+                          }}
+                          className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold border text-left transition-colors ${
+                            registrationMode === 'MY_TEAM'
+                              ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="font-bold">
+                            {isHi ? '1. मेरी टीम चुनें' : '1. Select My Team'}
+                          </div>
+                          <div className={`text-[10px] ${registrationMode === 'MY_TEAM' ? 'text-orange-100' : 'text-slate-500'}`}>
+                            {isHi ? 'मौजूदा टीम और खिलाड़ी लोड करें' : 'Prefill saved squad & Player IDs'}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegistrationMode('CREATE_NEW_TEAM');
+                            setSelectedTeamId('');
+                          }}
+                          className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold border text-left transition-colors ${
+                            registrationMode === 'CREATE_NEW_TEAM'
+                              ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="font-bold">
+                            {isHi ? '2. नई टीम बनाएं' : '2. Create New Team'}
+                          </div>
+                          <div className={`text-[10px] ${registrationMode === 'CREATE_NEW_TEAM' ? 'text-orange-100' : 'text-slate-500'}`}>
+                            {isHi ? 'मेरी टीमों में स्थायी रूप से सहेजें' : 'Saves permanently in My Teams'}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegistrationMode('MANUAL');
+                            setSelectedTeamId('');
+                          }}
+                          className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold border text-left transition-colors ${
+                            registrationMode === 'MANUAL'
+                              ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="font-bold">
+                            {isHi ? '3. मैन्युअल प्रविष्टि' : '3. Manual Entry'}
+                          </div>
+                          <div className={`text-[10px] ${registrationMode === 'MANUAL' ? 'text-orange-100' : 'text-slate-500'}`}>
+                            {isHi ? 'केवल इस टूर्नामेंट के लिए स्क्वाड' : 'Tournament-only roster fallback'}
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {!isPostApprovalLocked && (
                     <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-2">
                       <div className="text-xs text-indigo-950">
@@ -3573,11 +3964,56 @@ export function TournamentDetailPage() {
                       </span>
                     </div>
 
+                    {/* Quick Lookup & Add by Verified Player ID */}
+                    <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-emerald-950 inline-flex items-center gap-1.5">
+                          <BadgeCheck className="w-4 h-4 text-emerald-700" />
+                          <span>
+                            {isHi
+                              ? 'सत्यापित Player ID द्वारा खिलाड़ी जोड़ें (प्राथमिकता)'
+                              : 'Add Verified Player by Player ID'}
+                          </span>
+                        </p>
+                        <span className="text-[11px] text-emerald-800">
+                          {isHi ? 'उदा. MLP100458' : 'e.g. MLP100458 — prevents duplicate entry across teams'}
+                        </span>
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={playerIdQuery}
+                          onChange={(e) => {
+                            setPlayerIdQuery(e.target.value.toUpperCase());
+                            setPlayerIdLookupError(null);
+                          }}
+                          placeholder={isHi ? 'Player ID दर्ज करें (जैसे MLP100458)' : 'Enter Player ID (e.g. MLP100458)'}
+                          className="flex-1 min-h-[36px] px-3 text-xs font-mono uppercase bg-white border border-emerald-300 rounded-lg"
+                        />
+                        <button
+                          type="button"
+                          disabled={playerIdLookupBusy || roster.length >= squadLimits.maxSquadSize}
+                          onClick={handleLookupAndAddPlayer}
+                          className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-50 shrink-0"
+                        >
+                          {playerIdLookupBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Search className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isHi ? 'खोजें और जोड़ें' : 'Lookup & Add Player'}</span>
+                        </button>
+                      </div>
+                      {playerIdLookupError && (
+                        <p className="text-xs font-medium text-red-700">{playerIdLookupError}</p>
+                      )}
+                    </div>
+
                     {/* ALWAYS-TOP Empty Add Player Box */}
                     <div className="p-3.5 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-bold text-slate-800">
-                          {isHi ? 'नया खिलाड़ी जोड़ें' : 'Add New Player'}
+                          {isHi ? 'नया खिलाड़ी जोड़ें (मैन्युअल फ़ॉलबैक)' : 'Add New Player (Manual Entry)'}
                         </p>
                         {roster.length >= squadLimits.maxSquadSize && (
                           <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded">
@@ -3724,9 +4160,17 @@ export function TournamentDetailPage() {
                             className="p-3 rounded-xl border border-slate-200 bg-white space-y-2.5"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                {isHi ? `खिलाड़ी #${idx + 1}` : `Player #${idx + 1}`}
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                  {isHi ? `खिलाड़ी #${idx + 1}` : `Player #${idx + 1}`}
+                                </span>
+                                {player.uniquePlayerId && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-[10px] font-bold">
+                                    <BadgeCheck className="w-3 h-3" />
+                                    {player.uniquePlayerId}
+                                  </span>
+                                )}
+                              </div>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -3911,6 +4355,256 @@ export function TournamentDetailPage() {
                 </form>
               )}
             </>
+          )}
+
+          {/* Organizer Roster Lock & Replacement Controls Panel */}
+          {isTournamentPublisher && (
+            <div className="pt-6 mt-6 border-t border-slate-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-[#EA580C]" />
+                    <span>
+                      {isHi ? 'आयोजक रोस्टर प्रबंधन और लॉक' : 'Organizer Roster Controls & Locks'}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {isHi
+                      ? 'पंजीकृत टीमों के रोस्टर लॉक/अनलॉक करें या लॉक के बाद खिलाड़ी बदलें (पूर्ण ऑडिट लॉग सहित)।'
+                      : 'Lock or unlock team rosters across the tournament, or replace a player with a documented audit trail.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLockModalTarget({
+                      scope: 'TOURNAMENT',
+                      nextLocked: !tournamentRosterLocked,
+                    });
+                    setLockReason('');
+                  }}
+                  className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold border ${
+                    tournamentRosterLocked
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+                  }`}
+                >
+                  {tournamentRosterLocked ? (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>{isHi ? 'सभी रोस्टर अनलॉक करें' : 'Unlock All Rosters'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>{isHi ? 'सभी रोस्टर लॉक करें' : 'Lock All Rosters'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {orgRegsError && (
+                <FeedbackBanner
+                  type="error"
+                  message={orgRegsError}
+                  onDismiss={() => setOrgRegsError(null)}
+                />
+              )}
+
+              {orgRegsLoading ? (
+                <div className="flex items-center gap-2 py-4 text-xs text-slate-500">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                  <span>{isHi ? 'टीम पंजीकरण लोड हो रहे हैं...' : 'Loading registered teams...'}</span>
+                </div>
+              ) : orgRegs.length === 0 ? (
+                <p className="text-xs text-slate-500 italic">
+                  {isHi ? 'अभी तक कोई टीम पंजीकृत नहीं हुई है।' : 'No active team registrations yet.'}
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {orgRegs.map((reg) => {
+                    const isExpanded = expandedOrgRegId === reg.id;
+                    const regLocked = Boolean(reg.rosterLocked || tournamentRosterLocked);
+                    return (
+                      <div
+                        key={reg.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <TeamAvatar name={reg.teamName} logoUrl={reg.teamLogoUrl} size="sm" />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-bold text-slate-900 truncate">
+                                  {reg.teamName}
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-700">
+                                  {reg.status.replace(/_/g, ' ')}
+                                </span>
+                                {regLocked && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold">
+                                    <Lock className="w-3 h-3" />
+                                    {isHi ? 'लॉक' : 'Locked'}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500">
+                                {reg.captainName}
+                                {reg.captainPhone ? ` · ${reg.captainPhone}` : ''} ·{' '}
+                                {(reg.roster || []).length} {isHi ? 'खिलाड़ी' : 'players'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedOrgRegId(isExpanded ? null : reg.id)}
+                              className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <Users className="w-3.5 h-3.5" />
+                              <span>
+                                {isExpanded
+                                  ? isHi
+                                    ? 'रोस्टर छिपाएं'
+                                    : 'Hide Roster'
+                                  : isHi
+                                    ? 'रोस्टर और बदलाव'
+                                    : 'Manage Roster'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLockModalTarget({
+                                  scope: 'REGISTRATION',
+                                  regId: reg.id,
+                                  teamName: reg.teamName,
+                                  nextLocked: !reg.rosterLocked,
+                                });
+                                setLockReason('');
+                              }}
+                              className={`min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold border ${
+                                reg.rosterLocked
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              {reg.rosterLocked ? (
+                                <>
+                                  <Unlock className="w-3.5 h-3.5" />
+                                  <span>{isHi ? 'अनलॉक' : 'Unlock'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="w-3.5 h-3.5" />
+                                  <span>{isHi ? 'लॉक करें' : 'Lock'}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                            <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                              {(reg.roster || []).map((pl, pIdx) => (
+                                <div
+                                  key={`${pl.name}-${pIdx}`}
+                                  className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                >
+                                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                    <span className="font-semibold text-slate-900">{pl.name}</span>
+                                    {pl.jerseyNumber != null && (
+                                      <span className="font-mono text-slate-500">#{pl.jerseyNumber}</span>
+                                    )}
+                                    {pl.uniquePlayerId && (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-[10px] font-bold">
+                                        <BadgeCheck className="w-3 h-3" />
+                                        {pl.uniquePlayerId}
+                                      </span>
+                                    )}
+                                    {pl.role && <span className="text-slate-500">· {pl.role}</span>}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setReplaceModalTarget({ reg, outgoingIndex: pIdx });
+                                      setReplaceIncoming({
+                                        ...emptyPlayer(),
+                                        role: pl.role || '',
+                                        jerseyNumber: pl.jerseyNumber ?? null,
+                                      });
+                                      setReplaceReason('');
+                                      setReplacePlayerIdQuery('');
+                                      setReplaceError(null);
+                                    }}
+                                    className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-[11px] font-semibold text-slate-800 hover:bg-slate-50"
+                                  >
+                                    <RefreshCw className="w-3 h-3" />
+                                    <span>{isHi ? 'खिलाड़ी बदलें' : 'Replace Player'}</span>
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+
+                            {reg.rosterLockHistory && reg.rosterLockHistory.length > 0 && (
+                              <div className="space-y-1">
+                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                  {isHi ? 'लॉक / बदलाव इतिहास' : 'Roster Audit Trail'}
+                                </p>
+                                {reg.rosterLockHistory
+                                  .slice()
+                                  .reverse()
+                                  .slice(0, 5)
+                                  .map((entry, hIdx) => (
+                                    <div
+                                      key={hIdx}
+                                      className="px-2.5 py-1.5 rounded bg-white border border-slate-200 text-[11px] flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                      <span>
+                                        <strong>{entry.action.replace(/_/g, ' ')}</strong>
+                                        {entry.replacedOutName && entry.replacedInName
+                                          ? ` (${entry.replacedOutName} → ${entry.replacedInName})`
+                                          : ''}
+                                        {' · '}
+                                        {entry.reason} — {entry.actorName}
+                                      </span>
+                                      <span className="text-slate-400">
+                                        {new Date(entry.timestamp).toLocaleDateString()}
+                                      </span>
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {tournamentLockHistory.length > 0 && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    {isHi ? 'टूर्नामेंट-स्तरीय लॉक इतिहास' : 'Tournament-Wide Lock Audit'}
+                  </p>
+                  {tournamentLockHistory
+                    .slice()
+                    .reverse()
+                    .slice(0, 4)
+                    .map((entry, idx) => (
+                      <div key={idx} className="text-[11px] text-slate-700 flex justify-between gap-2">
+                        <span>
+                          <strong>{entry.action.replace(/_/g, ' ')}</strong> · {entry.reason} — {entry.actorName}
+                        </span>
+                        <span className="text-slate-400">{new Date(entry.timestamp).toLocaleDateString()}</span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
           )}
         </section>
       )}
@@ -4178,6 +4872,217 @@ export function TournamentDetailPage() {
           }}
         />
       )}
+
+      <Modal
+        open={Boolean(lockModalTarget)}
+        onClose={() => setLockModalTarget(null)}
+        title={
+          lockModalTarget?.scope === 'TOURNAMENT'
+            ? lockModalTarget.nextLocked
+              ? isHi
+                ? 'सभी टूर्नामेंट रोस्टर लॉक करें'
+                : 'Lock All Tournament Rosters'
+              : isHi
+                ? 'सभी टूर्नामेंट रोस्टर अनलॉक करें'
+                : 'Unlock All Tournament Rosters'
+            : `${lockModalTarget?.nextLocked ? (isHi ? 'रोस्टर लॉक करें' : 'Lock Roster') : isHi ? 'रोस्टर अनलॉक करें' : 'Unlock Roster'} · ${lockModalTarget?.teamName || ''}`
+        }
+        subtitle={
+          isHi
+            ? 'कप्तानों द्वारा रोस्टर संपादन बंद या चालू करने के लिए स्पष्ट कारण दर्ज करें।'
+            : 'Provide a mandatory reason recorded in the audit log and sent to affected captains.'
+        }
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveRosterLock} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isHi ? 'कारण * (न्यूनतम 3 अक्षर)' : 'Reason * (Minimum 3 characters)'}
+            </label>
+            <textarea
+              rows={3}
+              required
+              minLength={3}
+              value={lockReason}
+              onChange={(e) => setLockReason(e.target.value)}
+              placeholder={
+                isHi
+                  ? 'उदा. मैच शुरू होने से पहले स्क्वाड अंतिम रूप दिया गया'
+                  : 'e.g. Squads frozen before group stage kickoff'
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setLockModalTarget(null)}
+              className="min-h-[38px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              {isHi ? 'रद्द करें' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              disabled={lockBusy}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+            >
+              {lockBusy
+                ? isHi
+                  ? 'सहेजा जा रहा है...'
+                  : 'Saving...'
+                : lockModalTarget?.nextLocked
+                  ? isHi
+                    ? 'लॉक की पुष्टि करें'
+                    : 'Confirm Lock'
+                  : isHi
+                    ? 'अनलॉक की पुष्टि करें'
+                    : 'Confirm Unlock'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(replaceModalTarget)}
+        onClose={() => setReplaceModalTarget(null)}
+        title={`${isHi ? 'खिलाड़ी बदलें' : 'Replace Player'} · ${replaceModalTarget?.reg.teamName || ''}`}
+        subtitle={
+          replaceModalTarget
+            ? `${isHi ? 'बदला जा रहा खिलाड़ी:' : 'Replacing:'} ${replaceModalTarget.reg.roster?.[replaceModalTarget.outgoingIndex]?.name || 'Player'}`
+            : undefined
+        }
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleSubmitReplacePlayer} className="space-y-3.5">
+          {replaceError && (
+            <FeedbackBanner type="error" message={replaceError} onDismiss={() => setReplaceError(null)} />
+          )}
+
+          <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 space-y-2">
+            <p className="text-[11px] font-bold text-emerald-900">
+              {isHi ? 'Player ID से खोजें (वैकल्पिक)' : 'Lookup Replacement by Player ID (Optional)'}
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={replacePlayerIdQuery}
+                onChange={(e) => setReplacePlayerIdQuery(e.target.value.toUpperCase())}
+                placeholder="MLP100458"
+                className="flex-1 min-h-[34px] px-2.5 text-xs font-mono uppercase bg-white border border-emerald-300 rounded-lg"
+              />
+              <button
+                type="button"
+                disabled={replaceLookupBusy}
+                onClick={handleLookupReplacementPlayer}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {replaceLookupBusy ? '...' : isHi ? 'खोजें' : 'Lookup'}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {isHi ? 'नए खिलाड़ी का नाम *' : 'Incoming Player Name *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={replaceIncoming.name}
+                onChange={(e) => setReplaceIncoming((p) => ({ ...p, name: e.target.value }))}
+                className="w-full min-h-[36px] px-2.5 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {isHi ? 'Player ID' : 'Player ID'}
+              </label>
+              <input
+                type="text"
+                value={replaceIncoming.uniquePlayerId || ''}
+                onChange={(e) =>
+                  setReplaceIncoming((p) => ({
+                    ...p,
+                    uniquePlayerId: e.target.value.toUpperCase(),
+                  }))
+                }
+                placeholder="MLP100458"
+                className="w-full min-h-[36px] px-2.5 text-xs font-mono uppercase border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {isHi ? 'भूमिका / स्थिति' : 'Role / Position'}
+              </label>
+              <input
+                type="text"
+                value={replaceIncoming.role}
+                onChange={(e) => setReplaceIncoming((p) => ({ ...p, role: e.target.value }))}
+                className="w-full min-h-[36px] px-2.5 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {isHi ? 'जर्सी #' : 'Jersey #'}
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={999}
+                value={replaceIncoming.jerseyNumber ?? ''}
+                onChange={(e) =>
+                  setReplaceIncoming((p) => ({
+                    ...p,
+                    jerseyNumber: e.target.value !== '' ? Number(e.target.value) : null,
+                  }))
+                }
+                className="w-full min-h-[36px] px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isHi ? 'बदलाव का कारण *' : 'Replacement Reason *'}
+            </label>
+            <textarea
+              rows={2}
+              required
+              minLength={3}
+              value={replaceReason}
+              onChange={(e) => setReplaceReason(e.target.value)}
+              placeholder={
+                isHi ? 'उदा. चोट के कारण आयोजक स्वीकृत बदलाव' : 'e.g. Organizer-approved injury replacement'
+              }
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setReplaceModalTarget(null)}
+              className="min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              {isHi ? 'रद्द करें' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              disabled={replaceBusy}
+              className="min-h-[36px] px-4 py-1.5 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-700 disabled:opacity-50"
+            >
+              {replaceBusy
+                ? isHi
+                  ? 'बदला जा रहा है...'
+                  : 'Replacing...'
+                : isHi
+                  ? 'खिलाड़ी बदलें'
+                  : 'Confirm Replacement'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

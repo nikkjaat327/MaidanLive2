@@ -1,33 +1,134 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import QRCode from 'qrcode';
 import {
   ArrowLeft,
   Award,
+  BarChart3,
   Building2,
+  Calendar,
+  CalendarDays,
+  Check,
   CheckCircle2,
+  ChevronRight,
+  Copy,
+  GraduationCap,
+  Heart,
   Mail,
   MapPin,
+  Medal,
   Phone,
+  Play,
+  QrCode,
   Send,
   Share2,
   Shield,
   ShieldCheck,
+  Sparkles,
+  Trophy,
+  User,
+  UserPlus,
 } from 'lucide-react';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
-import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { Modal } from '../../components/common/Modal.tsx';
 import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { useVerifiedPlayerDetailQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useAuth } from '../../hooks/useAuth.ts';
+import { communityService } from '../../services/community/communityService.ts';
+import { buildVerifiedPlayerUrl } from '../../utils/shareUrl.ts';
+import type { PublicPlayerCardStats } from '../../types/index.ts';
+
+type CardTabId = 'overview' | 'stats' | 'matches' | 'tournaments' | 'academies' | 'achievements';
+
+function formatShortDate(raw?: string | null): string {
+  if (!raw) return '—';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function getInitials(name: string): string {
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0] || '')
+      .join('')
+      .toUpperCase() || 'ML'
+  );
+}
+
+const EMPTY_CARD_STATS: PublicPlayerCardStats = {
+  summary: {
+    tournamentsCount: 0,
+    matchesCount: 0,
+    mvpAwards: 0,
+    runs: 0,
+    wickets: 0,
+    raidPoints: 0,
+    tacklePoints: 0,
+    goals: 0,
+    assists: 0,
+    attackPoints: 0,
+    blockPoints: 0,
+  },
+  cricket: {
+    matches: 0,
+    runs: 0,
+    ballsFaced: 0,
+    fours: 0,
+    sixes: 0,
+    highestScore: 0,
+    battingAverage: 0,
+    strikeRate: 0,
+    wickets: 0,
+    oversBowledBalls: 0,
+    runsConceded: 0,
+    bowlingAverage: 0,
+    economy: 0,
+    bestBowling: '—',
+    catches: 0,
+  },
+  kabaddi: {
+    matches: 0,
+    raidPoints: 0,
+    tacklePoints: 0,
+    bonusPoints: 0,
+    superRaids: 0,
+    superTackles: 0,
+    totalPoints: 0,
+  },
+  football: {
+    matches: 0,
+    goals: 0,
+    assists: 0,
+    saves: 0,
+    yellowCards: 0,
+    redCards: 0,
+  },
+  volleyball: {
+    matches: 0,
+    attackPoints: 0,
+    blockPoints: 0,
+    serveAces: 0,
+  },
+  matchHistory: [],
+  tournaments: [],
+};
 
 export function VerifiedPlayerProfilePage() {
   const { language } = useLanguage();
   const isHi = language === 'hi';
+  const navigate = useNavigate();
+  const { customerUser } = useAuth();
   const { identifier = '' } = useParams();
   const isOnline = useOnlineStatus();
   const playerQuery = useVerifiedPlayerDetailQuery(identifier);
@@ -36,13 +137,191 @@ export function VerifiedPlayerProfilePage() {
   const error = playerQuery.isError
     ? extractApiError(
         playerQuery.error,
-        isHi ? 'सत्यापित खिलाड़ी प्रोफ़ाइल नहीं मिली।' : 'Verified player profile not found.'
+        isHi ? 'खिलाड़ी प्रोफ़ाइल नहीं मिली।' : 'Player profile not found.'
       )
     : null;
+
+  const [activeTab, setActiveTab] = useState<CardTabId>('overview');
+  const [careerFilter, setCareerFilter] = useState<string>('ALL');
+  const [copiedId, setCopiedId] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [chatShareOpen, setChatShareOpen] = useState(false);
+  const [followStatus, setFollowStatus] = useState<'NONE' | 'PENDING' | 'ACCEPTED'>('NONE');
+  const [followersCount, setFollowersCount] = useState<number>(0);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followError, setFollowError] = useState<string | null>(null);
 
   useScrollRestoration(`verified-player-${identifier}`, { ready: !loading });
+
+  useEffect(() => {
+    if (!player) return;
+    setFollowStatus(player.followStatus || 'NONE');
+    setFollowersCount(Number(player.followersCount || 0));
+  }, [player]);
+
+  const publicUrl = useMemo(() => {
+    if (!player) return '';
+    return buildVerifiedPlayerUrl(player.uniquePlayerId || player.id);
+  }, [player]);
+
+  useEffect(() => {
+    if (!publicUrl) return;
+    let cancelled = false;
+    QRCode.toDataURL(publicUrl, {
+      width: 240,
+      margin: 1,
+      color: { dark: '#0F172A', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [publicUrl]);
+
+  const cardStats = player?.cardStats || EMPTY_CARD_STATS;
+  const primarySport = player?.sports?.[0];
+  const primarySportKey = (primarySport?.sportName || '').toLowerCase();
+
+  const sportFilterOptions = useMemo(() => {
+    const registered = (player?.sports || []).map((s) => s.sportName).filter(Boolean);
+    const played = [
+      cardStats.cricket.matches > 0 ? 'Cricket' : '',
+      cardStats.kabaddi.matches > 0 ? 'Kabaddi' : '',
+      cardStats.football.matches > 0 ? 'Football' : '',
+      cardStats.volleyball.matches > 0 ? 'Volleyball' : '',
+    ].filter(Boolean);
+    return Array.from(new Set([...registered, ...played]));
+  }, [player?.sports, cardStats]);
+
+  const effectiveCareerSport = useMemo(() => {
+    if (careerFilter !== 'ALL') return careerFilter.toLowerCase();
+    if (cardStats.cricket.matches > 0 || primarySportKey.includes('cricket')) return 'cricket';
+    if (cardStats.kabaddi.matches > 0 || primarySportKey.includes('kabaddi')) return 'kabaddi';
+    if (cardStats.football.matches > 0 || primarySportKey.includes('football')) return 'football';
+    if (cardStats.volleyball.matches > 0 || primarySportKey.includes('volleyball')) return 'volleyball';
+    return 'cricket';
+  }, [careerFilter, cardStats, primarySportKey]);
+
+  const heroKpis = useMemo(() => {
+    const base = [
+      {
+        label: isHi ? 'टूर्नामेंट' : 'Tournaments',
+        value: cardStats.summary.tournamentsCount,
+        icon: Trophy,
+        accent: 'text-amber-300',
+      },
+      {
+        label: isHi ? 'मैच' : 'Matches',
+        value: cardStats.summary.matchesCount,
+        icon: BarChart3,
+        accent: 'text-sky-300',
+      },
+    ];
+    if (primarySportKey.includes('kabaddi')) {
+      return [
+        ...base,
+        {
+          label: isHi ? 'रेड पॉइंट्स' : 'Raid Pts',
+          value: cardStats.kabaddi.raidPoints,
+          icon: Sparkles,
+          accent: 'text-orange-300',
+        },
+        {
+          label: isHi ? 'टैकल पॉइंट्स' : 'Tackle Pts',
+          value: cardStats.kabaddi.tacklePoints,
+          icon: ShieldCheck,
+          accent: 'text-emerald-300',
+        },
+      ];
+    }
+    if (primarySportKey.includes('football')) {
+      return [
+        ...base,
+        {
+          label: isHi ? 'गोल' : 'Goals',
+          value: cardStats.football.goals,
+          icon: Sparkles,
+          accent: 'text-emerald-300',
+        },
+        {
+          label: isHi ? 'असिस्ट' : 'Assists',
+          value: cardStats.football.assists,
+          icon: Award,
+          accent: 'text-cyan-300',
+        },
+      ];
+    }
+    if (primarySportKey.includes('volleyball')) {
+      return [
+        ...base,
+        {
+          label: isHi ? 'अटैक पॉइंट्स' : 'Attack Pts',
+          value: cardStats.volleyball.attackPoints,
+          icon: Sparkles,
+          accent: 'text-purple-300',
+        },
+        {
+          label: isHi ? 'ब्लॉक पॉइंट्स' : 'Block Pts',
+          value: cardStats.volleyball.blockPoints,
+          icon: ShieldCheck,
+          accent: 'text-emerald-300',
+        },
+      ];
+    }
+    return [
+      ...base,
+      {
+        label: isHi ? 'रन' : 'Runs',
+        value: cardStats.cricket.runs || cardStats.summary.runs,
+        icon: Sparkles,
+        accent: 'text-emerald-300',
+      },
+      {
+        label: isHi ? 'विकेट' : 'Wickets',
+        value: cardStats.cricket.wickets || cardStats.summary.wickets,
+        icon: Award,
+        accent: 'text-rose-300',
+      },
+    ];
+  }, [cardStats, primarySportKey, isHi]);
+
+  const handleCopyPlayerId = async () => {
+    const code = player?.uniquePlayerId || player?.id;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedId(true);
+      setTimeout(() => setCopiedId(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleToggleFollow = async () => {
+    if (!player?.userId) return;
+    if (!customerUser) {
+      navigate('/login');
+      return;
+    }
+    setFollowBusy(true);
+    setFollowError(null);
+    try {
+      const res = await communityService.toggleFollowUser(player.userId);
+      setFollowStatus(res.followStatus);
+      setFollowersCount(Number(res.followersCount ?? followersCount));
+    } catch (err) {
+      setFollowError(extractApiError(err, 'Could not update follow status.'));
+    } finally {
+      setFollowBusy(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -66,7 +345,7 @@ export function VerifiedPlayerProfilePage() {
           <OfflineState onRetry={() => void playerQuery.refetch()} />
         ) : (
           <ErrorState
-            title={isHi ? 'सत्यापित प्रोफ़ाइल उपलब्ध नहीं है' : 'Verified profile unavailable'}
+            title={isHi ? 'प्रोफ़ाइल उपलब्ध नहीं है' : 'Player profile unavailable'}
             message={error || (isHi ? 'खिलाड़ी प्रोफ़ाइल नहीं मिली।' : 'Player profile not found.')}
             onRetry={() => void playerQuery.refetch()}
           />
@@ -75,274 +354,1139 @@ export function VerifiedPlayerProfilePage() {
     );
   }
 
+  const isOwnCard = Boolean(customerUser?.id && player.userId && customerUser.id === player.userId);
+  const avatarSrc = resolveApiMediaUrl(player.profilePhotoUrl);
+  const locationText = [player.city, player.state].filter(Boolean).join(', ') || player.country;
+  const joinedLabel = formatShortDate(player.joinedAt || player.approvedAt);
+
+  const tabs: Array<{ id: CardTabId; label: string; icon: typeof User }> = [
+    { id: 'overview', label: isHi ? 'सारांश' : 'Overview', icon: User },
+    { id: 'stats', label: isHi ? 'आंकड़े' : 'Stats', icon: BarChart3 },
+    { id: 'matches', label: isHi ? 'मैच इतिहास' : 'Match History', icon: CalendarDays },
+    { id: 'tournaments', label: isHi ? 'टूर्नामेंट' : 'Tournaments', icon: Trophy },
+    { id: 'academies', label: isHi ? 'अकादमियां' : 'Academies', icon: GraduationCap },
+    { id: 'achievements', label: isHi ? 'उपलब्धियां' : 'Achievements', icon: Medal },
+  ];
+
   return (
-    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
-      <div className="flex items-center justify-between gap-3">
+    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
+      {/* Top Breadcrumb */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/players"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900 min-h-[40px]"
         >
           <ArrowLeft className="w-4 h-4" />
-          {isHi ? 'खिलाड़ियों पर वापस' : 'Back to Players'}
+          <span>{isHi ? 'खिलाड़ी निर्देशिका' : 'Back to Players'}</span>
         </Link>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setChatShareOpen(true)}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-orange-50 border border-orange-200 hover:bg-orange-100 text-[#EA580C] text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
+        {isOwnCard && (
+          <Link
+            to="/my-player-id"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold min-h-[40px]"
           >
-            <Send className="w-4 h-4" />
-            <span>{isHi ? 'चैट में भेजें' : 'Send in Chat'}</span>
-          </button>
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            <span>{isHi ? 'मेरी प्लेयर आईडी प्रबंधित करें' : 'Manage My Player ID'}</span>
+          </Link>
+        )}
+      </div>
 
-          <button
-            type="button"
-            onClick={() => setShareOpen(true)}
-            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold whitespace-nowrap shadow-sm transition-colors"
-          >
-            <Share2 className="w-4 h-4" />
-            <span>{isHi ? 'प्लेयर कार्ड और QR शेयर करें' : 'Share Player Card & QR'}</span>
-          </button>
+      {/* Unified Digital Player Card Shell */}
+      <div className="rounded-3xl overflow-hidden shadow-xl border border-slate-200 bg-white">
+        {/* Dark Stadium Hero Section */}
+        <section className="relative overflow-hidden bg-gradient-to-br from-[#091224] via-[#0F1E3E] to-[#081226] text-white px-5 py-5 sm:px-8 sm:py-7">
+          {/* Subtle stadium floodlight radial glows */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 left-1/3 w-96 h-96 rounded-full bg-indigo-500/15 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 right-8 w-80 h-80 rounded-full bg-emerald-500/15 blur-3xl"
+          />
+
+          {/* Top Bar: MaidanLive Logo + Top-Right Quick Actions */}
+          <div className="relative flex items-center justify-between gap-3 mb-5">
+            <div className="inline-flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-[#EA580C] flex items-center justify-center shadow-sm">
+                <Play className="w-3 h-3 fill-white text-white ml-0.5" />
+              </span>
+              <span className="font-display font-extrabold text-base sm:text-lg tracking-tight">
+                MaidanLive
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 lg:hidden">
+              {!isOwnCard && player.userId && (
+                <button
+                  type="button"
+                  disabled={followBusy}
+                  onClick={() => void handleToggleFollow()}
+                  aria-label={followStatus === 'ACCEPTED' ? 'Following player' : 'Follow player'}
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${
+                    followStatus === 'ACCEPTED'
+                      ? 'bg-rose-500/20 border-rose-400/60 text-rose-300'
+                      : 'bg-white/10 border-white/15 text-white hover:bg-white/20'
+                  }`}
+                >
+                  <Heart className={`w-4 h-4 ${followStatus === 'ACCEPTED' ? 'fill-rose-400' : ''}`} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                aria-label="Share player profile"
+                className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 hover:bg-white/20 flex items-center justify-center transition-colors"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(true)}
+                aria-label="Show player QR code"
+                className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 hover:bg-white/20 flex items-center justify-center transition-colors"
+              >
+                <QrCode className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Main Hero Grid */}
+          <div className="relative flex flex-col lg:flex-row lg:items-center gap-6">
+            {/* Portrait + Overlapping Verification Badge */}
+            <div className="relative self-start shrink-0 pb-3">
+              <div className="w-32 h-32 sm:w-40 sm:h-40 rounded-2xl overflow-hidden border-2 border-white/25 bg-slate-800 shadow-lg flex items-center justify-center">
+                {avatarSrc ? (
+                  <img
+                    src={avatarSrc}
+                    alt={player.fullName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="font-display text-3xl sm:text-4xl font-extrabold text-slate-200">
+                    {getInitials(player.fullName)}
+                  </span>
+                )}
+              </div>
+
+              <div className="absolute -bottom-0 left-1/2 -translate-x-1/2 whitespace-nowrap">
+                {player.isIdentityVerified ? (
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold shadow-md border border-emerald-400/50">
+                    <span>{isHi ? 'सत्यापित' : 'Verified'}</span>
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-slate-800/95 text-emerald-300 text-[11px] font-bold shadow-md border border-emerald-400/40">
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>{isHi ? 'सक्रिय आईडी' : 'Active ID'}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Identity & Hero Stat KPI Tiles */}
+            <div className="flex-1 min-w-0 space-y-3">
+              {/* Player ID Row */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-slate-300">
+                  {isHi ? 'प्लेयर आईडी' : 'Player ID'}
+                </span>
+                {player.uniquePlayerId && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyPlayerId()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white text-slate-900 font-mono text-xs font-extrabold tabular-nums shadow-xs hover:bg-slate-100 transition-colors"
+                    title={isHi ? 'प्लेयर आईडी कॉपी करें' : 'Copy Player ID'}
+                  >
+                    <span>{player.uniquePlayerId}</span>
+                    {copiedId ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 text-indigo-600" />
+                    )}
+                  </button>
+                )}
+                {player.isMinor && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-[11px] font-semibold">
+                    <Shield className="w-3 h-3" />
+                    <span>{player.ageGroupLabel}</span>
+                  </span>
+                )}
+                {player.availabilityStatus && player.availabilityStatus !== 'NONE' && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold">
+                    {player.availabilityStatus === 'OPEN_TO_JOIN'
+                      ? isHi
+                        ? 'टीम से जुड़ने को उपलब्ध'
+                        : 'Open to Join Team'
+                      : isHi
+                        ? 'ट्रायल्स की तलाश में'
+                        : 'Looking for Trials'}
+                  </span>
+                )}
+              </div>
+
+              {/* Player Name & Primary Sport Role */}
+              <div>
+                <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white truncate">
+                  {player.fullName}
+                </h1>
+                {primarySport && (
+                  <p className="text-sm sm:text-base text-slate-200 font-medium mt-0.5 flex items-center gap-2 flex-wrap">
+                    <span>
+                      {[primarySport.playingRole || primarySport.playingPosition, primarySport.sportName]
+                        .filter(Boolean)
+                        .join(' • ')}
+                    </span>
+                    {primarySport.jerseyNumber && (
+                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-white/10 text-amber-300 tabular-nums">
+                        #{primarySport.jerseyNumber}
+                      </span>
+                    )}
+                  </p>
+                )}
+              </div>
+
+              {/* Age, Location, Joined Meta Row */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs sm:text-sm text-slate-300">
+                {!player.isMinor && typeof player.ageYears === 'number' && (
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <CalendarDays className="w-4 h-4 text-slate-400" />
+                    {isHi ? `आयु: ${player.ageYears}` : `Age: ${player.ageYears}`}
+                  </span>
+                )}
+                {locationText && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-rose-400" />
+                    {locationText}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-sky-400" />
+                  {isHi ? `शामिल: ${joinedLabel}` : `Joined: ${joinedLabel}`}
+                </span>
+              </div>
+
+              {/* 4 Translucent Stat KPI Tiles */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                {heroKpis.map((kpi) => {
+                  const Icon = kpi.icon;
+                  return (
+                    <div
+                      key={kpi.label}
+                      className="rounded-xl bg-white/10 border border-white/10 backdrop-blur-xs px-3.5 py-2.5 flex items-center gap-2.5"
+                    >
+                      <div className={`w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0 ${kpi.accent}`}>
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-display text-lg sm:text-xl font-extrabold text-white leading-tight tabular-nums">
+                          {kpi.value.toLocaleString()}
+                        </div>
+                        <div className="text-[11px] text-slate-300 truncate">{kpi.label}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right Desktop Column: Icons + Scannable QR Block */}
+            <div className="hidden lg:flex flex-col items-end justify-between gap-3 shrink-0 self-stretch">
+              <div className="flex items-center gap-2">
+                {!isOwnCard && player.userId && (
+                  <button
+                    type="button"
+                    disabled={followBusy}
+                    onClick={() => void handleToggleFollow()}
+                    aria-label={followStatus === 'ACCEPTED' ? 'Following player' : 'Follow player'}
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${
+                      followStatus === 'ACCEPTED'
+                        ? 'bg-rose-500/20 border-rose-400/60 text-rose-300'
+                        : 'bg-white/10 border-white/15 text-white hover:bg-white/20'
+                    }`}
+                  >
+                    <Heart className={`w-4 h-4 ${followStatus === 'ACCEPTED' ? 'fill-rose-400' : ''}`} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShareOpen(true)}
+                  aria-label="Share player profile"
+                  className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 hover:bg-white/20 flex items-center justify-center transition-colors"
+                >
+                  <Share2 className="w-4 h-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(true)}
+                className="group flex flex-col items-center gap-1.5 text-center"
+              >
+                <div className="w-24 h-24 rounded-xl bg-white p-1.5 shadow-md flex items-center justify-center group-hover:scale-105 transition-transform">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt={isHi ? 'प्रोफ़ाइल QR कोड' : 'Profile QR Code'}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <QrCode className="w-10 h-10 text-slate-700" />
+                  )}
+                </div>
+                <span className="text-[11px] text-slate-300 leading-tight">
+                  {isHi ? 'प्रोफ़ाइल देखने के लिए स्कैन करें' : 'Scan to view profile'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* White Content Body with Pill Tab Navigation */}
+        <div className="bg-slate-50/70 px-4 py-5 sm:px-7 sm:py-6 space-y-5">
+          {player.isMinor && (
+            <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-sky-900 flex items-center gap-2.5">
+              <Shield className="w-4 h-4 text-sky-600 shrink-0" />
+              <span>
+                {isHi
+                  ? 'नाबालिग सुरक्षा सक्रिय: सार्वजनिक युवा प्रोफ़ाइल पर संपर्क नंबर, ईमेल और सटीक आयु स्वतः छिपाए जाते हैं।'
+                  : 'Minor Protection Active: Contact details and exact age are automatically hidden on public youth profiles.'}
+              </span>
+            </div>
+          )}
+
+          {followError && (
+            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs font-medium text-red-700">
+              {followError}
+            </div>
+          )}
+
+          {/* Horizontal Scrollable Tabs */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-1.5 shadow-2xs overflow-x-auto">
+            <div className="flex items-center gap-1 min-w-max">
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+                      active
+                        ? 'bg-[#4F46E5] text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* TAB 1: OVERVIEW */}
+          {activeTab === 'overview' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Player Details Card */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+                  <div className="flex items-center gap-2.5">
+                    <User className="w-5 h-5 text-[#4F46E5]" />
+                    <h2 className="font-display text-lg font-bold text-slate-900">
+                      {isHi ? 'खिलाड़ी विवरण' : 'Player Details'}
+                    </h2>
+                  </div>
+
+                  <dl className="divide-y divide-slate-100 text-sm">
+                    <div className="py-2.5 flex items-center justify-between gap-4">
+                      <dt className="text-slate-500">{isHi ? 'खेलने की भूमिका' : 'Playing Role'}</dt>
+                      <dd className="font-semibold text-slate-900 text-right">
+                        {primarySport?.playingRole || primarySport?.playingPosition || 'Athlete'}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-4">
+                      <dt className="text-slate-500">{isHi ? 'मुख्य खेल' : 'Primary Sport'}</dt>
+                      <dd className="font-semibold text-slate-900 text-right">
+                        {primarySport?.sportName || '—'}
+                      </dd>
+                    </div>
+                    {primarySport?.battingStyle && (
+                      <div className="py-2.5 flex items-center justify-between gap-4">
+                        <dt className="text-slate-500">{isHi ? 'बल्लेबाज़ी शैली' : 'Batting Style'}</dt>
+                        <dd className="font-semibold text-slate-900 text-right">
+                          {primarySport.battingStyle}
+                        </dd>
+                      </div>
+                    )}
+                    {primarySport?.bowlingStyle && (
+                      <div className="py-2.5 flex items-center justify-between gap-4">
+                        <dt className="text-slate-500">{isHi ? 'गेंदबाज़ी शैली' : 'Bowling Style'}</dt>
+                        <dd className="font-semibold text-slate-900 text-right">
+                          {primarySport.bowlingStyle}
+                        </dd>
+                      </div>
+                    )}
+                    {primarySport?.preferredFoot && (
+                      <div className="py-2.5 flex items-center justify-between gap-4">
+                        <dt className="text-slate-500">{isHi ? 'पसंदीदा पैर' : 'Preferred Foot'}</dt>
+                        <dd className="font-semibold text-slate-900 text-right">
+                          {primarySport.preferredFoot}
+                        </dd>
+                      </div>
+                    )}
+                    {primarySport?.experienceLevel && (
+                      <div className="py-2.5 flex items-center justify-between gap-4">
+                        <dt className="text-slate-500">{isHi ? 'अनुभव स्तर' : 'Experience Level'}</dt>
+                        <dd className="font-semibold text-slate-900 text-right">
+                          {primarySport.experienceLevel}
+                        </dd>
+                      </div>
+                    )}
+                    <div className="py-2.5 flex items-center justify-between gap-4">
+                      <dt className="text-slate-500">{isHi ? 'स्थान' : 'Location'}</dt>
+                      <dd className="font-semibold text-slate-900 text-right">
+                        {[player.city, player.state, player.country].filter(Boolean).join(', ')}
+                      </dd>
+                    </div>
+                    {player.email && (
+                      <div className="py-2.5 flex items-center justify-between gap-4">
+                        <dt className="text-slate-500 inline-flex items-center gap-1.5">
+                          <Mail className="w-3.5 h-3.5" />
+                          {isHi ? 'ईमेल' : 'Email'}
+                        </dt>
+                        <dd className="font-semibold text-slate-900 text-right break-all">
+                          {player.email}
+                        </dd>
+                      </div>
+                    )}
+                    {player.mobileNumber && (
+                      <div className="py-2.5 flex items-center justify-between gap-4">
+                        <dt className="text-slate-500 inline-flex items-center gap-1.5">
+                          <Phone className="w-3.5 h-3.5" />
+                          {isHi ? 'फ़ोन' : 'Phone'}
+                        </dt>
+                        <dd className="font-mono font-semibold text-slate-900 text-right tabular-nums">
+                          {player.mobileNumber}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+
+                {/* Career Statistics Card */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <Sparkles className="w-5 h-5 text-[#4F46E5]" />
+                      <h2 className="font-display text-lg font-bold text-slate-900">
+                        {isHi ? 'करियर आंकड़े' : 'Career Statistics'}
+                      </h2>
+                    </div>
+
+                    <select
+                      aria-label={isHi ? 'खेल के अनुसार आंकड़े फ़िल्टर करें' : 'Filter career stats by sport'}
+                      value={careerFilter}
+                      onChange={(e) => setCareerFilter(e.target.value)}
+                      className="min-h-[36px] px-3 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700"
+                    >
+                      <option value="ALL">{isHi ? 'सभी मैच' : 'All Matches'}</option>
+                      {sportFilterOptions.map((sp) => (
+                        <option key={sp} value={sp}>
+                          {sp}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {effectiveCareerSport.includes('kabaddi') ? (
+                    <>
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'रेड पॉइंट्स' : 'Raid Pts'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.kabaddi.raidPoints}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'टैकल पॉइंट्स' : 'Tackle Pts'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.kabaddi.tacklePoints}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'मैच' : 'Matches'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.kabaddi.matches}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="space-y-2.5">
+                        <div className="rounded-xl bg-sky-50/90 border border-sky-100 px-4 py-3">
+                          <div className="text-xs font-bold text-indigo-700 mb-1">
+                            {isHi ? 'रेडिंग' : 'Raiding'}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+                            <span>
+                              Total Pts <strong className="text-slate-900">{cardStats.kabaddi.totalPoints}</strong>
+                            </span>
+                            <span>
+                              Bonus <strong className="text-slate-900">{cardStats.kabaddi.bonusPoints}</strong>
+                            </span>
+                            <span>
+                              Super Raids <strong className="text-slate-900">{cardStats.kabaddi.superRaids}</strong>
+                            </span>
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-emerald-50/90 border border-emerald-100 px-4 py-3">
+                          <div className="text-xs font-bold text-emerald-700 mb-1">
+                            {isHi ? 'डिफेंस' : 'Defense'}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+                            <span>
+                              Tackles <strong className="text-slate-900">{cardStats.kabaddi.tacklePoints}</strong>
+                            </span>
+                            <span>
+                              Super Tackles <strong className="text-slate-900">{cardStats.kabaddi.superTackles}</strong>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  ) : effectiveCareerSport.includes('football') ? (
+                    <>
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'गोल' : 'Goals'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.football.goals}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'असिस्ट' : 'Assists'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.football.assists}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'मैच' : 'Matches'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.football.matches}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="space-y-2.5">
+                        <div className="rounded-xl bg-sky-50/90 border border-sky-100 px-4 py-3">
+                          <div className="text-xs font-bold text-indigo-700 mb-1">
+                            {isHi ? 'आक्रमण और रक्षा' : 'Attack & Goalkeeping'}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+                            <span>
+                              Saves <strong className="text-slate-900">{cardStats.football.saves}</strong>
+                            </span>
+                            <span>
+                              Yellow <strong className="text-slate-900">{cardStats.football.yellowCards}</strong>
+                            </span>
+                            <span>
+                              Red <strong className="text-slate-900">{cardStats.football.redCards}</strong>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  ) : effectiveCareerSport.includes('volleyball') ? (
+                    <>
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'अटैक' : 'Attack Pts'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.volleyball.attackPoints}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'ब्लॉक' : 'Block Pts'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.volleyball.blockPoints}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'मैच' : 'Matches'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.volleyball.matches}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-emerald-50/90 border border-emerald-100 px-4 py-3">
+                        <div className="text-xs font-bold text-emerald-700 mb-1">
+                          {isHi ? 'सर्विस' : 'Serving'}
+                        </div>
+                        <div className="text-xs text-slate-600 tabular-nums">
+                          Serve Aces <strong className="text-slate-900">{cardStats.volleyball.serveAces}</strong>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'रन' : 'Runs'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.cricket.runs.toLocaleString()}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'विकेट' : 'Wickets'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.cricket.wickets}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                          <div className="text-xs text-slate-500">{isHi ? 'मैच' : 'Matches'}</div>
+                          <div className="font-display text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {cardStats.cricket.matches || cardStats.summary.matchesCount}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="space-y-2.5">
+                        <div className="rounded-xl bg-sky-50/90 border border-sky-100 px-4 py-3">
+                          <div className="text-xs font-bold text-indigo-700 mb-1">
+                            {isHi ? 'बल्लेबाज़ी' : 'Batting'}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+                            <span>
+                              Avg <strong className="text-slate-900">{cardStats.cricket.battingAverage}</strong>
+                            </span>
+                            <span>
+                              SR <strong className="text-slate-900">{cardStats.cricket.strikeRate}</strong>
+                            </span>
+                            <span>
+                              HS <strong className="text-slate-900">{cardStats.cricket.highestScore}</strong>
+                            </span>
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-emerald-50/90 border border-emerald-100 px-4 py-3">
+                          <div className="text-xs font-bold text-emerald-700 mb-1">
+                            {isHi ? 'गेंदबाज़ी' : 'Bowling'}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+                            <span>
+                              Avg <strong className="text-slate-900">{cardStats.cricket.bowlingAverage}</strong>
+                            </span>
+                            <span>
+                              Econ <strong className="text-slate-900">{cardStats.cricket.economy}</strong>
+                            </span>
+                            <span>
+                              BBI <strong className="text-slate-900">{cardStats.cricket.bestBowling}</strong>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Bottom 2-Col Overview Row: Academies + Achievements */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Academies Card */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <GraduationCap className="w-5 h-5 text-[#4F46E5]" />
+                      <h2 className="font-display text-lg font-bold text-slate-900">
+                        {isHi ? 'अकादमियां' : 'Academies'}{' '}
+                        <span className="text-slate-400 font-semibold">
+                          ({player.linkedAcademies.length})
+                        </span>
+                      </h2>
+                    </div>
+                    {player.linkedAcademies.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('academies')}
+                        className="text-xs font-semibold text-[#4F46E5] hover:underline"
+                      >
+                        {isHi ? 'सभी देखें' : 'View all'}
+                      </button>
+                    )}
+                  </div>
+
+                  {player.linkedAcademies.length === 0 ? (
+                    <p className="text-sm text-slate-500 py-2">
+                      {isHi ? 'अभी कोई अकादमी संबद्ध नहीं है।' : 'No academy affiliations linked yet.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {player.linkedAcademies.slice(0, 3).map((ac) => (
+                        <Link
+                          key={ac.id}
+                          to={`/academies/${ac.id}`}
+                          className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-slate-50/70 transition-colors"
+                        >
+                          <div className="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-100 overflow-hidden flex items-center justify-center shrink-0">
+                            {ac.logoUrl ? (
+                              <img
+                                src={resolveApiMediaUrl(ac.logoUrl)}
+                                alt={ac.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Building2 className="w-5 h-5 text-indigo-600" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-sm text-slate-900 truncate">{ac.name}</span>
+                              {ac.isVerified !== false && (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              )}
+                            </div>
+                            <div className="text-xs text-slate-500">
+                              {ac.joinedAt
+                                ? `${isHi ? 'शामिल' : 'Joined'}: ${formatShortDate(ac.joinedAt)}`
+                                : [ac.city, ac.state].filter(Boolean).join(', ')}
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Achievements Card */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <Medal className="w-5 h-5 text-[#4F46E5]" />
+                      <h2 className="font-display text-lg font-bold text-slate-900">
+                        {isHi ? 'उपलब्धियां' : 'Achievements'}
+                      </h2>
+                    </div>
+                    {player.verifiedAchievements.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('achievements')}
+                        className="text-xs font-semibold text-[#4F46E5] hover:underline"
+                      >
+                        {isHi ? 'सभी देखें' : 'View all'}
+                      </button>
+                    )}
+                  </div>
+
+                  {player.verifiedAchievements.length === 0 ? (
+                    <p className="text-sm text-slate-500 py-2">
+                      {isHi
+                        ? 'इस प्रोफ़ाइल पर अभी तक कोई सत्यापित उपलब्धि प्रकाशित नहीं है।'
+                        : 'No verified achievements published on this profile yet.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {player.verifiedAchievements.slice(0, 3).map((ach) => (
+                        <div
+                          key={ach.id}
+                          className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/40"
+                        >
+                          <div className="w-9 h-9 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+                            <Trophy className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-sm text-slate-900 truncate">
+                              {ach.title}
+                            </div>
+                            <div className="text-xs text-slate-500 truncate">
+                              {ach.level} · {ach.sportName} · <span className="tabular-nums">{ach.year}</span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: FULL MULTI-SPORT STATS */}
+          {activeTab === 'stats' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {player.sports.map((sp, idx) => (
+                  <div
+                    key={`${sp.sportName}-${idx}`}
+                    className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-lg font-bold text-slate-900">
+                        {sp.sportName}
+                      </h3>
+                      {sp.jerseyNumber && (
+                        <span className="px-2.5 py-0.5 rounded bg-slate-900 text-white font-mono text-xs font-bold tabular-nums">
+                          #{sp.jerseyNumber}
+                        </span>
+                      )}
+                    </div>
+                    <dl className="grid grid-cols-2 gap-3 text-sm">
+                      {sp.playingRole && (
+                        <div>
+                          <dt className="text-xs text-slate-500">Role</dt>
+                          <dd className="font-semibold text-slate-800">{sp.playingRole}</dd>
+                        </div>
+                      )}
+                      {sp.playingPosition && (
+                        <div>
+                          <dt className="text-xs text-slate-500">Position</dt>
+                          <dd className="font-semibold text-slate-800">{sp.playingPosition}</dd>
+                        </div>
+                      )}
+                      {sp.battingStyle && (
+                        <div>
+                          <dt className="text-xs text-slate-500">Batting</dt>
+                          <dd className="font-semibold text-slate-800">{sp.battingStyle}</dd>
+                        </div>
+                      )}
+                      {sp.bowlingStyle && (
+                        <div>
+                          <dt className="text-xs text-slate-500">Bowling</dt>
+                          <dd className="font-semibold text-slate-800">{sp.bowlingStyle}</dd>
+                        </div>
+                      )}
+                      {sp.preferredFoot && (
+                        <div>
+                          <dt className="text-xs text-slate-500">Foot</dt>
+                          <dd className="font-semibold text-slate-800">{sp.preferredFoot}</dd>
+                        </div>
+                      )}
+                      {sp.experienceLevel && (
+                        <div>
+                          <dt className="text-xs text-slate-500">Experience</dt>
+                          <dd className="font-semibold text-slate-800">{sp.experienceLevel}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2">
+                  <h3 className="font-display font-bold text-slate-900">Cricket Totals</h3>
+                  <p className="text-xs text-slate-600 tabular-nums">
+                    Matches: <strong>{cardStats.cricket.matches}</strong> · Runs: <strong>{cardStats.cricket.runs}</strong> · Avg: <strong>{cardStats.cricket.battingAverage}</strong> · SR: <strong>{cardStats.cricket.strikeRate}</strong> · HS: <strong>{cardStats.cricket.highestScore}</strong>
+                  </p>
+                  <p className="text-xs text-slate-600 tabular-nums">
+                    Wickets: <strong>{cardStats.cricket.wickets}</strong> · Bowl Avg: <strong>{cardStats.cricket.bowlingAverage}</strong> · Econ: <strong>{cardStats.cricket.economy}</strong> · BBI: <strong>{cardStats.cricket.bestBowling}</strong> · Catches: <strong>{cardStats.cricket.catches}</strong>
+                  </p>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2">
+                  <h3 className="font-display font-bold text-slate-900">Kabaddi, Football &amp; Volleyball</h3>
+                  <p className="text-xs text-slate-600 tabular-nums">
+                    <strong>Kabaddi:</strong> {cardStats.kabaddi.matches}M · {cardStats.kabaddi.raidPoints} Raid · {cardStats.kabaddi.tacklePoints} Tackle · {cardStats.kabaddi.superRaids} Super Raids
+                  </p>
+                  <p className="text-xs text-slate-600 tabular-nums">
+                    <strong>Football:</strong> {cardStats.football.matches}M · {cardStats.football.goals} Goals · {cardStats.football.assists} Assists · {cardStats.football.saves} Saves
+                  </p>
+                  <p className="text-xs text-slate-600 tabular-nums">
+                    <strong>Volleyball:</strong> {cardStats.volleyball.matches}M · {cardStats.volleyball.attackPoints} Attack · {cardStats.volleyball.blockPoints} Block · {cardStats.volleyball.serveAces} Aces
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: MATCH HISTORY */}
+          {activeTab === 'matches' && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                {isHi ? `मैच इतिहास (${cardStats.matchHistory.length})` : `Match History (${cardStats.matchHistory.length})`}
+              </h2>
+              {cardStats.matchHistory.length === 0 ? (
+                <p className="text-sm text-slate-500 py-4">
+                  {isHi
+                    ? 'अभी तक कोई रिकॉर्ड किया गया मैच उपलब्ध नहीं है।'
+                    : 'No recorded match performances yet.'}
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {cardStats.matchHistory.map((m) => (
+                    <Link
+                      key={m.matchId}
+                      to={`/match/${m.matchId}`}
+                      className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50 px-2 rounded-xl transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm text-slate-900">
+                            {m.matchTitle || `${m.teamAName} vs ${m.teamBName}`}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                            {m.sportType}
+                          </span>
+                          {m.isMvp && (
+                            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-bold">
+                              ★ MVP
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {[m.tournamentName, formatShortDate(m.matchDate), m.resultDescription]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                      <div className="text-xs font-bold text-indigo-700 tabular-nums shrink-0">
+                        {m.performanceSummary || m.status}
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: TOURNAMENTS */}
+          {activeTab === 'tournaments' && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                {isHi ? `टूर्नामेंट (${cardStats.tournaments.length})` : `Tournaments (${cardStats.tournaments.length})`}
+              </h2>
+              {cardStats.tournaments.length === 0 ? (
+                <p className="text-sm text-slate-500 py-4">
+                  {isHi ? 'अभी तक किसी टूर्नामेंट में भागीदारी दर्ज नहीं है।' : 'No tournament participations recorded yet.'}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {cardStats.tournaments.map((t) => (
+                    <Link
+                      key={t.id}
+                      to={`/tournaments/${t.id}`}
+                      className="border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 hover:border-indigo-300 transition-colors"
+                    >
+                      <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 overflow-hidden">
+                        {t.logoUrl ? (
+                          <img src={resolveApiMediaUrl(t.logoUrl)} alt={t.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <Trophy className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-sm text-slate-900 truncate">{t.name}</div>
+                        <div className="text-xs text-slate-500 truncate">
+                          {t.sportType}
+                          {t.teamName ? ` · Team: ${t.teamName}` : ''}
+                          {t.location ? ` · ${t.location}` : ''}
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold shrink-0">
+                        {t.status}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 5: ACADEMIES */}
+          {activeTab === 'academies' && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                {isHi ? `अकादमी संबद्धताएं (${player.linkedAcademies.length})` : `Academy Affiliations (${player.linkedAcademies.length})`}
+              </h2>
+              {player.linkedAcademies.length === 0 ? (
+                <p className="text-sm text-slate-500 py-4">
+                  {isHi ? 'कोई अकादमी संबद्ध नहीं है।' : 'No academy affiliations linked.'}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {player.linkedAcademies.map((ac) => (
+                    <Link
+                      key={ac.id}
+                      to={`/academies/${ac.id}`}
+                      className="border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 hover:border-indigo-300 transition-colors"
+                    >
+                      <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0 overflow-hidden">
+                        {ac.logoUrl ? (
+                          <img src={resolveApiMediaUrl(ac.logoUrl)} alt={ac.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <Building2 className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-sm text-slate-900 truncate">{ac.name}</span>
+                          {ac.isVerified !== false && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
+                        </div>
+                        <div className="text-xs text-slate-500 truncate">
+                          {[ac.city, ac.state].filter(Boolean).join(', ')}
+                          {ac.joinedAt ? ` · Joined ${formatShortDate(ac.joinedAt)}` : ''}
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 6: ACHIEVEMENTS */}
+          {activeTab === 'achievements' && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  {isHi
+                    ? `सत्यापित उपलब्धियां (${player.verifiedAchievements.length})`
+                    : `Verified Achievements (${player.verifiedAchievements.length})`}
+                </h2>
+                <span className="text-xs text-slate-500">
+                  {isHi ? 'MaidanLive द्वारा प्रमाणित' : 'Proof-verified by MaidanLive'}
+                </span>
+              </div>
+
+              {player.verifiedAchievements.length === 0 ? (
+                <p className="text-sm text-slate-500 py-4">
+                  {isHi
+                    ? 'अभी तक कोई सत्यापित उपलब्धि प्रकाशित नहीं है।'
+                    : 'No verified achievements have been published on this profile yet.'}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {player.verifiedAchievements.map((ach) => (
+                    <div
+                      key={ach.id}
+                      className="border border-amber-200 bg-amber-50/30 rounded-xl p-4 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-bold">
+                          <Award className="w-3.5 h-3.5" />
+                          {ach.level}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 tabular-nums">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {ach.year}
+                        </span>
+                      </div>
+                      <h3 className="font-bold text-slate-900 text-sm">{ach.title}</h3>
+                      <p className="text-xs font-medium text-slate-600">
+                        {ach.sportName}
+                        {ach.organizationOrTournament ? ` · ${ach.organizationOrTournament}` : ''}
+                      </p>
+                      {ach.description && (
+                        <p className="text-xs text-slate-500 leading-relaxed">{ach.description}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Bottom Card Footer Action Bar */}
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+            {!isOwnCard && player.userId && (
+              <button
+                type="button"
+                disabled={followBusy}
+                onClick={() => void handleToggleFollow()}
+                className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-xl text-sm font-bold border transition-colors ${
+                  followStatus === 'ACCEPTED'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                    : followStatus === 'PENDING'
+                      ? 'bg-amber-50 border-amber-300 text-amber-800'
+                      : 'bg-indigo-50 border-indigo-300 text-[#4F46E5] hover:bg-indigo-100'
+                }`}
+              >
+                {followStatus === 'ACCEPTED' ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>{isHi ? 'फ़ॉलो कर रहे हैं' : 'Following'}</span>
+                  </>
+                ) : followStatus === 'PENDING' ? (
+                  <span>{isHi ? 'अनुरोध भेजा गया' : 'Requested'}</span>
+                ) : (
+                  <>
+                    <UserPlus className="w-4 h-4" />
+                    <span>{isHi ? 'फ़ॉलो करें' : 'Follow'}</span>
+                  </>
+                )}
+                {followersCount > 0 && (
+                  <span className="text-xs font-mono opacity-80 tabular-nums">({followersCount})</span>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-800 text-sm font-semibold transition-colors"
+            >
+              <Share2 className="w-4 h-4 text-[#4F46E5]" />
+              <span>{isHi ? 'प्रोफ़ाइल शेयर करें' : 'Share Profile'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setQrModalOpen(true)}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-800 text-sm font-semibold transition-colors"
+            >
+              <QrCode className="w-4 h-4 text-[#4F46E5]" />
+              <span>{isHi ? 'QR देखें' : 'View QR'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setChatShareOpen(true)}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-orange-50 border border-orange-200 hover:bg-orange-100 text-[#EA580C] text-sm font-semibold transition-colors"
+            >
+              <Send className="w-4 h-4" />
+              <span>{isHi ? 'चैट में भेजें' : 'Send in Chat'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Hero Identity Card */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 text-white p-6 sm:p-8 shadow-lg">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-6">
-          <TeamAvatar
-            name={player.fullName}
-            logoUrl={resolveApiMediaUrl(player.profilePhotoUrl)}
-            size="lg"
-            variant="player"
-            fallbackMode="placeholder"
-          />
-
-          <div className="flex-1 min-w-0 space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              {player.uniquePlayerId && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-mono text-xs font-bold tabular-nums">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
-                  {player.uniquePlayerId}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-slate-200 text-xs font-semibold">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                {isHi ? 'सत्यापित MaidanLive खिलाड़ी' : 'Verified MaidanLive Athlete'}
-              </span>
-              {player.isMinor && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-semibold">
-                  <Shield className="w-3.5 h-3.5" />
-                  {isHi ? `युवा खिलाड़ी (${player.ageGroupLabel})` : `Youth Athlete (${player.ageGroupLabel})`}
-                </span>
-              )}
-              {player.availabilityStatus && player.availabilityStatus !== 'NONE' && (
-                <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold ${
-                    player.availabilityStatus === 'OPEN_TO_JOIN'
-                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                  }`}
-                >
-                  {player.availabilityStatus === 'OPEN_TO_JOIN'
-                    ? isHi
-                      ? 'टीम से जुड़ने के लिए उपलब्ध'
-                      : 'Open to Join Team'
-                    : isHi
-                      ? 'ट्रायल्स की तलाश में'
-                      : 'Looking for Trials'}
-                </span>
-              )}
-            </div>
-
-            <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight truncate">
-              {player.fullName}
-            </h1>
-
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-300">
-              <span>{player.gender}</span>
-              {(player.city || player.state || player.country) && (
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-emerald-400" />
-                  {[player.city, player.state, player.country].filter(Boolean).join(', ')}
-                </span>
-              )}
-              {player.email && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Mail className="w-4 h-4 text-emerald-400" />
-                  {player.email}
-                </span>
-              )}
-              {player.mobileNumber && (
-                <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                  <Phone className="w-4 h-4 text-emerald-400" />
-                  {player.mobileNumber}
-                </span>
-              )}
-            </div>
-            {player.availabilityStatus &&
-              player.availabilityStatus !== 'NONE' &&
-              player.availabilityNote && (
-                <p className="text-xs text-emerald-200/95 bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 inline-block">
-                  {player.availabilityNote}
-                </p>
-              )}
+      {/* Enlarged QR Verification Modal */}
+      <Modal
+        open={qrModalOpen}
+        onClose={() => setQrModalOpen(false)}
+        title={isHi ? 'डिजिटल प्लेयर कार्ड QR कोड' : 'Digital Player Card QR Code'}
+        subtitle={player.uniquePlayerId || player.fullName}
+        maxWidthClass="max-w-sm"
+      >
+        <div className="flex flex-col items-center text-center space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+            {qrDataUrl ? (
+              <img src={qrDataUrl} alt="Player QR Code" className="w-56 h-56 object-contain" />
+            ) : (
+              <QrCode className="w-24 h-24 text-slate-400" />
+            )}
           </div>
-        </div>
-      </section>
-
-      {player.isMinor && (
-        <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-sky-900 flex items-center gap-2.5">
-          <Shield className="w-4 h-4 text-sky-600 shrink-0" />
-          <span>
-            {isHi
-              ? 'नाबालिग सुरक्षा सक्रिय: सार्वजनिक युवा प्रोफ़ाइल पर संपर्क नंबर, ईमेल और घर का पता स्वतः छिपाया जाता है।'
-              : 'Minor Protection Active: Contact numbers, email, and residential address are automatically hidden on public youth profiles.'}
-          </span>
-        </div>
-      )}
-
-      {/* Multi-Sport Profiles */}
-      <section className="space-y-3">
-        <h2 className="font-display text-lg font-bold text-slate-900">
-          {isHi ? 'पंजीकृत खेल और खेलने का प्रोफ़ाइल' : 'Registered Sports & Playing Profile'}
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {player.sports.map((sp, index) => (
-            <div
-              key={`${sp.sportName}-${index}`}
-              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-lg font-bold text-slate-900">
-                  {sp.sportName}
-                </h3>
-                {sp.jerseyNumber && (
-                  <span className="px-2.5 py-0.5 rounded bg-slate-900 text-white font-mono text-xs font-bold tabular-nums">
-                    #{sp.jerseyNumber}
-                  </span>
-                )}
-              </div>
-              <dl className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm">
-                {sp.playingRole && (
-                  <div>
-                    <dt className="text-xs text-slate-500">{isHi ? 'खेलने की भूमिका' : 'Playing Role'}</dt>
-                    <dd className="font-semibold text-slate-800">{sp.playingRole}</dd>
-                  </div>
-                )}
-                {sp.playingPosition && (
-                  <div>
-                    <dt className="text-xs text-slate-500">{isHi ? 'स्थिति' : 'Position'}</dt>
-                    <dd className="font-semibold text-slate-800">{sp.playingPosition}</dd>
-                  </div>
-                )}
-                {sp.battingStyle && (
-                  <div>
-                    <dt className="text-xs text-slate-500">{isHi ? 'बल्लेबाज़ी शैली' : 'Batting Style'}</dt>
-                    <dd className="font-semibold text-slate-800">{sp.battingStyle}</dd>
-                  </div>
-                )}
-                {sp.bowlingStyle && (
-                  <div>
-                    <dt className="text-xs text-slate-500">{isHi ? 'गेंदबाज़ी शैली' : 'Bowling Style'}</dt>
-                    <dd className="font-semibold text-slate-800">{sp.bowlingStyle}</dd>
-                  </div>
-                )}
-                {sp.preferredFoot && (
-                  <div>
-                    <dt className="text-xs text-slate-500">{isHi ? 'पसंदीदा पैर' : 'Preferred Foot'}</dt>
-                    <dd className="font-semibold text-slate-800">{sp.preferredFoot}</dd>
-                  </div>
-                )}
-                {sp.experienceLevel && (
-                  <div>
-                    <dt className="text-xs text-slate-500">{isHi ? 'अनुभव' : 'Experience'}</dt>
-                    <dd className="font-semibold text-slate-800">{sp.experienceLevel}</dd>
-                  </div>
-                )}
-              </dl>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Verified Achievements ONLY */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-bold text-slate-900">
-            {isHi
-              ? `सत्यापित उपलब्धियाँ (${player.verifiedAchievements.length})`
-              : `Verified Achievements (${player.verifiedAchievements.length})`}
-          </h2>
-          <span className="text-xs text-slate-500">
-            {isHi ? 'MaidanLive समीक्षा टीम द्वारा प्रमाणित' : 'Proof-verified by MaidanLive Review Team'}
-          </span>
-        </div>
-
-        {player.verifiedAchievements.length === 0 ? (
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-sm text-slate-500">
-            {isHi
-              ? 'इस प्रोफ़ाइल पर अभी तक कोई सत्यापित उपलब्धि प्रकाशित नहीं हुई है।'
-              : 'No verified achievements have been published on this profile yet.'}
+          <div className="space-y-1">
+            <p className="font-bold text-slate-900">{player.fullName}</p>
+            {player.uniquePlayerId && (
+              <p className="font-mono text-xs font-bold text-indigo-700 tabular-nums">
+                {player.uniquePlayerId}
+              </p>
+            )}
+            <p className="text-xs text-slate-500 break-all">{publicUrl}</p>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {player.verifiedAchievements.map((ach) => (
-              <div
-                key={ach.id}
-                className="bg-white border border-amber-200 rounded-xl p-5 space-y-2 shadow-2xs"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold">
-                    <Award className="w-3.5 h-3.5" />
-                    {ach.level}
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {isHi ? 'सत्यापित' : 'Verified'} · <span className="tabular-nums">{ach.year}</span>
-                  </span>
-                </div>
-                <h3 className="font-semibold text-slate-900 text-base">{ach.title}</h3>
-                <p className="text-xs font-medium text-slate-600">
-                  {ach.sportName}
-                  {ach.organizationOrTournament ? ` · ${ach.organizationOrTournament}` : ''}
-                </p>
-                {ach.description && (
-                  <p className="text-xs text-slate-500 leading-relaxed">{ach.description}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Linked Academies */}
-      {player.linkedAcademies.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="font-display text-lg font-bold text-slate-900">
-            {isHi ? 'अकादमी संबद्धताएं' : 'Academy Affiliations'}
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {player.linkedAcademies.map((ac) => (
-              <Link
-                key={ac.id}
-                to={`/academies/${ac.id}`}
-                className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 hover:border-emerald-400 transition-colors"
-              >
-                <div className="w-11 h-11 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-                  <Building2 className="w-5 h-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-slate-900 truncate">{ac.name}</div>
-                  <div className="text-xs text-slate-500 truncate">
-                    {[ac.city, ac.state].filter(Boolean).join(', ')}
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+          <button
+            type="button"
+            onClick={() => {
+              setQrModalOpen(false);
+              setShareOpen(true);
+            }}
+            className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#4F46E5] hover:bg-indigo-700 text-white text-sm font-bold"
+          >
+            {isHi ? 'पूर्ण कार्ड डाउनलोड / शेयर करें' : 'Download / Share Full Card'}
+          </button>
+        </div>
+      </Modal>
 
       <SharePlayerProfileModal
         open={shareOpen}

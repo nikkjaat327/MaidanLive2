@@ -29,6 +29,13 @@ import { decryptObsSecret, verifyScopedToken } from '../utils/obsCrypto.ts';
 import { emitFullStudioState } from '../services/obsControllerService.ts';
 import { getDatabaseDiagnostics, retryMongoConnection } from '../config/db.ts';
 import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
+import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
+import {
+  getDefaultPermissionsForRole,
+  TeamMembership,
+} from '../models/TeamSocial.ts';
+import { TeamBlock } from '../models/TeamBlock.ts';
+import { TeamActivity } from '../models/TeamActivity.ts';
 import {
   authenticate,
   canManageTournament,
@@ -59,6 +66,7 @@ import {
   computeTournamentOrganiserDiffs,
 } from '../utils/verificationDiff.ts';
 import {
+  isTournamentPublisher,
   resolveTournamentPaymentInput,
   sanitizeCustomAwardFields,
   sanitizeTournamentGalleryImages,
@@ -394,6 +402,7 @@ function normalizeAndValidateRoster(
   const roster: IRosterPlayerEntry[] = [];
   const seenNames = new Set<string>();
   const seenJerseys = new Set<number>();
+  const seenPlayerIds = new Set<string>();
 
   for (const item of list) {
     const pName = sanitizeText((item as any)?.name, 120);
@@ -403,6 +412,14 @@ function normalizeAndValidateRoster(
       return { error: `Duplicate player name "${pName}" is not allowed in the same roster.` };
     }
     seenNames.add(normalizedName);
+
+    const uniquePlayerId = sanitizeText((item as any)?.uniquePlayerId, 40).toUpperCase();
+    if (uniquePlayerId) {
+      if (seenPlayerIds.has(uniquePlayerId)) {
+        return { error: `Duplicate Player ID "${uniquePlayerId}" is not allowed in the same roster.` };
+      }
+      seenPlayerIds.add(uniquePlayerId);
+    }
 
     const rawJersey = (item as any)?.jerseyNumber;
     const jerseyNumber =
@@ -433,8 +450,20 @@ function normalizeAndValidateRoster(
 
     const avatarUrl = sanitizeImageUrl((item as any)?.avatarUrl);
     const avatarPublicId = avatarUrl ? sanitizeText((item as any)?.avatarPublicId, 260) : '';
+    const rawSource = String((item as any)?.sourceType || '').toUpperCase();
+    const sourceType: 'TEAM_MEMBER' | 'PLAYER_ID' | 'MANUAL' =
+      rawSource === 'TEAM_MEMBER' || rawSource === 'PLAYER_ID' ? rawSource : 'MANUAL';
+    const userId =
+      (item as any)?.userId && mongoose.Types.ObjectId.isValid(String((item as any).userId))
+        ? String((item as any).userId)
+        : '';
+    const phone = sanitizeText((item as any)?.phone, 30);
 
     roster.push({
+      userId,
+      uniquePlayerId,
+      phone,
+      sourceType,
       name: pName,
       role: sanitizeText((item as any)?.role, 80),
       jerseyNumber,
@@ -455,6 +484,45 @@ function normalizeAndValidateRoster(
   }
 
   return { roster };
+}
+
+async function findDuplicateTournamentPlayerIds(params: {
+  tournamentId: string;
+  roster: IRosterPlayerEntry[];
+  excludeRegistrationId?: string;
+}): Promise<{ uniquePlayerId: string; conflictingTeamName: string } | null> {
+  const incomingIds = new Set(
+    params.roster
+      .map((p) => String(p.uniquePlayerId || '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+  if (incomingIds.size === 0) return null;
+
+  const query: Record<string, unknown> = {
+    tournamentId: params.tournamentId,
+    status: { $in: ['PENDING', 'PENDING_REAPPROVAL', 'APPROVED'] },
+  };
+  if (params.excludeRegistrationId && mongoose.Types.ObjectId.isValid(params.excludeRegistrationId)) {
+    query._id = { $ne: params.excludeRegistrationId };
+  }
+
+  const activeRegs: any[] = await TournamentRegistration.find(query)
+    .select('teamName roster')
+    .lean();
+
+  for (const reg of activeRegs) {
+    const rList = Array.isArray(reg.roster) ? reg.roster : [];
+    for (const member of rList) {
+      const mId = String(member?.uniquePlayerId || '').trim().toUpperCase();
+      if (mId && incomingIds.has(mId)) {
+        return {
+          uniquePlayerId: mId,
+          conflictingTeamName: reg.teamName || 'another registered team',
+        };
+      }
+    }
+  }
+  return null;
 }
 
 function stripPrivateRegistrationFields(reg: any) {
@@ -478,6 +546,8 @@ function stripPrivateRegistrationFields(reg: any) {
       role: p?.role || '',
       jerseyNumber: p?.jerseyNumber ?? null,
       avatarUrl: p?.avatarUrl || '',
+      uniquePlayerId: p?.uniquePlayerId || '',
+      sourceType: p?.sourceType || 'MANUAL',
     }));
   }
   return copy;
@@ -1281,6 +1351,7 @@ router.post(
         prizes: sanitizeTournamentPrizes(req.body.prizes) || {},
         customAwardFields: sanitizeCustomAwardFields(req.body.customAwardFields) || [],
         registrationOpen: req.body.registrationOpen !== false,
+        requireRosterApproval: Boolean(req.body.requireRosterApproval),
         paymentMode: payCfg.paymentMode,
         registrationFee: payCfg.registrationFee,
         securityDepositAmount: payCfg.securityDepositAmount,
@@ -1398,19 +1469,45 @@ router.get(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const uid = req.user!._id;
-      const [pastRegs, ownedTeams]: any[] = await Promise.all([
+      const uid = String(req.user!._id);
+      const [pastRegs, createdTeams, memberships]: any[] = await Promise.all([
         TournamentRegistration.find({ captainUserId: uid })
-          .select('tournamentId teamName teamShortName teamLogoUrl city captainName captainPhone roster status createdAt')
+          .select('tournamentId teamId teamName teamShortName teamLogoUrl city captainName captainPhone roster status createdAt')
           .sort({ createdAt: -1 })
           .limit(30)
           .lean(),
-        Team.find({ createdBy: uid })
-          .select('name shortName logoUrl city captainName sportType createdAt')
+        Team.find({ createdBy: uid, status: { $ne: 'ARCHIVED' } })
+          .select('name shortName logoUrl city captainName sportType status createdAt')
           .sort({ createdAt: -1 })
-          .limit(20)
+          .limit(30)
+          .lean(),
+        TeamMembership.find({ userId: uid, status: 'APPROVED' })
+          .select('teamId roleInTeam permissions')
           .lean(),
       ]);
+
+      const managedMemberTeamIds = memberships
+        .filter((m: any) => {
+          const role = String(m.roleInTeam || '').toUpperCase();
+          return (
+            ['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER', 'COACH'].includes(role) ||
+            Boolean(m.permissions?.editTeam || m.permissions?.invitePlayers || m.permissions?.lockRoster)
+          );
+        })
+        .map((m: any) => String(m.teamId))
+        .filter((id: string) => mongoose.Types.ObjectId.isValid(id));
+
+      const createdTeamIdSet = new Set(createdTeams.map((t: any) => String(t._id)));
+      const extraTeamIds = managedMemberTeamIds.filter((tid: string) => !createdTeamIdSet.has(tid));
+
+      const extraManagedTeams: any[] =
+        extraTeamIds.length > 0
+          ? await Team.find({ _id: { $in: extraTeamIds }, status: { $ne: 'ARCHIVED' } })
+              .select('name shortName logoUrl city captainName sportType status createdAt')
+              .lean()
+          : [];
+
+      const myTeams = [...createdTeams, ...extraManagedTeams];
 
       const regTournamentIds: string[] = Array.from(
         new Set<string>(
@@ -1419,35 +1516,100 @@ router.get(
             .filter((tid: string) => mongoose.Types.ObjectId.isValid(tid))
         )
       );
-      const ownedTeamIds = ownedTeams.map((t: any) => t._id);
+      const myTeamIds = myTeams.map((t: any) => t._id);
 
-      const tournamentsList: any[] =
+      const [tournamentsList, teamPlayersList, teamMembershipsList]: any[] = await Promise.all([
         regTournamentIds.length > 0
-          ? await Tournament.find({ _id: { $in: regTournamentIds } } as any)
+          ? Tournament.find({ _id: { $in: regTournamentIds } } as any)
               .select('name sportType')
               .lean()
-          : [];
-      const teamPlayersList: any[] =
-        ownedTeamIds.length > 0
-          ? await Player.find({ teamId: { $in: ownedTeamIds } } as any)
-              .select('teamId name role position jerseyNumber avatarUrl avatarPublicId')
+          : [],
+        myTeamIds.length > 0
+          ? Player.find({ teamId: { $in: myTeamIds } } as any)
+              .select('teamId name role position jerseyNumber avatarUrl avatarPublicId dateOfBirth isMinor createdBy')
               .lean()
-          : [];
+          : [],
+        myTeamIds.length > 0
+          ? TeamMembership.find({ teamId: { $in: myTeamIds }, status: 'APPROVED' } as any)
+              .select('teamId userId roleInTeam playerId')
+              .lean()
+          : [],
+      ]);
 
+      const memberUserIds = Array.from(
+        new Set(teamMembershipsList.map((m: any) => String(m.userId)).filter((id: string) => mongoose.Types.ObjectId.isValid(id)))
+      );
+      const [memberUsers, memberProfiles]: any[] =
+        memberUserIds.length > 0
+          ? await Promise.all([
+              User.find({ _id: { $in: memberUserIds } } as any).select('name phone avatarUrl').lean(),
+              PlayerProfile.find({ userId: { $in: memberUserIds } } as any)
+                .select('userId uniquePlayerId fullName profilePhotoUrl dateOfBirth isMinor')
+                .lean(),
+            ])
+          : [[], []];
+
+      const userById = new Map<string, any>(memberUsers.map((u: any) => [String(u._id), u]));
+      const profileByUserId = new Map<string, any>(memberProfiles.map((p: any) => [String(p.userId), p]));
       const tourMap = new Map<string, any>(tournamentsList.map((tr: any) => [String(tr._id), tr]));
+
       const playersByTeam = new Map<string, any[]>();
-      for (const pl of teamPlayersList) {
-        const tid = pl.teamId ? String(pl.teamId) : '';
-        if (!tid) continue;
+      const seenNamesByTeam = new Map<string, Set<string>>();
+
+      for (const mem of teamMembershipsList) {
+        const tid = String(mem.teamId);
+        const mUid = String(mem.userId);
+        const u = userById.get(mUid);
+        const prof = profileByUserId.get(mUid);
+        const displayName = String(prof?.fullName || u?.name || '').trim();
+        if (!displayName) continue;
+
+        const nameSet = seenNamesByTeam.get(tid) || new Set<string>();
+        nameSet.add(displayName.toLowerCase());
+        seenNamesByTeam.set(tid, nameSet);
+
         const arr = playersByTeam.get(tid) || [];
         arr.push({
-          name: pl.name || '',
+          userId: mUid,
+          uniquePlayerId: prof?.uniquePlayerId || '',
+          phone: u?.phone || '',
+          sourceType: 'TEAM_MEMBER',
+          name: displayName,
+          role: prof?.playingRole || mem.roleInTeam || 'Player',
+          jerseyNumber: null,
+          avatarUrl: u?.avatarUrl || prof?.profilePhotoUrl || prof?.avatarUrl || '',
+          avatarPublicId: '',
+          dateOfBirth: prof?.dateOfBirth || '',
+          isMinor: Boolean(prof?.isMinor),
+          guardianName: '',
+          guardianPhone: '',
+          guardianConsent: false,
+        });
+        playersByTeam.set(tid, arr);
+      }
+
+      for (const pl of teamPlayersList) {
+        const tid = pl.teamId ? String(pl.teamId) : '';
+        const pName = String(pl.name || '').trim();
+        if (!tid || !pName) continue;
+        const nameSet = seenNamesByTeam.get(tid) || new Set<string>();
+        if (nameSet.has(pName.toLowerCase())) continue;
+        nameSet.add(pName.toLowerCase());
+        seenNamesByTeam.set(tid, nameSet);
+
+        const arr = playersByTeam.get(tid) || [];
+        arr.push({
+          userId: pl.createdBy ? String(pl.createdBy) : '',
+          uniquePlayerId: '',
+          phone: '',
+          sourceType: 'TEAM_MEMBER',
+          name: pName,
           role: pl.role || pl.position || '',
           jerseyNumber: typeof pl.jerseyNumber === 'number' ? pl.jerseyNumber : null,
           avatarUrl: pl.avatarUrl || '',
           avatarPublicId: pl.avatarPublicId || '',
-          dateOfBirth: '',
-          isMinor: false,
+          dateOfBirth: pl.dateOfBirth || '',
+          isMinor: Boolean(pl.isMinor),
           guardianName: '',
           guardianPhone: '',
           guardianConsent: false,
@@ -1456,12 +1618,33 @@ router.get(
       }
 
       const items: any[] = [];
+      for (const t of myTeams) {
+        const tid = String(t._id);
+        const rosterArr = playersByTeam.get(tid) || [];
+        items.push({
+          id: `team-${tid}`,
+          teamId: tid,
+          source: 'MY_TEAM',
+          sourceLabel: 'My Team',
+          sportType: t.sportType || '',
+          teamName: t.name || '',
+          teamShortName: t.shortName || '',
+          teamLogoUrl: t.logoUrl || '',
+          city: t.city || '',
+          captainName: t.captainName || req.user!.name || '',
+          captainPhone: req.user!.phone || '',
+          roster: rosterArr,
+          createdAt: t.createdAt,
+        });
+      }
+
       for (const r of pastRegs) {
         const tr = r.tournamentId ? tourMap.get(String(r.tournamentId)) : null;
         const rosterArr = Array.isArray(r.roster) ? r.roster : [];
         if (!r.teamName && rosterArr.length === 0) continue;
         items.push({
           id: `reg-${String(r._id)}`,
+          teamId: r.teamId ? String(r.teamId) : '',
           source: 'PAST_REGISTRATION',
           sourceLabel: tr?.name ? `Registration · ${tr.name}` : 'Past Tournament Registration',
           sportType: tr?.sportType || '',
@@ -1476,29 +1659,56 @@ router.get(
         });
       }
 
-      for (const t of ownedTeams) {
-        const rosterArr = playersByTeam.get(String(t._id)) || [];
-        if (!t.name && rosterArr.length === 0) continue;
-        items.push({
-          id: `team-${String(t._id)}`,
-          source: 'MY_TEAM',
-          sourceLabel: 'My Saved Team',
-          sportType: t.sportType || '',
-          teamName: t.name || '',
-          teamShortName: t.shortName || '',
-          teamLogoUrl: t.logoUrl || '',
-          city: t.city || '',
-          captainName: t.captainName || '',
-          captainPhone: '',
-          roster: rosterArr,
-          createdAt: t.createdAt,
-        });
-      }
-
       res.json({ teams: items });
     } catch (err) {
       console.error('[TournamentApply] Saved team rosters error:', err);
       res.status(500).json({ message: 'Failed to load saved team rosters.' });
+    }
+  }
+);
+
+router.get(
+  '/tournaments/player-id-lookup',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const code = String(req.query.uniquePlayerId || '').trim().toUpperCase();
+      if (!code || code.length < 3) {
+        res.status(400).json({ message: 'Valid uniquePlayerId is required.' });
+        return;
+      }
+      const profile: any = await PlayerProfile.findOne({ uniquePlayerId: code })
+        .select('userId uniquePlayerId fullName profilePhotoUrl approvalStatus identityVerification dateOfBirth isMinor')
+        .lean();
+      if (!profile) {
+        res.status(404).json({ message: `No player found with Player ID "${code}".` });
+        return;
+      }
+      const userDoc: any = profile.userId
+        ? await User.findById(profile.userId).select('name username avatarUrl phone').lean()
+        : null;
+      const sportProfile: any = await PlayerSportProfile.findOne({ playerProfileId: profile._id })
+        .select('sportName playingRole playingPosition')
+        .lean();
+      res.json({
+        player: {
+          userId: profile.userId ? String(profile.userId) : '',
+          uniquePlayerId: profile.uniquePlayerId,
+          name: profile.fullName || userDoc?.name || 'Player',
+          username: userDoc?.username || '',
+          primarySport: sportProfile?.sportName || '',
+          role: sportProfile?.playingRole || sportProfile?.playingPosition || 'Player',
+          avatarUrl: userDoc?.avatarUrl || profile.profilePhotoUrl || '',
+          isVerified: Boolean(
+            profile.approvalStatus === 'APPROVED' || profile.identityVerification?.status === 'VERIFIED'
+          ),
+          dateOfBirth: profile.dateOfBirth || '',
+          isMinor: Boolean(profile.isMinor),
+        },
+      });
+    } catch (err) {
+      console.error('[TournamentLookup] Player ID lookup error:', err);
+      res.status(500).json({ message: 'Failed to look up Player ID.' });
     }
   }
 );
@@ -1641,6 +1851,9 @@ router.patch(
       }
       if (typeof req.body.registrationOpen === 'boolean') {
         tournament.registrationOpen = req.body.registrationOpen;
+      }
+      if (typeof req.body.requireRosterApproval === 'boolean') {
+        tournament.requireRosterApproval = req.body.requireRosterApproval;
       }
       if (
         req.body.paymentMode !== undefined ||
@@ -2334,6 +2547,9 @@ router.post(
       if (typeof req.body.registrationOpen === 'boolean') {
         proposedData.registrationOpen = req.body.registrationOpen;
       }
+      if (typeof req.body.requireRosterApproval === 'boolean') {
+        proposedData.requireRosterApproval = req.body.requireRosterApproval;
+      }
       if (
         req.body.paymentMode !== undefined ||
         req.body.registrationFee !== undefined ||
@@ -2623,14 +2839,23 @@ router.post(
         return;
       }
 
+      const rawTeamIdPre =
+        req.body.teamId && mongoose.Types.ObjectId.isValid(String(req.body.teamId))
+          ? String(req.body.teamId)
+          : '';
       const existing = await TournamentRegistration.findOne({
         tournamentId: id,
         captainUserId: req.user!._id,
         status: { $in: ['PENDING', 'PENDING_REAPPROVAL', 'APPROVED'] },
       });
       if (existing) {
+        const sameTeamConflict =
+          Boolean(rawTeamIdPre) && Boolean(existing.teamId) && String(existing.teamId) === rawTeamIdPre;
         res.status(409).json({
-          message: 'You already have an active registration for this tournament.',
+          ...(sameTeamConflict ? { code: 'TEAM_ALREADY_REGISTERED' } : {}),
+          message: sameTeamConflict
+            ? `"${existing.teamName}" already has an active registration in this tournament.`
+            : 'You already have an active registration for this tournament.',
           registration: { ...existing.toObject(), id: existing._id.toString() },
         });
         return;
@@ -2643,6 +2868,64 @@ router.post(
         return;
       }
 
+      const requestedMode = String(req.body.registrationMode || '').toUpperCase();
+      const rawTeamId = rawTeamIdPre;
+      const registrationMode: 'MY_TEAM' | 'CREATE_NEW_TEAM' | 'MANUAL' =
+        requestedMode === 'MY_TEAM' && rawTeamId
+          ? 'MY_TEAM'
+          : requestedMode === 'CREATE_NEW_TEAM'
+            ? 'CREATE_NEW_TEAM'
+            : rawTeamId
+              ? 'MY_TEAM'
+              : 'MANUAL';
+
+      let resolvedTeamId: mongoose.Types.ObjectId | null = null;
+      if (registrationMode === 'MY_TEAM') {
+        if (!rawTeamId) {
+          res.status(400).json({ message: 'Please select an existing team for MY_TEAM registration.' });
+          return;
+        }
+        const selectedTeam: any = await Team.findById(rawTeamId).lean();
+        if (!selectedTeam || selectedTeam.status === 'ARCHIVED') {
+          res.status(404).json({ message: 'Selected team was not found or is archived.' });
+          return;
+        }
+        const uidStr = String(req.user!._id);
+        const isCreator = selectedTeam.createdBy && String(selectedTeam.createdBy) === uidStr;
+        const memberPerm: any = isCreator
+          ? null
+          : await TeamMembership.findOne({
+              teamId: rawTeamId,
+              userId: uidStr,
+              status: 'APPROVED',
+            }).lean();
+        const roleUpper = String(memberPerm?.roleInTeam || '').toUpperCase();
+        const canRegisterTeam =
+          isCreator ||
+          ['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER', 'COACH'].includes(roleUpper) ||
+          Boolean(memberPerm?.permissions?.editTeam || memberPerm?.permissions?.lockRoster);
+        if (!canRegisterTeam) {
+          res.status(403).json({
+            message: 'You must be Captain, Manager, Coach, or Creator of this team to register it.',
+          });
+          return;
+        }
+
+        const duplicateTeamReg = await TournamentRegistration.findOne({
+          tournamentId: id,
+          teamId: rawTeamId,
+          status: { $in: ['PENDING', 'PENDING_REAPPROVAL', 'APPROVED'] },
+        }).lean();
+        if (duplicateTeamReg) {
+          res.status(409).json({
+            code: 'TEAM_ALREADY_REGISTERED',
+            message: `"${selectedTeam.name}" already has an active registration in this tournament.`,
+          });
+          return;
+        }
+        resolvedTeamId = selectedTeam._id as mongoose.Types.ObjectId;
+      }
+
       const rosterCheck = normalizeAndValidateRoster(req.body.roster, tournament.sportType);
       if ('error' in rosterCheck) {
         res.status(400).json({ message: rosterCheck.error });
@@ -2653,6 +2936,51 @@ router.post(
       if (roster.length === 0) {
         res.status(400).json({ message: 'Please add at least one player to your team roster.' });
         return;
+      }
+
+      const dupConflict = await findDuplicateTournamentPlayerIds({
+        tournamentId: id,
+        roster,
+      });
+      if (dupConflict) {
+        res.status(409).json({
+          code: 'DUPLICATE_PLAYER_IN_TOURNAMENT',
+          uniquePlayerId: dupConflict.uniquePlayerId,
+          conflictingTeamName: dupConflict.conflictingTeamName,
+          message: `Player ID "${dupConflict.uniquePlayerId}" is already registered in "${dupConflict.conflictingTeamName}" for this tournament.`,
+        });
+        return;
+      }
+
+      if (registrationMode === 'CREATE_NEW_TEAM') {
+        const newTeam: any = await Team.create({
+          name: teamName,
+          shortName: sanitizeText(req.body.teamShortName, 12).toUpperCase() || teamName.slice(0, 3).toUpperCase(),
+          logoUrl: sanitizeImageUrl(req.body.teamLogoUrl),
+          sportType: tournament.sportType,
+          city: sanitizeText(req.body.city, 100),
+          captainName,
+          status: 'ACTIVE',
+          createdBy: req.user!._id,
+          updatedBy: req.user!._id,
+        });
+        resolvedTeamId = newTeam._id as mongoose.Types.ObjectId;
+        await TeamMembership.create({
+          teamId: newTeam._id,
+          userId: req.user!._id,
+          roleInTeam: 'CAPTAIN',
+          permissions: getDefaultPermissionsForRole('CAPTAIN'),
+          status: 'APPROVED',
+          joinedVia: 'CREATOR',
+          joinedAt: new Date(),
+        });
+        await TeamActivity.create({
+          teamId: newTeam._id,
+          actorUserId: req.user!._id,
+          actorName: req.user!.name,
+          actionType: 'TEAM_CREATED',
+          metadata: { source: 'TOURNAMENT_REGISTRATION', tournamentId: String(tournament._id) },
+        }).catch(() => {});
       }
 
       let verificationDocId: mongoose.Types.ObjectId | null = null;
@@ -2692,6 +3020,8 @@ router.post(
       const reg = await TournamentRegistration.create({
         tournamentId: tournament._id,
         captainUserId: req.user!._id,
+        teamId: resolvedTeamId,
+        registrationMode,
         teamName,
         teamShortName: sanitizeText(req.body.teamShortName, 12).toUpperCase() || teamName.slice(0, 3).toUpperCase(),
         teamLogoUrl: sanitizeImageUrl(req.body.teamLogoUrl),
@@ -2704,6 +3034,7 @@ router.post(
         verificationDocMeta,
         verificationNotes: sanitizeText(req.body.verificationNotes, 500),
         roster,
+        rosterLocked: Boolean(tournament.rosterLocked),
         feeAmount: payCfg.amount,
         feeStatus: payCfg.amount > 0 ? 'PENDING' : 'WAIVED',
         paymentType: payCfg.paymentType,
@@ -2868,6 +3199,15 @@ router.patch(
         return;
       }
 
+      if (reg.rosterLocked || parentTournament?.rosterLocked) {
+        res.status(409).json({
+          code: 'ROSTER_LOCKED',
+          message:
+            'This team roster is locked for the tournament. Ask the tournament organizer to unlock or replace a player.',
+        });
+        return;
+      }
+
       let parsedRoster: IRosterPlayerEntry[] | null = null;
       if (Array.isArray(req.body.roster)) {
         const rosterCheck = normalizeAndValidateRoster(
@@ -2880,6 +3220,20 @@ router.patch(
         }
         if (rosterCheck.roster.length === 0) {
           res.status(400).json({ message: 'Please keep at least one player in your team roster.' });
+          return;
+        }
+        const dupConflict = await findDuplicateTournamentPlayerIds({
+          tournamentId: String(reg.tournamentId),
+          roster: rosterCheck.roster,
+          excludeRegistrationId: reg._id.toString(),
+        });
+        if (dupConflict) {
+          res.status(409).json({
+            code: 'DUPLICATE_PLAYER_IN_TOURNAMENT',
+            uniquePlayerId: dupConflict.uniquePlayerId,
+            conflictingTeamName: dupConflict.conflictingTeamName,
+            message: `Player ID "${dupConflict.uniquePlayerId}" is already registered in "${dupConflict.conflictingTeamName}" for this tournament.`,
+          });
           return;
         }
         parsedRoster = rosterCheck.roster;
@@ -3853,90 +4207,99 @@ router.post(
             });
           }
         } else {
-          // Non-destructive re-approval: update existing players in place by normalized name to preserve IDs, stats & followers
-          await Team.updateOne(
-            { _id: reg.teamId },
-            {
-              $set: {
-                name: reg.teamName,
-                shortName: reg.teamShortName || reg.teamName.slice(0, 3).toUpperCase(),
-                logoUrl: reg.teamLogoUrl || '',
-                city: reg.city || '',
-                captainName: reg.captainName,
-                updatedBy: req.user!._id,
-              },
-            }
+          const existingLinkedTeam: any = await Team.findById(reg.teamId).select('tournamentId').lean();
+          const isTournamentScopedTeam = Boolean(
+            existingLinkedTeam?.tournamentId &&
+              String(existingLinkedTeam.tournamentId) === String(tournament._id)
           );
 
-          const existingPlayers = await Player.find({
-            teamId: buildIdMatchFilter(String(reg.teamId)),
-          }).select('+avatarPublicId');
-          const existingByName = new Map<string, (typeof existingPlayers)[number]>();
-          for (const ep of existingPlayers) {
-            const key = String(ep.name || '').trim().toLowerCase();
-            if (key && !existingByName.has(key)) {
-              existingByName.set(key, ep);
-            }
-          }
-
-          const matchedIds = new Set<string>();
-          const uniqueRoster = dedupeRosterEntries(reg.roster || []);
-
-          for (const entry of uniqueRoster) {
-            const key = entry.name.trim().toLowerCase();
-            const existing = existingByName.get(key);
-            if (existing) {
-              matchedIds.add(existing._id.toString());
-              const prevPid = String(existing.avatarPublicId || '').trim();
-              const nextUrl = entry.avatarUrl || '';
-              const nextPid = nextUrl
-                ? entry.avatarPublicId || (nextUrl === existing.avatarUrl ? prevPid : '')
-                : '';
-
-              existing.name = entry.name;
-              existing.sportType = tournament.sportType;
-              existing.role = entry.role || '';
-              existing.jerseyNumber = entry.jerseyNumber ?? null;
-              existing.dateOfBirth = entry.dateOfBirth || '';
-              existing.isMinor = Boolean(entry.isMinor);
-              existing.avatarUrl = nextUrl;
-              existing.avatarPublicId = nextPid;
-              existing.isVerified = true;
-              existing.verifiedBy = req.user!._id as mongoose.Types.ObjectId;
-              existing.updatedBy = req.user!._id as mongoose.Types.ObjectId;
-              await existing.save();
-
-              if (prevPid && prevPid !== nextPid && prevPid.startsWith('maidanlive/players/')) {
-                staleCloudinaryPublicIds.push(prevPid);
+          if (isTournamentScopedTeam) {
+            // Non-destructive re-approval for tournament-scoped auto-created teams
+            await Team.updateOne(
+              { _id: reg.teamId },
+              {
+                $set: {
+                  name: reg.teamName,
+                  shortName: reg.teamShortName || reg.teamName.slice(0, 3).toUpperCase(),
+                  logoUrl: reg.teamLogoUrl || '',
+                  city: reg.city || '',
+                  captainName: reg.captainName,
+                  updatedBy: req.user!._id,
+                },
               }
-            } else {
-              await Player.create({
-                name: entry.name,
-                teamId: reg.teamId,
-                sportType: tournament.sportType,
-                role: entry.role || '',
-                jerseyNumber: entry.jerseyNumber ?? null,
-                avatarUrl: entry.avatarUrl || '',
-                avatarPublicId: entry.avatarUrl ? entry.avatarPublicId || '' : '',
-                dateOfBirth: entry.dateOfBirth || '',
-                isMinor: Boolean(entry.isMinor),
-                isVerified: true,
-                verifiedBy: req.user!._id,
-                createdBy: req.user!._id,
-                updatedBy: req.user!._id,
-              });
-            }
-          }
+            );
 
-          for (const ep of existingPlayers) {
-            if (!matchedIds.has(ep._id.toString())) {
-              const epPid = String(ep.avatarPublicId || '').trim();
-              await deleteDocByAnyId(Player, ep._id.toString());
-              if (epPid && epPid.startsWith('maidanlive/players/')) {
-                staleCloudinaryPublicIds.push(epPid);
+            const existingPlayers = await Player.find({
+              teamId: buildIdMatchFilter(String(reg.teamId)),
+            }).select('+avatarPublicId');
+            const existingByName = new Map<string, (typeof existingPlayers)[number]>();
+            for (const ep of existingPlayers) {
+              const key = String(ep.name || '').trim().toLowerCase();
+              if (key && !existingByName.has(key)) {
+                existingByName.set(key, ep);
               }
             }
+
+            const matchedIds = new Set<string>();
+            const uniqueRoster = dedupeRosterEntries(reg.roster || []);
+
+            for (const entry of uniqueRoster) {
+              const key = entry.name.trim().toLowerCase();
+              const existing = existingByName.get(key);
+              if (existing) {
+                matchedIds.add(existing._id.toString());
+                const prevPid = String(existing.avatarPublicId || '').trim();
+                const nextUrl = entry.avatarUrl || '';
+                const nextPid = nextUrl
+                  ? entry.avatarPublicId || (nextUrl === existing.avatarUrl ? prevPid : '')
+                  : '';
+
+                existing.name = entry.name;
+                existing.sportType = tournament.sportType;
+                existing.role = entry.role || '';
+                existing.jerseyNumber = entry.jerseyNumber ?? null;
+                existing.dateOfBirth = entry.dateOfBirth || '';
+                existing.isMinor = Boolean(entry.isMinor);
+                existing.avatarUrl = nextUrl;
+                existing.avatarPublicId = nextPid;
+                existing.isVerified = true;
+                existing.verifiedBy = req.user!._id as mongoose.Types.ObjectId;
+                existing.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+                await existing.save();
+
+                if (prevPid && prevPid !== nextPid && prevPid.startsWith('maidanlive/players/')) {
+                  staleCloudinaryPublicIds.push(prevPid);
+                }
+              } else {
+                await Player.create({
+                  name: entry.name,
+                  teamId: reg.teamId,
+                  sportType: tournament.sportType,
+                  role: entry.role || '',
+                  jerseyNumber: entry.jerseyNumber ?? null,
+                  avatarUrl: entry.avatarUrl || '',
+                  avatarPublicId: entry.avatarUrl ? entry.avatarPublicId || '' : '',
+                  dateOfBirth: entry.dateOfBirth || '',
+                  isMinor: Boolean(entry.isMinor),
+                  isVerified: true,
+                  verifiedBy: req.user!._id,
+                  createdBy: req.user!._id,
+                  updatedBy: req.user!._id,
+                });
+              }
+            }
+
+            for (const ep of existingPlayers) {
+              if (!matchedIds.has(ep._id.toString())) {
+                const epPid = String(ep.avatarPublicId || '').trim();
+                await deleteDocByAnyId(Player, ep._id.toString());
+                if (epPid && epPid.startsWith('maidanlive/players/')) {
+                  staleCloudinaryPublicIds.push(epPid);
+                }
+              }
+            }
           }
+          // Note: For persistent user-owned teams (MY_TEAM / CREATE_NEW_TEAM), TournamentRegistration.roster remains an isolated snapshot and never mutates/deletes live Team squad members.
         }
 
         const currentTeamIds = Array.isArray(tournament.teamIds) ? tournament.teamIds : [];
@@ -4045,6 +4408,421 @@ router.post(
     } catch (err) {
       console.error('[AdminRegistrations] Review error:', err);
       res.status(500).json({ message: 'Failed to review tournament registration.' });
+    }
+  }
+);
+
+// ==================== ORGANIZER ROSTER LOCKING & REPLACEMENT WORKFLOW ====================
+async function canOperateOrganizerRoster(
+  user: AuthenticatedRequest['user'],
+  tournament: any
+): Promise<boolean> {
+  if (!user || !tournament) return false;
+  if (isTournamentPublisher(user, tournament)) return true;
+  if (
+    ['SUPER_ADMIN', 'ADMIN'].includes(user.role) ||
+    (user.permissions?.manageTournaments && (await hasGranularPermission(user, 'registrations:review')))
+  ) {
+    return await canManageTournament(user, tournament._id.toString());
+  }
+  return false;
+}
+
+router.get(
+  '/tournaments/:id/organizer-registrations',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid tournament ID.' });
+        return;
+      }
+      const tournament: any = await Tournament.findById(id).lean();
+      if (!tournament) {
+        res.status(404).json({ message: 'Tournament not found.' });
+        return;
+      }
+      if (!(await canOperateOrganizerRoster(req.user, tournament))) {
+        res.status(403).json({
+          message: 'Forbidden: Only the tournament organizer/publisher or authorized admin can inspect full rosters.',
+        });
+        return;
+      }
+
+      const regs: any[] = await TournamentRegistration.find({
+        tournamentId: id,
+        status: { $ne: 'WITHDRAWN' },
+      })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      res.json({
+        tournamentRosterLocked: Boolean(tournament.rosterLocked),
+        requireRosterApproval: Boolean(tournament.requireRosterApproval),
+        rosterLockHistory: tournament.rosterLockHistory || [],
+        registrations: regs.map((r) => ({
+          ...stripPrivateRegistrationFields(r),
+          captainPhone: r.captainPhone || '',
+          captainEmail: r.captainEmail || '',
+          rosterLocked: Boolean(r.rosterLocked || tournament.rosterLocked),
+          rosterLockHistory: r.rosterLockHistory || [],
+          id: String(r._id),
+        })),
+      });
+    } catch (err) {
+      console.error('[OrganizerRegistrations] List error:', err);
+      res.status(500).json({ message: 'Failed to load tournament registrations.' });
+    }
+  }
+);
+
+router.patch(
+  '/tournaments/:id/roster-lock',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid tournament ID.' });
+        return;
+      }
+      const tournament: any = await Tournament.findById(id);
+      if (!tournament) {
+        res.status(404).json({ message: 'Tournament not found.' });
+        return;
+      }
+      if (!(await canOperateOrganizerRoster(req.user, tournament))) {
+        res.status(403).json({
+          message: 'Forbidden: Only the tournament organizer or admin can lock or unlock tournament rosters.',
+        });
+        return;
+      }
+
+      const lock = Boolean(req.body?.rosterLocked);
+      const reason = sanitizeText(req.body?.reason, 300);
+      if (reason.length < 3) {
+        res.status(400).json({
+          message: 'Please enter a reason (at least 3 characters) for changing tournament roster lock state.',
+        });
+        return;
+      }
+
+      const applyToRegistrations = req.body?.applyToRegistrations !== false;
+      const now = new Date();
+      tournament.rosterLocked = lock;
+      tournament.rosterLockedAt = lock ? now : null;
+      tournament.rosterLockedBy = lock ? (req.user!._id as mongoose.Types.ObjectId) : null;
+      tournament.rosterLockHistory = [
+        ...(Array.isArray(tournament.rosterLockHistory) ? tournament.rosterLockHistory : []),
+        {
+          action: lock ? 'TOURNAMENT_LOCKED' : 'TOURNAMENT_UNLOCKED',
+          actorId: req.user!._id as mongoose.Types.ObjectId,
+          actorName: req.user!.name,
+          timestamp: now,
+          reason,
+        },
+      ];
+      await tournament.save();
+
+      if (applyToRegistrations) {
+        const activeRegs: any[] = await TournamentRegistration.find({
+          tournamentId: id,
+          status: { $in: ['PENDING', 'PENDING_REAPPROVAL', 'APPROVED'] },
+        });
+        for (const r of activeRegs) {
+          r.rosterLocked = lock;
+          r.rosterLockedAt = lock ? now : null;
+          r.rosterLockedBy = lock ? (req.user!._id as mongoose.Types.ObjectId) : null;
+          r.rosterLockHistory = [
+            ...(Array.isArray(r.rosterLockHistory) ? r.rosterLockHistory : []),
+            {
+              action: lock ? 'LOCKED' : 'UNLOCKED',
+              actorId: req.user!._id as mongoose.Types.ObjectId,
+              actorName: req.user!.name,
+              timestamp: now,
+              reason: `Tournament-wide: ${reason}`,
+            },
+          ];
+          await r.save();
+          if (r.captainUserId) {
+            await notifyUser({
+              userId: r.captainUserId,
+              type: lock ? 'ROSTER_LOCKED' : 'ROSTER_UNLOCKED',
+              title: lock
+                ? `Roster Locked · ${tournament.name}`
+                : `Roster Unlocked · ${tournament.name}`,
+              message: `${req.user!.name} ${lock ? 'locked' : 'unlocked'} team rosters for ${tournament.name}. Reason: ${reason}.`,
+              entityType: 'TournamentRegistration',
+              entityId: r._id.toString(),
+              link: `/tournaments/${id}?tab=register`,
+              dedupeKey: `reg-tour-lock-${r._id.toString()}-${lock}-${Date.now()}`,
+              metadata: { tournamentId: id, registrationId: r._id.toString() },
+            });
+          }
+        }
+      }
+
+      await recordVerificationAudit({
+        entityType: 'TOURNAMENT_ORGANISER',
+        entityId: id,
+        action: lock ? 'TOURNAMENT_ROSTERS_LOCKED' : 'TOURNAMENT_ROSTERS_UNLOCKED',
+        actor: req.user!,
+        previousStatus: lock ? 'UNLOCKED' : 'LOCKED',
+        newStatus: lock ? 'LOCKED' : 'UNLOCKED',
+        remarks: reason,
+        metadata: { tournamentName: tournament.name, applyToRegistrations },
+      });
+
+      emitTournamentEvent(id, 'tournament:updated', {
+        tournament: stripPrivateTournamentFields({ ...tournament.toObject(), id }),
+      });
+
+      res.json({
+        ok: true,
+        rosterLocked: tournament.rosterLocked,
+        rosterLockHistory: tournament.rosterLockHistory,
+      });
+    } catch (err) {
+      console.error('[OrganizerRegistrations] Tournament roster-lock error:', err);
+      res.status(500).json({ message: 'Failed to update tournament roster lock.' });
+    }
+  }
+);
+
+router.patch(
+  '/tournaments/:id/registrations/:regId/roster-lock',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id, regId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(regId)) {
+        res.status(400).json({ message: 'Invalid tournament or registration ID.' });
+        return;
+      }
+      const [tournament, reg]: any[] = await Promise.all([
+        Tournament.findById(id),
+        TournamentRegistration.findOne({ _id: regId, tournamentId: id }),
+      ]);
+      if (!tournament || !reg) {
+        res.status(404).json({ message: 'Tournament or team registration not found.' });
+        return;
+      }
+      if (!(await canOperateOrganizerRoster(req.user, tournament))) {
+        res.status(403).json({
+          message: 'Forbidden: Only the tournament organizer or authorized admin can lock/unlock a team roster.',
+        });
+        return;
+      }
+
+      const lock = Boolean(req.body?.rosterLocked);
+      const reason = sanitizeText(req.body?.reason, 300);
+      if (reason.length < 3) {
+        res.status(400).json({
+          message: 'Please provide a clear reason (at least 3 characters) to lock or unlock this roster.',
+        });
+        return;
+      }
+
+      const now = new Date();
+      reg.rosterLocked = lock;
+      reg.rosterLockedAt = lock ? now : null;
+      reg.rosterLockedBy = lock ? (req.user!._id as mongoose.Types.ObjectId) : null;
+      reg.rosterLockHistory = [
+        ...(Array.isArray(reg.rosterLockHistory) ? reg.rosterLockHistory : []),
+        {
+          action: lock ? 'LOCKED' : 'UNLOCKED',
+          actorId: req.user!._id as mongoose.Types.ObjectId,
+          actorName: req.user!.name,
+          timestamp: now,
+          reason,
+        },
+      ];
+      await reg.save();
+
+      await recordVerificationAudit({
+        entityType: 'TEAM',
+        entityId: reg._id.toString(),
+        action: lock ? 'REGISTRATION_ROSTER_LOCKED' : 'REGISTRATION_ROSTER_UNLOCKED',
+        actor: req.user!,
+        previousStatus: lock ? 'UNLOCKED' : 'LOCKED',
+        newStatus: lock ? 'LOCKED' : 'UNLOCKED',
+        remarks: reason,
+        metadata: { tournamentId: id, teamName: reg.teamName },
+      });
+
+      if (reg.captainUserId) {
+        await notifyUser({
+          userId: reg.captainUserId,
+          type: lock ? 'ROSTER_LOCKED' : 'ROSTER_UNLOCKED',
+          title: lock
+            ? `Roster Locked · ${reg.teamName}`
+            : `Roster Unlocked · ${reg.teamName}`,
+          message: `${req.user!.name} ${lock ? 'locked' : 'unlocked'} "${reg.teamName}" for ${tournament.name}. Reason: ${reason}.`,
+          entityType: 'TournamentRegistration',
+          entityId: reg._id.toString(),
+          link: `/tournaments/${id}?tab=register`,
+          dedupeKey: `reg-lock-${reg._id.toString()}-${lock}-${Date.now()}`,
+          metadata: { tournamentId: id, registrationId: reg._id.toString() },
+        });
+      }
+
+      res.json({
+        ok: true,
+        rosterLocked: reg.rosterLocked,
+        rosterLockHistory: reg.rosterLockHistory,
+      });
+    } catch (err) {
+      console.error('[OrganizerRegistrations] Registration roster-lock error:', err);
+      res.status(500).json({ message: 'Failed to update registration roster lock.' });
+    }
+  }
+);
+
+router.post(
+  '/tournaments/:id/registrations/:regId/replace-player',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id, regId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(regId)) {
+        res.status(400).json({ message: 'Invalid tournament or registration ID.' });
+        return;
+      }
+      const [tournament, reg]: any[] = await Promise.all([
+        Tournament.findById(id),
+        TournamentRegistration.findOne({ _id: regId, tournamentId: id }),
+      ]);
+      if (!tournament || !reg) {
+        res.status(404).json({ message: 'Tournament or team registration not found.' });
+        return;
+      }
+      if (!(await canOperateOrganizerRoster(req.user, tournament))) {
+        res.status(403).json({
+          message: 'Forbidden: Only the tournament organizer or authorized admin can replace a player on a locked roster.',
+        });
+        return;
+      }
+
+      const reason = sanitizeText(req.body?.reason, 300);
+      if (reason.length < 3) {
+        res.status(400).json({
+          message: 'A clear reason (at least 3 characters) is required for an organizer player replacement.',
+        });
+        return;
+      }
+
+      const outgoingName = sanitizeText(req.body?.outgoingPlayerName, 120);
+      const outgoingIndexRaw = req.body?.outgoingIndex;
+      const rawIncoming = req.body?.incomingPlayer;
+      if (!rawIncoming || typeof rawIncoming !== 'object' || !sanitizeText(rawIncoming.name, 120)) {
+        res.status(400).json({ message: 'Valid incomingPlayer with a name is required.' });
+        return;
+      }
+
+      const currentRoster: any[] = Array.isArray(reg.roster)
+        ? reg.roster.map((p: any) => (p.toObject ? p.toObject() : { ...p }))
+        : [];
+      let targetIdx = -1;
+      if (
+        typeof outgoingIndexRaw === 'number' &&
+        Number.isInteger(outgoingIndexRaw) &&
+        outgoingIndexRaw >= 0 &&
+        outgoingIndexRaw < currentRoster.length
+      ) {
+        targetIdx = outgoingIndexRaw;
+      } else if (outgoingName) {
+        targetIdx = currentRoster.findIndex(
+          (p) => String(p.name || '').trim().toLowerCase() === outgoingName.toLowerCase()
+        );
+      }
+
+      if (targetIdx < 0) {
+        res.status(404).json({ message: 'Outgoing player was not found on this registration roster.' });
+        return;
+      }
+
+      const outgoing = currentRoster[targetIdx];
+      const nextRoster = [...currentRoster];
+      nextRoster[targetIdx] = rawIncoming;
+
+      const validated = normalizeAndValidateRoster(nextRoster, tournament.sportType);
+      if ('error' in validated) {
+        res.status(400).json({ message: validated.error });
+        return;
+      }
+
+      const dupConflict = await findDuplicateTournamentPlayerIds({
+        tournamentId: id,
+        roster: validated.roster,
+        excludeRegistrationId: reg._id.toString(),
+      });
+      if (dupConflict) {
+        res.status(409).json({
+          code: 'DUPLICATE_PLAYER_IN_TOURNAMENT',
+          uniquePlayerId: dupConflict.uniquePlayerId,
+          conflictingTeamName: dupConflict.conflictingTeamName,
+          message: `Player ID "${dupConflict.uniquePlayerId}" is already registered in "${dupConflict.conflictingTeamName}" for this tournament.`,
+        });
+        return;
+      }
+
+      const replacedIn = validated.roster[targetIdx];
+      const now = new Date();
+      reg.roster = validated.roster;
+      reg.rosterLockHistory = [
+        ...(Array.isArray(reg.rosterLockHistory) ? reg.rosterLockHistory : []),
+        {
+          action: 'PLAYER_REPLACED',
+          actorId: req.user!._id as mongoose.Types.ObjectId,
+          actorName: req.user!.name,
+          timestamp: now,
+          reason,
+          replacedOutName: outgoing.name || '',
+          replacedInName: replacedIn.name || '',
+          replacedOutPlayerId: outgoing.uniquePlayerId || '',
+          replacedInPlayerId: replacedIn.uniquePlayerId || '',
+        },
+      ];
+      await reg.save();
+
+      await recordVerificationAudit({
+        entityType: 'TEAM',
+        entityId: reg._id.toString(),
+        action: 'ORGANIZER_ROSTER_PLAYER_REPLACED',
+        actor: req.user!,
+        previousStatus: outgoing.name || '',
+        newStatus: replacedIn.name || '',
+        remarks: `Replaced "${outgoing.name}" with "${replacedIn.name}". Reason: ${reason}`,
+        metadata: {
+          tournamentId: id,
+          teamName: reg.teamName,
+          outgoingPlayerId: outgoing.uniquePlayerId || '',
+          incomingPlayerId: replacedIn.uniquePlayerId || '',
+        },
+      });
+
+      if (reg.captainUserId) {
+        await notifyUser({
+          userId: reg.captainUserId,
+          type: 'ROSTER_PLAYER_REPLACED',
+          title: `Player Replaced · ${reg.teamName}`,
+          message: `${req.user!.name} approved replacing "${outgoing.name}" with "${replacedIn.name}" on "${reg.teamName}" (${tournament.name}). Reason: ${reason}.`,
+          entityType: 'TournamentRegistration',
+          entityId: reg._id.toString(),
+          link: `/tournaments/${id}?tab=register`,
+          dedupeKey: `reg-replace-${reg._id.toString()}-${Date.now()}`,
+          metadata: { tournamentId: id, registrationId: reg._id.toString() },
+        });
+      }
+
+      res.json({
+        ok: true,
+        registration: { ...stripPrivateRegistrationFields(reg.toObject()), id: reg._id.toString() },
+      });
+    } catch (err) {
+      console.error('[OrganizerRegistrations] Replace player error:', err);
+      res.status(500).json({ message: 'Failed to replace player on roster.' });
     }
   }
 );

@@ -42,13 +42,21 @@ import {
 const router = Router();
 
 async function cleanupDirectMessagesMedia(
-  messages: Array<{ _id?: any; messageType?: string; mediaUrl?: string; mediaPublicId?: string }>,
+  messages: Array<{
+    _id?: any;
+    messageType?: string;
+    mediaUrl?: string;
+    mediaPublicId?: string;
+    thumbnailUrl?: string;
+  }>,
   excludeIds: string[] = []
 ): Promise<void> {
   const mediaMsgs = messages.filter(
     (m) =>
       (m.messageType === 'image' || m.messageType === 'video' || m.messageType === 'audio') &&
-      (String(m.mediaUrl || '').trim() || String(m.mediaPublicId || '').trim())
+      (String(m.mediaUrl || '').trim() ||
+        String(m.mediaPublicId || '').trim() ||
+        String(m.thumbnailUrl || '').trim())
   );
   if (mediaMsgs.length === 0) return;
 
@@ -60,23 +68,39 @@ async function cleanupDirectMessagesMedia(
     mediaMsgs.map(async (m) => {
       const url = String(m.mediaUrl || '').trim();
       const publicId = String(m.mediaPublicId || '').trim();
+      const thumbnailUrl = String(m.thumbnailUrl || '').trim();
+
       const orClauses: Record<string, any>[] = [];
-      if (url) orClauses.push({ mediaUrl: url });
+      if (url) orClauses.push({ mediaUrl: url }, { thumbnailUrl: url });
       if (publicId) orClauses.push({ mediaPublicId: publicId });
-      if (orClauses.length === 0) return;
 
-      const stillReferenced = await DirectMessage.exists({
-        ...(excludeOids.length > 0 ? { _id: { $nin: excludeOids } } : {}),
-        $or: orClauses,
-      }).catch(() => false);
-      if (stillReferenced) return;
+      if (orClauses.length > 0) {
+        const stillReferenced = await DirectMessage.exists({
+          ...(excludeOids.length > 0 ? { _id: { $nin: excludeOids } } : {}),
+          $or: orClauses,
+        }).catch(() => false);
+        if (!stillReferenced) {
+          await deleteStoredCommunityMedia({
+            url,
+            publicId,
+            resourceType:
+              m.messageType === 'video' ? 'video' : m.messageType === 'audio' ? 'audio' : 'image',
+          }).catch(() => false);
+        }
+      }
 
-      await deleteStoredCommunityMedia({
-        url,
-        publicId,
-        resourceType:
-          m.messageType === 'video' ? 'video' : m.messageType === 'audio' ? 'audio' : 'image',
-      }).catch(() => false);
+      if (thumbnailUrl && thumbnailUrl !== url) {
+        const thumbStillReferenced = await DirectMessage.exists({
+          ...(excludeOids.length > 0 ? { _id: { $nin: excludeOids } } : {}),
+          $or: [{ thumbnailUrl }, { mediaUrl: thumbnailUrl }],
+        }).catch(() => false);
+        if (!thumbStillReferenced) {
+          await deleteStoredCommunityMedia({
+            url: thumbnailUrl,
+            resourceType: 'image',
+          }).catch(() => false);
+        }
+      }
     })
   );
 }
@@ -1061,7 +1085,7 @@ router.post('/messages/conversations/:id/decline-request', authenticate, async (
       conversationId: convId,
       messageType: { $in: ['image', 'video', 'audio'] },
     })
-      .select('_id messageType mediaUrl mediaPublicId')
+      .select('_id messageType mediaUrl mediaPublicId thumbnailUrl')
       .lean();
     await DirectMessage.deleteMany({ conversationId: convId });
     await DirectConversation.deleteOne({ _id: convId });
@@ -1805,7 +1829,7 @@ router.post('/messages/conversations/:id/group/leave', authenticate, async (req:
         conversationId: convId,
         messageType: { $in: ['image', 'video', 'audio'] },
       })
-        .select('_id messageType mediaUrl mediaPublicId')
+        .select('_id messageType mediaUrl mediaPublicId thumbnailUrl')
         .lean();
       const groupAvatarToClean = String(conv.groupAvatarUrl || '');
       await DirectMessage.deleteMany({ conversationId: convId });
@@ -1920,7 +1944,7 @@ router.delete('/messages/conversations/:id/group', authenticate, async (req: Aut
       conversationId: convId,
       messageType: { $in: ['image', 'video', 'audio'] },
     })
-      .select('_id messageType mediaUrl mediaPublicId')
+      .select('_id messageType mediaUrl mediaPublicId thumbnailUrl')
       .lean();
     await DirectMessage.deleteMany({ conversationId: convId });
     await DirectConversation.deleteOne({ _id: convId });
@@ -2748,6 +2772,7 @@ router.delete(
           messageType: msg.messageType,
           mediaUrl: msg.mediaUrl,
           mediaPublicId: msg.mediaPublicId,
+          thumbnailUrl: msg.thumbnailUrl,
         };
         await DirectMessage.deleteOne({ _id: messageId });
         if (
@@ -2816,6 +2841,7 @@ router.delete(
           messageType: msg.messageType,
           mediaUrl: msg.mediaUrl,
           mediaPublicId: msg.mediaPublicId,
+          thumbnailUrl: msg.thumbnailUrl,
         };
         await DirectMessage.deleteOne({ _id: messageId });
         if (
@@ -3043,9 +3069,9 @@ router.delete(
       if (allDeleted && !isGroupConv(conv)) {
         const msgsToClean: any[] = await DirectMessage.find({
           conversationId: convId,
-          messageType: { $in: ['image', 'video'] },
+          messageType: { $in: ['image', 'video', 'audio'] },
         })
-          .select('_id messageType mediaUrl mediaPublicId')
+          .select('_id messageType mediaUrl mediaPublicId thumbnailUrl')
           .lean();
         await DirectMessage.deleteMany({ conversationId: convId });
         await DirectConversation.deleteOne({ _id: convId });

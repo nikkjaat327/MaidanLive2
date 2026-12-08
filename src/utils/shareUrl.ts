@@ -22,6 +22,12 @@ export function buildTeamUrl(id: string): string {
   return buildPageUrl(`/teams/${encodeURIComponent(id)}`);
 }
 
+export function buildTeamInviteUrl(invitePath: string, viaQr = false): string {
+  const base = buildPageUrl(invitePath);
+  if (!viaQr) return base;
+  return base.includes('?') ? `${base}&qr=1` : `${base}?qr=1`;
+}
+
 export function buildPlayerUrl(id: string): string {
   return buildPageUrl(`/players/${encodeURIComponent(id)}`);
 }
@@ -32,4 +38,23 @@ export function buildVerifiedPlayerUrl(identifier: string): string {
 
 export function buildAcademyUrl(id: string): string {
   return buildPageUrl(`/academies/${encodeURIComponent(id)}`);
+}
+
+export function buildHuddleUrl(huddleId: string): string {
+  return buildPageUrl(`/updates?huddle=${encodeURIComponent(huddleId)}`);
+}
+
+export function buildPostUrl(postId: string): string {
+  return buildPageUrl(`/updates/${encodeURIComponent(postId)}`);
+}
+
+export function buildUserProfileUrl(username?: string | null, userId?: string): string {
+  if (username && username.trim()) {
+    return buildPageUrl(`/u/${encodeURIComponent(username.trim())}`);
+  }
+  return buildPageUrl(`/users/${encodeURIComponent(userId || '')}`);
+}
+
+export function buildGroupInviteUrl(inviteToken: string): string {
+  return buildPageUrl(`/messages/group-invite/${encodeURIComponent(inviteToken)}`);
 }

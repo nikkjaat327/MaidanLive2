@@ -89,6 +89,7 @@ export function CustomerLayout() {
   const [globalCreateHuddleOpen, setGlobalCreateHuddleOpen] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
+  const [messagesViewportHeight, setMessagesViewportHeight] = useState<number | null>(null);
   const queryClient = useQueryClient();
   const { customerScope, scope, isCustomer } = useViewerScope();
   const prefetchRoute = useCallback(
@@ -238,6 +239,31 @@ export function CustomerLayout() {
     swWaiting.postMessage({ type: 'SKIP_WAITING' });
     setSwWaiting(null);
   }
+
+  useEffect(() => {
+    if (!isMessagesRoute || typeof window === 'undefined') {
+      setMessagesViewportHeight(null);
+      return;
+    }
+    const syncViewportHeight = () => {
+      const vv = window.visualViewport;
+      const nextHeight = vv?.height ? Math.round(vv.height) : window.innerHeight;
+      setMessagesViewportHeight(nextHeight > 0 ? nextHeight : null);
+      if (window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    syncViewportHeight();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncViewportHeight);
+    vv?.addEventListener('scroll', syncViewportHeight);
+    window.addEventListener('resize', syncViewportHeight);
+    return () => {
+      vv?.removeEventListener('resize', syncViewportHeight);
+      vv?.removeEventListener('scroll', syncViewportHeight);
+      window.removeEventListener('resize', syncViewportHeight);
+    };
+  }, [isMessagesRoute]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -404,8 +430,19 @@ export function CustomerLayout() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col ${
-        isMessageThreadRoute ? 'pb-0' : 'pb-16 md:pb-0'
+      style={
+        isMessagesRoute && messagesViewportHeight
+          ? { height: `${messagesViewportHeight}px`, maxHeight: `${messagesViewportHeight}px` }
+          : undefined
+      }
+      className={`${
+        isMessagesRoute
+          ? `h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col ${
+              isMessageThreadRoute
+                ? 'pb-0'
+                : 'pb-[calc(60px+env(safe-area-inset-bottom,0px))] md:pb-0'
+            }`
+          : `min-h-screen flex flex-col ${isMessageThreadRoute ? 'pb-0' : 'pb-16 md:pb-0'}`
       } transition-colors ${
         isDarkArena ? 'bg-[#060A14] text-slate-100' : 'bg-slate-50 text-slate-900'
       }`}
@@ -414,7 +451,7 @@ export function CustomerLayout() {
       <ServerWakeupBanner />
 
       {swWaiting && (
-        <div className="bg-slate-900 text-white px-4 py-2 text-xs flex items-center justify-center gap-3 border-b border-slate-800">
+        <div className="shrink-0 bg-slate-900 text-white px-4 py-2 text-xs flex items-center justify-center gap-3 border-b border-slate-800">
           <span>A new MaidanLive version is ready.</span>
           <button
             type="button"
@@ -430,7 +467,7 @@ export function CustomerLayout() {
       {/* Desktop & Mobile Top Navigation */}
       <header
         data-app-nav="true"
-        className="sticky top-0 z-30 h-14 md:h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 safe-pt"
+        className="shrink-0 sticky top-0 z-40 h-[calc(3.5rem+env(safe-area-inset-top,0px))] md:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 backdrop-blur-md border-b border-slate-200 safe-pt"
       >
         <div
           ref={headerInnerRef}
@@ -851,7 +888,11 @@ export function CustomerLayout() {
       <main
         onTouchStart={primarySwipeHandlers.onTouchStart}
         onTouchEnd={primarySwipeHandlers.onTouchEnd}
-        className="flex-1 w-full"
+        className={
+          isMessagesRoute
+            ? 'flex-1 min-h-0 w-full flex flex-col overflow-hidden'
+            : 'flex-1 w-full'
+        }
       >
         <Outlet key={routeRefreshKey} />
       </main>

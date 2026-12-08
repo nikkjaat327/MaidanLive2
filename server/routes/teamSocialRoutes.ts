@@ -14,8 +14,13 @@ import { TournamentRegistration } from '../models/TournamentRegistration.ts';
 import {
   TeamInvitation,
   TeamMembership,
+  getDefaultPermissionsForRole,
+  resolveMemberPermissions,
+  type TeamMemberPermissions,
   type TeamRoleInTeam,
 } from '../models/TeamSocial.ts';
+import { TeamActivity, type TeamActivityActionType } from '../models/TeamActivity.ts';
+import { TeamBlock } from '../models/TeamBlock.ts';
 import {
   authenticate,
   optionalAuthenticate,
@@ -23,7 +28,7 @@ import {
 } from '../middleware/auth.ts';
 import { notifyUser } from '../utils/notifications.ts';
 import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
-import { sanitizeText } from '../utils/sanitize.ts';
+import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { normalizeUsername } from '../utils/username.ts';
 import { getTeamSquadLimits } from '../utils/teamSquadLimits.ts';
 
@@ -35,7 +40,11 @@ const VALID_ROLES_IN_TEAM: TeamRoleInTeam[] = [
   'PLAYER',
   'MANAGER',
   'COACH',
+  'OTHER_MANAGEMENT',
 ];
+
+const VALID_TEAM_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'];
+const INVITE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 
 function hashInviteToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -45,24 +54,59 @@ function generateInviteToken(): string {
   return crypto.randomBytes(18).toString('base64url');
 }
 
-async function canManageTeamRoster(user: any, team: any): Promise<boolean> {
-  if (!user || !team) return false;
+async function logTeamActivity(params: {
+  teamId: mongoose.Types.ObjectId | string;
+  actorUserId: mongoose.Types.ObjectId | string;
+  actorName: string;
+  actionType: TeamActivityActionType;
+  targetUserId?: mongoose.Types.ObjectId | string | null;
+  targetName?: string;
+  reason?: string;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    await TeamActivity.create({
+      teamId: params.teamId,
+      actorUserId: params.actorUserId,
+      actorName: (params.actorName || 'Member').slice(0, 120),
+      actionType: params.actionType,
+      targetUserId: params.targetUserId || null,
+      targetName: (params.targetName || '').slice(0, 120),
+      reason: (params.reason || '').slice(0, 350),
+      metadata: params.metadata || {},
+    });
+  } catch (err) {
+    console.warn('[TeamSocial] logTeamActivity warning:', err);
+  }
+}
+
+async function getTeamUserPermissions(user: any, team: any): Promise<TeamMemberPermissions> {
+  const empty: TeamMemberPermissions = {
+    editTeam: false,
+    invitePlayers: false,
+    removePlayers: false,
+    transferCaptain: false,
+    lockRoster: false,
+  };
+  if (!user || !team) return empty;
   if (
     ADMIN_PORTAL_ROLES.includes(user.role) &&
     (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN' || user.permissions?.manageTeams)
   ) {
-    return true;
+    return getDefaultPermissionsForRole('CAPTAIN');
   }
   const uid = String(user._id);
-  if (team.createdBy && String(team.createdBy) === uid) return true;
+  if (team.createdBy && String(team.createdBy) === uid) {
+    return getDefaultPermissionsForRole('CAPTAIN');
+  }
 
   const membership: any = await TeamMembership.findOne({
     teamId: String(team._id),
     userId: uid,
     status: 'APPROVED',
   }).lean();
-  if (membership && ['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER', 'COACH'].includes(membership.roleInTeam)) {
-    return true;
+  if (membership) {
+    return resolveMemberPermissions(membership, false);
   }
 
   const reg = await TournamentRegistration.findOne({
@@ -72,7 +116,118 @@ async function canManageTeamRoster(user: any, team: any): Promise<boolean> {
   })
     .select('_id')
     .lean();
-  return Boolean(reg);
+  if (reg) {
+    return getDefaultPermissionsForRole('CAPTAIN');
+  }
+  return empty;
+}
+
+async function hasTeamPermission(
+  user: any,
+  team: any,
+  perm: keyof TeamMemberPermissions
+): Promise<boolean> {
+  const perms = await getTeamUserPermissions(user, team);
+  return Boolean(perms[perm]);
+}
+
+async function canManageTeamRoster(user: any, team: any): Promise<boolean> {
+  const perms = await getTeamUserPermissions(user, team);
+  return Boolean(
+    perms.editTeam ||
+      perms.invitePlayers ||
+      perms.removePlayers ||
+      perms.transferCaptain ||
+      perms.lockRoster
+  );
+}
+
+async function getLockedTournamentsForUserOnTeam(
+  teamId: string,
+  userId?: string
+): Promise<{
+  isTeamRosterLocked: boolean;
+  isUserLockedOnRoster: boolean;
+  lockedTournaments: Array<{ tournamentId: string; tournamentName: string }>;
+}> {
+  const regs: any[] = await TournamentRegistration.find({
+    teamId,
+    status: { $in: ['PENDING', 'PENDING_REAPPROVAL', 'APPROVED'] },
+  })
+    .select('tournamentId roster rosterLocked captainUserId')
+    .lean();
+
+  if (!regs.length) {
+    return { isTeamRosterLocked: false, isUserLockedOnRoster: false, lockedTournaments: [] };
+  }
+
+  const tourIds = Array.from(
+    new Set(regs.map((r) => (r.tournamentId ? String(r.tournamentId) : '')).filter(Boolean))
+  );
+  const tours: any[] =
+    tourIds.length > 0
+      ? await Tournament.find({ _id: { $in: tourIds } })
+          .select('name status rosterLocked')
+          .lean()
+      : [];
+  const tourMap = new Map<string, any>(tours.map((t) => [String(t._id), t]));
+
+  let userUniquePlayerId = '';
+  let userNameLower = '';
+  if (userId) {
+    const [prof, userDoc]: any[] = await Promise.all([
+      PlayerProfile.findOne({ userId }).select('uniquePlayerId fullName').lean().catch(() => null),
+      User.findById(userId).select('name').lean().catch(() => null),
+    ]);
+    userUniquePlayerId = String(prof?.uniquePlayerId || '').trim().toUpperCase();
+    userNameLower = String(prof?.fullName || userDoc?.name || '').trim().toLowerCase();
+  }
+
+  let isTeamRosterLocked = false;
+  let isUserLockedOnRoster = false;
+  const lockedTournaments: Array<{ tournamentId: string; tournamentName: string }> = [];
+
+  for (const reg of regs) {
+    const tid = String(reg.tournamentId || '');
+    const t = tourMap.get(tid);
+    const regLocked = Boolean(reg.rosterLocked || (t && t.rosterLocked));
+    const activeOngoingLocked = Boolean(t && t.status === 'ONGOING' && regLocked);
+    if (!regLocked && !activeOngoingLocked) continue;
+
+    isTeamRosterLocked = true;
+    lockedTournaments.push({
+      tournamentId: tid,
+      tournamentName: t?.name || 'Tournament',
+    });
+
+    if (userId) {
+      if (String(reg.captainUserId || '') === userId) {
+        isUserLockedOnRoster = true;
+      } else if (Array.isArray(reg.roster)) {
+        const matched = reg.roster.some((entry: any) => {
+          if (entry?.userId && String(entry.userId) === userId) return true;
+          if (
+            userUniquePlayerId &&
+            entry?.uniquePlayerId &&
+            String(entry.uniquePlayerId).trim().toUpperCase() === userUniquePlayerId
+          ) {
+            return true;
+          }
+          if (
+            userNameLower &&
+            entry?.name &&
+            String(entry.name).trim().toLowerCase() === userNameLower
+          ) {
+            return true;
+          }
+          return false;
+        });
+        if (matched) isUserLockedOnRoster = true;
+      }
+    }
+  }
+
+  return { isTeamRosterLocked, isUserLockedOnRoster, lockedTournaments };
 }
 
 async function syncPlayerRosterEntryOnApproval(
@@ -271,13 +426,17 @@ router.get('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Res
       if (tid) playerCountByTeam.set(tid, (playerCountByTeam.get(tid) || 0) + 1);
     }
 
+    const includeArchived = req.query.includeArchived === 'true';
     const myTeams = (
       await Promise.all(
         approvedMems.map(async (m) => {
           const t = teamMap.get(String(m.teamId));
           if (!t) return null;
+          if (!includeArchived && t.status === 'ARCHIVED') return null;
           const tr = t.tournamentId ? tourMap.get(String(t.tournamentId)) : null;
           const squadLimits = await getTeamSquadLimits(t);
+          const isCreator = Boolean(t.createdBy && String(t.createdBy) === uid);
+          const myPermissions = resolveMemberPermissions(m, isCreator);
           return {
             id: String(t._id),
             name: t.name,
@@ -286,8 +445,10 @@ router.get('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Res
             sportType: t.sportType || 'Cricket',
             city: t.city || '',
             captainName: t.captainName || '',
+            status: t.status || 'ACTIVE',
             tournamentName: tr?.name || '',
             myRoleInTeam: m.roleInTeam || 'PLAYER',
+            myPermissions,
             joinedVia: m.joinedVia || 'CREATOR',
             joinedAt: m.joinedAt || m.createdAt,
             memberCount: memberCountByTeam.get(String(t._id)) || 1,
@@ -391,7 +552,22 @@ router.get(
       }
 
       const viewerId = req.user ? String(req.user._id) : '';
-      const isCaptainOrManager = viewerId ? await canManageTeamRoster(req.user, team) : false;
+      const myPermissions = viewerId
+        ? await getTeamUserPermissions(req.user, team)
+        : {
+            editTeam: false,
+            invitePlayers: false,
+            removePlayers: false,
+            transferCaptain: false,
+            lockRoster: false,
+          };
+      const isCaptainOrManager = Boolean(
+        myPermissions.editTeam ||
+          myPermissions.invitePlayers ||
+          myPermissions.removePlayers ||
+          myPermissions.transferCaptain ||
+          myPermissions.lockRoster
+      );
 
       const allMemberships: any[] = await TeamMembership.find({ teamId })
         .sort({ joinedAt: 1, createdAt: 1 })
@@ -432,6 +608,7 @@ router.get(
         const uid = String(m.userId);
         const u = userMap.get(uid);
         const prof = profileByUid.get(uid);
+        const memIsCreator = Boolean(team.createdBy && String(team.createdBy) === uid);
         return {
           id: String(m._id),
           teamId: String(m.teamId),
@@ -442,14 +619,16 @@ router.get(
           city: u?.city || '',
           favoriteSport: u?.favoriteSport || '',
           uniquePlayerId: prof?.uniquePlayerId || null,
+          hasPlayerId: Boolean(prof?.uniquePlayerId),
           isVerifiedPlayer: prof?.approvalStatus === 'APPROVED',
           roleInTeam: m.roleInTeam,
+          permissions: resolveMemberPermissions(m, memIsCreator),
           status: m.status,
           joinedVia: m.joinedVia,
           requestMessage: m.requestMessage || '',
           playerId: m.playerId ? String(m.playerId) : null,
           joinedAt: m.joinedAt || m.createdAt,
-          isCreator: Boolean(team.createdBy && String(team.createdBy) === uid),
+          isCreator: memIsCreator,
         };
       };
 
@@ -512,16 +691,30 @@ router.get(
       const myMem = viewerId
         ? allMemberships.find((m) => String(m.userId) === viewerId) || null
         : null;
-      const squadLimits = await getTeamSquadLimits(team);
+      const [squadLimits, rosterLockState, blockedCount] = await Promise.all([
+        getTeamSquadLimits(team),
+        getLockedTournamentsForUserOnTeam(teamId, viewerId || undefined),
+        isCaptainOrManager ? TeamBlock.countDocuments({ teamId, isActive: true }) : Promise.resolve(0),
+      ]);
 
       res.json({
         isCaptainOrManager,
+        teamStatus: team.status || 'ACTIVE',
+        myPermissions,
+        isTeamRosterLocked: rosterLockState.isTeamRosterLocked,
+        isMyRosterLocked: rosterLockState.isUserLockedOnRoster,
+        lockedTournaments: rosterLockState.lockedTournaments,
+        blockedCount,
         squadLimits,
         myMembership: myMem
           ? {
               id: String(myMem._id),
               status: myMem.status,
               roleInTeam: myMem.roleInTeam,
+              permissions: resolveMemberPermissions(
+                myMem,
+                Boolean(team.createdBy && String(team.createdBy) === viewerId)
+              ),
               isCreator: Boolean(team.createdBy && String(team.createdBy) === viewerId),
             }
           : null,
@@ -601,15 +794,18 @@ router.get(
       }
 
       const allCandidateIds = Array.from(userMap.keys());
-      const [existingMemberships, allProfiles]: any[] =
+      const [existingMemberships, allProfiles, activeBlocks]: any[] =
         allCandidateIds.length > 0
           ? await Promise.all([
               TeamMembership.find({ teamId, userId: { $in: allCandidateIds } }).lean(),
               PlayerProfile.find({ userId: { $in: allCandidateIds } })
                 .select('userId uniquePlayerId approvalStatus')
                 .lean(),
+              TeamBlock.find({ teamId, blockedUserId: { $in: allCandidateIds }, isActive: true })
+                .select('blockedUserId')
+                .lean(),
             ])
-          : [[], []];
+          : [[], [], []];
 
       const memByUid = new Map<string, any>(
         existingMemberships.map((m: any) => [String(m.userId), m])
@@ -617,6 +813,7 @@ router.get(
       const profByUid = new Map<string, any>(
         allProfiles.map((p: any) => [String(p.userId), p])
       );
+      const blockedSet = new Set<string>(activeBlocks.map((b: any) => String(b.blockedUserId)));
 
       const candidates = allCandidateIds.slice(0, 20).map((uid) => {
         const u = userMap.get(uid);
@@ -630,7 +827,9 @@ router.get(
           favoriteSport: u.favoriteSport || '',
           city: u.city || '',
           uniquePlayerId: prof?.uniquePlayerId || null,
+          hasPlayerId: Boolean(prof?.uniquePlayerId),
           isVerifiedPlayer: prof?.approvalStatus === 'APPROVED',
+          isBlocked: blockedSet.has(uid),
           membershipStatus: mem?.status || 'NONE',
         };
       });
@@ -660,8 +859,12 @@ router.post(
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
-      if (!(await canManageTeamRoster(req.user, team))) {
-        res.status(403).json({ message: 'Only team captains, managers, or coaches can send team invites.' });
+      if (team.status === 'ARCHIVED') {
+        res.status(409).json({ message: 'Archived teams cannot send invitations. Unarchive the team first.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'invitePlayers'))) {
+        res.status(403).json({ message: 'You do not have permission to invite players to this team.' });
         return;
       }
 
@@ -676,8 +879,9 @@ router.post(
       let targetUser: any = null;
       let resolvedPlayerIdStr = '';
 
-      if (req.body.targetUserId && mongoose.Types.ObjectId.isValid(String(req.body.targetUserId))) {
-        targetUser = await User.findOne({ _id: String(req.body.targetUserId), isActive: true })
+      const requestedTargetUserId = req.body.targetUserId || req.body.userId;
+      if (requestedTargetUserId && mongoose.Types.ObjectId.isValid(String(requestedTargetUserId))) {
+        targetUser = await User.findOne({ _id: String(requestedTargetUserId), isActive: true })
           .select('_id name username avatarUrl')
           .lean();
       } else if (typeof req.body.uniquePlayerId === 'string' && req.body.uniquePlayerId.trim()) {
@@ -712,6 +916,19 @@ router.post(
         return;
       }
 
+      const activeBlock: any = await TeamBlock.findOne({
+        teamId,
+        blockedUserId: targetUid,
+        isActive: true,
+      }).lean();
+      if (activeBlock) {
+        res.status(403).json({
+          code: 'USER_BLOCKED_BY_TEAM',
+          message: `${targetUser.name} is currently blocked from this team. Unblock them before inviting.`,
+        });
+        return;
+      }
+
       const existingMem: any = await TeamMembership.findOne({
         teamId,
         userId: targetUid,
@@ -727,6 +944,7 @@ router.post(
         .lean()
         .catch(() => null);
       if (profile?.uniquePlayerId) resolvedPlayerIdStr = profile.uniquePlayerId;
+      const hasPlayerId = Boolean(profile?.uniquePlayerId);
 
       const requestedRole = String(req.body.roleInTeam || 'PLAYER').toUpperCase();
       const roleInTeam: TeamRoleInTeam = VALID_ROLES_IN_TEAM.includes(
@@ -734,37 +952,63 @@ router.post(
       )
         ? (requestedRole as TeamRoleInTeam)
         : 'PLAYER';
+      const requirePlayerId = Boolean(req.body.requirePlayerId);
 
-      // Revoke older active direct invite to same user for this team
-      await TeamInvitation.updateMany(
-        { teamId, targetUserId: targetUid, inviteType: 'DIRECT_USER', status: 'ACTIVE' },
-        { $set: { status: 'REVOKED' } }
-      );
+      // Update or replace existing direct invite without creating duplicate memberships
+      const existingActiveInvite: any = await TeamInvitation.findOne({
+        teamId,
+        targetUserId: targetUid,
+        inviteType: 'DIRECT_USER',
+        status: 'ACTIVE',
+      }).lean();
 
       const token = generateInviteToken();
-      const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      const expiresAt = new Date(Date.now() + INVITE_EXPIRY_MS);
 
-      const invite: any = await TeamInvitation.create({
-        teamId: team._id,
-        createdByUserId: req.user!._id,
-        inviteType: 'DIRECT_USER',
-        targetUserId: targetUser._id,
-        targetUniquePlayerId: resolvedPlayerIdStr,
-        token,
-        tokenHash: hashInviteToken(token),
-        requiresCaptainApproval: false,
-        maxUses: 1,
-        usesCount: 0,
-        expiresAt,
-        status: 'ACTIVE',
-      });
+      const invite: any = existingActiveInvite
+        ? await TeamInvitation.findOneAndUpdate(
+            { _id: existingActiveInvite._id },
+            {
+              $set: {
+                createdByUserId: req.user!._id,
+                targetUniquePlayerId: resolvedPlayerIdStr,
+                roleInTeam,
+                requirePlayerId,
+                token,
+                tokenHash: hashInviteToken(token),
+                expiresAt,
+                status: 'ACTIVE',
+                lastResentAt: new Date(),
+              },
+              $inc: { resentCount: 1 },
+            },
+            { new: true }
+          ).lean()
+        : await TeamInvitation.create({
+            teamId: team._id,
+            createdByUserId: req.user!._id,
+            inviteType: 'DIRECT_USER',
+            targetUserId: targetUser._id,
+            targetUniquePlayerId: resolvedPlayerIdStr,
+            roleInTeam,
+            requirePlayerId,
+            token,
+            tokenHash: hashInviteToken(token),
+            requiresCaptainApproval: false,
+            maxUses: 1,
+            usesCount: 0,
+            expiresAt,
+            status: 'ACTIVE',
+          });
 
+      const defaultPerms = getDefaultPermissionsForRole(roleInTeam);
       const membership: any = existingMem
         ? await TeamMembership.findOneAndUpdate(
             { _id: existingMem._id },
             {
               $set: {
                 roleInTeam,
+                permissions: defaultPerms,
                 status: 'INVITED',
                 joinedVia: 'USER_INVITE',
                 invitedByUserId: req.user!._id,
@@ -779,6 +1023,7 @@ router.post(
             userId: targetUser._id,
             playerProfileId: profile?._id || null,
             roleInTeam,
+            permissions: defaultPerms,
             status: 'INVITED',
             joinedVia: 'USER_INVITE',
             invitedByUserId: req.user!._id,
@@ -788,16 +1033,27 @@ router.post(
         userId: targetUid,
         type: 'TEAM_INVITE',
         title: `Team Invite: ${team.name}`,
-        message: `${req.user!.name} invited you to join ${team.name} (${team.sportType}). Review the squad and accept or decline.`,
+        message: `${req.user!.name} invited you to join ${team.name} (${team.sportType}) as ${roleInTeam.replace('_', ' ')}.${!hasPlayerId ? ' Create your Player ID before joining for verified tournament play.' : ' Review the squad and accept or decline.'}`,
         entityType: 'TeamInvitation',
         entityId: String(invite._id),
         link: `/teams/invite/${token}`,
-        dedupeKey: `team-invite-${String(invite._id)}`,
+        dedupeKey: `team-invite-${String(invite._id)}-${Date.now()}`,
         respectPreference: true,
         metadata: {
           teamId: String(team._id),
           inviteToken: token,
+          hasPlayerId: String(hasPlayerId),
         },
+      });
+
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: existingActiveInvite ? 'INVITE_RESENT' : 'MEMBER_INVITED',
+        targetUserId: targetUser._id,
+        targetName: targetUser.name,
+        metadata: { roleInTeam, hasPlayerId, requirePlayerId },
       });
 
       res.status(201).json({
@@ -806,6 +1062,8 @@ router.post(
           token,
           inviteUrl: `/teams/invite/${token}`,
           inviteType: invite.inviteType,
+          roleInTeam,
+          requirePlayerId,
           expiresAt: invite.expiresAt,
           targetUser: {
             id: targetUid,
@@ -819,6 +1077,13 @@ router.post(
           status: membership.status,
           roleInTeam: membership.roleInTeam,
         },
+        hasPlayerId,
+        ...(!hasPlayerId
+          ? {
+              warning:
+                'This user does not have a Player ID yet. They will be prompted to create a Player ID when viewing this invite.',
+            }
+          : {}),
       });
     } catch (err) {
       console.error('[TeamSocial] POST /invites/user error:', err);
@@ -844,14 +1109,19 @@ router.post(
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
-      if (!(await canManageTeamRoster(req.user, team))) {
-        res.status(403).json({ message: 'Only team captains or managers can generate invite links.' });
+      if (team.status === 'ARCHIVED') {
+        res.status(409).json({ message: 'Archived teams cannot create invite links.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'invitePlayers'))) {
+        res.status(403).json({ message: 'You do not have permission to generate invite links.' });
         return;
       }
 
       const requiresCaptainApproval = Boolean(req.body.requiresCaptainApproval);
+      const requirePlayerId = Boolean(req.body.requirePlayerId);
       const rawDays = Number(req.body.expiresInDays);
-      const expiresInDays = Number.isFinite(rawDays) && rawDays > 0 && rawDays <= 90 ? rawDays : 14;
+      const expiresInDays = Number.isFinite(rawDays) && rawDays > 0 && rawDays <= 90 ? rawDays : 7;
       const rawMaxUses = req.body.maxUses ? Number(req.body.maxUses) : null;
       const maxUses =
         rawMaxUses && Number.isFinite(rawMaxUses) && rawMaxUses >= 1 && rawMaxUses <= 500
@@ -865,6 +1135,7 @@ router.post(
         teamId: team._id,
         createdByUserId: req.user!._id,
         inviteType: 'LINK_OR_QR',
+        requirePlayerId,
         token,
         tokenHash: hashInviteToken(token),
         requiresCaptainApproval,
@@ -882,6 +1153,7 @@ router.post(
           token,
           inviteUrl: `/teams/invite/${token}`,
           requiresCaptainApproval: invite.requiresCaptainApproval,
+          requirePlayerId: Boolean(invite.requirePlayerId),
           maxUses: invite.maxUses ?? null,
           usesCount: 0,
           expiresAt: invite.expiresAt,
@@ -891,6 +1163,124 @@ router.post(
     } catch (err) {
       console.error('[TeamSocial] POST /invites/link error:', err);
       res.status(500).json({ message: 'Failed to generate team invite link.' });
+    }
+  }
+);
+
+// 5b. Resend direct invitation without creating duplicate membership or invite rows (extends 7-day expiry)
+router.post(
+  '/teams/:teamId/invites/:inviteId/resend',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId, inviteId } = req.params;
+      if (
+        !mongoose.Types.ObjectId.isValid(teamId) ||
+        !mongoose.Types.ObjectId.isValid(inviteId)
+      ) {
+        res.status(400).json({ message: 'Invalid team or invite ID.' });
+        return;
+      }
+
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (team.status === 'ARCHIVED') {
+        res.status(409).json({ message: 'Cannot resend invites for an archived team.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'invitePlayers'))) {
+        res.status(403).json({ message: 'You do not have permission to resend invitations.' });
+        return;
+      }
+
+      const invite: any = await TeamInvitation.findOne({ _id: inviteId, teamId }).lean();
+      if (!invite) {
+        res.status(404).json({ message: 'Invite not found.' });
+        return;
+      }
+      if (invite.inviteType !== 'DIRECT_USER' || !invite.targetUserId) {
+        res.status(400).json({ message: 'Only direct player invites can be resent.' });
+        return;
+      }
+      if (invite.status === 'REVOKED' || invite.status === 'ACCEPTED') {
+        res.status(409).json({ message: `Cannot resend an invite that is ${invite.status.toLowerCase()}.` });
+        return;
+      }
+
+      const targetUid = String(invite.targetUserId);
+      const [blocked, squadLimits, targetUser] = await Promise.all([
+        TeamBlock.findOne({ teamId, blockedUserId: targetUid, isActive: true }).lean(),
+        getTeamSquadLimits(team),
+        User.findById(targetUid).select('_id name username avatarUrl').lean(),
+      ]);
+      if (blocked) {
+        res.status(403).json({ message: 'This user is blocked from the team.' });
+        return;
+      }
+      if (squadLimits.isFull) {
+        res.status(409).json({ message: `${team.name} squad is currently full.` });
+        return;
+      }
+
+      const newExpiry = new Date(Date.now() + INVITE_EXPIRY_MS);
+      const updatedInvite: any = await TeamInvitation.findOneAndUpdate(
+        { _id: invite._id },
+        {
+          $set: {
+            status: 'ACTIVE',
+            expiresAt: newExpiry,
+            lastResentAt: new Date(),
+          },
+          $inc: { resentCount: 1 },
+        },
+        { new: true }
+      ).lean();
+
+      await TeamMembership.updateOne(
+        { teamId, userId: targetUid, status: { $ne: 'APPROVED' } },
+        { $set: { status: 'INVITED', invitedByUserId: req.user!._id } }
+      );
+
+      await notifyUser({
+        userId: targetUid,
+        type: 'TEAM_INVITE',
+        title: `Reminder: ${team.name} Team Invite`,
+        message: `${req.user!.name} re-sent your invitation to join ${team.name} (${team.sportType}). Expires in 7 days.`,
+        entityType: 'TeamInvitation',
+        entityId: String(invite._id),
+        link: `/teams/invite/${invite.token}`,
+        dedupeKey: `team-invite-resend-${String(invite._id)}-${Date.now()}`,
+        respectPreference: true,
+        metadata: {
+          teamId: String(team._id),
+          inviteToken: invite.token,
+        },
+      });
+
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'INVITE_RESENT',
+        targetUserId: targetUid,
+        targetName: (targetUser as any)?.name || 'Player',
+      });
+
+      res.json({
+        ok: true,
+        invite: {
+          id: String(updatedInvite._id),
+          expiresAt: updatedInvite.expiresAt,
+          resentCount: updatedInvite.resentCount || 1,
+          token: updatedInvite.token,
+        },
+      });
+    } catch (err) {
+      console.error('[TeamSocial] POST /invites/:inviteId/resend error:', err);
+      res.status(500).json({ message: 'Failed to resend invitation.' });
     }
   }
 );
@@ -915,7 +1305,7 @@ router.delete(
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
-      if (!(await canManageTeamRoster(req.user, team))) {
+      if (!(await hasTeamPermission(req.user, team, 'invitePlayers'))) {
         res.status(403).json({ message: 'Not authorized to revoke team invites.' });
         return;
       }
@@ -933,6 +1323,15 @@ router.delete(
           { $set: { status: 'REJECTED' } }
         );
       }
+
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'INVITE_REVOKED',
+        targetUserId: invite.targetUserId || null,
+        metadata: { inviteType: invite.inviteType },
+      });
 
       res.json({ ok: true });
     } catch (err) {
@@ -1039,14 +1438,20 @@ router.get(
         };
       });
 
+      const viewerProfile = viewerId
+        ? await PlayerProfile.findOne({ userId: viewerId }).select('uniquePlayerId').lean().catch(() => null)
+        : null;
+
       res.json({
         isValid,
         invalidReason,
         isWrongUser,
+        viewerHasPlayerId: Boolean((viewerProfile as any)?.uniquePlayerId),
         invite: {
           id: String(invite._id),
           inviteType: invite.inviteType,
           requiresCaptainApproval: Boolean(invite.requiresCaptainApproval),
+          requirePlayerId: Boolean(invite.requirePlayerId),
           status: invite.status,
           expiresAt: invite.expiresAt || null,
           maxUses: invite.maxUses ?? null,
@@ -1093,7 +1498,9 @@ router.post(
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const token = String(req.params.token || '').trim();
-      const action = String(req.body.action || '').toUpperCase();
+      const rawAction = String(req.body.action || '').toUpperCase();
+      const action =
+        rawAction === 'ACCEPT' ? 'JOIN' : rawAction === 'REJECT' ? 'DECLINE' : rawAction;
       if (action !== 'JOIN' && action !== 'DECLINE') {
         res.status(400).json({ message: 'Action must be JOIN or DECLINE.' });
         return;
@@ -1175,6 +1582,35 @@ router.post(
       }
 
       // JOIN flow
+      if (team.status === 'ARCHIVED') {
+        res.status(409).json({ message: 'This team is archived and is not accepting new members.' });
+        return;
+      }
+
+      const activeBlock = await TeamBlock.findOne({
+        teamId: String(team._id),
+        blockedUserId: uid,
+        isActive: true,
+      }).lean();
+      if (activeBlock) {
+        res.status(403).json({ message: 'You cannot join this team because you are blocked from it.' });
+        return;
+      }
+
+      if (invite.requirePlayerId) {
+        const myProf: any = await PlayerProfile.findOne({ userId: uid })
+          .select('uniquePlayerId')
+          .lean()
+          .catch(() => null);
+        if (!myProf?.uniquePlayerId) {
+          res.status(412).json({
+            code: 'PLAYER_ID_REQUIRED',
+            message: 'Create your Player ID before accepting this team invitation.',
+          });
+          return;
+        }
+      }
+
       if (existingMem && existingMem.status === 'APPROVED') {
         res.json({
           status: 'ALREADY_MEMBER',
@@ -1214,12 +1650,19 @@ router.post(
         playerLinks = await syncPlayerRosterEntryOnApproval(team, req.user!, invite.createdByUserId);
       }
 
+      const assignedRole: TeamRoleInTeam =
+        invite.roleInTeam && VALID_ROLES_IN_TEAM.includes(invite.roleInTeam)
+          ? invite.roleInTeam
+          : existingMem?.roleInTeam || 'PLAYER';
+
       if (existingMem) {
         await TeamMembership.updateOne(
           { _id: existingMem._id },
           {
             $set: {
               status: nextStatus,
+              roleInTeam: assignedRole,
+              permissions: getDefaultPermissionsForRole(assignedRole),
               joinedVia,
               joinedAt: nextStatus === 'APPROVED' ? new Date() : existingMem.joinedAt || null,
               removedAt: null,
@@ -1232,7 +1675,8 @@ router.post(
         await TeamMembership.create({
           teamId: team._id,
           userId: req.user!._id,
-          roleInTeam: 'PLAYER',
+          roleInTeam: assignedRole,
+          permissions: getDefaultPermissionsForRole(assignedRole),
           status: nextStatus,
           joinedVia,
           invitedByUserId: invite.createdByUserId,
@@ -1292,6 +1736,16 @@ router.post(
         }
       }
 
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: nextStatus === 'APPROVED' ? 'JOIN_APPROVED' : 'JOIN_REQUESTED',
+        targetUserId: req.user!._id,
+        targetName: req.user!.name,
+        metadata: { via: joinedVia, roleInTeam: assignedRole },
+      });
+
       res.json({
         status: nextStatus === 'APPROVED' ? 'JOINED' : 'REQUESTED',
         membershipStatus: nextStatus,
@@ -1324,11 +1778,8 @@ router.patch(
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
-      if (!(await canManageTeamRoster(req.user, team))) {
-        res.status(403).json({ message: 'Only team captains, managers, or coaches can manage squad members.' });
-        return;
-      }
 
+      const callerPerms = await getTeamUserPermissions(req.user, team);
       const mem: any = await TeamMembership.findOne({ _id: membershipId, teamId }).lean();
       if (!mem) {
         res.status(404).json({ message: 'Team membership not found.' });
@@ -1341,6 +1792,19 @@ router.patch(
         .lean();
 
       if (action === 'APPROVE') {
+        if (!callerPerms.invitePlayers) {
+          res.status(403).json({ message: 'You do not have permission to approve join requests.' });
+          return;
+        }
+        const activeBlock = await TeamBlock.findOne({
+          teamId,
+          blockedUserId: String(mem.userId),
+          isActive: true,
+        }).lean();
+        if (activeBlock) {
+          res.status(403).json({ message: 'This user is blocked from this team. Unblock them first.' });
+          return;
+        }
         const squadLimits = await getTeamSquadLimits(team);
         if (squadLimits.isFull) {
           res.status(409).json({
@@ -1377,11 +1841,24 @@ router.patch(
           respectPreference: true,
         });
 
+        await logTeamActivity({
+          teamId: team._id,
+          actorUserId: req.user!._id,
+          actorName: req.user!.name,
+          actionType: 'JOIN_APPROVED',
+          targetUserId: mem.userId,
+          targetName: targetUser?.name || 'Player',
+        });
+
         res.json({ ok: true, status: 'APPROVED' });
         return;
       }
 
       if (action === 'REJECT') {
+        if (!callerPerms.invitePlayers) {
+          res.status(403).json({ message: 'You do not have permission to reject join requests.' });
+          return;
+        }
         await TeamMembership.updateOne(
           { _id: membershipId },
           { $set: { status: 'REJECTED' } }
@@ -1397,18 +1874,42 @@ router.patch(
           dedupeKey: `team-rejected-${membershipId}-${Date.now()}`,
           respectPreference: true,
         });
+        await logTeamActivity({
+          teamId: team._id,
+          actorUserId: req.user!._id,
+          actorName: req.user!.name,
+          actionType: 'JOIN_REJECTED',
+          targetUserId: mem.userId,
+          targetName: targetUser?.name || 'Player',
+        });
         res.json({ ok: true, status: 'REJECTED' });
         return;
       }
 
       if (action === 'REMOVE') {
+        if (!callerPerms.removePlayers) {
+          res.status(403).json({ message: 'You do not have permission to remove squad members.' });
+          return;
+        }
         if (team.createdBy && String(team.createdBy) === String(mem.userId)) {
           res.status(400).json({ message: 'The team creator cannot be removed from the team.' });
           return;
         }
+        const reason = sanitizeText(req.body.reason, 300);
+        if (reason.length < 3) {
+          res.status(400).json({ message: 'A removal reason (at least 3 characters) is required.' });
+          return;
+        }
         await TeamMembership.updateOne(
           { _id: membershipId },
-          { $set: { status: 'REMOVED', removedAt: new Date() } }
+          {
+            $set: {
+              status: 'REMOVED',
+              removedAt: new Date(),
+              removalReason: reason,
+              removedByUserId: req.user!._id,
+            },
+          }
         );
         // Remove from active team squad without deleting Player doc or historical PlayerMatchStat records
         if (mem.playerId) {
@@ -1418,12 +1919,22 @@ router.patch(
           userId: String(mem.userId),
           type: 'TEAM_MEMBER_REMOVED',
           title: `Squad Update: ${team.name}`,
-          message: `You were removed from the active squad of ${team.name}. Your past match stats remain intact.`,
+          message: `You were removed from ${team.name}. Reason: ${reason}. Your past match stats remain intact.`,
           entityType: 'Team',
           entityId: String(team._id),
           link: `/teams/${String(team._id)}`,
           dedupeKey: `team-removed-${membershipId}-${Date.now()}`,
           respectPreference: true,
+          metadata: { reason },
+        });
+        await logTeamActivity({
+          teamId: team._id,
+          actorUserId: req.user!._id,
+          actorName: req.user!.name,
+          actionType: 'MEMBER_REMOVED',
+          targetUserId: mem.userId,
+          targetName: targetUser?.name || 'Player',
+          reason,
         });
         res.json({ ok: true, status: 'REMOVED' });
         return;
@@ -1435,8 +1946,51 @@ router.patch(
           res.status(400).json({ message: 'Invalid roleInTeam.' });
           return;
         }
-        await TeamMembership.updateOne({ _id: membershipId }, { $set: { roleInTeam: nextRole } });
-        res.json({ ok: true, roleInTeam: nextRole });
+        if (nextRole === 'CAPTAIN' && !callerPerms.transferCaptain) {
+          res.status(403).json({ message: 'Only the team captain or admin can assign captain role.' });
+          return;
+        }
+        if (!callerPerms.editTeam && !callerPerms.transferCaptain && !callerPerms.invitePlayers) {
+          res.status(403).json({ message: 'You do not have permission to change team roles.' });
+          return;
+        }
+
+        const nextPerms: TeamMemberPermissions =
+          req.body.permissions && typeof req.body.permissions === 'object'
+            ? {
+                ...getDefaultPermissionsForRole(nextRole),
+                ...(typeof req.body.permissions.editTeam === 'boolean'
+                  ? { editTeam: req.body.permissions.editTeam }
+                  : {}),
+                ...(typeof req.body.permissions.invitePlayers === 'boolean'
+                  ? { invitePlayers: req.body.permissions.invitePlayers }
+                  : {}),
+                ...(typeof req.body.permissions.removePlayers === 'boolean'
+                  ? { removePlayers: req.body.permissions.removePlayers }
+                  : {}),
+                ...(typeof req.body.permissions.transferCaptain === 'boolean'
+                  ? { transferCaptain: req.body.permissions.transferCaptain }
+                  : {}),
+                ...(typeof req.body.permissions.lockRoster === 'boolean'
+                  ? { lockRoster: req.body.permissions.lockRoster }
+                  : {}),
+              }
+            : getDefaultPermissionsForRole(nextRole);
+
+        await TeamMembership.updateOne(
+          { _id: membershipId },
+          { $set: { roleInTeam: nextRole, permissions: nextPerms } }
+        );
+        await logTeamActivity({
+          teamId: team._id,
+          actorUserId: req.user!._id,
+          actorName: req.user!.name,
+          actionType: 'ROLE_CHANGED',
+          targetUserId: mem.userId,
+          targetName: targetUser?.name || 'Player',
+          metadata: { fromRole: mem.roleInTeam, toRole: nextRole },
+        });
+        res.json({ ok: true, roleInTeam: nextRole, permissions: nextPerms });
         return;
       }
 
@@ -1448,7 +2002,210 @@ router.patch(
   }
 );
 
-// 10. Player leaves team cleanly while keeping historical match records
+// 9b. Update granular permissions for a team member
+router.patch(
+  '/teams/:teamId/memberships/:membershipId/permissions',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId, membershipId } = req.params;
+      if (
+        !mongoose.Types.ObjectId.isValid(teamId) ||
+        !mongoose.Types.ObjectId.isValid(membershipId)
+      ) {
+        res.status(400).json({ message: 'Invalid team or membership ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      const callerPerms = await getTeamUserPermissions(req.user, team);
+      if (!callerPerms.transferCaptain && !callerPerms.editTeam) {
+        res.status(403).json({ message: 'You do not have permission to customize member permissions.' });
+        return;
+      }
+
+      const mem: any = await TeamMembership.findOne({ _id: membershipId, teamId }).lean();
+      if (!mem) {
+        res.status(404).json({ message: 'Team membership not found.' });
+        return;
+      }
+      if (team.createdBy && String(team.createdBy) === String(mem.userId)) {
+        res.status(400).json({ message: 'Team creator permissions cannot be restricted.' });
+        return;
+      }
+
+      const currentPerms = resolveMemberPermissions(mem, false);
+      const rawPerms = req.body?.permissions && typeof req.body.permissions === 'object' ? req.body.permissions : req.body;
+      const nextPerms: TeamMemberPermissions = {
+        editTeam: typeof rawPerms?.editTeam === 'boolean' ? rawPerms.editTeam : currentPerms.editTeam,
+        invitePlayers:
+          typeof rawPerms?.invitePlayers === 'boolean' ? rawPerms.invitePlayers : currentPerms.invitePlayers,
+        removePlayers:
+          typeof rawPerms?.removePlayers === 'boolean' ? rawPerms.removePlayers : currentPerms.removePlayers,
+        transferCaptain:
+          typeof rawPerms?.transferCaptain === 'boolean'
+            ? rawPerms.transferCaptain
+            : currentPerms.transferCaptain,
+        lockRoster: typeof rawPerms?.lockRoster === 'boolean' ? rawPerms.lockRoster : currentPerms.lockRoster,
+      };
+
+      await TeamMembership.updateOne({ _id: membershipId }, { $set: { permissions: nextPerms } });
+      const targetUser: any = await User.findById(mem.userId).select('name').lean();
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'PERMISSIONS_UPDATED',
+        targetUserId: mem.userId,
+        targetName: targetUser?.name || 'Member',
+        metadata: { permissions: nextPerms },
+      });
+
+      res.json({ ok: true, permissions: nextPerms });
+    } catch (err) {
+      console.error('[TeamSocial] PATCH /memberships/:membershipId/permissions error:', err);
+      res.status(500).json({ message: 'Failed to update member permissions.' });
+    }
+  }
+);
+
+// 9c. Transfer team captaincy atomically to an approved squad member
+router.post(
+  '/teams/:teamId/transfer-captain',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'transferCaptain'))) {
+        res.status(403).json({ message: 'Only the current captain or admin can transfer captaincy.' });
+        return;
+      }
+
+      const targetUserId = String(req.body?.targetUserId || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(targetUserId)) {
+        res.status(400).json({ message: 'Valid targetUserId is required.' });
+        return;
+      }
+
+      const callerUid = String(req.user!._id);
+      if (targetUserId === callerUid) {
+        res.status(400).json({ message: 'You are already the captain.' });
+        return;
+      }
+
+      const [targetMem, targetUser]: any[] = await Promise.all([
+        TeamMembership.findOne({ teamId, userId: targetUserId, status: 'APPROVED' }).lean(),
+        User.findById(targetUserId).select('_id name username').lean(),
+      ]);
+
+      if (!targetMem || !targetUser) {
+        res.status(404).json({ message: 'Target player must be an approved active member of this team.' });
+        return;
+      }
+
+      const requestedDemoteRole = String(req.body?.demoteToRole || 'VICE_CAPTAIN').toUpperCase();
+      const demoteToRole: TeamRoleInTeam = ['VICE_CAPTAIN', 'PLAYER', 'MANAGER'].includes(
+        requestedDemoteRole
+      )
+        ? (requestedDemoteRole as TeamRoleInTeam)
+        : 'VICE_CAPTAIN';
+      const reason = sanitizeText(req.body?.reason, 300);
+
+      // Promote new captain
+      await TeamMembership.updateOne(
+        { _id: targetMem._id },
+        {
+          $set: {
+            roleInTeam: 'CAPTAIN',
+            permissions: getDefaultPermissionsForRole('CAPTAIN'),
+          },
+        }
+      );
+
+      // Demote existing captains (excluding target)
+      const oldCaptainMems: any[] = await TeamMembership.find({
+        teamId,
+        userId: { $ne: targetUserId },
+        status: 'APPROVED',
+        roleInTeam: 'CAPTAIN',
+      }).lean();
+
+      for (const oldCap of oldCaptainMems) {
+        await TeamMembership.updateOne(
+          { _id: oldCap._id },
+          {
+            $set: {
+              roleInTeam: demoteToRole,
+              permissions: getDefaultPermissionsForRole(demoteToRole),
+            },
+          }
+        );
+      }
+
+      await Team.updateOne(
+        { _id: teamId },
+        {
+          $set: {
+            captainName: targetUser.name,
+            createdBy: targetUser._id,
+            updatedBy: req.user!._id,
+          },
+        }
+      );
+
+      await notifyUser({
+        userId: targetUserId,
+        type: 'TEAM_CAPTAIN_TRANSFERRED',
+        title: `You are now Captain of ${team.name}`,
+        message: `${req.user!.name} transferred team captaincy of ${team.name} to you.${reason ? ` Note: ${reason}` : ''}`,
+        entityType: 'Team',
+        entityId: String(team._id),
+        link: `/teams/${String(team._id)}`,
+        dedupeKey: `team-captain-transfer-${teamId}-${targetUserId}-${Date.now()}`,
+        respectPreference: true,
+      });
+
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'CAPTAIN_TRANSFERRED',
+        targetUserId: targetUser._id,
+        targetName: targetUser.name,
+        reason,
+        metadata: { demoteToRole },
+      });
+
+      res.json({
+        ok: true,
+        newCaptain: {
+          userId: targetUserId,
+          name: targetUser.name,
+          roleInTeam: 'CAPTAIN',
+        },
+        demoteToRole,
+      });
+    } catch (err) {
+      console.error('[TeamSocial] POST /transfer-captain error:', err);
+      res.status(500).json({ message: 'Failed to transfer captaincy.' });
+    }
+  }
+);
+
+// 10. Player leaves team cleanly while guarding locked tournament rosters and preserving historical stats
 router.post(
   '/teams/:teamId/leave',
   authenticate,
@@ -1487,19 +2244,64 @@ router.post(
         });
         if (otherCaptains === 0) {
           res.status(400).json({
-            message: 'Assign another captain before leaving a team you created.',
+            message: 'Transfer captaincy to another member before leaving this team.',
           });
           return;
         }
       }
 
+      // Check locked tournament roster guard
+      const lockCheck = await getLockedTournamentsForUserOnTeam(teamId, uid);
+      if (lockCheck.isUserLockedOnRoster) {
+        const tNames = lockCheck.lockedTournaments.map((t) => t.tournamentName).join(', ');
+        res.status(409).json({
+          code: 'ROSTER_LOCKED',
+          message: `You cannot leave ${team.name} while its roster is locked for ${tNames || 'an active tournament'}. Ask the tournament organizer to unlock or replace you first.`,
+        });
+        return;
+      }
+
+      const hasExplicitReason = Boolean(req.body && Object.prototype.hasOwnProperty.call(req.body, 'reason'));
+      const reason = sanitizeText(req.body?.reason, 300);
+      if (hasExplicitReason && reason.length < 3) {
+        res.status(400).json({ message: 'Please enter a brief reason (at least 3 characters) for leaving the team.' });
+        return;
+      }
+      const effectiveReason = reason || 'Left team voluntarily';
+
       await TeamMembership.updateOne(
         { _id: mem._id },
-        { $set: { status: 'LEFT', removedAt: new Date() } }
+        { $set: { status: 'LEFT', removedAt: new Date(), leftReason: effectiveReason } }
       );
       if (mem.playerId) {
         await Player.updateOne({ _id: mem.playerId, teamId }, { $set: { teamId: null } });
       }
+
+      const managerIds = await getTeamCaptainUserIds(team);
+      for (const cid of managerIds) {
+        if (cid === uid) continue;
+        await notifyUser({
+          userId: cid,
+          type: 'TEAM_MEMBER_LEFT',
+          title: `${req.user!.name} left ${team.name}`,
+          message: `${req.user!.name} left ${team.name}. Reason: ${effectiveReason}.`,
+          entityType: 'Team',
+          entityId: String(team._id),
+          link: `/teams/${String(team._id)}`,
+          dedupeKey: `team-left-${String(team._id)}-${uid}-${Date.now()}`,
+          respectPreference: true,
+        });
+      }
+
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'MEMBER_LEFT',
+        targetUserId: req.user!._id,
+        targetName: req.user!.name,
+        reason: effectiveReason,
+      });
 
       res.json({ ok: true, status: 'LEFT' });
     } catch (err) {
@@ -1526,8 +2328,25 @@ router.post(
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
+      if (team.status === 'ARCHIVED') {
+        res.status(409).json({ message: 'This team is archived and cannot accept join requests.' });
+        return;
+      }
 
       const uid = String(req.user!._id);
+      const activeBlock = await TeamBlock.findOne({
+        teamId: String(team._id),
+        blockedUserId: uid,
+        isActive: true,
+      }).lean();
+      if (activeBlock) {
+        res.status(403).json({
+          code: 'USER_BLOCKED_BY_TEAM',
+          message: 'You have been blocked from joining this team.',
+        });
+        return;
+      }
+
       const existingMem: any = await TeamMembership.findOne({
         teamId: String(team._id),
         userId: uid,
@@ -1602,6 +2421,16 @@ router.post(
         });
       }
 
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'JOIN_REQUESTED',
+        targetUserId: req.user!._id,
+        targetName: req.user!.name,
+        reason: requestMessage,
+      });
+
       res.status(201).json({
         ok: true,
         status: 'PENDING_REQUEST',
@@ -1654,6 +2483,541 @@ router.delete(
     } catch (err) {
       console.error('[TeamSocial] DELETE /teams/:teamId/join-request error:', err);
       res.status(500).json({ message: 'Failed to cancel join request.' });
+    }
+  }
+);
+
+// 13. User-facing Create Team (available to any authenticated user)
+router.post('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const name = sanitizeText(req.body?.name, 120);
+    if (!name || name.length < 2) {
+      res.status(400).json({ message: 'Team name (at least 2 characters) is required.' });
+      return;
+    }
+    const rawSport = String(req.body?.sportType || '');
+    const sportType = (VALID_TEAM_SPORTS.includes(rawSport) ? rawSport : 'Cricket') as
+      | 'Cricket'
+      | 'Kabaddi'
+      | 'Football'
+      | 'Volleyball'
+      | 'Other';
+
+    const team: any = await Team.create({
+      name,
+      shortName: sanitizeText(req.body?.shortName, 12).toUpperCase(),
+      logoUrl: sanitizeImageUrl(req.body?.logoUrl),
+      sportType,
+      city: sanitizeText(req.body?.city, 100),
+      captainName: sanitizeText(req.body?.captainName || req.user!.name, 120),
+      bio: sanitizeText(req.body?.bio, 600),
+      status: 'ACTIVE',
+      createdBy: req.user!._id,
+      updatedBy: req.user!._id,
+    });
+
+    await TeamMembership.create({
+      teamId: team._id,
+      userId: req.user!._id,
+      roleInTeam: 'CAPTAIN',
+      permissions: getDefaultPermissionsForRole('CAPTAIN'),
+      status: 'APPROVED',
+      joinedVia: 'CREATOR',
+      joinedAt: new Date(),
+    });
+
+    await logTeamActivity({
+      teamId: team._id,
+      actorUserId: req.user!._id,
+      actorName: req.user!.name,
+      actionType: 'TEAM_CREATED',
+      metadata: { sportType },
+    });
+
+    res.status(201).json({
+      team: {
+        ...(team.toObject ? team.toObject() : team),
+        id: String(team._id),
+      },
+    });
+  } catch (err) {
+    console.error('[TeamSocial] POST /teams/my error:', err);
+    res.status(500).json({ message: 'Failed to create team.' });
+  }
+});
+
+// 14. Edit team details (requires editTeam permission)
+router.patch(
+  '/teams/:teamId/details',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+
+      const team: any = await Team.findById(teamId);
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'editTeam'))) {
+        res.status(403).json({ message: 'You do not have permission to edit team details.' });
+        return;
+      }
+
+      const changed: string[] = [];
+      if (req.body.name !== undefined) {
+        const cleanName = sanitizeText(req.body.name, 120);
+        if (!cleanName) {
+          res.status(400).json({ message: 'Team name cannot be empty.' });
+          return;
+        }
+        if (cleanName !== team.name) changed.push('name');
+        team.name = cleanName;
+      }
+      if (req.body.shortName !== undefined) {
+        team.shortName = sanitizeText(req.body.shortName, 12).toUpperCase();
+        changed.push('shortName');
+      }
+      if (req.body.city !== undefined) {
+        team.city = sanitizeText(req.body.city, 100);
+        changed.push('city');
+      }
+      if (req.body.bio !== undefined) {
+        team.bio = sanitizeText(req.body.bio, 600);
+        changed.push('bio');
+      }
+      if (req.body.logoUrl !== undefined) {
+        team.logoUrl = sanitizeImageUrl(req.body.logoUrl);
+        changed.push('logoUrl');
+      }
+      if (req.body.sportType && VALID_TEAM_SPORTS.includes(String(req.body.sportType))) {
+        team.sportType = req.body.sportType;
+        changed.push('sportType');
+      }
+
+      team.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+      await team.save();
+
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'TEAM_EDITED',
+        metadata: { changed },
+      });
+
+      res.json({
+        ok: true,
+        team: { ...(team.toObject ? team.toObject() : team), id: String(team._id) },
+      });
+    } catch (err) {
+      console.error('[TeamSocial] PATCH /teams/:teamId/details error:', err);
+      res.status(500).json({ message: 'Failed to update team details.' });
+    }
+  }
+);
+
+// 15. Archive / Unarchive team cleanly (preserves match/tournament history)
+router.post(
+  '/teams/:teamId/archive',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      const canArchive =
+        (await hasTeamPermission(req.user, team, 'editTeam')) ||
+        (await hasTeamPermission(req.user, team, 'transferCaptain'));
+      if (!canArchive) {
+        res.status(403).json({ message: 'You do not have permission to archive this team.' });
+        return;
+      }
+
+      const reason = sanitizeText(req.body?.reason, 300);
+      await Team.updateOne(
+        { _id: teamId },
+        {
+          $set: {
+            status: 'ARCHIVED',
+            archivedAt: new Date(),
+            archivedBy: req.user!._id,
+            archiveReason: reason,
+          },
+        }
+      );
+
+      await logTeamActivity({
+        teamId,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'TEAM_ARCHIVED',
+        reason,
+      });
+
+      res.json({ ok: true, status: 'ARCHIVED' });
+    } catch (err) {
+      console.error('[TeamSocial] POST /teams/:teamId/archive error:', err);
+      res.status(500).json({ message: 'Failed to archive team.' });
+    }
+  }
+);
+
+router.post(
+  '/teams/:teamId/unarchive',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      const canUnarchive =
+        (await hasTeamPermission(req.user, team, 'editTeam')) ||
+        (await hasTeamPermission(req.user, team, 'transferCaptain'));
+      if (!canUnarchive) {
+        res.status(403).json({ message: 'You do not have permission to unarchive this team.' });
+        return;
+      }
+
+      await Team.updateOne(
+        { _id: teamId },
+        {
+          $set: {
+            status: 'ACTIVE',
+            archivedAt: null,
+            archivedBy: null,
+            archiveReason: '',
+          },
+        }
+      );
+
+      await logTeamActivity({
+        teamId,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'TEAM_UNARCHIVED',
+      });
+
+      res.json({ ok: true, status: 'ACTIVE' });
+    } catch (err) {
+      console.error('[TeamSocial] POST /teams/:teamId/unarchive error:', err);
+      res.status(500).json({ message: 'Failed to unarchive team.' });
+    }
+  }
+);
+
+// 16. Team Activity Log feed
+router.get(
+  '/teams/:teamId/activity',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+
+      const uid = String(req.user!._id);
+      const isManager = await canManageTeamRoster(req.user, team);
+      if (!isManager) {
+        const mem = await TeamMembership.findOne({ teamId, userId: uid, status: 'APPROVED' }).lean();
+        if (!mem) {
+          res.status(403).json({ message: 'Only squad members or managers can view team activity.' });
+          return;
+        }
+      }
+
+      const rawLimit = Number(req.query.limit);
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 && rawLimit <= 100 ? rawLimit : 40;
+      const activities: any[] = await TeamActivity.find({ teamId })
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .lean();
+
+      res.json({
+        activities: activities.map((a) => ({
+          id: String(a._id),
+          teamId: String(a.teamId),
+          actorUserId: String(a.actorUserId),
+          actorName: a.actorName,
+          actionType: a.actionType,
+          targetUserId: a.targetUserId ? String(a.targetUserId) : null,
+          targetName: a.targetName || '',
+          reason: a.reason || '',
+          metadata: a.metadata || {},
+          createdAt: a.createdAt,
+        })),
+      });
+    } catch (err) {
+      console.error('[TeamSocial] GET /teams/:teamId/activity error:', err);
+      res.status(500).json({ message: 'Failed to load team activity.' });
+    }
+  }
+);
+
+// 17. Team Block & Unblock management
+router.get(
+  '/teams/:teamId/blocks',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (!(await canManageTeamRoster(req.user, team))) {
+        res.status(403).json({ message: 'Only team captains or managers can view blocked users.' });
+        return;
+      }
+
+      const blocks: any[] = await TeamBlock.find({ teamId, isActive: true })
+        .sort({ updatedAt: -1 })
+        .lean();
+      const userIds = Array.from(
+        new Set(blocks.flatMap((b) => [String(b.blockedUserId), String(b.blockedByUserId)]))
+      ).filter((id) => mongoose.Types.ObjectId.isValid(id));
+      const users: any[] =
+        userIds.length > 0
+          ? await User.find({ _id: { $in: userIds } }).select('name username avatarUrl').lean()
+          : [];
+      const uMap = new Map<string, any>(users.map((u) => [String(u._id), u]));
+
+      res.json({
+        blocks: blocks.map((b) => {
+          const bu = uMap.get(String(b.blockedUserId));
+          const by = uMap.get(String(b.blockedByUserId));
+          return {
+            id: String(b._id),
+            teamId: String(b.teamId),
+            blockedUserId: String(b.blockedUserId),
+            user: bu
+              ? {
+                  id: String(bu._id),
+                  name: bu.name,
+                  username: bu.username || '',
+                  avatarUrl: bu.avatarUrl || '',
+                }
+              : null,
+            blockedByName: by?.name || 'Manager',
+            reason: b.reason,
+            createdAt: b.updatedAt || b.createdAt,
+          };
+        }),
+      });
+    } catch (err) {
+      console.error('[TeamSocial] GET /teams/:teamId/blocks error:', err);
+      res.status(500).json({ message: 'Failed to load blocked users.' });
+    }
+  }
+);
+
+router.post(
+  '/teams/:teamId/blocks',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'removePlayers'))) {
+        res.status(403).json({ message: 'You do not have permission to block users from this team.' });
+        return;
+      }
+
+      const targetUserId = String(req.body?.userId || '').trim();
+      const reason = sanitizeText(req.body?.reason, 300);
+      if (!mongoose.Types.ObjectId.isValid(targetUserId)) {
+        res.status(400).json({ message: 'Valid userId is required.' });
+        return;
+      }
+      if (reason.length < 3) {
+        res.status(400).json({ message: 'A block reason (at least 3 characters) is required.' });
+        return;
+      }
+      if (team.createdBy && String(team.createdBy) === targetUserId) {
+        res.status(400).json({ message: 'The team creator cannot be blocked.' });
+        return;
+      }
+      if (String(req.user!._id) === targetUserId) {
+        res.status(400).json({ message: 'You cannot block yourself.' });
+        return;
+      }
+
+      const targetUser: any = await User.findById(targetUserId).select('_id name').lean();
+      if (!targetUser) {
+        res.status(404).json({ message: 'User not found.' });
+        return;
+      }
+
+      const existingBlock: any = await TeamBlock.findOne({ teamId, blockedUserId: targetUserId }).lean();
+      if (existingBlock) {
+        await TeamBlock.updateOne(
+          { _id: existingBlock._id },
+          {
+            $set: {
+              blockedByUserId: req.user!._id,
+              reason,
+              isActive: true,
+              unblockedByUserId: null,
+              unblockedAt: null,
+              unblockReason: '',
+            },
+          }
+        );
+      } else {
+        await TeamBlock.create({
+          teamId: team._id,
+          blockedUserId: targetUser._id,
+          blockedByUserId: req.user!._id,
+          reason,
+          isActive: true,
+        });
+      }
+
+      const existingMem: any = await TeamMembership.findOne({ teamId, userId: targetUserId }).lean();
+      if (existingMem) {
+        await TeamMembership.updateOne(
+          { _id: existingMem._id },
+          {
+            $set: {
+              status: 'REMOVED',
+              removedAt: new Date(),
+              removalReason: `Blocked: ${reason}`,
+              removedByUserId: req.user!._id,
+            },
+          }
+        );
+        if (existingMem.playerId) {
+          await Player.updateOne({ _id: existingMem.playerId, teamId }, { $set: { teamId: null } });
+        }
+      }
+
+      await TeamInvitation.updateMany(
+        { teamId, targetUserId, status: 'ACTIVE' },
+        { $set: { status: 'REVOKED' } }
+      );
+
+      await notifyUser({
+        userId: targetUserId,
+        type: 'TEAM_USER_BLOCKED',
+        title: `Blocked from ${team.name}`,
+        message: `You were blocked from ${team.name}. Reason: ${reason}.`,
+        entityType: 'Team',
+        entityId: String(team._id),
+        link: `/teams/${String(team._id)}`,
+        dedupeKey: `team-blocked-${teamId}-${targetUserId}-${Date.now()}`,
+        respectPreference: true,
+      });
+
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'USER_BLOCKED',
+        targetUserId: targetUser._id,
+        targetName: targetUser.name,
+        reason,
+      });
+
+      res.status(201).json({ ok: true, blockedUserId: targetUserId });
+    } catch (err) {
+      console.error('[TeamSocial] POST /teams/:teamId/blocks error:', err);
+      res.status(500).json({ message: 'Failed to block user from team.' });
+    }
+  }
+);
+
+router.delete(
+  '/teams/:teamId/blocks/:userId',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId, userId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId) || !mongoose.Types.ObjectId.isValid(userId)) {
+        res.status(400).json({ message: 'Invalid team or user ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId).lean();
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'removePlayers'))) {
+        res.status(403).json({ message: 'You do not have permission to unblock users from this team.' });
+        return;
+      }
+
+      const block: any = await TeamBlock.findOne({ teamId, blockedUserId: userId, isActive: true }).lean();
+      if (!block) {
+        res.status(404).json({ message: 'Active block record not found for this user.' });
+        return;
+      }
+
+      const unblockReason = sanitizeText(req.body?.reason, 300);
+      await TeamBlock.updateOne(
+        { _id: block._id },
+        {
+          $set: {
+            isActive: false,
+            unblockedByUserId: req.user!._id,
+            unblockedAt: new Date(),
+            unblockReason,
+          },
+        }
+      );
+
+      const targetUser: any = await User.findById(userId).select('name').lean();
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'USER_UNBLOCKED',
+        targetUserId: userId,
+        targetName: targetUser?.name || 'User',
+        reason: unblockReason,
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('[TeamSocial] DELETE /teams/:teamId/blocks/:userId error:', err);
+      res.status(500).json({ message: 'Failed to unblock user.' });
     }
   }
 );

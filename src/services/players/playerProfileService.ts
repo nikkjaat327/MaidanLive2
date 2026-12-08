@@ -7,7 +7,19 @@ import type {
   PublicPlayerProfileData,
   VerificationAuditLogEntry,
 } from '../../types/index.ts';
-import { adminApi, customerApi, publicApi } from '../api/httpClient.ts';
+import {
+  ADMIN_TOKEN_KEY,
+  CUSTOMER_TOKEN_KEY,
+  adminApi,
+  customerApi,
+  publicApi,
+} from '../api/httpClient.ts';
+
+export interface PlayerRegistrationPolicy {
+  requirePlayerAdminApproval: boolean;
+  academyAffiliationMode: 'SINGLE' | 'MULTIPLE';
+  identityVerificationOptional: boolean;
+}
 
 export interface PlayerRegistrationPayload {
   fullName: string;
@@ -31,17 +43,22 @@ export interface PlayerRegistrationPayload {
   sports: PlayerSportEntry[];
   achievements: PlayerAchievementEntry[];
   linkedAcademyIds?: string[];
-  identityVerification: {
-    verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID';
+  identityVerification?: {
+    verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID' | 'NONE';
     aadhaarNumber?: string;
     alternativeIdType?: string;
     alternativeIdMasked?: string;
-    identityDocFileId: string;
-    consentAccepted: boolean;
+    identityDocFileId?: string;
+    consentAccepted?: boolean;
   };
 }
 
 export const playerProfileService = {
+  async getRegistrationPolicy(): Promise<PlayerRegistrationPolicy> {
+    const { data } = await publicApi.get<PlayerRegistrationPolicy>('/player-profiles/policy');
+    return data;
+  },
+
   async uploadPublicImage(
     file: File,
     purpose: 'PLAYER_AVATAR' | 'ACADEMY_IMAGE' | 'TOURNAMENT_IMAGE' = 'PLAYER_AVATAR',
@@ -107,6 +124,13 @@ export const playerProfileService = {
     return data;
   },
 
+  async deleteMyProfile(): Promise<{ message: string; retiredUniquePlayerId?: string | null }> {
+    const { data } = await customerApi.delete<{ message: string; retiredUniquePlayerId?: string | null }>(
+      '/player-profiles/me'
+    );
+    return data;
+  },
+
   async updatePrivacy(privacy: Partial<PlayerProfileData['privacySettings']>) {
     const { data } = await customerApi.patch('/player-profiles/me/privacy', privacy);
     return data;
@@ -144,7 +168,12 @@ export const playerProfileService = {
   },
 
   async getPublicVerifiedPlayer(identifier: string): Promise<PublicPlayerProfileData> {
-    const { data } = await publicApi.get<{ player: PublicPlayerProfileData }>(
+    const hasCustomerToken =
+      typeof window !== 'undefined' && Boolean(window.localStorage.getItem(CUSTOMER_TOKEN_KEY));
+    const hasAdminToken =
+      typeof window !== 'undefined' && Boolean(window.localStorage.getItem(ADMIN_TOKEN_KEY));
+    const client = hasCustomerToken ? customerApi : hasAdminToken ? adminApi : publicApi;
+    const { data } = await client.get<{ player: PublicPlayerProfileData }>(
       `/player-profiles/public/${encodeURIComponent(identifier)}`
     );
     return data.player;

@@ -83,6 +83,7 @@ import { HuddleViewerModal } from '../../components/community/HuddleViewerModal.
 import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
+import { buildGroupInviteUrl } from '../../utils/shareUrl.ts';
 import {
   ReportContentModal,
   type ReportTargetSpec,
@@ -2012,23 +2013,9 @@ export function MessagesPage() {
     }
   }
 
-  const isMobileViewport = viewportMetrics.width < 768;
-  // On mobile Chat list (!conversationId), bottom navbar (60px) is visible; when a thread is open, bottom navbar hides
-  const mobileThreadHeight = Math.max(
-    300,
-    Math.round(viewportMetrics.height - 56 - (conversationId ? 0 : 60))
-  );
-
   return (
-    <div className="max-w-6xl mx-auto px-0 md:px-4 py-0 md:py-4">
-      <div
-        style={
-          isMobileViewport
-            ? { height: `${mobileThreadHeight}px` }
-            : undefined
-        }
-        className="bg-white md:border border-slate-200 md:rounded-2xl overflow-hidden shadow-xs grid grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[320px_minmax(0,1fr)] md:h-[calc(100dvh-96px)] md:min-h-[380px] md:max-h-[820px]"
-      >
+    <div className="w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col px-0 md:px-4 py-0 md:py-4 overflow-hidden">
+      <div className="flex-1 min-h-0 h-full bg-white md:border border-slate-200 md:rounded-2xl overflow-hidden shadow-xs grid grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[320px_minmax(0,1fr)] md:max-h-[820px]">
         {/* Left Conversation Sidebar (hidden on mobile when thread active) */}
         <aside
           className={`border-r border-slate-200 flex flex-col min-h-0 h-full overflow-hidden bg-white ${
@@ -4670,9 +4657,7 @@ export function MessagesPage() {
         const canInviteOrShare =
           !activeConv.isGroupInvitePending &&
           (isAdmin || grp.settings?.addMemberPermission === 'all');
-        const inviteUrl = grp.inviteToken
-          ? `${window.location.origin}/messages/group-invite/${encodeURIComponent(grp.inviteToken)}`
-          : '';
+        const inviteUrl = grp.inviteToken ? buildGroupInviteUrl(grp.inviteToken) : '';
 
         return (
           <div

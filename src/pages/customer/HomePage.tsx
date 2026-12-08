@@ -564,33 +564,46 @@ export function HomePage() {
                   <Link
                     key={tour.id}
                     to={`/tournaments/${tour.id}`}
-                    className="bg-white border border-slate-200 rounded-xl p-4 hover:border-slate-300 transition-colors flex items-center gap-3.5"
+                    className="bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-slate-300 transition-colors flex flex-col"
                   >
-                    <ImagePlaceholder
-                      src={tour.logoUrl}
-                      alt={tour.name}
-                      variant="tournament"
-                      className="w-12 h-12 rounded-xl border border-slate-200 shrink-0"
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-[#EA580C] uppercase">{tour.sportType}</span>
-                        <span className="font-semibold text-slate-600">{tour.status}</span>
+                    {tour.galleryImages && tour.galleryImages.length > 0 && tour.galleryImages[0] && (
+                      <div className="aspect-video w-full bg-slate-900 border-b border-slate-100 overflow-hidden">
+                        <ImagePlaceholder
+                          src={tour.galleryImages[0]}
+                          alt={`${tour.name} banner`}
+                          variant="tournament"
+                          className="w-full h-full"
+                          imgClassName="w-full h-full object-cover"
+                        />
                       </div>
-                      <h3 className="font-display text-base font-bold text-slate-900 line-clamp-1">
-                        {tour.name}
-                      </h3>
-                      <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
-                        <span className="truncate">
-                          {tour.location || 'Local Ground'}
-                          {tour.prizeMoney ? ` · Prize: ${tour.prizeMoney}` : ''}
-                        </span>
-                        {badgeText && (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
-                            {badgeText}
+                    )}
+                    <div className="p-4 flex items-center gap-3.5">
+                      <ImagePlaceholder
+                        src={tour.logoUrl}
+                        alt={tour.name}
+                        variant="tournament"
+                        className="w-12 h-12 rounded-xl border border-slate-200 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-bold text-[#EA580C] uppercase">{tour.sportType}</span>
+                          <span className="font-semibold text-slate-600">{tour.status}</span>
+                        </div>
+                        <h3 className="font-display text-base font-bold text-slate-900 line-clamp-1">
+                          {tour.name}
+                        </h3>
+                        <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
+                          <span className="truncate">
+                            {tour.location || 'Local Ground'}
+                            {tour.prizeMoney ? ` · Prize: ${tour.prizeMoney}` : ''}
                           </span>
-                        )}
-                      </p>
+                          {badgeText && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
+                              {badgeText}
+                            </span>
+                          )}
+                        </p>
+                      </div>
                     </div>
                   </Link>
                 );

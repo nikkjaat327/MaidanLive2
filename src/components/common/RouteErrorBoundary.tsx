@@ -3,21 +3,32 @@ import { ArrowLeft } from 'lucide-react';
 import { ErrorState } from './ErrorState.tsx';
 import { OfflineState } from './OfflineState.tsx';
 
+interface RouteErrorBoundaryProps {
+  children: React.ReactNode;
+  resetKey?: string;
+}
+
 interface RouteErrorBoundaryState {
   hasError: boolean;
 }
 
 export class RouteErrorBoundary extends React.Component<
-  { children: React.ReactNode },
+  RouteErrorBoundaryProps,
   RouteErrorBoundaryState
 > {
-  constructor(props: { children: React.ReactNode }) {
+  constructor(props: RouteErrorBoundaryProps) {
     super(props);
     this.state = { hasError: false };
   }
 
   static getDerivedStateFromError(): RouteErrorBoundaryState {
     return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: RouteErrorBoundaryProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false });
+    }
   }
 
   render() {

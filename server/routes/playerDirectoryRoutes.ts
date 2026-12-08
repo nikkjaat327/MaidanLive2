@@ -16,10 +16,19 @@ import {
   PlayerSportProfile,
   allocateNextUniquePlayerId,
   computeAgeYearsFromDob,
+  retireUniquePlayerId,
   type AchievementLevel,
   type AchievementVerificationStatus,
 } from '../models/PlayerProfile.ts';
+import { SecurityPolicy } from '../models/SecurityPolicy.ts';
 import { Academy } from '../models/Academy.ts';
+import { PlayerMatchStat } from '../models/PlayerMatchStat.ts';
+import { LiveStream } from '../models/LiveStream.ts';
+import { LiveScore } from '../models/LiveScore.ts';
+import { TeamMembership } from '../models/TeamSocial.ts';
+import { Tournament } from '../models/Tournament.ts';
+import { TournamentRegistration } from '../models/TournamentRegistration.ts';
+import { UserFollow } from '../models/UserFollow.ts';
 import {
   VerificationAuditLog,
   recordVerificationAudit,
@@ -181,11 +190,308 @@ function sendStoredBinary(res: Response, file: any, download = false, req?: Requ
   res.send(buf);
 }
 
+async function getPlayerRegistrationPolicy() {
+  const policy: any = await SecurityPolicy.findOne({ key: 'default' }).lean();
+  return {
+    requirePlayerAdminApproval: Boolean(policy?.requirePlayerAdminApproval),
+    academyAffiliationMode:
+      policy?.academyAffiliationMode === 'SINGLE' ? ('SINGLE' as const) : ('MULTIPLE' as const),
+    identityVerificationOptional: true,
+  };
+}
+
+async function computePlayerCardStats(profile: any) {
+  const emptyStats = {
+    summary: {
+      tournamentsCount: 0,
+      matchesCount: 0,
+      mvpAwards: 0,
+      runs: 0,
+      wickets: 0,
+      raidPoints: 0,
+      tacklePoints: 0,
+      goals: 0,
+      assists: 0,
+      attackPoints: 0,
+      blockPoints: 0,
+    },
+    cricket: {
+      matches: 0,
+      runs: 0,
+      ballsFaced: 0,
+      fours: 0,
+      sixes: 0,
+      highestScore: 0,
+      battingAverage: 0,
+      strikeRate: 0,
+      wickets: 0,
+      oversBowledBalls: 0,
+      runsConceded: 0,
+      bowlingAverage: 0,
+      economy: 0,
+      bestBowling: '—',
+      catches: 0,
+    },
+    kabaddi: {
+      matches: 0,
+      raidPoints: 0,
+      tacklePoints: 0,
+      bonusPoints: 0,
+      superRaids: 0,
+      superTackles: 0,
+      totalPoints: 0,
+    },
+    football: {
+      matches: 0,
+      goals: 0,
+      assists: 0,
+      saves: 0,
+      yellowCards: 0,
+      redCards: 0,
+    },
+    volleyball: {
+      matches: 0,
+      attackPoints: 0,
+      blockPoints: 0,
+      serveAces: 0,
+    },
+    matchHistory: [] as any[],
+    tournaments: [] as any[],
+  };
+
+  try {
+    const membershipConditions: any[] = [{ playerProfileId: profile._id }];
+    if (profile.userId) membershipConditions.push({ userId: profile.userId });
+    const memberships = await TeamMembership.find({
+      $or: membershipConditions,
+      status: 'APPROVED',
+    })
+      .select('teamId playerId joinedAt')
+      .lean();
+
+    const playerIds = Array.from(
+      new Set(memberships.map((m: any) => (m.playerId ? String(m.playerId) : '')).filter(Boolean))
+    );
+    const teamIds = Array.from(
+      new Set(memberships.map((m: any) => (m.teamId ? String(m.teamId) : '')).filter(Boolean))
+    );
+
+    const statsList = playerIds.length
+      ? await PlayerMatchStat.find({ playerId: { $in: playerIds } }).sort({ createdAt: -1 }).lean()
+      : [];
+
+    const streamIds = Array.from(
+      new Set(statsList.map((s: any) => String(s.liveStreamId || '')).filter(Boolean))
+    );
+
+    const regQueryOr: any[] = [];
+    if (teamIds.length > 0) regQueryOr.push({ teamId: { $in: teamIds } });
+    if (profile.userId) regQueryOr.push({ captainUserId: profile.userId });
+    const registrations = regQueryOr.length
+      ? await TournamentRegistration.find({
+          status: 'APPROVED',
+          $or: regQueryOr,
+        })
+          .select('tournamentId teamName')
+          .lean()
+      : [];
+
+    const statTournamentIds = statsList
+      .map((s: any) => (s.tournamentId ? String(s.tournamentId) : ''))
+      .filter(Boolean);
+    const regTournamentIds = registrations
+      .map((r: any) => (r.tournamentId ? String(r.tournamentId) : ''))
+      .filter(Boolean);
+    const allTournamentIds = Array.from(new Set([...statTournamentIds, ...regTournamentIds]));
+
+    const [streams, scores, tournamentsDocs] = await Promise.all([
+      streamIds.length
+        ? LiveStream.find({ _id: { $in: streamIds } })
+            .select('matchTitle gameName tournamentName teamAName teamBName status matchDate startedAt createdAt')
+            .lean()
+        : Promise.resolve([]),
+      streamIds.length
+        ? LiveScore.find({ liveStreamId: { $in: streamIds } })
+            .select('liveStreamId resultDescription winningMargin winnerTeamName')
+            .lean()
+        : Promise.resolve([]),
+      allTournamentIds.length
+        ? Tournament.find({ _id: { $in: allTournamentIds }, approvalStatus: 'APPROVED' })
+            .select('name sportType location status startDate logoUrl')
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    const streamMap = new Map<string, any>();
+    for (const st of streams as any[]) streamMap.set(String(st._id), st);
+    const scoreMap = new Map<string, any>();
+    for (const sc of scores as any[]) scoreMap.set(String(sc.liveStreamId), sc);
+    const regTeamMap = new Map<string, string>();
+    for (const rg of registrations as any[]) {
+      if (rg.tournamentId && rg.teamName) {
+        regTeamMap.set(String(rg.tournamentId), rg.teamName);
+      }
+    }
+
+    let highestScore = 0;
+    let bestWickets = -1;
+    let bestRunsConceded = Number.MAX_SAFE_INTEGER;
+    let mvpAwards = 0;
+
+    for (const s of statsList as any[]) {
+      const sport = String(s.sportType || '');
+      const apps = Math.max(1, Number(s.appearances || 1));
+      if (s.isMvp) mvpAwards += 1;
+      if (sport === 'Cricket') {
+        emptyStats.cricket.matches += apps;
+        const r = Number(s.runs || 0);
+        const w = Number(s.wickets || 0);
+        const rc = Number(s.runsConceded || 0);
+        emptyStats.cricket.runs += r;
+        emptyStats.cricket.ballsFaced += Number(s.ballsFaced || 0);
+        emptyStats.cricket.fours += Number(s.fours || 0);
+        emptyStats.cricket.sixes += Number(s.sixes || 0);
+        emptyStats.cricket.wickets += w;
+        emptyStats.cricket.oversBowledBalls += Number(s.oversBowledBalls || 0);
+        emptyStats.cricket.runsConceded += rc;
+        emptyStats.cricket.catches += Number(s.catches || 0);
+        if (r > highestScore) highestScore = r;
+        if (w > bestWickets || (w === bestWickets && w > 0 && rc < bestRunsConceded)) {
+          bestWickets = w;
+          bestRunsConceded = rc;
+        }
+      } else if (sport === 'Kabaddi') {
+        emptyStats.kabaddi.matches += apps;
+        emptyStats.kabaddi.raidPoints += Number(s.raidPoints || 0);
+        emptyStats.kabaddi.tacklePoints += Number(s.tacklePoints || 0);
+        emptyStats.kabaddi.bonusPoints += Number(s.bonusPoints || 0);
+        emptyStats.kabaddi.superRaids += Number(s.superRaids || 0);
+        emptyStats.kabaddi.superTackles += Number(s.superTackles || 0);
+      } else if (sport === 'Football') {
+        emptyStats.football.matches += apps;
+        emptyStats.football.goals += Number(s.goals || 0);
+        emptyStats.football.assists += Number(s.assists || 0);
+        emptyStats.football.saves += Number(s.saves || 0);
+        emptyStats.football.yellowCards += Number(s.yellowCards || 0);
+        emptyStats.football.redCards += Number(s.redCards || 0);
+      } else if (sport === 'Volleyball') {
+        emptyStats.volleyball.matches += apps;
+        emptyStats.volleyball.attackPoints += Number(s.attackPoints || 0);
+        emptyStats.volleyball.blockPoints += Number(s.blockPoints || 0);
+        emptyStats.volleyball.serveAces += Number(s.serveAces || 0);
+      }
+    }
+
+    emptyStats.cricket.highestScore = highestScore;
+    emptyStats.cricket.battingAverage =
+      emptyStats.cricket.matches > 0
+        ? Number((emptyStats.cricket.runs / emptyStats.cricket.matches).toFixed(1))
+        : 0;
+    emptyStats.cricket.strikeRate =
+      emptyStats.cricket.ballsFaced > 0
+        ? Number(((emptyStats.cricket.runs * 100) / emptyStats.cricket.ballsFaced).toFixed(1))
+        : 0;
+    emptyStats.cricket.bowlingAverage =
+      emptyStats.cricket.wickets > 0
+        ? Number((emptyStats.cricket.runsConceded / emptyStats.cricket.wickets).toFixed(1))
+        : 0;
+    emptyStats.cricket.economy =
+      emptyStats.cricket.oversBowledBalls > 0
+        ? Number((emptyStats.cricket.runsConceded / (emptyStats.cricket.oversBowledBalls / 6)).toFixed(1))
+        : 0;
+    emptyStats.cricket.bestBowling =
+      bestWickets > 0
+        ? `${bestWickets}/${bestRunsConceded === Number.MAX_SAFE_INTEGER ? 0 : bestRunsConceded}`
+        : '—';
+
+    emptyStats.kabaddi.totalPoints =
+      emptyStats.kabaddi.raidPoints +
+      emptyStats.kabaddi.tacklePoints +
+      emptyStats.kabaddi.bonusPoints;
+
+    emptyStats.tournaments = (tournamentsDocs as any[]).map((t) => ({
+      id: t._id.toString(),
+      name: t.name,
+      sportType: t.sportType || 'Cricket',
+      location: t.location || '',
+      status: t.status || 'UPCOMING',
+      startDate: t.startDate || null,
+      logoUrl: t.logoUrl || '',
+      teamName: regTeamMap.get(t._id.toString()) || '',
+    }));
+
+    emptyStats.matchHistory = (statsList as any[]).slice(0, 25).map((s) => {
+      const st = streamMap.get(String(s.liveStreamId));
+      const sc = scoreMap.get(String(s.liveStreamId));
+      const sport = String(s.sportType || st?.gameName || 'Cricket');
+      let perf = '';
+      if (sport === 'Cricket') {
+        const parts: string[] = [];
+        if (s.runs || s.ballsFaced) parts.push(`${s.runs || 0} (${s.ballsFaced || 0}b)`);
+        if (s.wickets) parts.push(`${s.wickets}/${s.runsConceded || 0}`);
+        if (s.catches) parts.push(`${s.catches} ct`);
+        perf = parts.join(' · ') || 'Played';
+      } else if (sport === 'Kabaddi') {
+        perf = `${s.raidPoints || 0} Raid · ${s.tacklePoints || 0} Tackle · ${s.bonusPoints || 0} Bonus`;
+      } else if (sport === 'Football') {
+        perf = `${s.goals || 0}G · ${s.assists || 0}A${s.saves ? ` · ${s.saves} Saves` : ''}`;
+      } else if (sport === 'Volleyball') {
+        perf = `${s.attackPoints || 0} Atk · ${s.blockPoints || 0} Blk · ${s.serveAces || 0} Aces`;
+      } else {
+        perf = 'Match Appearance';
+      }
+      return {
+        matchId: String(s.liveStreamId),
+        matchTitle: st?.matchTitle || `${st?.teamAName || 'Team A'} vs ${st?.teamBName || 'Team B'}`,
+        sportType: sport,
+        tournamentName: st?.tournamentName || '',
+        teamAName: st?.teamAName || '',
+        teamBName: st?.teamBName || '',
+        status: st?.status || 'ENDED',
+        matchDate: st?.matchDate || st?.startedAt || st?.createdAt || s.createdAt || null,
+        resultDescription: sc?.resultDescription || sc?.winningMargin || '',
+        performanceSummary: perf,
+        isMvp: Boolean(s.isMvp),
+      };
+    });
+
+    const totalMatches = Math.max(
+      streamIds.length,
+      emptyStats.cricket.matches +
+        emptyStats.kabaddi.matches +
+        emptyStats.football.matches +
+        emptyStats.volleyball.matches
+    );
+
+    emptyStats.summary = {
+      tournamentsCount: emptyStats.tournaments.length,
+      matchesCount: totalMatches,
+      mvpAwards,
+      runs: emptyStats.cricket.runs,
+      wickets: emptyStats.cricket.wickets,
+      raidPoints: emptyStats.kabaddi.raidPoints,
+      tacklePoints: emptyStats.kabaddi.tacklePoints,
+      goals: emptyStats.football.goals,
+      assists: emptyStats.football.assists,
+      attackPoints: emptyStats.volleyball.attackPoints,
+      blockPoints: emptyStats.volleyball.blockPoints,
+    };
+  } catch (err) {
+    console.warn('[ComputePlayerCardStats] Partial aggregation fallback:', err);
+  }
+  return emptyStats;
+}
+
 function sanitizePublicPlayerProfile(
   profile: any,
   sports: any[],
   verifiedAchievements: any[],
-  linkedAcademies: any[]
+  linkedAcademies: any[],
+  extra?: {
+    cardStats?: any;
+    followersCount?: number;
+    followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
+  }
 ) {
   const privacy = profile.privacySettings || {
     showCity: true,
@@ -195,14 +501,18 @@ function sanitizePublicPlayerProfile(
     allowPublicSearch: true,
   };
   const isMinor = Boolean(profile.isMinor);
+  const ageYears = !isMinor ? computeAgeYearsFromDob(profile.dateOfBirth) : null;
+  const joinedAt = profile.approvedAt || profile.createdAt || null;
 
   return {
     id: profile._id.toString(),
+    userId: profile.userId ? String(profile.userId) : undefined,
     uniquePlayerId: profile.uniquePlayerId || null,
     fullName: profile.fullName,
     profilePhotoUrl: profile.profilePhotoUrl || '',
     gender: profile.gender,
     isMinor,
+    ageYears,
     ageGroupLabel: isMinor ? 'Minor Athlete (Protected)' : 'Senior Athlete',
     city: privacy.showCity !== false ? profile.city : '',
     state: privacy.showCity !== false ? profile.state : '',
@@ -216,7 +526,12 @@ function sanitizePublicPlayerProfile(
       showAcademyAffiliations: privacy.showAcademyAffiliations !== false,
     },
     isVerifiedPlayer: profile.approvalStatus === 'APPROVED' && Boolean(profile.uniquePlayerId),
+    isIdentityVerified: profile.identityVerification?.status === 'VERIFIED',
+    identityStatus: profile.identityVerification?.status || 'NOT_SUBMITTED',
     approvedAt: profile.approvedAt || null,
+    joinedAt,
+    followersCount: extra?.followersCount ?? 0,
+    followStatus: extra?.followStatus ?? 'NONE',
     availabilityStatus: profile.availabilityStatus || 'NONE',
     availabilityNote: profile.availabilityNote || '',
     sports: sports.map((s) => ({
@@ -250,8 +565,11 @@ function sanitizePublicPlayerProfile(
             city: ac.city,
             state: ac.state,
             logoUrl: ac.logoUrl || '',
+            joinedAt: ac.joinedAt || joinedAt,
+            isVerified: ac.approvalStatus === 'APPROVED',
           }))
         : [],
+    ...(extra?.cardStats ? { cardStats: extra.cardStats } : {}),
   };
 }
 
@@ -418,6 +736,20 @@ router.post(
 );
 
 // ==================== CUSTOMER PLAYER PROFILE ROUTES ====================
+
+router.get('/player-profiles/policy', async (_req: Request, res: Response) => {
+  try {
+    const policy = await getPlayerRegistrationPolicy();
+    res.json(policy);
+  } catch (err) {
+    console.error('[PlayerProfilePolicy] Error:', err);
+    res.json({
+      requirePlayerAdminApproval: false,
+      academyAffiliationMode: 'MULTIPLE',
+      identityVerificationOptional: true,
+    });
+  }
+});
 
 router.get(
   '/player-profiles/me/summary',
@@ -673,68 +1005,79 @@ async function parseAndValidatePlayerPayload(
     });
   }
 
-  // Identity Verification
+  // Identity Verification (Optional for Player ID creation; required ONLY when user opts to submit ID docs)
   const idInput = body?.identityVerification || {};
-  const verificationMethod =
-    idInput?.verificationMethod === 'ALTERNATIVE_GOV_ID' ? 'ALTERNATIVE_GOV_ID' : 'AADHAAR';
-  const consentAccepted = Boolean(
-    idInput?.consentAccepted ?? existingProfile?.identityVerification?.consentAccepted
+  const rawAadhaar = String(idInput?.aadhaarNumber || '').trim();
+  const rawAltIdMasked = sanitizeText(idInput?.alternativeIdMasked, 40);
+  const rawDocFileId =
+    idInput?.identityDocFileId && idInput.identityDocFileId !== 'KEEP_EXISTING'
+      ? String(idInput.identityDocFileId).trim()
+      : '';
+  const hasExistingIdentityDoc = Boolean(existingProfile?.identityVerification?.identityDocFileId);
+  const hasSubmittedIdentity = Boolean(
+    rawAadhaar || rawAltIdMasked || rawDocFileId || hasExistingIdentityDoc
   );
-  if (!consentAccepted) {
-    return {
-      error: 'Explicit identity verification consent is required before submitting your profile.',
-    };
-  }
 
+  let verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID' | 'NONE' = 'NONE';
   let aadhaarPayload: { masked: string; encrypted: string; hash: string } | null = null;
   let alternativeIdType = sanitizeText(idInput?.alternativeIdType, 80);
-  let alternativeIdMasked = sanitizeText(idInput?.alternativeIdMasked, 40);
-
-  if (verificationMethod === 'AADHAAR') {
-    const rawAadhaar = String(idInput?.aadhaarNumber || '').trim();
-    if (rawAadhaar) {
-      try {
-        const enc = validateAndEncryptAadhaar(rawAadhaar);
-        aadhaarPayload = { masked: enc.masked, encrypted: enc.encrypted, hash: enc.hash };
-      } catch (err: any) {
-        return { error: err?.message || 'Invalid 12-digit Aadhaar number.' };
-      }
-    } else if (existingProfile?.identityVerification?.aadhaarMasked) {
-      aadhaarPayload = null; // preserve existing encrypted aadhaar
-    } else {
-      return { error: 'A valid 12-digit Aadhaar number is required for identity verification.' };
-    }
-  } else {
-    if (!alternativeIdType || !alternativeIdMasked) {
-      if (!existingProfile?.identityVerification?.alternativeIdMasked) {
-        return { error: 'Please specify the alternative government ID type and masked identifier.' };
-      }
-      alternativeIdType = existingProfile.identityVerification.alternativeIdType;
-      alternativeIdMasked = existingProfile.identityVerification.alternativeIdMasked;
-    }
-  }
-
-  let identityDocFileId = existingProfile?.identityVerification?.identityDocFileId
+  let alternativeIdMasked = rawAltIdMasked;
+  let identityDocFileId = hasExistingIdentityDoc
     ? String(existingProfile.identityVerification.identityDocFileId)
     : '';
   let identityDocName = existingProfile?.identityVerification?.identityDocName || '';
   let identityDocMimeType = existingProfile?.identityVerification?.identityDocMimeType || '';
+  let consentAccepted = Boolean(
+    idInput?.consentAccepted ?? existingProfile?.identityVerification?.consentAccepted
+  );
 
-  if (idInput?.identityDocFileId) {
-    if (!mongoose.Types.ObjectId.isValid(idInput.identityDocFileId)) {
-      return { error: 'Invalid identity verification document ID.' };
-    }
-    const idDoc: any = await StoredFile.findById(idInput.identityDocFileId).lean();
-    if (!idDoc || idDoc.ownerUserId?.toString() !== userId) {
-      return { error: 'Identity verification document not found or access denied.' };
-    }
-    identityDocFileId = idDoc._id.toString();
-    identityDocName = idDoc.fileName;
-    identityDocMimeType = idDoc.mimeType;
-  }
+  if (hasSubmittedIdentity) {
+    verificationMethod =
+      idInput?.verificationMethod === 'ALTERNATIVE_GOV_ID' ? 'ALTERNATIVE_GOV_ID' : 'AADHAAR';
 
-  if (!identityDocFileId) {
-    return { error: 'Identity verification document upload is mandatory.' };
+    if (!consentAccepted) {
+      return {
+        error: 'Explicit identity verification consent is required when submitting identity documents.',
+      };
+    }
+
+    if (verificationMethod === 'AADHAAR') {
+      if (rawAadhaar) {
+        try {
+          const enc = validateAndEncryptAadhaar(rawAadhaar);
+          aadhaarPayload = { masked: enc.masked, encrypted: enc.encrypted, hash: enc.hash };
+        } catch (err: any) {
+          return { error: err?.message || 'Invalid 12-digit Aadhaar number.' };
+        }
+      } else if (!existingProfile?.identityVerification?.aadhaarMasked) {
+        return { error: 'A valid 12-digit Aadhaar number is required for Aadhaar verification.' };
+      }
+    } else {
+      if (!alternativeIdType || !alternativeIdMasked) {
+        if (!existingProfile?.identityVerification?.alternativeIdMasked) {
+          return { error: 'Please specify the alternative government ID type and masked identifier.' };
+        }
+        alternativeIdType = existingProfile.identityVerification.alternativeIdType;
+        alternativeIdMasked = existingProfile.identityVerification.alternativeIdMasked;
+      }
+    }
+
+    if (rawDocFileId) {
+      if (!mongoose.Types.ObjectId.isValid(rawDocFileId)) {
+        return { error: 'Invalid identity verification document ID.' };
+      }
+      const idDoc: any = await StoredFile.findById(rawDocFileId).lean();
+      if (!idDoc || idDoc.ownerUserId?.toString() !== userId) {
+        return { error: 'Identity verification document not found or access denied.' };
+      }
+      identityDocFileId = idDoc._id.toString();
+      identityDocName = idDoc.fileName;
+      identityDocMimeType = idDoc.mimeType;
+    }
+
+    if (!identityDocFileId) {
+      return { error: 'Please upload your Identity Verification document or leave identity verification blank to skip it for now.' };
+    }
   }
 
   const rawLinkedAcademies = Array.isArray(body?.linkedAcademyIds) ? body.linkedAcademyIds : [];
@@ -769,15 +1112,19 @@ async function parseAndValidatePlayerPayload(
           : null,
       },
       identityVerificationUpdate: {
+        hasSubmittedIdentity,
+        hasNewDocUpload: Boolean(rawDocFileId || rawAadhaar || rawAltIdMasked),
         verificationMethod,
         aadhaarPayload,
         alternativeIdType,
         alternativeIdMasked,
-        identityDocFileId: new mongoose.Types.ObjectId(identityDocFileId),
+        identityDocFileId: identityDocFileId ? new mongoose.Types.ObjectId(identityDocFileId) : null,
         identityDocName,
         identityDocMimeType,
-        consentAccepted: true,
-        consentAcceptedAt: existingProfile?.identityVerification?.consentAcceptedAt || new Date(),
+        consentAccepted: hasSubmittedIdentity ? true : false,
+        consentAcceptedAt: hasSubmittedIdentity
+          ? existingProfile?.identityVerification?.consentAcceptedAt || new Date()
+          : null,
       },
       linkedAcademyIds,
       sports: normalizedSports,
@@ -808,9 +1155,15 @@ router.post(
       }
       const d = parsed.data!;
       const idVer = d.identityVerificationUpdate;
+      const policy = await getPlayerRegistrationPolicy();
+      const instantApprove = !policy.requirePlayerAdminApproval;
+      const allocated = instantApprove ? await allocateNextUniquePlayerId() : null;
+      const now = new Date();
 
       const created = await PlayerProfile.create({
         userId: req.user!._id,
+        uniquePlayerId: allocated ? allocated.uniquePlayerId : null,
+        uniquePlayerSeq: allocated ? allocated.uniquePlayerSeq : null,
         fullName: d.fullName,
         profilePhotoUrl: d.profilePhotoUrl,
         profilePhotoFileId: d.profilePhotoFileId,
@@ -826,7 +1179,7 @@ router.post(
         emergencyContact: d.emergencyContact,
         minorProtection: d.minorProtection,
         identityVerification: {
-          verificationMethod: idVer.verificationMethod as 'AADHAAR' | 'ALTERNATIVE_GOV_ID',
+          verificationMethod: idVer.verificationMethod,
           aadhaarMasked: idVer.aadhaarPayload?.masked || '',
           aadhaarEncrypted: idVer.aadhaarPayload?.encrypted || '',
           aadhaarHash: idVer.aadhaarPayload?.hash || '',
@@ -837,7 +1190,7 @@ router.post(
           identityDocMimeType: idVer.identityDocMimeType,
           consentAccepted: idVer.consentAccepted,
           consentAcceptedAt: idVer.consentAcceptedAt,
-          status: 'PENDING',
+          status: idVer.hasSubmittedIdentity ? 'PENDING' : 'NOT_SUBMITTED',
           retentionStatus: 'ACTIVE',
           remarks: '',
         },
@@ -849,17 +1202,24 @@ router.post(
           allowPublicSearch: true,
         },
         linkedAcademyIds: d.linkedAcademyIds,
-        approvalStatus: 'PENDING_APPROVAL',
-        approvalCycle: 0,
-        submittedAt: new Date(),
+        approvalStatus: instantApprove ? 'APPROVED' : 'PENDING_APPROVAL',
+        approvalCycle: instantApprove ? 1 : 0,
+        submittedAt: now,
+        approvedAt: instantApprove ? now : null,
         reviewHistory: [
           {
-            action: 'SUBMITTED',
-            status: 'PENDING_APPROVAL',
-            remarks: 'Initial player registration submitted for admin verification.',
+            action: instantApprove ? 'AUTO_ISSUED' : 'SUBMITTED',
+            status: instantApprove ? 'APPROVED' : 'PENDING_APPROVAL',
+            remarks: instantApprove
+              ? `Player ID ${allocated!.uniquePlayerId} issued automatically.${
+                  idVer.hasSubmittedIdentity
+                    ? ' Optional identity verification submitted for admin review.'
+                    : ''
+                }`
+              : 'Initial player registration submitted for admin verification.',
             actorId: req.user!._id,
             actorName: req.user!.name,
-            createdAt: new Date(),
+            createdAt: now,
           },
         ],
       });
@@ -894,22 +1254,54 @@ router.post(
       await recordVerificationAudit({
         entityType: 'PLAYER_PROFILE',
         entityId: created._id.toString(),
-        action: 'SUBMITTED',
+        action: instantApprove ? 'PLAYER_ID_ISSUED' : 'SUBMITTED',
         actor: req.user!,
         previousStatus: 'NEW',
-        newStatus: 'PENDING_APPROVAL',
-        remarks: `Player profile submitted (${d.sports.length} sport(s), ${d.achievements.length} achievement(s))`,
+        newStatus: created.approvalStatus,
+        remarks: instantApprove
+          ? `Instant Player ID ${allocated!.uniquePlayerId} created (${d.sports.length} sport(s))`
+          : `Player profile submitted (${d.sports.length} sport(s), ${d.achievements.length} achievement(s))`,
       });
 
-      await notifyTournamentAdminsAndOrganizers({
-        type: 'PLAYER_PROFILE_SUBMITTED',
-        title: `New Player ID Registration · ${d.fullName}`,
-        message: `${d.fullName} (${d.city}, ${d.state}) submitted a Player Registration for verification.`,
-        entityType: 'PlayerProfile',
-        entityId: created._id.toString(),
-        link: `/admin/player-registrations/${created._id.toString()}`,
-        dedupeKeyPrefix: `player-reg-sub-${created._id.toString()}-${Date.now()}`,
-      });
+      if (instantApprove && allocated) {
+        await triggerApprovalCelebration({
+          userId: req.user!._id.toString(),
+          entityType: 'player',
+          entityId: created._id.toString(),
+          entityName: created.fullName,
+          approvalCycle: 1,
+          targetRoute: '/my-player-id',
+          uniquePlayerId: allocated.uniquePlayerId,
+        });
+
+        await notifyUser({
+          userId: req.user!._id,
+          type: 'PLAYER_PROFILE_APPROVED',
+          title: `Player ID Active · ${allocated.uniquePlayerId}`,
+          message: `Your MaidanLive Player ID (${allocated.uniquePlayerId}) is ready!`,
+          entityType: 'PlayerProfile',
+          entityId: created._id.toString(),
+          link: '/my-player-id',
+          dedupeKey: `player-auto-${created._id.toString()}`,
+          metadata: { uniquePlayerId: allocated.uniquePlayerId },
+        });
+      }
+
+      if (!instantApprove || idVer.hasSubmittedIdentity) {
+        await notifyTournamentAdminsAndOrganizers({
+          type: 'PLAYER_PROFILE_SUBMITTED',
+          title: instantApprove
+            ? `Identity Verification Pending · ${d.fullName}`
+            : `New Player ID Registration · ${d.fullName}`,
+          message: instantApprove
+            ? `${d.fullName} (${allocated?.uniquePlayerId || ''}) submitted optional identity docs for verified badge review.`
+            : `${d.fullName} (${d.city}, ${d.state}) submitted a Player Registration for verification.`,
+          entityType: 'PlayerProfile',
+          entityId: created._id.toString(),
+          link: `/admin/player-registrations/${created._id.toString()}`,
+          dedupeKeyPrefix: `player-reg-sub-${created._id.toString()}-${Date.now()}`,
+        });
+      }
 
       const outObj: any = created.toObject();
       delete outObj.identityVerification?.aadhaarEncrypted;
@@ -983,6 +1375,7 @@ router.put(
       existing.minorProtection = d.minorProtection;
       existing.linkedAcademyIds = d.linkedAcademyIds;
 
+      const prevIdStatus = existing.identityVerification?.status || 'NOT_SUBMITTED';
       existing.identityVerification = {
         ...existing.identityVerification,
         verificationMethod: idVer.verificationMethod,
@@ -1000,8 +1393,15 @@ router.put(
         identityDocFileId: idVer.identityDocFileId,
         identityDocName: idVer.identityDocName,
         identityDocMimeType: idVer.identityDocMimeType,
-        consentAccepted: true,
+        consentAccepted: idVer.consentAccepted,
         consentAcceptedAt: idVer.consentAcceptedAt,
+        status: idVer.hasSubmittedIdentity
+          ? idVer.hasNewDocUpload
+            ? 'PENDING'
+            : prevIdStatus === 'NOT_SUBMITTED'
+              ? 'PENDING'
+              : prevIdStatus
+          : 'NOT_SUBMITTED',
       };
 
       if (wasRejectedOrNeedsInfo) {
@@ -1334,6 +1734,127 @@ router.post(
   }
 );
 
+router.delete(
+  '/player-profiles/me',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const profile: any = await PlayerProfile.findOne({ userId: req.user!._id }).select(
+        '+identityVerification.identityDocFileId'
+      );
+      if (!profile) {
+        res.status(404).json({ message: 'Player profile not found.' });
+        return;
+      }
+
+      // Check active captain obligations in ongoing/upcoming tournaments
+      const captainMemberships = await TeamMembership.find({
+        userId: req.user!._id,
+        roleInTeam: 'CAPTAIN',
+        status: 'APPROVED',
+      })
+        .select('teamId')
+        .lean();
+      const captainTeamIds = captainMemberships.map((m: any) => m.teamId).filter(Boolean);
+      if (captainTeamIds.length > 0) {
+        const activeRegs = await TournamentRegistration.find({
+          teamId: { $in: captainTeamIds },
+          status: { $in: ['PENDING', 'PENDING_REAPPROVAL', 'APPROVED'] },
+        })
+          .select('tournamentId')
+          .lean();
+        const activeTourIds = activeRegs.map((r: any) => r.tournamentId).filter(Boolean);
+        if (activeTourIds.length > 0) {
+          const activeTournament = await Tournament.findOne({
+            _id: { $in: activeTourIds },
+            status: { $in: ['UPCOMING', 'ONGOING'] },
+          })
+            .select('name status')
+            .lean();
+          if (activeTournament) {
+            res.status(409).json({
+              message: `You are currently Captain in active tournament "${activeTournament.name}". Please transfer captaincy before deleting your Player ID.`,
+            });
+            return;
+          }
+        }
+      }
+
+      // Permanently retire uniquePlayerId so it can never be reused
+      const retiredUniquePlayerId = profile.uniquePlayerId || null;
+      if (retiredUniquePlayerId) {
+        await retireUniquePlayerId(retiredUniquePlayerId, profile.uniquePlayerSeq);
+      }
+
+      // Collect private stored files & photo assets to delete (historical PlayerMatchStat preserved!)
+      const achievements = await PlayerAchievement.find({ playerProfileId: profile._id })
+        .select('proofFileId')
+        .lean();
+      const docIdsToDelete: string[] = [];
+      if (profile.identityVerification?.identityDocFileId) {
+        docIdsToDelete.push(String(profile.identityVerification.identityDocFileId));
+      }
+      if (profile.profilePhotoFileId) {
+        docIdsToDelete.push(String(profile.profilePhotoFileId));
+      }
+      for (const a of achievements as any[]) {
+        if (a.proofFileId) docIdsToDelete.push(String(a.proofFileId));
+      }
+
+      if (profile.profilePhotoUrl) {
+        void deleteStoredCommunityMedia({
+          url: profile.profilePhotoUrl,
+          resourceType: 'image',
+        }).catch(() => false);
+      }
+      for (const fId of docIdsToDelete) {
+        if (!mongoose.Types.ObjectId.isValid(fId)) continue;
+        const sf: any = await StoredFile.findById(fId).select('cloudinaryPublicId cloudinaryUrl').lean();
+        if (sf?.cloudinaryPublicId || sf?.cloudinaryUrl) {
+          await deleteStoredCommunityMedia({
+            url: sf.cloudinaryUrl || '',
+            publicId: sf.cloudinaryPublicId || '',
+            resourceType: 'image',
+          }).catch(() => false);
+        }
+        await StoredFile.deleteOne({ _id: fId }).catch(() => {});
+      }
+
+      await Promise.all([
+        PlayerSportProfile.deleteMany({ playerProfileId: profile._id }),
+        PlayerAchievement.deleteMany({ playerProfileId: profile._id }),
+        TeamMembership.updateMany(
+          { playerProfileId: profile._id },
+          { $set: { playerProfileId: null } }
+        ),
+      ]);
+
+      await recordVerificationAudit({
+        entityType: 'PLAYER_PROFILE',
+        entityId: profile._id.toString(),
+        action: 'PLAYER_PROFILE_DELETED_BY_USER',
+        actor: req.user!,
+        previousStatus: profile.approvalStatus,
+        newStatus: 'DELETED',
+        remarks: `Player deleted profile cleanly; historical match stats preserved; ID ${
+          retiredUniquePlayerId || 'N/A'
+        } retired.`,
+      });
+
+      await PlayerProfile.deleteOne({ _id: profile._id });
+
+      res.json({
+        ok: true,
+        retiredUniquePlayerId,
+        message: 'Your Player ID and profile have been safely deleted. Historical match scorecards are preserved.',
+      });
+    } catch (err) {
+      console.error('[DeletePlayerProfile] Error:', err);
+      res.status(500).json({ message: 'Failed to delete player profile.' });
+    }
+  }
+);
+
 router.get(
   '/player-profiles/achievements/:achievementId/proof',
   optionalAuthenticate,
@@ -1512,14 +2033,90 @@ router.get('/player-profiles/public', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/player-profiles/public/:identifier', async (req: Request, res: Response) => {
+router.get(
+  '/player-profiles/public/:identifier',
+  optionalAuthenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rawId = decodeURIComponent(String(req.params.identifier || '').trim());
+      if (!rawId) {
+        res.status(400).json({ message: 'Player identifier required.' });
+        return;
+      }
+
+      let profile: any = null;
+      if (/^ML-PLY-\d+$/i.test(rawId)) {
+        profile = await PlayerProfile.findOne({ uniquePlayerId: rawId.toUpperCase() }).lean();
+      } else if (mongoose.Types.ObjectId.isValid(rawId)) {
+        profile = await PlayerProfile.findById(rawId).lean();
+      } else {
+        profile = await PlayerProfile.findOne({ uniquePlayerId: rawId }).lean();
+      }
+
+      if (!profile || profile.approvalStatus !== 'APPROVED') {
+        res.status(404).json({ message: 'Verified player profile not found.' });
+        return;
+      }
+
+      const [sports, verifiedAchievements, linkedAcademies, cardStats] = await Promise.all([
+        PlayerSportProfile.find({ playerProfileId: profile._id }).sort({ createdAt: 1 }).lean(),
+        PlayerAchievement.find({
+          playerProfileId: profile._id,
+          verificationStatus: 'VERIFIED',
+        })
+          .sort({ year: -1 })
+          .lean(),
+        Array.isArray(profile.linkedAcademyIds) && profile.linkedAcademyIds.length > 0
+          ? Academy.find({ _id: { $in: profile.linkedAcademyIds }, approvalStatus: 'APPROVED' })
+              .select('name city state logoUrl approvalStatus createdAt')
+              .lean()
+          : Promise.resolve([]),
+        computePlayerCardStats(profile),
+      ]);
+
+      let followersCount = 0;
+      let followStatus: 'NONE' | 'PENDING' | 'ACCEPTED' = 'NONE';
+      if (profile.userId) {
+        const [fCount, myFollow] = await Promise.all([
+          UserFollow.countDocuments({ followingUserId: profile.userId, status: 'ACCEPTED' }),
+          req.user?._id
+            ? UserFollow.findOne({
+                followerUserId: req.user._id,
+                followingUserId: profile.userId,
+              })
+                .select('status')
+                .lean()
+            : Promise.resolve(null),
+        ]);
+        followersCount = Number(fCount || 0);
+        if (myFollow?.status === 'ACCEPTED' || myFollow?.status === 'PENDING') {
+          followStatus = myFollow.status;
+        }
+      }
+
+      res.json({
+        player: sanitizePublicPlayerProfile(
+          profile,
+          sports,
+          verifiedAchievements,
+          linkedAcademies,
+          {
+            cardStats,
+            followersCount,
+            followStatus,
+          }
+        ),
+      });
+    } catch (err) {
+      console.error('[PublicPlayerDetail] Error:', err);
+      res.status(500).json({ message: 'Failed to load verified player profile.' });
+    }
+  }
+);
+
+router.get('/player-profiles/public/:identifier/card-stats', async (req: Request, res: Response) => {
   try {
     const rawId = decodeURIComponent(String(req.params.identifier || '').trim());
-    if (!rawId) {
-      res.status(400).json({ message: 'Player identifier required.' });
-      return;
-    }
-
     let profile: any = null;
     if (/^ML-PLY-\d+$/i.test(rawId)) {
       profile = await PlayerProfile.findOne({ uniquePlayerId: rawId.toUpperCase() }).lean();
@@ -1528,33 +2125,15 @@ router.get('/player-profiles/public/:identifier', async (req: Request, res: Resp
     } else {
       profile = await PlayerProfile.findOne({ uniquePlayerId: rawId }).lean();
     }
-
     if (!profile || profile.approvalStatus !== 'APPROVED') {
-      res.status(404).json({ message: 'Verified player profile not found.' });
+      res.status(404).json({ message: 'Player profile not found.' });
       return;
     }
-
-    const [sports, verifiedAchievements, linkedAcademies] = await Promise.all([
-      PlayerSportProfile.find({ playerProfileId: profile._id }).sort({ createdAt: 1 }).lean(),
-      PlayerAchievement.find({
-        playerProfileId: profile._id,
-        verificationStatus: 'VERIFIED',
-      })
-        .sort({ year: -1 })
-        .lean(),
-      Array.isArray(profile.linkedAcademyIds) && profile.linkedAcademyIds.length > 0
-        ? Academy.find({ _id: { $in: profile.linkedAcademyIds }, approvalStatus: 'APPROVED' })
-            .select('name city state logoUrl')
-            .lean()
-        : Promise.resolve([]),
-    ]);
-
-    res.json({
-      player: sanitizePublicPlayerProfile(profile, sports, verifiedAchievements, linkedAcademies),
-    });
+    const cardStats = await computePlayerCardStats(profile);
+    res.json({ cardStats });
   } catch (err) {
-    console.error('[PublicPlayerDetail] Error:', err);
-    res.status(500).json({ message: 'Failed to load verified player profile.' });
+    console.error('[PublicPlayerCardStats] Error:', err);
+    res.status(500).json({ message: 'Failed to compute player card stats.' });
   }
 });
 
@@ -1908,7 +2487,12 @@ router.post(
         return;
       }
 
+      const policy = await getPlayerRegistrationPolicy();
       const previousStatus = profile.approvalStatus;
+      const keepActiveInstantId =
+        previousStatus === 'APPROVED' &&
+        !policy.requirePlayerAdminApproval &&
+        Boolean(profile.uniquePlayerId);
       const verifiedDiffs = Array.isArray(profile.lastUpdatedFields)
         ? profile.lastUpdatedFields
         : [];
@@ -1924,9 +2508,11 @@ router.post(
         profile.rejectionReason = '';
         profile.infoRequestReason = '';
         profile.adminRemarks = remarks || profile.adminRemarks || '';
-        profile.identityVerification.status = 'VERIFIED';
-        profile.identityVerification.verifiedBy = req.user!._id as mongoose.Types.ObjectId;
-        profile.identityVerification.verifiedAt = new Date();
+        if (profile.identityVerification?.verificationMethod !== 'NONE') {
+          profile.identityVerification.status = 'VERIFIED';
+          profile.identityVerification.verifiedBy = req.user!._id as mongoose.Types.ObjectId;
+          profile.identityVerification.verifiedAt = new Date();
+        }
         profile.hasUnverifiedUpdates = false;
         profile.lastUpdatedFields = [];
         profile.lastUpdatedAt = null;
@@ -1934,19 +2520,25 @@ router.post(
           profile.approvalCycle = Number(profile.approvalCycle || 0) + 1;
         }
       } else if (decision === 'REJECT') {
-        profile.approvalStatus = 'REJECTED';
+        if (!keepActiveInstantId) {
+          profile.approvalStatus = 'REJECTED';
+        }
         profile.rejectionReason = remarks;
         profile.adminRemarks = remarks;
         profile.identityVerification.status = 'REJECTED';
         profile.identityVerification.remarks = remarks;
       } else if (decision === 'REQUEST_INFO') {
-        profile.approvalStatus = 'ADDITIONAL_INFO_REQUIRED';
+        if (!keepActiveInstantId) {
+          profile.approvalStatus = 'ADDITIONAL_INFO_REQUIRED';
+        }
         profile.infoRequestReason = remarks;
         profile.adminRemarks = remarks;
         profile.identityVerification.status = 'INFO_REQUIRED';
         profile.identityVerification.remarks = remarks;
       } else {
-        profile.approvalStatus = 'UNDER_REVIEW';
+        if (!keepActiveInstantId) {
+          profile.approvalStatus = 'UNDER_REVIEW';
+        }
         if (remarks) profile.adminRemarks = remarks;
       }
 

@@ -20,6 +20,15 @@ import {
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import {
+  buildAcademyUrl,
+  buildGroupInviteUrl,
+  buildHuddleUrl,
+  buildMatchUrl,
+  buildPostUrl,
+  buildTournamentUrl,
+  buildVerifiedPlayerUrl,
+} from '../../utils/shareUrl.ts';
 import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
 import { AppImage } from '../common/AppImage.tsx';
 
@@ -225,7 +234,7 @@ export function ShareContentModal({
       const label = payload.author.username ? `@${payload.author.username}` : payload.author.name;
       return {
         title: 'Share Huddle',
-        shareUrl: `${window.location.origin}/updates?huddle=${encodeURIComponent(payload.huddle.id)}`,
+        shareUrl: buildHuddleUrl(payload.huddle.id),
         shareTitle: `${payload.author.name} · MaidanLive Huddle`,
         shareText: payload.huddle.caption
           ? `${label}'s Huddle on MaidanLive: ${payload.huddle.caption}`
@@ -240,7 +249,7 @@ export function ShareContentModal({
         : payload.post.author?.name || 'Athlete';
       return {
         title: 'Share Post',
-        shareUrl: `${window.location.origin}/updates/${encodeURIComponent(payload.post.id)}`,
+        shareUrl: buildPostUrl(payload.post.id),
         shareTitle: `${payload.post.author?.name || 'Athlete'} on MaidanLive`,
         shareText: payload.post.caption
           ? `${label} on MaidanLive: ${payload.post.caption.slice(0, 140)}`
@@ -252,7 +261,7 @@ export function ShareContentModal({
     if (payload.mode === 'match') {
       return {
         title: 'Send Match in Chat',
-        shareUrl: `${window.location.origin}/live/${encodeURIComponent(payload.matchId)}`,
+        shareUrl: buildMatchUrl(payload.matchId),
         shareTitle: `${payload.matchTitle} · MaidanLive`,
         shareText: `Watch ${payload.matchTitle} (${payload.gameName || 'Live Sports'}) on MaidanLive`,
         messageType: 'shared_match' as const,
@@ -262,7 +271,7 @@ export function ShareContentModal({
     if (payload.mode === 'tournament') {
       return {
         title: 'Send Tournament in Chat',
-        shareUrl: `${window.location.origin}/tournaments/${encodeURIComponent(payload.tournamentId)}`,
+        shareUrl: buildTournamentUrl(payload.tournamentId),
         shareTitle: `${payload.name} · MaidanLive`,
         shareText: `Check out ${payload.name} (${payload.sportType || 'Tournament'}) on MaidanLive`,
         messageType: 'shared_tournament' as const,
@@ -272,7 +281,7 @@ export function ShareContentModal({
     if (payload.mode === 'academy') {
       return {
         title: 'Send Academy in Chat',
-        shareUrl: `${window.location.origin}/academies/${encodeURIComponent(payload.academyId)}`,
+        shareUrl: buildAcademyUrl(payload.academyId),
         shareTitle: `${payload.name} · MaidanLive`,
         shareText: `Explore ${payload.name}${payload.city ? ` (${payload.city})` : ''} on MaidanLive`,
         messageType: 'shared_academy' as const,
@@ -282,7 +291,7 @@ export function ShareContentModal({
     if (payload.mode === 'player') {
       return {
         title: 'Send Player ID in Chat',
-        shareUrl: `${window.location.origin}/players/id/${encodeURIComponent(payload.uniquePlayerId || payload.playerProfileId || '')}`,
+        shareUrl: buildVerifiedPlayerUrl(payload.uniquePlayerId || payload.playerProfileId || ''),
         shareTitle: `${payload.fullName} · Verified Player ID`,
         shareText: `View ${payload.fullName}'s Verified Player ID (${payload.uniquePlayerId}) on MaidanLive`,
         messageType: 'shared_player' as const,
@@ -294,7 +303,7 @@ export function ShareContentModal({
     }
     return {
       title: 'Share Group Invite',
-      shareUrl: `${window.location.origin}/messages/group-invite/${encodeURIComponent(payload.inviteToken)}`,
+      shareUrl: buildGroupInviteUrl(payload.inviteToken),
       shareTitle: `Join ${payload.groupName} on MaidanLive`,
       shareText: `You are invited to join "${payload.groupName}" on MaidanLive (${payload.memberCount} members).`,
       messageType: 'group_invite' as const,

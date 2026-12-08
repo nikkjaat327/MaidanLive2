@@ -48,6 +48,7 @@ export function AdminTeamsPage() {
 
   const [deleteTarget, setDeleteTarget] = useState<TeamData | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [archiveHistoryTarget, setArchiveHistoryTarget] = useState<TeamData | null>(null);
 
   const [playersModalTeam, setPlayersModalTeam] = useState<TeamData | null>(null);
   const [teamPlayers, setTeamPlayers] = useState<PlayerData[]>([]);
@@ -151,10 +152,11 @@ export function AdminTeamsPage() {
 
   async function handleDelete() {
     if (!deleteTarget) return;
+    const target = deleteTarget;
     try {
       setDeleting(true);
       setError(null);
-      await entityService.deleteTeam(deleteTarget.id);
+      await entityService.deleteTeam(target.id);
       setDeleteTarget(null);
       setSuccess('Team deleted.');
       await loadData();
@@ -163,9 +165,36 @@ export function AdminTeamsPage() {
       if (axios.isAxiosError(err) && err.response?.status === 404) {
         setSuccess('Team was already removed. List refreshed.');
         await loadData();
+      } else if (
+        axios.isAxiosError(err) &&
+        err.response?.status === 409 &&
+        err.response?.data?.canArchive
+      ) {
+        setArchiveHistoryTarget(target);
       } else {
         setError(extractApiError(err, 'Failed to delete team.'));
       }
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function handleArchiveHistoryTeam() {
+    if (!archiveHistoryTarget) return;
+    try {
+      setDeleting(true);
+      setError(null);
+      const { communityService } = await import('../../services/community/communityService.ts');
+      await communityService.archiveTeam(
+        archiveHistoryTarget.id,
+        'Archived by admin to preserve match history'
+      );
+      setArchiveHistoryTarget(null);
+      setSuccess('Team archived safely with all match & tournament history preserved.');
+      await loadData();
+    } catch (err) {
+      setArchiveHistoryTarget(null);
+      setError(extractApiError(err, 'Failed to archive team.'));
     } finally {
       setDeleting(false);
     }
@@ -548,6 +577,16 @@ export function AdminTeamsPage() {
         title="Delete Team"
         message={`Delete "${deleteTarget?.name}" from database? Players on this team will become unassigned.`}
         confirmLabel="Delete"
+      />
+
+      <ConfirmDialog
+        open={Boolean(archiveHistoryTarget)}
+        onClose={() => setArchiveHistoryTarget(null)}
+        onConfirm={handleArchiveHistoryTeam}
+        loading={deleting}
+        title="Archive Team Instead?"
+        message={`"${archiveHistoryTarget?.name}" has recorded matches, fixtures, or tournament registrations and cannot be permanently deleted. Archive this team to hide it from active tournament selection while preserving history?`}
+        confirmLabel="Archive Team"
       />
     </div>
   );

@@ -1,6 +1,7 @@
 import mongoose, { Schema } from 'mongoose';
 import type { Document } from 'mongoose';
 import { createDualModel } from '../db/dualModel.ts';
+import { SecurityPolicy } from './SecurityPolicy.ts';
 
 export type PlayerApprovalStatus =
   | 'PENDING_APPROVAL'
@@ -61,7 +62,7 @@ export interface IPlayerProfile extends Document {
     guardianConsentAt?: Date | null;
   };
   identityVerification: {
-    verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID';
+    verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID' | 'NONE';
     aadhaarMasked: string;
     aadhaarEncrypted: string;
     aadhaarHash: string;
@@ -72,7 +73,7 @@ export interface IPlayerProfile extends Document {
     identityDocMimeType: string;
     consentAccepted: boolean;
     consentAcceptedAt?: Date | null;
-    status: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'INFO_REQUIRED';
+    status: 'NOT_SUBMITTED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'INFO_REQUIRED';
     retentionStatus: 'ACTIVE' | 'DELETION_REQUESTED' | 'PURGED';
     deletionRequestedAt?: Date | null;
     verifiedBy?: mongoose.Types.ObjectId | null;
@@ -151,8 +152,8 @@ const playerProfileSchema = new Schema<IPlayerProfile>(
     identityVerification: {
       verificationMethod: {
         type: String,
-        enum: ['AADHAAR', 'ALTERNATIVE_GOV_ID'],
-        default: 'AADHAAR',
+        enum: ['AADHAAR', 'ALTERNATIVE_GOV_ID', 'NONE'],
+        default: 'NONE',
       },
       aadhaarMasked: { type: String, trim: true, default: '' },
       aadhaarEncrypted: { type: String, default: '', select: false },
@@ -171,8 +172,8 @@ const playerProfileSchema = new Schema<IPlayerProfile>(
       consentAcceptedAt: { type: Date, default: null },
       status: {
         type: String,
-        enum: ['PENDING', 'VERIFIED', 'REJECTED', 'INFO_REQUIRED'],
-        default: 'PENDING',
+        enum: ['NOT_SUBMITTED', 'PENDING', 'VERIFIED', 'REJECTED', 'INFO_REQUIRED'],
+        default: 'NOT_SUBMITTED',
       },
       retentionStatus: {
         type: String,
@@ -387,22 +388,96 @@ export async function allocateNextUniquePlayerId(): Promise<{
   uniquePlayerSeq: number;
   uniquePlayerId: string;
 }> {
-  const latest = await PlayerProfile.find({ uniquePlayerSeq: { $gt: 0 } })
-    .sort({ uniquePlayerSeq: -1 })
-    .limit(1)
-    .lean();
-  let nextSeq = Number(latest[0]?.uniquePlayerSeq || 0) + 1;
-  for (let attempt = 0; attempt < 15; attempt++) {
+  const [latest, policy] = await Promise.all([
+    PlayerProfile.find({ uniquePlayerSeq: { $gt: 0 } })
+      .sort({ uniquePlayerSeq: -1 })
+      .limit(1)
+      .lean(),
+    SecurityPolicy.findOne({ key: 'default' }).lean(),
+  ]);
+
+  const retiredSet = new Set<string>(
+    Array.isArray(policy?.retiredUniquePlayerIds)
+      ? policy.retiredUniquePlayerIds.map((id: string) => String(id).toUpperCase())
+      : []
+  );
+
+  let retiredMaxSeq = 0;
+  for (const rid of retiredSet) {
+    const m = /^ML-PLY-(\d+)$/i.exec(rid);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > retiredMaxSeq) retiredMaxSeq = n;
+    }
+  }
+
+  let nextSeq =
+    Math.max(
+      Number(latest[0]?.uniquePlayerSeq || 0),
+      Number(policy?.lastPlayerSeq || 0),
+      retiredMaxSeq
+    ) + 1;
+
+  for (let attempt = 0; attempt < 50; attempt++) {
     const candidate = `ML-PLY-${String(nextSeq).padStart(6, '0')}`;
-    const exists = await PlayerProfile.findOne({ uniquePlayerId: candidate }).select('_id').lean();
-    if (!exists) {
-      return { uniquePlayerSeq: nextSeq, uniquePlayerId: candidate };
+    if (!retiredSet.has(candidate)) {
+      const exists = await PlayerProfile.findOne({ uniquePlayerId: candidate }).select('_id').lean();
+      if (!exists) {
+        await SecurityPolicy.findOneAndUpdate(
+          { key: 'default' },
+          {
+            $setOnInsert: { key: 'default' },
+            $max: { lastPlayerSeq: nextSeq },
+          },
+          { upsert: true, new: true }
+        ).catch(async () => {
+          // SQLite dualModel fallback without $max
+          const cur = await SecurityPolicy.findOne({ key: 'default' });
+          if (cur) {
+            cur.lastPlayerSeq = Math.max(Number(cur.lastPlayerSeq || 0), nextSeq);
+            await cur.save();
+          } else {
+            await SecurityPolicy.create({ key: 'default', lastPlayerSeq: nextSeq });
+          }
+        });
+        return { uniquePlayerSeq: nextSeq, uniquePlayerId: candidate };
+      }
     }
     nextSeq += 1;
   }
-  const fallbackSeq = Date.now() % 900000 + 100000;
+
+  const fallbackSeq = Math.max(nextSeq, (Date.now() % 900000) + 100000);
   return {
     uniquePlayerSeq: fallbackSeq,
     uniquePlayerId: `ML-PLY-${String(fallbackSeq).padStart(6, '0')}`,
   };
+}
+
+export async function retireUniquePlayerId(uniquePlayerId?: string | null, uniquePlayerSeq?: number | null) {
+  const cleanId = String(uniquePlayerId || '').trim().toUpperCase();
+  if (!cleanId) return;
+  let policy = await SecurityPolicy.findOne({ key: 'default' });
+  if (!policy) {
+    policy = await SecurityPolicy.create({
+      key: 'default',
+      lastPlayerSeq: Number(uniquePlayerSeq || 0),
+      retiredUniquePlayerIds: [cleanId],
+    });
+    return;
+  }
+  const existingRetired = Array.isArray(policy.retiredUniquePlayerIds)
+    ? policy.retiredUniquePlayerIds.map((id: string) => String(id).toUpperCase())
+    : [];
+  if (!existingRetired.includes(cleanId)) {
+    existingRetired.push(cleanId);
+    policy.retiredUniquePlayerIds = existingRetired;
+  }
+  const seqFromIdMatch = /^ML-PLY-(\d+)$/i.exec(cleanId);
+  const seqNum = Math.max(
+    Number(policy.lastPlayerSeq || 0),
+    Number(uniquePlayerSeq || 0),
+    seqFromIdMatch ? Number(seqFromIdMatch[1]) : 0
+  );
+  policy.lastPlayerSeq = seqNum;
+  await policy.save();
 }

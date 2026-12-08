@@ -111,6 +111,7 @@ export function ApplyTournamentModal({
 
   // Step 3: Registration & Payment Mode
   const [registrationOpen, setRegistrationOpen] = useState(true);
+  const [requireRosterApproval, setRequireRosterApproval] = useState(true);
   const [paymentMode, setPaymentMode] = useState<TournamentPaymentMode>('NONE');
   const [registrationFee, setRegistrationFee] = useState('0');
   const [securityDepositAmount, setSecurityDepositAmount] = useState('0');
@@ -191,6 +192,7 @@ export function ApplyTournamentModal({
       );
 
       setRegistrationOpen(initialApplication.registrationOpen !== false);
+      setRequireRosterApproval(initialApplication.requireRosterApproval !== false);
       const derivedMode: TournamentPaymentMode =
         initialApplication.paymentMode ||
         ((initialApplication.securityDepositAmount || 0) > 0
@@ -259,6 +261,7 @@ export function ApplyTournamentModal({
       setLongitude(null);
 
       setRegistrationOpen(true);
+      setRequireRosterApproval(true);
       setPaymentMode('NONE');
       setRegistrationFee('0');
       setSecurityDepositAmount('0');
@@ -307,6 +310,7 @@ export function ApplyTournamentModal({
     latitude,
     longitude,
     registrationOpen,
+    requireRosterApproval,
     paymentMode,
     registrationFee,
     securityDepositAmount,
@@ -351,6 +355,7 @@ export function ApplyTournamentModal({
       if (typeof d.latitude === 'number') setLatitude(d.latitude);
       if (typeof d.longitude === 'number') setLongitude(d.longitude);
       if (typeof d.registrationOpen === 'boolean') setRegistrationOpen(d.registrationOpen);
+      if (typeof d.requireRosterApproval === 'boolean') setRequireRosterApproval(d.requireRosterApproval);
       if (d.paymentMode) setPaymentMode(d.paymentMode);
       if (d.registrationFee) setRegistrationFee(d.registrationFee);
       if (d.securityDepositAmount) setSecurityDepositAmount(d.securityDepositAmount);
@@ -553,6 +558,7 @@ export function ApplyTournamentModal({
         : { latitude: null, longitude: null }),
 
       registrationOpen,
+      requireRosterApproval,
       paymentMode,
       registrationFee: paymentMode === 'ENTRY_FEE' ? entryAmt : 0,
       securityDepositAmount: paymentMode === 'SECURITY_DEPOSIT' ? depositAmt : 0,
@@ -1122,19 +1128,34 @@ export function ApplyTournamentModal({
               )}
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={registrationOpen}
-                onChange={(e) => setRegistrationOpen(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-[#EA580C]"
-              />
-              <span>
-                {isHi
-                  ? 'सत्यापित और प्रकाशित होते ही टीम पंजीकरण तुरंत खोलें'
-                  : 'Open team registration immediately once verified & published'}
-              </span>
-            </label>
+            <div className="space-y-2.5">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={registrationOpen}
+                  onChange={(e) => setRegistrationOpen(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-[#EA580C]"
+                />
+                <span>
+                  {isHi
+                    ? 'सत्यापित और प्रकाशित होते ही टीम पंजीकरण तुरंत खोलें'
+                    : 'Open team registration immediately once verified & published'}
+                </span>
+              </label>
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={requireRosterApproval}
+                  onChange={(e) => setRequireRosterApproval(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-[#EA580C]"
+                />
+                <span>
+                  {isHi
+                    ? 'स्वीकृत टीम रोस्टर संपादित करने पर आयोजक/एडमिन की पुनः स्वीकृति अनिवार्य करें'
+                    : 'Require organizer approval when teams edit approved rosters'}
+                </span>
+              </label>
+            </div>
           </div>
         )}
 

@@ -3,19 +3,28 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
+  AlertTriangle,
+  Archive,
   ArrowLeft,
   BadgeCheck,
+  Ban,
   BellPlus,
   Calendar,
   Check,
   Copy,
+  Crown,
   Download,
+  Edit3,
+  History,
   Link2,
+  Lock,
   LogOut,
   QrCode,
+  RefreshCw,
   Search,
   Share2,
   ShieldCheck,
+  Sliders,
   Trash2,
   Trophy,
   UserPlus,
@@ -27,7 +36,11 @@ import { engagementService } from '../../services/engagement/engagementService.t
 import {
   communityService,
   type TeamActiveInviteItem,
+  type TeamActivityItem,
+  type TeamBlockedUserItem,
   type TeamInviteCandidateItem,
+  type TeamMemberPermissions,
+  type TeamMembershipRow,
   type TeamRoleInTeam,
   type TeamRosterManagementPayload,
 } from '../../services/community/communityService.ts';
@@ -41,6 +54,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
+import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import {
@@ -49,7 +63,7 @@ import {
 } from '../../services/native/fileAndShareService.ts';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
-import { buildTeamUrl } from '../../utils/shareUrl.ts';
+import { buildTeamInviteUrl, buildTeamUrl } from '../../utils/shareUrl.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useTeamDetailQuery } from '../../hooks/queries/useTeamsQueries.ts';
@@ -103,7 +117,35 @@ export function TeamDetailPage() {
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
-  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [leaveReason, setLeaveReason] = useState('');
+  const [removeModalTarget, setRemoveModalTarget] = useState<TeamMembershipRow | null>(null);
+  const [removeReason, setRemoveReason] = useState('');
+  const [blockModalTarget, setBlockModalTarget] = useState<TeamMembershipRow | null>(null);
+  const [blockReason, setBlockReason] = useState('');
+  const [permModalTarget, setPermModalTarget] = useState<TeamMembershipRow | null>(null);
+  const [permDraft, setPermDraft] = useState<TeamMemberPermissions>({
+    editTeam: false,
+    invitePlayers: false,
+    removePlayers: false,
+    transferCaptain: false,
+    lockRoster: false,
+  });
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferTargetUid, setTransferTargetUid] = useState('');
+  const [transferDemoteRole, setTransferDemoteRole] = useState<'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER'>('VICE_CAPTAIN');
+  const [transferReason, setTransferReason] = useState('');
+  const [editTeamModalOpen, setEditTeamModalOpen] = useState(false);
+  const [editTeamDraft, setEditTeamDraft] = useState({ name: '', shortName: '', city: '', bio: '' });
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
+  const [archiveReason, setArchiveReason] = useState('');
+  const [mgmtActionBusy, setMgmtActionBusy] = useState(false);
+
+  const [activityItems, setActivityItems] = useState<TeamActivityItem[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<TeamBlockedUserItem[]>([]);
+  const [showActivityPanel, setShowActivityPanel] = useState(false);
+  const [showBlocksPanel, setShowBlocksPanel] = useState(false);
+  const [resendBusyId, setResendBusyId] = useState<string | null>(null);
+
   const [inviteRole, setInviteRole] = useState<TeamRoleInTeam>('PLAYER');
   const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
 
@@ -169,6 +211,20 @@ export function TeamDetailPage() {
     teamDetailQuery.data,
   ]);
 
+  const loadGovernanceExtras = useCallback(async () => {
+    if (!id || !customerUser) return;
+    if (showActivityPanel) {
+      communityService.getTeamActivity(id, 40).then(setActivityItems).catch(() => {});
+    }
+    if (showBlocksPanel && rosterMgmt?.isCaptainOrManager) {
+      communityService.listTeamBlocks(id).then(setBlockedUsers).catch(() => {});
+    }
+  }, [id, customerUser, showActivityPanel, showBlocksPanel, rosterMgmt?.isCaptainOrManager]);
+
+  useEffect(() => {
+    void loadGovernanceExtras();
+  }, [loadGovernanceExtras]);
+
   const loadRosterMgmt = useCallback(async () => {
     if (!id) return;
     await queryClient.invalidateQueries({ queryKey: queryKeys.teamRoster(id, customerScope) });
@@ -181,8 +237,9 @@ export function TeamDetailPage() {
         queryClient.invalidateQueries({ queryKey: queryKeys.teamDetail(id, scope) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.teamRoster(id, customerScope) }),
       ]);
+      void loadGovernanceExtras();
     },
-    [id, queryClient, scope, customerScope]
+    [id, queryClient, scope, customerScope, loadGovernanceExtras]
   );
 
   usePullToRefresh(() => loadTeamProfile(true));
@@ -306,9 +363,7 @@ export function TeamDetailPage() {
   }
 
   function buildAbsoluteInviteUrl(invitePath: string, viaQr = false): string {
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const base = `${origin}${invitePath}`;
-    return viaQr ? `${base}?qr=1` : base;
+    return buildTeamInviteUrl(invitePath, viaQr);
   }
 
   async function handleInviteCandidate(candidate: TeamInviteCandidateItem) {
@@ -316,19 +371,38 @@ export function TeamDetailPage() {
     try {
       setInviteBusyId(candidate.userId);
       setError(null);
-      await communityService.inviteUserToTeam(id, {
+      const res = await communityService.inviteUserToTeam(id, {
         targetUserId: candidate.userId,
         roleInTeam: inviteRole,
       });
       setCandidates((prev) =>
         prev.map((c) => (c.userId === candidate.userId ? { ...c, membershipStatus: 'INVITED' } : c))
       );
-      setNotice(`Invitation sent to ${candidate.name} as ${inviteRole}.`);
+      setNotice(
+        res.warning
+          ? `Invitation sent to ${candidate.name} (${res.warning})`
+          : `Invitation sent to ${candidate.name} as ${inviteRole.replace('_', ' ')}.`
+      );
       await loadRosterMgmt();
     } catch (err) {
       setError(extractApiError(err, 'Failed to send invitation.'));
     } finally {
       setInviteBusyId(null);
+    }
+  }
+
+  async function handleResendInvite(inviteId: string) {
+    if (!id) return;
+    try {
+      setResendBusyId(inviteId);
+      setError(null);
+      await communityService.resendTeamInvite(id, inviteId);
+      setNotice('Invitation re-sent and extended for 7 days without duplicating records.');
+      await loadRosterMgmt();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to resend invitation.'));
+    } finally {
+      setResendBusyId(null);
     }
   }
 
@@ -446,12 +520,19 @@ export function TeamDetailPage() {
 
   async function handleMembershipAction(
     membershipId: string,
-    action: 'APPROVE' | 'REJECT' | 'REMOVE'
+    action: 'APPROVE' | 'REJECT' | 'REMOVE',
+    reason?: string
   ) {
     if (!id) return;
     try {
-      await communityService.updateTeamMembership(id, membershipId, { action });
-      setConfirmRemoveId(null);
+      setMgmtActionBusy(true);
+      setError(null);
+      await communityService.updateTeamMembership(id, membershipId, {
+        action,
+        ...(reason ? { reason } : {}),
+      });
+      setRemoveModalTarget(null);
+      setRemoveReason('');
       setNotice(
         action === 'APPROVE'
           ? 'Player approved into squad!'
@@ -462,6 +543,8 @@ export function TeamDetailPage() {
       await loadTeamProfile(true);
     } catch (err) {
       setError(extractApiError(err, 'Failed to update squad membership.'));
+    } finally {
+      setMgmtActionBusy(false);
     }
   }
 
@@ -480,6 +563,127 @@ export function TeamDetailPage() {
       setError(extractApiError(err, 'Failed to update member role.'));
     } finally {
       setRoleBusyId(null);
+    }
+  }
+
+  async function handleSavePermissions(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id || !permModalTarget) return;
+    try {
+      setMgmtActionBusy(true);
+      setError(null);
+      await communityService.updateTeamMemberPermissions(id, permModalTarget.id, permDraft);
+      setPermModalTarget(null);
+      setNotice(`Updated granular permissions for ${permModalTarget.name}.`);
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update member permissions.'));
+    } finally {
+      setMgmtActionBusy(false);
+    }
+  }
+
+  async function handleBlockMemberSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id || !blockModalTarget || blockReason.trim().length < 3) return;
+    try {
+      setMgmtActionBusy(true);
+      setError(null);
+      await communityService.blockTeamUser(id, {
+        userId: blockModalTarget.userId,
+        reason: blockReason.trim(),
+      });
+      setBlockModalTarget(null);
+      setBlockReason('');
+      setNotice(`${blockModalTarget.name} has been blocked from ${team?.name || 'this team'}.`);
+      setShowBlocksPanel(true);
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to block user.'));
+    } finally {
+      setMgmtActionBusy(false);
+    }
+  }
+
+  async function handleUnblockUser(userId: string) {
+    if (!id) return;
+    try {
+      setMgmtActionBusy(true);
+      setError(null);
+      await communityService.unblockTeamUser(id, userId, 'Unblocked by team management');
+      setNotice('User unblocked.');
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to unblock user.'));
+    } finally {
+      setMgmtActionBusy(false);
+    }
+  }
+
+  async function handleTransferCaptain(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id || !transferTargetUid) return;
+    try {
+      setMgmtActionBusy(true);
+      setError(null);
+      await communityService.transferTeamCaptain(id, {
+        targetUserId: transferTargetUid,
+        demoteToRole: transferDemoteRole,
+        reason: transferReason.trim() || undefined,
+      });
+      setTransferModalOpen(false);
+      setTransferTargetUid('');
+      setTransferReason('');
+      setNotice('Team captaincy transferred successfully.');
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to transfer captaincy.'));
+    } finally {
+      setMgmtActionBusy(false);
+    }
+  }
+
+  async function handleSaveTeamDetails(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id || !editTeamDraft.name.trim()) return;
+    try {
+      setMgmtActionBusy(true);
+      setError(null);
+      await communityService.updateTeamDetails(id, {
+        name: editTeamDraft.name.trim(),
+        shortName: editTeamDraft.shortName.trim(),
+        city: editTeamDraft.city.trim(),
+        bio: editTeamDraft.bio.trim(),
+      });
+      setEditTeamModalOpen(false);
+      setNotice('Team details updated.');
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update team details.'));
+    } finally {
+      setMgmtActionBusy(false);
+    }
+  }
+
+  async function handleArchiveToggle() {
+    if (!id || !team) return;
+    try {
+      setMgmtActionBusy(true);
+      setError(null);
+      if (rosterMgmt?.teamStatus === 'ARCHIVED' || team.status === 'ARCHIVED') {
+        await communityService.unarchiveTeam(id);
+        setNotice('Team restored to active status.');
+      } else {
+        await communityService.archiveTeam(id, archiveReason.trim() || undefined);
+        setArchiveModalOpen(false);
+        setArchiveReason('');
+        setNotice('Team archived safely. All match and tournament records remain intact.');
+      }
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update team archive state.'));
+    } finally {
+      setMgmtActionBusy(false);
     }
   }
 
@@ -518,16 +722,25 @@ export function TeamDetailPage() {
     }
   }
 
-  async function handleLeaveTeam() {
+  async function handleLeaveTeam(e: React.FormEvent) {
+    e.preventDefault();
     if (!id) return;
+    if (leaveReason.trim().length < 3) {
+      setError('Please provide a reason (at least 3 characters) before leaving.');
+      return;
+    }
     try {
-      await communityService.leaveTeam(id);
+      setMgmtActionBusy(true);
+      await communityService.leaveTeam(id, leaveReason.trim());
       setConfirmLeaveOpen(false);
+      setLeaveReason('');
       setNotice('You left this team. Your historical match records remain preserved.');
       void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
       await loadTeamProfile(true);
     } catch (err) {
       setError(extractApiError(err, 'Unable to leave team.'));
+    } finally {
+      setMgmtActionBusy(false);
     }
   }
 
@@ -729,14 +942,70 @@ export function TeamDetailPage() {
             {isFollowing ? <Check className="w-3.5 h-3.5" /> : <BellPlus className="w-3.5 h-3.5" />}
             <span>{isFollowing ? 'Following Team' : 'Follow Team'}</span>
           </button>
+          {rosterMgmt?.myPermissions?.editTeam && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditTeamDraft({
+                  name: team.name,
+                  shortName: team.shortName || '',
+                  city: team.city || '',
+                  bio: team.bio || '',
+                });
+                setEditTeamModalOpen(true);
+              }}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Edit Team</span>
+            </button>
+          )}
+          {rosterMgmt?.myPermissions?.transferCaptain && connectedMembers.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setTransferModalOpen(true)}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-semibold"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span>Transfer Captain</span>
+            </button>
+          )}
+          {(rosterMgmt?.myPermissions?.editTeam || rosterMgmt?.myPermissions?.transferCaptain) && (
+            <button
+              type="button"
+              onClick={() =>
+                rosterMgmt?.teamStatus === 'ARCHIVED' || team.status === 'ARCHIVED'
+                  ? handleArchiveToggle()
+                  : setArchiveModalOpen(true)
+              }
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold"
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>
+                {rosterMgmt?.teamStatus === 'ARCHIVED' || team.status === 'ARCHIVED'
+                  ? 'Restore Team'
+                  : 'Archive Team'}
+              </span>
+            </button>
+          )}
           {isApprovedMember && !isCreator && (
             <button
               type="button"
+              disabled={Boolean(rosterMgmt?.isMyRosterLocked)}
               onClick={() => setConfirmLeaveOpen(true)}
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold"
+              title={
+                rosterMgmt?.isMyRosterLocked
+                  ? 'Roster is locked in an active tournament'
+                  : 'Leave this team'
+              }
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Leave Team</span>
+              {rosterMgmt?.isMyRosterLocked ? (
+                <Lock className="w-3.5 h-3.5 text-amber-600" />
+              ) : (
+                <LogOut className="w-3.5 h-3.5" />
+              )}
+              <span>{rosterMgmt?.isMyRosterLocked ? 'Roster Locked' : 'Leave Team'}</span>
             </button>
           )}
           <ShareButton
@@ -813,29 +1082,69 @@ export function TeamDetailPage() {
         </form>
       )}
 
-      {/* Inline Leave Confirmation */}
-      {confirmLeaveOpen && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-sm text-amber-950">
-            Leave <strong>{team.name}</strong>? You will no longer see it under My Teams, while your past match stats stay preserved.
-          </p>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleLeaveTeam}
-              className="min-h-[40px] px-4 rounded-lg bg-red-600 text-white text-xs font-semibold"
-            >
-              Confirm Leave
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmLeaveOpen(false)}
-              className="min-h-[40px] px-4 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-          </div>
+      {/* Locked Tournament Roster Notice & Archived Status Banner */}
+      {(rosterMgmt?.teamStatus === 'ARCHIVED' || team.status === 'ARCHIVED') && (
+        <div className="bg-slate-100 border border-slate-300 rounded-xl p-4 flex items-center gap-3 text-sm text-slate-800">
+          <Archive className="w-5 h-5 text-slate-600 shrink-0" />
+          <span>
+            This team is currently <strong>Archived</strong>. Match &amp; tournament records remain preserved, and it is hidden from active tournament selection.
+          </span>
         </div>
+      )}
+      {rosterMgmt?.isTeamRosterLocked && (rosterMgmt.lockedTournaments?.length || 0) > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center gap-3 text-xs sm:text-sm text-amber-950">
+          <Lock className="w-5 h-5 text-amber-600 shrink-0" />
+          <span>
+            Locked tournament roster active for:{' '}
+            <strong>
+              {rosterMgmt.lockedTournaments!.map((t) => t.tournamentName).join(', ')}
+            </strong>
+            . Players on locked rosters cannot leave until the organizer unlocks or approves a replacement.
+          </span>
+        </div>
+      )}
+
+      {/* Leave Confirmation Form (with Mandatory Reason) */}
+      {confirmLeaveOpen && (
+        <form
+          onSubmit={handleLeaveTeam}
+          className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3"
+        >
+          <p className="text-sm text-amber-950">
+            Leave <strong>{team.name}</strong>? Your historical match records stay preserved, and captains/managers will be notified with your reason.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              required
+              minLength={3}
+              maxLength={300}
+              value={leaveReason}
+              onChange={(e) => setLeaveReason(e.target.value)}
+              placeholder="Reason for leaving (required, min 3 chars)..."
+              className="flex-1 min-h-[40px] px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg"
+            />
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                disabled={mgmtActionBusy || leaveReason.trim().length < 3}
+                className="min-h-[40px] px-4 rounded-lg bg-red-600 text-white text-xs font-semibold disabled:opacity-60"
+              >
+                {mgmtActionBusy ? 'Leaving...' : 'Confirm Leave'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmLeaveOpen(false);
+                  setLeaveReason('');
+                }}
+                className="min-h-[40px] px-4 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </form>
       )}
 
       {/* Captain / Manager / Coach Invite & Squad Management Panel */}
@@ -879,6 +1188,7 @@ export function TeamDetailPage() {
                   <option value="COACH">Invite as Coach</option>
                   <option value="MANAGER">Invite as Manager</option>
                   <option value="VICE_CAPTAIN">Invite as Vice Captain</option>
+                  <option value="OTHER_MANAGEMENT">Invite as Other Management</option>
                   <option value="CAPTAIN">Invite as Captain</option>
                 </select>
               </div>
@@ -904,10 +1214,19 @@ export function TeamDetailPage() {
                       <div className="flex items-center gap-2.5 min-w-0">
                         <TeamAvatar name={c.name} logoUrl={c.avatarUrl} size="sm" />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1 flex-wrap">
                             <span className="font-semibold text-slate-900 truncate">{c.name}</span>
                             {c.isVerifiedPlayer && (
                               <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            )}
+                            {c.hasPlayerId === false && (
+                              <span
+                                title="User has not created a Player ID yet"
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold"
+                              >
+                                <AlertTriangle className="w-2.5 h-2.5" />
+                                No Player ID
+                              </span>
                             )}
                           </div>
                           <p className="text-[11px] text-slate-500 truncate">
@@ -916,7 +1235,11 @@ export function TeamDetailPage() {
                           </p>
                         </div>
                       </div>
-                      {c.membershipStatus === 'APPROVED' ? (
+                      {c.isBlocked ? (
+                        <span className="px-2.5 py-1 rounded bg-red-100 text-red-800 font-semibold shrink-0">
+                          Blocked
+                        </span>
+                      ) : c.membershipStatus === 'APPROVED' ? (
                         <span className="px-2.5 py-1 rounded bg-emerald-100 text-emerald-800 font-semibold shrink-0">
                           In Squad
                         </span>
@@ -1153,6 +1476,162 @@ export function TeamDetailPage() {
               </div>
             </div>
           )}
+
+          {/* Direct User Invites (7-day expiry + Resend without duplicates) */}
+          {rosterMgmt.activeInvites.filter((i) => i.inviteType === 'DIRECT_USER').length > 0 && (
+            <div className="space-y-2.5 pt-2 border-t border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900">
+                Pending Direct Invitations ({rosterMgmt.activeInvites.filter((i) => i.inviteType === 'DIRECT_USER').length})
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {rosterMgmt.activeInvites
+                  .filter((i) => i.inviteType === 'DIRECT_USER')
+                  .map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">
+                          {inv.targetUser?.name || 'Invited Player'}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {inv.targetUser?.username ? `@${inv.targetUser.username} · ` : ''}
+                          {inv.expiresAt
+                            ? `Expires ${new Date(inv.expiresAt).toLocaleDateString()}`
+                            : '7-day expiry'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={resendBusyId === inv.id}
+                          onClick={() => handleResendInvite(inv.id)}
+                          className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold hover:bg-slate-100 disabled:opacity-60"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>{resendBusyId === inv.id ? 'Sending...' : 'Resend'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeInvite(inv.id)}
+                          className="min-h-[34px] px-2 rounded-lg text-red-600 hover:bg-red-50"
+                          title="Revoke Invite"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {/* Governance Quick Toggles (Activity Log & Blocked Users) */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowActivityPanel((v) => !v)}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border ${
+                showActivityPanel
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Team Activity Log</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBlocksPanel((v) => !v)}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border ${
+                showBlocksPanel
+                  ? 'bg-red-600 text-white border-red-600'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <Ban className="w-3.5 h-3.5" />
+              <span>Blocked Users ({rosterMgmt.blockedCount ?? blockedUsers.length})</span>
+            </button>
+          </div>
+
+          {showActivityPanel && (
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <h4 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                Recent Team Activity
+              </h4>
+              {activityItems.length === 0 ? (
+                <p className="text-xs text-slate-500">No recorded governance actions yet.</p>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {activityItems.map((act) => (
+                    <div
+                      key={act.id}
+                      className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-900">{act.actorName}</span>{' '}
+                        <span className="text-slate-600">
+                          {act.actionType.replace(/_/g, ' ').toLowerCase()}
+                        </span>
+                        {act.targetName ? (
+                          <span className="font-semibold text-slate-900"> · {act.targetName}</span>
+                        ) : null}
+                        {act.reason ? (
+                          <p className="text-[11px] text-slate-500 italic mt-0.5">
+                            Reason: {act.reason}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="text-[11px] text-slate-400 shrink-0">
+                        {new Date(act.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {showBlocksPanel && (
+            <div className="p-4 rounded-xl bg-red-50/50 border border-red-200 space-y-2.5">
+              <h4 className="text-xs font-bold uppercase tracking-wide text-red-900">
+                Blocked Users
+              </h4>
+              {blockedUsers.length === 0 ? (
+                <p className="text-xs text-slate-600">No users are currently blocked from this team.</p>
+              ) : (
+                <div className="space-y-2">
+                  {blockedUsers.map((b) => (
+                    <div
+                      key={b.id}
+                      className="p-2.5 rounded-lg bg-white border border-red-200 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">
+                          {b.user?.name || 'Blocked User'}
+                          {b.user?.username ? ` (@${b.user.username})` : ''}
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          Reason: {b.reason} · by {b.blockedByName}
+                        </p>
+                      </div>
+                      {rosterMgmt.myPermissions?.removePlayers && (
+                        <button
+                          type="button"
+                          disabled={mgmtActionBusy}
+                          onClick={() => handleUnblockUser(b.blockedUserId)}
+                          className="min-h-[32px] px-3 rounded-lg border border-slate-300 bg-white text-slate-800 font-semibold hover:bg-slate-50 shrink-0"
+                        >
+                          Unblock
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 
@@ -1214,7 +1693,7 @@ export function TeamDetailPage() {
                   </div>
                 </Link>
                 {rosterMgmt?.isCaptainOrManager && !m.isCreator && (
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <select
                       aria-label={`Role for ${m.name}`}
                       disabled={roleBusyId === m.id}
@@ -1226,34 +1705,56 @@ export function TeamDetailPage() {
                       <option value="COACH">Coach</option>
                       <option value="MANAGER">Manager</option>
                       <option value="VICE_CAPTAIN">Vice Capt</option>
+                      <option value="OTHER_MANAGEMENT">Other Mgmt</option>
                       <option value="CAPTAIN">Captain</option>
                     </select>
-                    {confirmRemoveId === m.id ? (
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleMembershipAction(m.id, 'REMOVE')}
-                          className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
-                        >
-                          Remove
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRemoveId(null)}
-                          className="px-2 py-1 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold"
-                        >
-                          No
-                        </button>
-                      </div>
-                    ) : (
+                    {(rosterMgmt.myPermissions?.transferCaptain ||
+                      rosterMgmt.myPermissions?.editTeam) && (
                       <button
                         type="button"
-                        onClick={() => setConfirmRemoveId(m.id)}
-                        className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0"
-                        title="Remove from squad"
+                        onClick={() => {
+                          setPermModalTarget(m);
+                          setPermDraft(
+                            m.permissions || {
+                              editTeam: false,
+                              invitePlayers: false,
+                              removePlayers: false,
+                              transferCaptain: false,
+                              lockRoster: false,
+                            }
+                          );
+                        }}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 shrink-0"
+                        title="Member permissions"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Sliders className="w-3.5 h-3.5" />
                       </button>
+                    )}
+                    {rosterMgmt.myPermissions?.removePlayers && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBlockModalTarget(m);
+                            setBlockReason('');
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-amber-700 hover:bg-amber-50 shrink-0"
+                          title="Block user from team"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRemoveModalTarget(m);
+                            setRemoveReason('');
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0"
+                          title="Remove from squad"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
                 )}
@@ -1374,6 +1875,333 @@ export function TeamDetailPage() {
           </div>
         )}
       </section>
+
+      {/* Remove Member (Mandatory Reason) Modal */}
+      <Modal
+        open={Boolean(removeModalTarget)}
+        onClose={() => setRemoveModalTarget(null)}
+        title={`Remove ${removeModalTarget?.name || 'Member'}`}
+        subtitle="Provide a clear reason. The player will receive a notification and their past match stats stay preserved."
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (removeModalTarget && removeReason.trim().length >= 3) {
+              void handleMembershipAction(removeModalTarget.id, 'REMOVE', removeReason.trim());
+            }
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Removal Reason *
+            </label>
+            <textarea
+              required
+              minLength={3}
+              maxLength={300}
+              rows={3}
+              value={removeReason}
+              onChange={(e) => setRemoveReason(e.target.value)}
+              placeholder="e.g. Unavailable for the upcoming league stage..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRemoveModalTarget(null)}
+              className="min-h-[40px] px-4 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={mgmtActionBusy || removeReason.trim().length < 3}
+              className="min-h-[40px] px-4 rounded-lg bg-red-600 text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {mgmtActionBusy ? 'Removing...' : 'Remove Player'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Block Member (Mandatory Reason) Modal */}
+      <Modal
+        open={Boolean(blockModalTarget)}
+        onClose={() => setBlockModalTarget(null)}
+        title={`Block ${blockModalTarget?.name || 'User'}`}
+        subtitle="Blocked users are removed from the squad and cannot rejoin or request to join until unblocked."
+      >
+        <form onSubmit={handleBlockMemberSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Block Reason *
+            </label>
+            <textarea
+              required
+              minLength={3}
+              maxLength={300}
+              rows={3}
+              value={blockReason}
+              onChange={(e) => setBlockReason(e.target.value)}
+              placeholder="Reason for blocking from team..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setBlockModalTarget(null)}
+              className="min-h-[40px] px-4 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={mgmtActionBusy || blockReason.trim().length < 3}
+              className="min-h-[40px] px-4 rounded-lg bg-red-700 text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {mgmtActionBusy ? 'Blocking...' : 'Confirm Block'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Granular Permissions Modal */}
+      <Modal
+        open={Boolean(permModalTarget)}
+        onClose={() => setPermModalTarget(null)}
+        title={`Permissions · ${permModalTarget?.name || ''}`}
+        subtitle={`Role: ${permModalTarget?.roleInTeam?.replace('_', ' ') || ''}`}
+      >
+        <form onSubmit={handleSavePermissions} className="space-y-4">
+          <div className="space-y-2.5 text-sm">
+            {(
+              [
+                ['editTeam', 'Edit team details & archive status'],
+                ['invitePlayers', 'Invite players & approve/reject join requests'],
+                ['removePlayers', 'Remove players & block/unblock users'],
+                ['lockRoster', 'Manage tournament roster selections'],
+                ['transferCaptain', 'Transfer team captaincy'],
+              ] as Array<[keyof TeamMemberPermissions, string]>
+            ).map(([key, label]) => (
+              <label
+                key={key}
+                className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer"
+              >
+                <span className="text-xs font-medium text-slate-800">{label}</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(permDraft[key])}
+                  onChange={(e) =>
+                    setPermDraft((prev) => ({ ...prev, [key]: e.target.checked }))
+                  }
+                  className="rounded border-slate-300 text-[#EA580C] focus:ring-[#EA580C]"
+                />
+              </label>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPermModalTarget(null)}
+              className="min-h-[40px] px-4 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={mgmtActionBusy}
+              className="min-h-[40px] px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {mgmtActionBusy ? 'Saving...' : 'Save Permissions'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Transfer Captaincy Modal */}
+      <Modal
+        open={transferModalOpen}
+        onClose={() => setTransferModalOpen(false)}
+        title="Transfer Team Captaincy"
+        subtitle="Select an active squad member to become the new Captain."
+      >
+        <form onSubmit={handleTransferCaptain} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              New Captain *
+            </label>
+            <select
+              required
+              value={transferTargetUid}
+              onChange={(e) => setTransferTargetUid(e.target.value)}
+              className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="">Select approved member...</option>
+              {connectedMembers
+                .filter((m) => m.userId !== customerUser?.id)
+                .map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.name} ({m.roleInTeam.replace('_', ' ')})
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Your Role After Transfer
+            </label>
+            <select
+              value={transferDemoteRole}
+              onChange={(e) =>
+                setTransferDemoteRole(e.target.value as 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER')
+              }
+              className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="VICE_CAPTAIN">Vice Captain</option>
+              <option value="MANAGER">Manager</option>
+              <option value="PLAYER">Player</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Note (Optional)
+            </label>
+            <input
+              type="text"
+              maxLength={300}
+              value={transferReason}
+              onChange={(e) => setTransferReason(e.target.value)}
+              placeholder="Optional note..."
+              className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setTransferModalOpen(false)}
+              className="min-h-[40px] px-4 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={mgmtActionBusy || !transferTargetUid}
+              className="min-h-[40px] px-4 rounded-lg bg-[#EA580C] text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {mgmtActionBusy ? 'Transferring...' : 'Confirm Transfer'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Team Details Modal */}
+      <Modal
+        open={editTeamModalOpen}
+        onClose={() => setEditTeamModalOpen(false)}
+        title="Edit Team Details"
+      >
+        <form onSubmit={handleSaveTeamDetails} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Team Name *</label>
+              <input
+                type="text"
+                required
+                value={editTeamDraft.name}
+                onChange={(e) => setEditTeamDraft((d) => ({ ...d, name: e.target.value }))}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Short Code</label>
+              <input
+                type="text"
+                maxLength={12}
+                value={editTeamDraft.shortName}
+                onChange={(e) =>
+                  setEditTeamDraft((d) => ({ ...d, shortName: e.target.value.toUpperCase() }))
+                }
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono uppercase"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">City</label>
+            <input
+              type="text"
+              maxLength={100}
+              value={editTeamDraft.city}
+              onChange={(e) => setEditTeamDraft((d) => ({ ...d, city: e.target.value }))}
+              className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Bio</label>
+            <textarea
+              rows={3}
+              maxLength={600}
+              value={editTeamDraft.bio}
+              onChange={(e) => setEditTeamDraft((d) => ({ ...d, bio: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setEditTeamModalOpen(false)}
+              className="min-h-[40px] px-4 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={mgmtActionBusy || !editTeamDraft.name.trim()}
+              className="min-h-[40px] px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {mgmtActionBusy ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Archive Team Modal */}
+      <Modal
+        open={archiveModalOpen}
+        onClose={() => setArchiveModalOpen(false)}
+        title={`Archive ${team.name}?`}
+        subtitle="Archiving hides the team from active tournament registration while keeping all historical matches, stats, and tournament records intact."
+      >
+        <div className="space-y-4">
+          <input
+            type="text"
+            maxLength={300}
+            value={archiveReason}
+            onChange={(e) => setArchiveReason(e.target.value)}
+            placeholder="Optional archive reason..."
+            className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setArchiveModalOpen(false)}
+              className="min-h-[40px] px-4 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={mgmtActionBusy}
+              onClick={() => void handleArchiveToggle()}
+              className="min-h-[40px] px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {mgmtActionBusy ? 'Archiving...' : 'Archive Team'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

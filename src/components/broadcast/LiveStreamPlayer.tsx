@@ -25,6 +25,8 @@ export interface PlayerPlaybackState {
   currentTime: number;
   duration: number;
   ready: boolean;
+  liveEdgeOffsetSeconds: number;
+  atLiveEdge: boolean;
 }
 
 export interface LiveStreamPlayerController {
@@ -45,6 +47,7 @@ interface LiveStreamPlayerProps {
   mediamtxPlaybackUrl?: string;
   mediamtxWebrtcUrl?: string;
   title?: string;
+  isLiveStream?: boolean;
   autoplay?: boolean;
   startSeconds?: number | null;
   jumpKey?: number;
@@ -68,6 +71,7 @@ export const LiveStreamPlayer = React.memo(
     mediamtxPlaybackUrl = '',
     mediamtxWebrtcUrl = '',
     title = 'MaidanLive Broadcast',
+    isLiveStream = false,
     autoplay = false,
     startSeconds = null,
     jumpKey = 0,
@@ -94,15 +98,19 @@ export const LiveStreamPlayer = React.memo(
     const [playing, setPlaying] = useState(Boolean(autoplay));
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
+    const [liveEdgeOffsetSeconds, setLiveEdgeOffsetSeconds] = useState(0);
+    const [atLiveEdge, setAtLiveEdge] = useState(true);
     const [isOnline, setIsOnline] = useState(
       typeof navigator !== 'undefined' ? navigator.onLine : true
     );
     const [pipSupported, setPipSupported] = useState(false);
 
     const videoRef = useRef<HTMLVideoElement | null>(null);
+    const hlsInstanceRef = useRef<Hls | null>(null);
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const widgetIdRef = useRef<number>(Math.floor(Math.random() * 100000) + 1);
     const autoRetryCountRef = useRef(0);
+    const mediaRecoverCountRef = useRef(0);
     const playbackRef = useRef({ playing: Boolean(autoplay), muted: false, currentTime: 0, duration: 0 });
     playbackRef.current = { playing, muted, currentTime, duration };
 
@@ -120,8 +128,10 @@ export const LiveStreamPlayer = React.memo(
         currentTime,
         duration,
         ready: provider === 'mediamtx' ? Boolean(videoRef.current) : ytLoaded,
+        liveEdgeOffsetSeconds,
+        atLiveEdge,
       });
-    }, [playing, muted, currentTime, duration, provider, ytLoaded]);
+    }, [playing, muted, currentTime, duration, provider, ytLoaded, liveEdgeOffsetSeconds, atLiveEdge]);
 
     useEffect(() => {
       const onOnline = () => {
@@ -235,11 +245,27 @@ export const LiveStreamPlayer = React.memo(
         if (typeof info.muted === 'boolean') {
           setMuted(info.muted);
         }
+        const nextCur =
+          typeof info.currentTime === 'number' && Number.isFinite(info.currentTime)
+            ? info.currentTime
+            : playbackRef.current.currentTime;
+        const nextDur =
+          typeof info.duration === 'number' && Number.isFinite(info.duration)
+            ? info.duration
+            : playbackRef.current.duration;
         if (typeof info.currentTime === 'number' && Number.isFinite(info.currentTime)) {
           setCurrentTime(info.currentTime);
         }
         if (typeof info.duration === 'number' && Number.isFinite(info.duration)) {
           setDuration(info.duration);
+        }
+        if (isLiveStream && nextDur > 0) {
+          const offset = Math.max(0, Math.round(nextDur - nextCur));
+          setLiveEdgeOffsetSeconds(offset);
+          setAtLiveEdge(offset <= 8);
+        } else if (!isLiveStream) {
+          setLiveEdgeOffsetSeconds(0);
+          setAtLiveEdge(true);
         }
       };
 
@@ -354,10 +380,15 @@ export const LiveStreamPlayer = React.memo(
             const vid = videoRef.current;
             if (!vid) return;
             try {
-              if (vid.seekable && vid.seekable.length > 0) {
+              const liveSync = hlsInstanceRef.current?.liveSyncPosition;
+              if (typeof liveSync === 'number' && Number.isFinite(liveSync) && liveSync > 0) {
+                vid.currentTime = liveSync;
+              } else if (vid.seekable && vid.seekable.length > 0) {
                 const liveEdge = vid.seekable.end(vid.seekable.length - 1);
                 vid.currentTime = Math.max(0, liveEdge - 0.5);
               }
+              setLiveEdgeOffsetSeconds(0);
+              setAtLiveEdge(true);
               vid.play().catch(() => {});
               setPlaying(true);
             } catch {
@@ -366,9 +397,12 @@ export const LiveStreamPlayer = React.memo(
           } else {
             const maxDur = playbackRef.current.duration;
             if (maxDur > 0) {
-              postYouTubeCommand('seekTo', [Math.max(0, maxDur - 1), true]);
-              setCurrentTime(Math.max(0, maxDur - 1));
+              const target = Math.max(0, maxDur - 0.5);
+              postYouTubeCommand('seekTo', [target, true]);
+              setCurrentTime(target);
             }
+            setLiveEdgeOffsetSeconds(0);
+            setAtLiveEdge(true);
             postYouTubeCommand('playVideo');
             setPlaying(true);
           }
@@ -401,17 +435,42 @@ export const LiveStreamPlayer = React.memo(
       let retryTimer: number | null = null;
       let cancelled = false;
 
+      const syncLiveEdgeOffset = () => {
+        if (!isLiveStream || mtxMode === 'webrtc') {
+          setLiveEdgeOffsetSeconds(0);
+          setAtLiveEdge(true);
+          return;
+        }
+        const livePos =
+          typeof hls?.liveSyncPosition === 'number' && Number.isFinite(hls.liveSyncPosition)
+            ? hls.liveSyncPosition
+            : videoEl.seekable && videoEl.seekable.length > 0
+              ? videoEl.seekable.end(videoEl.seekable.length - 1)
+              : null;
+        if (livePos !== null && Number.isFinite(livePos)) {
+          const offset = Math.max(0, Math.round(livePos - (videoEl.currentTime || 0)));
+          setLiveEdgeOffsetSeconds(offset);
+          setAtLiveEdge(offset <= 5);
+        }
+      };
+
       const handlePlaying = () => {
         setMtxBuffering(false);
         setMtxReconnecting(false);
         setPlaying(true);
         autoRetryCountRef.current = 0;
+        mediaRecoverCountRef.current = 0;
+        syncLiveEdgeOffset();
       };
-      const handlePause = () => setPlaying(false);
+      const handlePause = () => {
+        setPlaying(false);
+        syncLiveEdgeOffset();
+      };
       const handleWaiting = () => setMtxBuffering(true);
       const handleTimeUpdate = () => {
         setCurrentTime(videoEl.currentTime || 0);
         if (Number.isFinite(videoEl.duration)) setDuration(videoEl.duration);
+        syncLiveEdgeOffset();
       };
       const handleVolumeChange = () => setMuted(Boolean(videoEl.muted));
 
@@ -451,6 +510,8 @@ export const LiveStreamPlayer = React.memo(
           }
           setMtxBuffering(false);
           setMtxReconnecting(false);
+          setLiveEdgeOffsetSeconds(0);
+          setAtLiveEdge(true);
           return true;
         } catch {
           if (pc) {
@@ -481,7 +542,11 @@ export const LiveStreamPlayer = React.memo(
           hls = new Hls({
             lowLatencyMode: true,
             backBufferLength: 30,
+            liveSyncDurationCount: 3,
+            liveMaxLatencyDurationCount: 6,
+            maxBufferLength: 20,
           });
+          hlsInstanceRef.current = hls;
           hls.loadSource(mediamtxPlaybackUrl);
           hls.attachMedia(videoEl);
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -490,20 +555,33 @@ export const LiveStreamPlayer = React.memo(
             videoEl.play().catch(() => {});
           });
           hls.on(Hls.Events.ERROR, (_ev, data) => {
-            if (data.fatal) {
-              setMtxBuffering(false);
-              if (autoRetryCountRef.current < 2 && navigator.onLine) {
-                autoRetryCountRef.current += 1;
-                setMtxReconnecting(true);
-                retryTimer = window.setTimeout(() => {
-                  if (!cancelled) setMtxRetrySeed((s) => s + 1);
-                }, 2500);
-              } else {
-                setMtxReconnecting(false);
-                setMtxError(
-                  'Custom MediaMTX stream is currently offline or waiting for broadcaster encoder.'
-                );
-              }
+            if (!data.fatal) return;
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR && navigator.onLine && autoRetryCountRef.current < 3) {
+              autoRetryCountRef.current += 1;
+              setMtxReconnecting(true);
+              retryTimer = window.setTimeout(() => {
+                if (!cancelled && hls) hls.startLoad();
+              }, 1200);
+              return;
+            }
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoverCountRef.current < 2) {
+              mediaRecoverCountRef.current += 1;
+              setMtxReconnecting(true);
+              hls?.recoverMediaError();
+              return;
+            }
+            setMtxBuffering(false);
+            if (autoRetryCountRef.current < 2 && navigator.onLine) {
+              autoRetryCountRef.current += 1;
+              setMtxReconnecting(true);
+              retryTimer = window.setTimeout(() => {
+                if (!cancelled) setMtxRetrySeed((s) => s + 1);
+              }, 2500);
+            } else {
+              setMtxReconnecting(false);
+              setMtxError(
+                'Custom MediaMTX stream is currently offline or waiting for broadcaster encoder.'
+              );
             }
           });
         } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
@@ -520,6 +598,7 @@ export const LiveStreamPlayer = React.memo(
 
       return () => {
         cancelled = true;
+        hlsInstanceRef.current = null;
         if (retryTimer) window.clearTimeout(retryTimer);
         videoEl.removeEventListener('playing', handlePlaying);
         videoEl.removeEventListener('pause', handlePause);
@@ -529,7 +608,7 @@ export const LiveStreamPlayer = React.memo(
         if (hls) hls.destroy();
         if (pc) pc.close();
       };
-    }, [provider, mediamtxPlaybackUrl, mediamtxWebrtcUrl, mtxMode, mtxRetrySeed, videoDisabled]);
+    }, [provider, mediamtxPlaybackUrl, mediamtxWebrtcUrl, mtxMode, mtxRetrySeed, videoDisabled, isLiveStream]);
 
     // Emit unified playback health signal cleanly without re-creating playback connections
     useEffect(() => {
@@ -808,6 +887,7 @@ export const LiveStreamPlayer = React.memo(
     prev.mediamtxPlaybackUrl === next.mediamtxPlaybackUrl &&
     prev.mediamtxWebrtcUrl === next.mediamtxWebrtcUrl &&
     prev.title === next.title &&
+    prev.isLiveStream === next.isLiveStream &&
     prev.autoplay === next.autoplay &&
     prev.startSeconds === next.startSeconds &&
     prev.jumpKey === next.jumpKey &&

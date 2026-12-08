@@ -18,6 +18,8 @@ export function AdminPermissionsPage() {
     maxFailedLoginAttempts: 5,
     lockoutMinutes: 15,
     providerSwitchGraceSeconds: 15,
+    requirePlayerAdminApproval: false,
+    academyAffiliationMode: 'MULTIPLE',
   });
   const [maxFailedInput, setMaxFailedInput] = useState('5');
   const [lockoutInput, setLockoutInput] = useState('15');
@@ -181,6 +183,42 @@ export function AdminPermissionsPage() {
                 </p>
               </div>
             </label>
+
+            <label className="flex items-start gap-3 p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(policy.requirePlayerAdminApproval)}
+                onChange={(e) =>
+                  setPolicy((p) => ({ ...p, requirePlayerAdminApproval: e.target.checked }))
+                }
+                className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#EA580C]"
+              />
+              <div className="text-xs">
+                <p className="font-semibold text-slate-900">Require Admin Approval for Player IDs</p>
+                <p className="text-slate-500 mt-0.5">
+                  When OFF (default), Player IDs are generated immediately upon registration and Aadhaar/ID docs only control the Verified badge. When ON, new registrations wait for admin approval.
+                </p>
+              </div>
+            </label>
+
+            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-900">
+                Player Academy Affiliation Policy
+              </label>
+              <select
+                value={policy.academyAffiliationMode === 'SINGLE' ? 'SINGLE' : 'MULTIPLE'}
+                onChange={(e) =>
+                  setPolicy((p) => ({
+                    ...p,
+                    academyAffiliationMode: e.target.value as 'SINGLE' | 'MULTIPLE',
+                  }))
+                }
+                className="w-full min-h-[38px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="MULTIPLE">Allow Multiple Academy Affiliations per Player (Default)</option>
+                <option value="SINGLE">Restrict to Single Active Academy Affiliation</option>
+              </select>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>

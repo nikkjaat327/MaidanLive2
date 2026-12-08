@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  BadgeCheck,
   CheckCircle2,
   ClipboardCheck,
   CreditCard,
   Eye,
   FileText,
   History,
+  Lock,
+  RefreshCw,
   ShieldAlert,
+  Unlock,
   Users,
   XCircle,
 } from 'lucide-react';
-import { TournamentRegistrationData } from '../../types/index.ts';
+import { RosterPlayerEntry, TournamentRegistrationData } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { Modal } from '../../components/common/Modal.tsx';
@@ -47,6 +51,28 @@ export function AdminRegistrationsPage() {
     fileName: string;
     mimeType: string;
   } | null>(null);
+
+  const [lockModalReg, setLockModalReg] = useState<TournamentRegistrationData | null>(null);
+  const [lockReason, setLockReason] = useState('');
+  const [lockBusy, setLockBusy] = useState(false);
+
+  const [replaceTarget, setReplaceTarget] = useState<{
+    reg: TournamentRegistrationData;
+    outgoingIndex: number;
+  } | null>(null);
+  const [replaceIncoming, setReplaceIncoming] = useState<RosterPlayerEntry>({
+    name: '',
+    role: '',
+    jerseyNumber: null,
+    dateOfBirth: '',
+    isMinor: false,
+    uniquePlayerId: '',
+    phone: '',
+    sourceType: 'MANUAL',
+  });
+  const [replaceReason, setReplaceReason] = useState('');
+  const [replaceBusy, setReplaceBusy] = useState(false);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
 
   const loadRegistrations = useCallback(async () => {
     try {
@@ -97,6 +123,92 @@ export function AdminRegistrationsPage() {
       setError(extractApiError(err, 'Failed to submit registration review.'));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function resolveRegTournamentId(reg: TournamentRegistrationData): string {
+    if (typeof reg.tournamentId === 'object' && reg.tournamentId) {
+      return reg.tournamentId.id || reg.tournamentId._id || '';
+    }
+    return String(reg.tournamentId || '');
+  }
+
+  async function handleToggleRegLock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lockModalReg) return;
+    const tId = resolveRegTournamentId(lockModalReg);
+    if (!tId) return;
+    if (lockReason.trim().length < 3) {
+      setError('Please enter a reason (at least 3 characters) to change roster lock state.');
+      return;
+    }
+    try {
+      setLockBusy(true);
+      setError(null);
+      const nextLocked = !lockModalReg.rosterLocked;
+      await platformOpsService.setRegistrationRosterLock(
+        tId,
+        lockModalReg.id,
+        { rosterLocked: nextLocked, reason: lockReason.trim() },
+        'admin'
+      );
+      setSuccess(
+        nextLocked
+          ? `Locked roster for "${lockModalReg.teamName}".`
+          : `Unlocked roster for "${lockModalReg.teamName}".`
+      );
+      setLockModalReg(null);
+      setLockReason('');
+      await loadRegistrations();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update roster lock state.'));
+    } finally {
+      setLockBusy(false);
+    }
+  }
+
+  async function handleAdminReplacePlayer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!replaceTarget) return;
+    const tId = resolveRegTournamentId(replaceTarget.reg);
+    if (!tId) return;
+    setReplaceError(null);
+    if (!replaceIncoming.name.trim()) {
+      setReplaceError('Replacement player name is required.');
+      return;
+    }
+    if (replaceReason.trim().length < 3) {
+      setReplaceError('Please provide a reason (at least 3 characters) for player replacement.');
+      return;
+    }
+    try {
+      setReplaceBusy(true);
+      const res = await platformOpsService.replaceRegistrationPlayer(
+        tId,
+        replaceTarget.reg.id,
+        {
+          outgoingIndex: replaceTarget.outgoingIndex,
+          incomingPlayer: {
+            ...replaceIncoming,
+            name: replaceIncoming.name.trim(),
+            uniquePlayerId: replaceIncoming.uniquePlayerId?.trim().toUpperCase() || '',
+            sourceType: replaceIncoming.uniquePlayerId?.trim() ? 'PLAYER_ID' : 'MANUAL',
+          },
+          reason: replaceReason.trim(),
+        },
+        'admin'
+      );
+      setSuccess(`Replaced player on "${replaceTarget.reg.teamName}".`);
+      if (selected && selected.id === replaceTarget.reg.id) {
+        setSelected(res.registration);
+      }
+      setReplaceTarget(null);
+      setReplaceReason('');
+      await loadRegistrations();
+    } catch (err) {
+      setReplaceError(extractApiError(err, 'Failed to replace player on roster.'));
+    } finally {
+      setReplaceBusy(false);
     }
   }
 
@@ -237,6 +349,12 @@ export function AdminRegistrationsPage() {
                         {minorCount} Minor{minorCount === 1 ? '' : 's'} (&lt;18)
                       </span>
                     )}
+                    {reg.rosterLocked && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 text-white font-semibold">
+                        <Lock className="w-3 h-3" />
+                        Roster Locked
+                      </span>
+                    )}
                   </div>
 
                   <h3 className="text-base font-bold text-slate-900">
@@ -341,6 +459,32 @@ export function AdminRegistrationsPage() {
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       <span>Reject</span>
+                    </button>
+                  )}
+                  {reg.status !== 'WITHDRAWN' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLockModalReg(reg);
+                        setLockReason('');
+                      }}
+                      className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border ${
+                        reg.rosterLocked
+                          ? 'text-emerald-800 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                          : 'text-slate-800 bg-slate-50 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {reg.rosterLocked ? (
+                        <>
+                          <Unlock className="w-3.5 h-3.5" />
+                          <span>Unlock Roster</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Lock Roster</span>
+                        </>
+                      )}
                     </button>
                   )}
                 </div>
@@ -473,32 +617,95 @@ export function AdminRegistrationsPage() {
                       <div className="flex items-center gap-2.5 min-w-0">
                         <TeamAvatar name={player.name} logoUrl={player.avatarUrl} size="sm" />
                         <div className="min-w-0">
-                          <span className="font-semibold text-slate-900">{player.name}</span>{' '}
-                          {player.jerseyNumber != null && (
-                            <span className="font-mono text-slate-500">#{player.jerseyNumber}</span>
-                          )}
-                          {player.role && <span className="text-slate-500"> · {player.role}</span>}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900">{player.name}</span>
+                            {player.jerseyNumber != null && (
+                              <span className="font-mono text-slate-500">#{player.jerseyNumber}</span>
+                            )}
+                            {player.uniquePlayerId && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-[10px] font-bold">
+                                <BadgeCheck className="w-3 h-3" />
+                                {player.uniquePlayerId}
+                              </span>
+                            )}
+                            {player.role && <span className="text-slate-500">· {player.role}</span>}
+                          </div>
                           <div className="text-slate-500">DOB: {player.dateOfBirth || '—'}</div>
                         </div>
                       </div>
-                      {player.isMinor ? (
-                        <div className="text-right">
-                          <span className="inline-block px-2 py-0.5 rounded bg-orange-100 text-orange-800 font-semibold">
-                            Minor · Consent {player.guardianConsent ? 'Signed' : 'Missing'}
-                          </span>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            Guardian: {player.guardianName || '—'} ({player.guardianPhone || '—'})
+                      <div className="flex items-center gap-2 shrink-0">
+                        {player.isMinor ? (
+                          <div className="text-right">
+                            <span className="inline-block px-2 py-0.5 rounded bg-orange-100 text-orange-800 font-semibold">
+                              Minor · Consent {player.guardianConsent ? 'Signed' : 'Missing'}
+                            </span>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              Guardian: {player.guardianName || '—'} ({player.guardianPhone || '—'})
+                            </div>
                           </div>
-                        </div>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">
-                          Adult (18+)
-                        </span>
-                      )}
+                        ) : (
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">
+                            Adult (18+)
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplaceTarget({ reg: selected, outgoingIndex: idx });
+                            setReplaceIncoming({
+                              name: '',
+                              role: player.role || '',
+                              jerseyNumber: player.jerseyNumber ?? null,
+                              dateOfBirth: '',
+                              isMinor: false,
+                              uniquePlayerId: '',
+                              phone: '',
+                              sourceType: 'MANUAL',
+                            });
+                            setReplaceReason('');
+                            setReplaceError(null);
+                          }}
+                          className="min-h-[28px] inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Replace</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
+
+              {selected.rosterLockHistory && selected.rosterLockHistory.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                    Roster Lock & Replacement Audit ({selected.rosterLockHistory.length})
+                  </h4>
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    {selected.rosterLockHistory
+                      .slice()
+                      .reverse()
+                      .map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span className="text-slate-700">
+                            <strong className="text-slate-900">{item.action.replace(/_/g, ' ')}</strong>
+                            {item.replacedOutName && item.replacedInName
+                              ? ` (${item.replacedOutName} → ${item.replacedInName})`
+                              : ''}
+                            {' · '}
+                            {item.reason} — {item.actorName}
+                          </span>
+                          <span className="text-slate-400">
+                            {new Date(item.timestamp).toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Decision</label>
@@ -559,6 +766,160 @@ export function AdminRegistrationsPage() {
             </form>
           );
         })()}
+      </Modal>
+
+      <Modal
+        open={Boolean(lockModalReg)}
+        onClose={() => setLockModalReg(null)}
+        title={`${lockModalReg?.rosterLocked ? 'Unlock' : 'Lock'} Team Roster · ${lockModalReg?.teamName || ''}`}
+        subtitle="Locking prevents captain edits to this tournament roster. Only admins or organizers can unlock or replace players."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleToggleRegLock} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Reason * (Required for audit trail)
+            </label>
+            <textarea
+              rows={3}
+              required
+              minLength={3}
+              value={lockReason}
+              onChange={(e) => setLockReason(e.target.value)}
+              placeholder="e.g. Squad finalized before knockout fixtures"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setLockModalReg(null)}
+              className="min-h-[38px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={lockBusy}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+            >
+              {lockBusy
+                ? 'Saving...'
+                : lockModalReg?.rosterLocked
+                  ? 'Confirm Unlock Roster'
+                  : 'Confirm Lock Roster'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(replaceTarget)}
+        onClose={() => setReplaceTarget(null)}
+        title={`Replace Player · ${replaceTarget?.reg.teamName || ''}`}
+        subtitle={
+          replaceTarget
+            ? `Replacing: ${replaceTarget.reg.roster?.[replaceTarget.outgoingIndex]?.name || 'Player'}`
+            : undefined
+        }
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleAdminReplacePlayer} className="space-y-3.5">
+          {replaceError && (
+            <FeedbackBanner type="error" message={replaceError} onDismiss={() => setReplaceError(null)} />
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Incoming Player Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={replaceIncoming.name}
+                onChange={(e) => setReplaceIncoming((p) => ({ ...p, name: e.target.value }))}
+                placeholder="Full name"
+                className="w-full min-h-[36px] px-2.5 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Player ID (Optional)
+              </label>
+              <input
+                type="text"
+                value={replaceIncoming.uniquePlayerId || ''}
+                onChange={(e) =>
+                  setReplaceIncoming((p) => ({
+                    ...p,
+                    uniquePlayerId: e.target.value.toUpperCase(),
+                  }))
+                }
+                placeholder="e.g. MLP100458"
+                className="w-full min-h-[36px] px-2.5 text-xs font-mono uppercase border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Role / Position
+              </label>
+              <input
+                type="text"
+                value={replaceIncoming.role}
+                onChange={(e) => setReplaceIncoming((p) => ({ ...p, role: e.target.value }))}
+                className="w-full min-h-[36px] px-2.5 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Jersey #
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={999}
+                value={replaceIncoming.jerseyNumber ?? ''}
+                onChange={(e) =>
+                  setReplaceIncoming((p) => ({
+                    ...p,
+                    jerseyNumber: e.target.value !== '' ? Number(e.target.value) : null,
+                  }))
+                }
+                className="w-full min-h-[36px] px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Replacement Reason * (Audit log & captain notification)
+            </label>
+            <textarea
+              rows={2}
+              required
+              minLength={3}
+              value={replaceReason}
+              onChange={(e) => setReplaceReason(e.target.value)}
+              placeholder="e.g. Injury replacement approved prior to quarter-final"
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setReplaceTarget(null)}
+              className="min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={replaceBusy}
+              className="min-h-[36px] px-4 py-1.5 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-700 disabled:opacity-50"
+            >
+              {replaceBusy ? 'Replacing...' : 'Confirm Player Replacement'}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

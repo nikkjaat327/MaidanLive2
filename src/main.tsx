@@ -19,11 +19,11 @@ if (
 }
 
 if ('serviceWorker' in navigator) {
-  if (Capacitor.isNativePlatform()) {
+  if (Capacitor.isNativePlatform() || !import.meta.env.PROD) {
     void navigator.serviceWorker.getRegistrations().then((registrations) =>
       Promise.all(registrations.map((registration) => registration.unregister()))
-    ).catch((error: unknown) => {
-      console.error('Unable to unregister the PWA service worker in the native app.', error);
+    ).catch(() => {
+      // Non-blocking cleanup
     });
   } else {
     registerSW({ immediate: true });

@@ -306,6 +306,21 @@ export function TeamInvitePreviewPage() {
                 </div>
               ) : (
                 <div className="space-y-3">
+                  {preview.viewerHasPlayerId === false && (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-950">
+                      <span>
+                        {preview.invite.requirePlayerId
+                          ? 'This team requires an active Player ID before joining.'
+                          : 'You do not have a Player ID yet. Create one for verified tournament play.'}
+                      </span>
+                      <Link
+                        to={`/players/register?next=${nextUrl}`}
+                        className="inline-flex items-center justify-center min-h-[34px] px-3 rounded-lg bg-amber-600 text-white font-semibold shrink-0 hover:bg-amber-700"
+                      >
+                        Create Player ID →
+                      </Link>
+                    </div>
+                  )}
                   <p className="text-xs text-slate-600">
                     Signed in as <strong>{customerUser.name}</strong>
                     {customerUser.username ? ` (@${customerUser.username})` : ''}. Confirm whether you want to join{' '}
@@ -314,7 +329,7 @@ export function TeamInvitePreviewPage() {
                   <div className="flex flex-col sm:flex-row gap-2.5">
                     <button
                       type="button"
-                      disabled={submitting}
+                      disabled={submitting || (Boolean(preview.invite.requirePlayerId) && preview.viewerHasPlayerId === false)}
                       onClick={() => handleRespond('JOIN')}
                       className="flex-1 min-h-[44px] px-5 rounded-xl bg-[#EA580C] text-white text-sm font-semibold hover:bg-[#c2410c] disabled:opacity-60"
                     >

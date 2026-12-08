@@ -215,11 +215,15 @@ export function LiveBroadcastView({
     currentTime: 0,
     duration: 0,
     ready: false,
+    liveEdgeOffsetSeconds: 0,
+    atLiveEdge: true,
   });
   const [useNativeYtControls, setUseNativeYtControls] = useState(false);
   const [fullscreenDrawerOpen, setFullscreenDrawerOpen] = useState(false);
   const [seekPulseSide, setSeekPulseSide] = useState<'left' | 'right' | null>(null);
+  const [seekPulseAccumSeconds, setSeekPulseAccumSeconds] = useState(10);
   const lastStageTapRef = useRef<{ time: number; side: 'left' | 'center' | 'right' } | null>(null);
+  const seekBurstTimerRef = useRef<number | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
 
   const {
@@ -269,6 +273,9 @@ export function LiveBroadcastView({
       window.removeEventListener('maidanlive:close-fullscreen-drawer', onCloseDrawer);
       if (singleTapTimerRef.current) {
         window.clearTimeout(singleTapTimerRef.current);
+      }
+      if (seekBurstTimerRef.current) {
+        window.clearTimeout(seekBurstTimerRef.current);
       }
     };
   }, []);
@@ -1103,6 +1110,7 @@ export function LiveBroadcastView({
 
   const activePlayerProvider =
     wantsReplay && broadcast.replayPublished ? 'youtube' : broadcast.activeProvider;
+  const isLiveStream = broadcast.status === 'LIVE' && !wantsReplay;
   const hasReconnectingAlert =
     !connected || resyncing || playerSignal === 'error' || playerSignal === 'reconnecting';
   const showDockedMiniPlayer =
@@ -1156,6 +1164,13 @@ export function LiveBroadcastView({
         showLockedHintBriefly();
         return;
       }
+
+      // LIVE streams strictly disallow double-tap seeking — single tap toggles HUD immediately
+      if (isLiveStream) {
+        toggleControls();
+        return;
+      }
+
       const rect = e.currentTarget.getBoundingClientRect();
       const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
       const side: 'left' | 'center' | 'right' =
@@ -1167,18 +1182,26 @@ export function LiveBroadcastView({
         (side === 'left' || side === 'right') &&
         prev &&
         prev.side === side &&
-        now - prev.time < 290
+        now - prev.time < 320
       ) {
         if (singleTapTimerRef.current) {
           window.clearTimeout(singleTapTimerRef.current);
           singleTapTimerRef.current = null;
         }
-        lastStageTapRef.current = null;
+        lastStageTapRef.current = { time: now, side };
         const delta = side === 'left' ? -10 : 10;
         playerControllerRef.current?.seekBy(delta);
+        setSeekPulseAccumSeconds((prevAmt) => (seekPulseSide === side ? prevAmt + 10 : 10));
         setSeekPulseSide(side);
         notifyUserInteraction();
-        window.setTimeout(() => setSeekPulseSide((cur) => (cur === side ? null : cur)), 650);
+        if (seekBurstTimerRef.current) {
+          window.clearTimeout(seekBurstTimerRef.current);
+        }
+        seekBurstTimerRef.current = window.setTimeout(() => {
+          setSeekPulseSide(null);
+          setSeekPulseAccumSeconds(10);
+          lastStageTapRef.current = null;
+        }, 700);
         return;
       }
 
@@ -1195,13 +1218,13 @@ export function LiveBroadcastView({
         }, 230);
       }
     },
-    [notifyUserInteraction, showLockedHintBriefly, toggleControls, touchLocked]
+    [isLiveStream, notifyUserInteraction, seekPulseSide, showLockedHintBriefly, toggleControls, touchLocked]
   );
 
   return (
     <div className="space-y-4">
       {/* 1. PERSISTENT VIDEO STAGE (NEVER REMOUNTS ON ORIENTATION / FULLSCREEN / MINI-PLAYER / SCORE TOGGLE) */}
-      <div className="bg-slate-950 sm:rounded-xl overflow-hidden border border-slate-800 shadow-lg">
+      <div className="relative isolate z-10 bg-slate-950 sm:rounded-xl overflow-hidden border border-slate-800 shadow-lg">
         <div
           ref={stageSentinelRef}
           className={`relative w-full bg-slate-950 transition-all ${
@@ -1242,7 +1265,7 @@ export function LiveBroadcastView({
                   ? 'relative w-full h-full bg-black flex items-center justify-center'
                   : showDockedMiniPlayer
                     ? 'fixed bottom-[4.75rem] lg:bottom-5 right-3 sm:right-5 z-40 w-[236px] sm:w-[288px] lg:w-[340px] aspect-video bg-black rounded-xl overflow-hidden shadow-2xl ring-2 ring-[#EA580C]/85 border border-slate-700'
-                    : 'relative w-full h-full bg-black'
+                    : 'relative isolate z-10 w-full h-full bg-black'
             }
           >
             {showDockedMiniPlayer && (
@@ -1302,6 +1325,7 @@ export function LiveBroadcastView({
                   mediamtxPlaybackUrl={broadcast.mediamtxPlaybackUrl}
                   mediamtxWebrtcUrl={broadcast.mediamtxWebrtcUrl}
                   title={broadcast.title}
+                  isLiveStream={isLiveStream}
                   startSeconds={startSeconds}
                   jumpKey={jumpKey}
                   lowDataMode={lowDataMode}
@@ -1374,18 +1398,18 @@ export function LiveBroadcastView({
                   onClick={handleStageGestureClick}
                   className="absolute inset-0 z-15 cursor-pointer select-none"
                 >
-                  {seekPulseSide === 'left' && (
+                  {!isLiveStream && seekPulseSide === 'left' && (
                     <div className="pointer-events-none absolute inset-y-0 left-0 w-1/3 flex items-center justify-center bg-white/10 animate-pulse">
                       <div className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-black/75 text-white font-mono text-xs font-bold">
                         <Rewind className="w-4 h-4" />
-                        <span>10s</span>
+                        <span>-{seekPulseAccumSeconds}s</span>
                       </div>
                     </div>
                   )}
-                  {seekPulseSide === 'right' && (
+                  {!isLiveStream && seekPulseSide === 'right' && (
                     <div className="pointer-events-none absolute inset-y-0 right-0 w-1/3 flex items-center justify-center bg-white/10 animate-pulse">
                       <div className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-black/75 text-white font-mono text-xs font-bold">
-                        <span>10s</span>
+                        <span>+{seekPulseAccumSeconds}s</span>
                         <FastForward className="w-4 h-4" />
                       </div>
                     </div>
@@ -1485,7 +1509,11 @@ export function LiveBroadcastView({
                 showHud ? 'opacity-100' : 'opacity-0'
               }`}
             >
-              <div className="bg-gradient-to-b from-black/80 via-black/40 to-transparent px-2.5 pt-2.5 pb-6 safe-pt safe-px flex flex-wrap items-start justify-between gap-2">
+              <div
+                className={`bg-gradient-to-b from-black/80 via-black/40 to-transparent px-2.5 pt-2.5 pb-6 ${
+                  isFullscreenActive ? 'safe-pt safe-px' : ''
+                } flex flex-wrap items-start justify-between gap-2`}
+              >
                 {/* Top-Left Live / Viewer / Stream Connectivity Indicator */}
                 <div
                   onClick={(e) => {
@@ -1977,10 +2005,14 @@ export function LiveBroadcastView({
             <span className="truncate">
               {fullscreenNotice ||
                 (broadcast.activeProvider === 'mediamtx'
-                  ? 'Streaming via MaidanLive Direct Feed (Low-Latency HLS / WebRTC).'
-                  : !broadcast.showScoreboardOnYoutube
-                    ? 'YouTube Live playback · Double-tap sides for ±10s · Live scoreboard active.'
-                    : 'Adaptive YouTube Live playback · Double-tap sides for ±10s or open fullscreen.')}
+                  ? isLiveStream
+                    ? 'Streaming via MaidanLive Direct Feed (Low-Latency HLS / WebRTC).'
+                    : 'MaidanLive Replay playback · Double-tap sides for ±10s or drag timeline.'
+                  : isLiveStream
+                    ? !broadcast.showScoreboardOnYoutube
+                      ? 'Adaptive YouTube Live playback · Tap video for HUD controls · Live scoreboard active.'
+                      : 'Adaptive YouTube Live playback · Tap video for HUD controls or open fullscreen.'
+                    : 'Replay playback · Double-tap sides for ±10s or drag timeline.')}
             </span>
           </div>
           <div className="flex items-center gap-3 shrink-0">

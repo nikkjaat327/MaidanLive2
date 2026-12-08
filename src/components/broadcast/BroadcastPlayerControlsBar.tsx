@@ -61,6 +61,10 @@ export function BroadcastPlayerControlsBar({
     playbackState.duration > 0
       ? Math.min(100, Math.max(0, (playbackState.currentTime / playbackState.duration) * 100))
       : 0;
+  const isBehindLive =
+    isLiveStream &&
+    !playbackState.atLiveEdge &&
+    playbackState.liveEdgeOffsetSeconds > 5;
 
   return (
     <div
@@ -76,9 +80,11 @@ export function BroadcastPlayerControlsBar({
       <div
         className={`${
           visible ? 'pointer-events-auto' : 'pointer-events-none'
-        } bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2.5 sm:px-4 pt-6 pb-2 sm:pb-2.5 safe-pb safe-px space-y-1.5`}
+        } bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2.5 sm:px-4 pt-6 pb-2 sm:pb-2.5 ${
+          isFullscreenActive ? 'safe-pb safe-px' : ''
+        } space-y-1.5`}
       >
-        {/* Scrubbing progress bar for VOD / Replay */}
+        {/* Scrubbing progress bar strictly for VOD / Replay */}
         {!isLiveStream && playbackState.duration > 0 && (
           <div className="w-full flex items-center gap-2">
             <input
@@ -118,33 +124,38 @@ export function BroadcastPlayerControlsBar({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                controller?.seekBy(-10);
-                onUserInteraction();
-              }}
-              aria-label="Rewind 10 seconds"
-              title="Rewind 10s"
-              className="min-h-[38px] px-2 inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono font-bold text-white transition cursor-pointer"
-            >
-              <Rewind className="w-3.5 h-3.5" />
-              <span>10s</span>
-            </button>
+            {/* Rewind / Forward 10s strictly disabled on LIVE streams */}
+            {!isLiveStream && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    controller?.seekBy(-10);
+                    onUserInteraction();
+                  }}
+                  aria-label="Rewind 10 seconds"
+                  title="Rewind 10s"
+                  className="min-h-[38px] px-2 inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono font-bold text-white transition cursor-pointer"
+                >
+                  <Rewind className="w-3.5 h-3.5" />
+                  <span>10s</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                controller?.seekBy(10);
-                onUserInteraction();
-              }}
-              aria-label="Forward 10 seconds"
-              title="Forward 10s"
-              className="min-h-[38px] px-2 inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono font-bold text-white transition cursor-pointer"
-            >
-              <span>10s</span>
-              <FastForward className="w-3.5 h-3.5" />
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    controller?.seekBy(10);
+                    onUserInteraction();
+                  }}
+                  aria-label="Forward 10 seconds"
+                  title="Forward 10s"
+                  className="min-h-[38px] px-2 inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono font-bold text-white transition cursor-pointer"
+                >
+                  <span>10s</span>
+                  <FastForward className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -170,12 +181,28 @@ export function BroadcastPlayerControlsBar({
                   controller?.jumpToLive();
                   onUserInteraction();
                 }}
-                title="Jump to live broadcast edge"
-                className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-600/90 hover:bg-red-600 text-[11px] font-bold tracking-wider uppercase text-white transition cursor-pointer"
+                title={
+                  isBehindLive
+                    ? `Behind live by ${playbackState.liveEdgeOffsetSeconds}s — tap to jump to live edge`
+                    : 'Live broadcast synced'
+                }
+                className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold tracking-wider uppercase transition cursor-pointer ${
+                  isBehindLive
+                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                    : 'bg-red-600/90 hover:bg-red-600 text-white'
+                }`}
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isBehindLive ? 'bg-slate-950' : 'bg-white animate-pulse'
+                  }`}
+                />
                 <Radio className="w-3 h-3 hidden sm:inline" />
-                <span>LIVE</span>
+                <span>
+                  {isBehindLive
+                    ? `BEHIND LIVE (-${playbackState.liveEdgeOffsetSeconds}s) · GO LIVE`
+                    : 'LIVE'}
+                </span>
               </button>
             ) : (
               playbackState.duration > 0 && (

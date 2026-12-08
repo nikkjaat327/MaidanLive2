@@ -469,6 +469,17 @@ export interface TournamentData {
   prizeMoney?: string;
   prizes?: TournamentPrizesConfig;
   registrationOpen?: boolean;
+  requireRosterApproval?: boolean;
+  rosterLocked?: boolean;
+  rosterLockedAt?: string | null;
+  rosterLockHistory?: Array<{
+    action: string;
+    actorName: string;
+    timestamp: string;
+    reason: string;
+    registrationId?: string;
+    metadata?: Record<string, unknown>;
+  }>;
   paymentMode?: TournamentPaymentMode;
   registrationFee?: number;
   securityDepositAmount?: number;
@@ -521,6 +532,10 @@ export interface TournamentData {
 }
 
 export interface RosterPlayerEntry {
+  userId?: string;
+  uniquePlayerId?: string;
+  phone?: string;
+  sourceType?: 'TEAM_MEMBER' | 'PLAYER_ID' | 'MANUAL';
   name: string;
   role: string;
   jerseyNumber?: number | null;
@@ -587,6 +602,19 @@ export type DepositRefundStatus =
   | 'REFUNDED'
   | 'FORFEITED';
 
+export interface RosterLockHistoryEntry {
+  action: string;
+  actorName: string;
+  timestamp: string;
+  reason: string;
+  registrationId?: string;
+  metadata?: Record<string, unknown>;
+  replacedOutName?: string;
+  replacedInName?: string;
+  replacedOutPlayerId?: string;
+  replacedInPlayerId?: string;
+}
+
 export interface TournamentRegistrationData {
   id: string;
   _id?: string;
@@ -625,6 +653,10 @@ export interface TournamentRegistrationData {
   hasUnverifiedUpdates?: boolean;
   lastUpdatedFields?: FieldChangeDiff[];
   lastUpdatedAt?: string | null;
+  registrationMode?: 'MY_TEAM' | 'CREATE_NEW_TEAM' | 'MANUAL';
+  rosterLocked?: boolean;
+  rosterLockedAt?: string | null;
+  rosterLockHistory?: RosterLockHistoryEntry[];
   status: 'PENDING' | 'PENDING_REAPPROVAL' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
   reviewNotes?: string;
   reviewedAt?: string | null;
@@ -660,6 +692,7 @@ export interface TeamData {
   isFull?: boolean;
   squadLimits?: TeamSquadLimits;
   tournamentId?: { _id: string; name: string } | string | null;
+  status?: 'ACTIVE' | 'ARCHIVED';
   createdAt: string;
 }
 
@@ -1037,6 +1070,8 @@ export interface SecurityPolicyData {
   maxFailedLoginAttempts: number;
   lockoutMinutes: number;
   providerSwitchGraceSeconds: number;
+  requirePlayerAdminApproval?: boolean;
+  academyAffiliationMode?: 'SINGLE' | 'MULTIPLE';
   updatedByName?: string;
   updatedAt?: string;
 }
@@ -1243,7 +1278,7 @@ export interface PlayerProfileData {
     guardianConsentAt?: string | null;
   };
   identityVerification: {
-    verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID';
+    verificationMethod: 'AADHAAR' | 'ALTERNATIVE_GOV_ID' | 'NONE';
     aadhaarMasked?: string;
     alternativeIdType?: string;
     alternativeIdMasked?: string;
@@ -1252,7 +1287,7 @@ export interface PlayerProfileData {
     identityDocMimeType?: string;
     consentAccepted: boolean;
     consentAcceptedAt?: string | null;
-    status: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'INFO_REQUIRED';
+    status: 'NOT_SUBMITTED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'INFO_REQUIRED';
     retentionStatus?: 'ACTIVE' | 'DELETION_REQUESTED' | 'PURGED';
     deletionRequestedAt?: string | null;
     remarks?: string;
@@ -1287,13 +1322,94 @@ export interface PlayerProfileData {
   }>;
 }
 
+export interface PublicPlayerCardStats {
+  summary: {
+    tournamentsCount: number;
+    matchesCount: number;
+    mvpAwards: number;
+    runs: number;
+    wickets: number;
+    raidPoints: number;
+    tacklePoints: number;
+    goals: number;
+    assists: number;
+    attackPoints: number;
+    blockPoints: number;
+  };
+  cricket: {
+    matches: number;
+    runs: number;
+    ballsFaced: number;
+    fours: number;
+    sixes: number;
+    highestScore: number;
+    battingAverage: number;
+    strikeRate: number;
+    wickets: number;
+    oversBowledBalls: number;
+    runsConceded: number;
+    bowlingAverage: number;
+    economy: number;
+    bestBowling: string;
+    catches: number;
+  };
+  kabaddi: {
+    matches: number;
+    raidPoints: number;
+    tacklePoints: number;
+    bonusPoints: number;
+    superRaids: number;
+    superTackles: number;
+    totalPoints: number;
+  };
+  football: {
+    matches: number;
+    goals: number;
+    assists: number;
+    saves: number;
+    yellowCards: number;
+    redCards: number;
+  };
+  volleyball: {
+    matches: number;
+    attackPoints: number;
+    blockPoints: number;
+    serveAces: number;
+  };
+  matchHistory: Array<{
+    matchId: string;
+    matchTitle: string;
+    sportType: string;
+    tournamentName: string;
+    teamAName: string;
+    teamBName: string;
+    status: string;
+    matchDate: string | null;
+    resultDescription: string;
+    performanceSummary: string;
+    isMvp: boolean;
+  }>;
+  tournaments: Array<{
+    id: string;
+    name: string;
+    sportType: string;
+    location: string;
+    status: string;
+    startDate: string | null;
+    logoUrl: string;
+    teamName: string;
+  }>;
+}
+
 export interface PublicPlayerProfileData {
   id: string;
+  userId?: string;
   uniquePlayerId: string | null;
   fullName: string;
   profilePhotoUrl: string;
   gender: string;
   isMinor: boolean;
+  ageYears?: number | null;
   ageGroupLabel: string;
   city: string;
   state: string;
@@ -1307,9 +1423,14 @@ export interface PublicPlayerProfileData {
     showAcademyAffiliations: boolean;
   };
   isVerifiedPlayer: boolean;
+  isIdentityVerified?: boolean;
+  identityStatus?: 'NOT_SUBMITTED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'INFO_REQUIRED';
   availabilityStatus?: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
   availabilityNote?: string;
   approvedAt?: string | null;
+  joinedAt?: string | null;
+  followersCount?: number;
+  followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
   sports: PlayerSportEntry[];
   verifiedAchievements: Array<{
     id: string;
@@ -1328,7 +1449,10 @@ export interface PublicPlayerProfileData {
     city: string;
     state: string;
     logoUrl?: string;
+    joinedAt?: string | null;
+    isVerified?: boolean;
   }>;
+  cardStats?: PublicPlayerCardStats;
 }
 
 // ==================== SPORTS ACADEMIES & REAL-TIME ENQUIRIES ====================

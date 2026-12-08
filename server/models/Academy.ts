@@ -559,3 +559,129 @@ export const AcademyReport = createDualModel<IAcademyReport>(
   'academyreports',
   MongooseAcademyReport
 );
+
+export type AcademyRole = 'OWNER' | 'COACH' | 'MANAGER' | 'PLAYER';
+export type AcademyMembershipStatus = 'ACTIVE' | 'REMOVED' | 'LEFT';
+
+export interface IAcademyMembership extends Document {
+  academyId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  playerProfileId?: mongoose.Types.ObjectId | null;
+  roleInAcademy: AcademyRole;
+  joinedAt: Date;
+  status: AcademyMembershipStatus;
+  removedReason: string;
+  leftReason: string;
+  removedByUserId?: mongoose.Types.ObjectId | null;
+  removedAt?: Date | null;
+  leftAt?: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const academyMembershipSchema = new Schema<IAcademyMembership>(
+  {
+    academyId: { type: Schema.Types.ObjectId, ref: 'Academy', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    playerProfileId: {
+      type: Schema.Types.ObjectId,
+      ref: 'PlayerProfile',
+      default: null,
+      index: true,
+    },
+    roleInAcademy: {
+      type: String,
+      enum: ['OWNER', 'COACH', 'MANAGER', 'PLAYER'],
+      default: 'PLAYER',
+    },
+    joinedAt: { type: Date, default: Date.now },
+    status: {
+      type: String,
+      enum: ['ACTIVE', 'REMOVED', 'LEFT'],
+      default: 'ACTIVE',
+      index: true,
+    },
+    removedReason: { type: String, trim: true, default: '', maxlength: 400 },
+    leftReason: { type: String, trim: true, default: '', maxlength: 400 },
+    removedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    removedAt: { type: Date, default: null },
+    leftAt: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+
+academyMembershipSchema.index({ academyId: 1, userId: 1 }, { unique: true });
+academyMembershipSchema.index({ userId: 1, status: 1 });
+academyMembershipSchema.index({ academyId: 1, status: 1 });
+
+const MongooseAcademyMembership = mongoose.model<IAcademyMembership>(
+  'AcademyMembership',
+  academyMembershipSchema
+);
+export const AcademyMembership = createDualModel<IAcademyMembership>(
+  'academymemberships',
+  MongooseAcademyMembership
+);
+
+export type AcademyConnectionDirection = 'PLAYER_TO_ACADEMY' | 'ACADEMY_TO_PLAYER';
+export type AcademyConnectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export interface IAcademyConnectionRequest extends Document {
+  academyId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  playerProfileId?: mongoose.Types.ObjectId | null;
+  uniquePlayerId: string;
+  direction: AcademyConnectionDirection;
+  requestedRole: 'PLAYER' | 'COACH' | 'MANAGER';
+  message: string;
+  status: AcademyConnectionStatus;
+  initiatedByUserId?: mongoose.Types.ObjectId | null;
+  reviewedBy?: mongoose.Types.ObjectId | null;
+  reviewedAt?: Date | null;
+  rejectionReason: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const academyConnectionRequestSchema = new Schema<IAcademyConnectionRequest>(
+  {
+    academyId: { type: Schema.Types.ObjectId, ref: 'Academy', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    playerProfileId: { type: Schema.Types.ObjectId, ref: 'PlayerProfile', default: null },
+    uniquePlayerId: { type: String, trim: true, default: '' },
+    direction: {
+      type: String,
+      enum: ['PLAYER_TO_ACADEMY', 'ACADEMY_TO_PLAYER'],
+      required: true,
+    },
+    requestedRole: {
+      type: String,
+      enum: ['PLAYER', 'COACH', 'MANAGER'],
+      default: 'PLAYER',
+    },
+    message: { type: String, trim: true, default: '', maxlength: 500 },
+    status: {
+      type: String,
+      enum: ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'],
+      default: 'PENDING',
+      index: true,
+    },
+    initiatedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    reviewedAt: { type: Date, default: null },
+    rejectionReason: { type: String, trim: true, default: '', maxlength: 400 },
+  },
+  { timestamps: true }
+);
+
+academyConnectionRequestSchema.index({ academyId: 1, userId: 1, status: 1 });
+academyConnectionRequestSchema.index({ userId: 1, status: 1 });
+
+const MongooseAcademyConnectionRequest = mongoose.model<IAcademyConnectionRequest>(
+  'AcademyConnectionRequest',
+  academyConnectionRequestSchema
+);
+export const AcademyConnectionRequest = createDualModel<IAcademyConnectionRequest>(
+  'academyconnectionrequests',
+  MongooseAcademyConnectionRequest
+);

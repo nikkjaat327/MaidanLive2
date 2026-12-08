@@ -20,6 +20,8 @@ export function FloatingCustomerPlayer() {
     currentTime: 0,
     duration: 0,
     ready: false,
+    liveEdgeOffsetSeconds: 0,
+    atLiveEdge: true,
   });
 
   // Drag offset from default bottom-right anchor (dx, dy)

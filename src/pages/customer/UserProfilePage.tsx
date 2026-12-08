@@ -43,6 +43,7 @@ import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
+import { buildUserProfileUrl } from '../../utils/shareUrl.ts';
 import {
   ReportContentModal,
   type ReportTargetSpec,
@@ -464,10 +465,7 @@ export function UserProfilePage() {
 
   async function handleShareProfile() {
     if (!profile) return;
-    const path = profile.username
-      ? `/u/${encodeURIComponent(profile.username)}`
-      : `/users/${profile.id}`;
-    const url = `${window.location.origin}${path}`;
+    const url = buildUserProfileUrl(profile.username, profile.id);
     const outcome = await shareNativeOrWeb({
       title: `${profile.name} on MaidanLive`,
       text: `Follow ${profile.name} on MaidanLive`,

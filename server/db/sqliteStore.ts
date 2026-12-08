@@ -72,6 +72,8 @@ const KNOWN_COLLECTIONS = [
   'academyenquirymessages',
   'academybookmarks',
   'academyreports',
+  'academymemberships',
+  'academyconnectionrequests',
   'verificationauditlogs',
   'approvalcelebrationevents',
   'socialposts',
@@ -85,6 +87,8 @@ const KNOWN_COLLECTIONS = [
   'directmessages',
   'teammemberships',
   'teaminvitations',
+  'teamactivities',
+  'teamblocks',
   'contentreports',
   'pushsubscriptions',
 ];

@@ -139,6 +139,19 @@ export interface ITournament extends Document {
   positions: ITournamentPosition[];
   bestPlayer?: ITournamentBestPlayer | null;
   customAwardFields: ITournamentCustomAwardField[];
+  requireRosterApproval?: boolean;
+  rosterLocked?: boolean;
+  rosterLockedAt?: Date | null;
+  rosterLockedBy?: mongoose.Types.ObjectId | null;
+  rosterLockHistory?: Array<{
+    action: 'LOCKED' | 'UNLOCKED' | 'TOURNAMENT_LOCKED' | 'TOURNAMENT_UNLOCKED' | 'PLAYER_REPLACED';
+    actorId?: mongoose.Types.ObjectId | null;
+    actorName: string;
+    timestamp: Date;
+    reason: string;
+    registrationId?: string;
+    metadata?: Record<string, unknown>;
+  }>;
   createdBy: mongoose.Types.ObjectId;
   updatedBy?: mongoose.Types.ObjectId | null;
   createdAt: Date;
@@ -214,6 +227,21 @@ const tournamentSchema = new Schema<ITournament>(
       default: undefined,
     },
     registrationOpen: { type: Boolean, default: true },
+    requireRosterApproval: { type: Boolean, default: false },
+    rosterLocked: { type: Boolean, default: false },
+    rosterLockedAt: { type: Date, default: null },
+    rosterLockedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    rosterLockHistory: [
+      {
+        action: { type: String, trim: true, required: true },
+        actorId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+        actorName: { type: String, trim: true, default: '' },
+        timestamp: { type: Date, default: Date.now },
+        reason: { type: String, trim: true, default: '', maxlength: 500 },
+        registrationId: { type: String, trim: true, default: '' },
+        metadata: { type: Schema.Types.Mixed, default: {} },
+      },
+    ],
     paymentMode: {
       type: String,
       enum: ['NONE', 'ENTRY_FEE', 'SECURITY_DEPOSIT'],

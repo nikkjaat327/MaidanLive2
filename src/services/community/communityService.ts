@@ -2,7 +2,21 @@ import { adminApi, customerApi, publicApi } from '../api/httpClient.ts';
 import type { SportOption } from '../../constants/sports.ts';
 import type { TeamSquadLimits } from '../../types/index.ts';
 
-export type TeamRoleInTeam = 'CAPTAIN' | 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER' | 'COACH';
+export type TeamRoleInTeam =
+  | 'CAPTAIN'
+  | 'VICE_CAPTAIN'
+  | 'PLAYER'
+  | 'MANAGER'
+  | 'COACH'
+  | 'OTHER_MANAGEMENT';
+
+export interface TeamMemberPermissions {
+  editTeam: boolean;
+  invitePlayers: boolean;
+  removePlayers: boolean;
+  transferCaptain: boolean;
+  lockRoster: boolean;
+}
 
 export type SocialPostCategory =
   | 'SPORTS_POST'
@@ -748,7 +762,7 @@ export const communityService = {
     await customerApi.post(`/messages/conversations/${encodeURIComponent(conversationId)}/seen`);
   },
 
-  async getMyTeams(): Promise<{
+  async getMyTeams(includeArchived = false): Promise<{
     teams: MyTeamItem[];
     pendingInvites: PendingTeamInviteItem[];
     pendingRequests: PendingTeamRequestItem[];
@@ -757,8 +771,47 @@ export const communityService = {
       teams: MyTeamItem[];
       pendingInvites: PendingTeamInviteItem[];
       pendingRequests: PendingTeamRequestItem[];
-    }>('/teams/my');
+    }>('/teams/my', { params: includeArchived ? { includeArchived: 'true' } : undefined });
     return data;
+  },
+
+  async createMyTeam(payload: {
+    name: string;
+    shortName?: string;
+    sportType: string;
+    city?: string;
+    captainName?: string;
+    bio?: string;
+    logoUrl?: string;
+  }): Promise<{ team: { id: string; name: string; sportType: string } }> {
+    const { data } = await customerApi.post<{
+      team: { id: string; name: string; sportType: string };
+    }>('/teams/my', payload);
+    return data;
+  },
+
+  async updateTeamDetails(
+    teamId: string,
+    payload: {
+      name?: string;
+      shortName?: string;
+      sportType?: string;
+      city?: string;
+      bio?: string;
+      logoUrl?: string;
+    }
+  ): Promise<void> {
+    await customerApi.patch(`/teams/${encodeURIComponent(teamId)}/details`, payload);
+  },
+
+  async archiveTeam(teamId: string, reason?: string): Promise<void> {
+    await customerApi.post(`/teams/${encodeURIComponent(teamId)}/archive`, {
+      ...(reason ? { reason } : {}),
+    });
+  },
+
+  async unarchiveTeam(teamId: string): Promise<void> {
+    await customerApi.post(`/teams/${encodeURIComponent(teamId)}/unarchive`);
   },
 
   async getTeamRosterManagement(
@@ -790,12 +843,25 @@ export const communityService = {
       username?: string;
       uniquePlayerId?: string;
       roleInTeam?: TeamRoleInTeam;
+      requirePlayerId?: boolean;
     }
-  ): Promise<{ invite: TeamActiveInviteItem }> {
-    const { data } = await customerApi.post<{ invite: TeamActiveInviteItem }>(
-      `/teams/${encodeURIComponent(teamId)}/invites/user`,
-      payload
-    );
+  ): Promise<{ invite: TeamActiveInviteItem; hasPlayerId?: boolean; warning?: string }> {
+    const { data } = await customerApi.post<{
+      invite: TeamActiveInviteItem;
+      hasPlayerId?: boolean;
+      warning?: string;
+    }>(`/teams/${encodeURIComponent(teamId)}/invites/user`, payload);
+    return data;
+  },
+
+  async resendTeamInvite(
+    teamId: string,
+    inviteId: string
+  ): Promise<{ ok: boolean; invite: { id: string; expiresAt: string; resentCount: number } }> {
+    const { data } = await customerApi.post<{
+      ok: boolean;
+      invite: { id: string; expiresAt: string; resentCount: number };
+    }>(`/teams/${encodeURIComponent(teamId)}/invites/${encodeURIComponent(inviteId)}/resend`);
     return data;
   },
 
@@ -803,6 +869,7 @@ export const communityService = {
     teamId: string,
     payload: {
       requiresCaptainApproval?: boolean;
+      requirePlayerId?: boolean;
       expiresInDays?: number;
       maxUses?: number | null;
     }
@@ -847,12 +914,41 @@ export const communityService = {
     payload: {
       action: 'APPROVE' | 'REJECT' | 'REMOVE' | 'SET_ROLE';
       roleInTeam?: TeamRoleInTeam;
+      permissions?: Partial<TeamMemberPermissions>;
+      reason?: string;
     }
   ): Promise<void> {
     await customerApi.patch(
       `/teams/${encodeURIComponent(teamId)}/memberships/${encodeURIComponent(membershipId)}`,
       payload
     );
+  },
+
+  async updateTeamMemberPermissions(
+    teamId: string,
+    membershipId: string,
+    permissions: Partial<TeamMemberPermissions>
+  ): Promise<{ ok: boolean; permissions: TeamMemberPermissions }> {
+    const { data } = await customerApi.patch<{ ok: boolean; permissions: TeamMemberPermissions }>(
+      `/teams/${encodeURIComponent(teamId)}/memberships/${encodeURIComponent(membershipId)}/permissions`,
+      { permissions }
+    );
+    return data;
+  },
+
+  async transferTeamCaptain(
+    teamId: string,
+    payload: {
+      targetUserId: string;
+      demoteToRole?: 'VICE_CAPTAIN' | 'PLAYER' | 'MANAGER';
+      reason?: string;
+    }
+  ): Promise<{ ok: boolean }> {
+    const { data } = await customerApi.post<{ ok: boolean }>(
+      `/teams/${encodeURIComponent(teamId)}/transfer-captain`,
+      payload
+    );
+    return data;
   },
 
   async requestToJoinTeam(
@@ -874,8 +970,36 @@ export const communityService = {
     await customerApi.delete(`/teams/${encodeURIComponent(teamId)}/join-request`);
   },
 
-  async leaveTeam(teamId: string): Promise<void> {
-    await customerApi.post(`/teams/${encodeURIComponent(teamId)}/leave`);
+  async leaveTeam(teamId: string, reason?: string): Promise<void> {
+    await customerApi.post(
+      `/teams/${encodeURIComponent(teamId)}/leave`,
+      reason !== undefined ? { reason } : undefined
+    );
+  },
+
+  async getTeamActivity(teamId: string, limit = 40): Promise<TeamActivityItem[]> {
+    const { data } = await customerApi.get<{ activities: TeamActivityItem[] }>(
+      `/teams/${encodeURIComponent(teamId)}/activity`,
+      { params: { limit } }
+    );
+    return data.activities || [];
+  },
+
+  async listTeamBlocks(teamId: string): Promise<TeamBlockedUserItem[]> {
+    const { data } = await customerApi.get<{ blocks: TeamBlockedUserItem[] }>(
+      `/teams/${encodeURIComponent(teamId)}/blocks`
+    );
+    return data.blocks || [];
+  },
+
+  async blockTeamUser(teamId: string, payload: { userId: string; reason: string }): Promise<void> {
+    await customerApi.post(`/teams/${encodeURIComponent(teamId)}/blocks`, payload);
+  },
+
+  async unblockTeamUser(teamId: string, userId: string, reason?: string): Promise<void> {
+    await customerApi.delete(`/teams/${encodeURIComponent(teamId)}/blocks/${encodeURIComponent(userId)}`, {
+      data: reason ? { reason } : undefined,
+    });
   },
 
   async submitContentReport(payload: {
@@ -1399,8 +1523,10 @@ export interface MyTeamItem {
   sportType: string;
   city: string;
   captainName: string;
+  status?: 'ACTIVE' | 'ARCHIVED';
   tournamentName: string;
   myRoleInTeam: TeamRoleInTeam;
+  myPermissions?: TeamMemberPermissions;
   joinedVia: string;
   joinedAt: string;
   memberCount: number;
@@ -1452,8 +1578,10 @@ export interface TeamMembershipRow {
   city: string;
   favoriteSport: string;
   uniquePlayerId: string | null;
+  hasPlayerId?: boolean;
   isVerifiedPlayer: boolean;
   roleInTeam: TeamRoleInTeam;
+  permissions?: TeamMemberPermissions;
   status: string;
   joinedVia: string;
   requestMessage?: string;
@@ -1469,6 +1597,7 @@ export interface TeamActiveInviteItem {
   token: string;
   inviteUrl: string;
   requiresCaptainApproval?: boolean;
+  requirePlayerId?: boolean;
   maxUses?: number | null;
   usesCount?: number;
   expiresAt: string | null;
@@ -1484,17 +1613,52 @@ export interface TeamActiveInviteItem {
 
 export interface TeamRosterManagementPayload {
   isCaptainOrManager: boolean;
+  teamStatus?: 'ACTIVE' | 'ARCHIVED';
+  myPermissions?: TeamMemberPermissions;
+  isTeamRosterLocked?: boolean;
+  isMyRosterLocked?: boolean;
+  lockedTournaments?: Array<{ tournamentId: string; tournamentName: string }>;
+  blockedCount?: number;
   squadLimits?: TeamSquadLimits;
   myMembership: {
     id: string;
     status: string;
     roleInTeam: string;
+    permissions?: TeamMemberPermissions;
     isCreator: boolean;
   } | null;
   members: TeamMembershipRow[];
   pendingRequests: TeamMembershipRow[];
   invitedMembers: TeamMembershipRow[];
   activeInvites: TeamActiveInviteItem[];
+}
+
+export interface TeamActivityItem {
+  id: string;
+  teamId: string;
+  actorUserId: string;
+  actorName: string;
+  actionType: string;
+  targetUserId: string | null;
+  targetName: string;
+  reason: string;
+  metadata: Record<string, any>;
+  createdAt: string;
+}
+
+export interface TeamBlockedUserItem {
+  id: string;
+  teamId: string;
+  blockedUserId: string;
+  user: {
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl: string;
+  } | null;
+  blockedByName: string;
+  reason: string;
+  createdAt: string;
 }
 
 export interface TeamInviteCandidateItem {
@@ -1505,7 +1669,9 @@ export interface TeamInviteCandidateItem {
   favoriteSport: string;
   city: string;
   uniquePlayerId: string | null;
+  hasPlayerId?: boolean;
   isVerifiedPlayer: boolean;
+  isBlocked?: boolean;
   membershipStatus: string;
 }
 
@@ -1513,10 +1679,12 @@ export interface TeamInvitePreviewPayload {
   isValid: boolean;
   invalidReason: string;
   isWrongUser: boolean;
+  viewerHasPlayerId?: boolean;
   invite: {
     id: string;
     inviteType: 'DIRECT_USER' | 'LINK_OR_QR';
     requiresCaptainApproval: boolean;
+    requirePlayerId?: boolean;
     status: string;
     expiresAt: string | null;
     maxUses: number | null;

@@ -14,6 +14,15 @@ function parseValidHttpOrigin(raw?: string): string | null {
   return null;
 }
 
+function readClientEnv(key: string): string | undefined {
+  const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> })?.env;
+  if (metaEnv && typeof metaEnv[key] === 'string') return metaEnv[key];
+  if (typeof process !== 'undefined' && process.env && typeof process.env[key] === 'string') {
+    return process.env[key];
+  }
+  return undefined;
+}
+
 export function isCapacitorNative(): boolean {
   if (typeof window === 'undefined') return false;
   const win = window as unknown as {
@@ -31,13 +40,13 @@ export function isCapacitorNative(): boolean {
 }
 
 export function getBackendOrigin(): string {
-  const apiOrigin = parseValidHttpOrigin(import.meta.env.VITE_API_URL as string | undefined);
+  const apiOrigin = parseValidHttpOrigin(readClientEnv('VITE_API_URL'));
   if (apiOrigin) return apiOrigin;
 
-  const socketOrigin = parseValidHttpOrigin(import.meta.env.VITE_SOCKET_URL as string | undefined);
+  const socketOrigin = parseValidHttpOrigin(readClientEnv('VITE_SOCKET_URL'));
   if (socketOrigin) return socketOrigin;
 
-  const publicOrigin = parseValidHttpOrigin(import.meta.env.VITE_PUBLIC_APP_URL as string | undefined);
+  const publicOrigin = parseValidHttpOrigin(readClientEnv('VITE_PUBLIC_APP_URL'));
   if (publicOrigin) return publicOrigin;
 
   if (typeof window !== 'undefined' && window.location?.origin && !isCapacitorNative()) {
@@ -48,7 +57,7 @@ export function getBackendOrigin(): string {
 }
 
 export function getConfiguredApiBaseUrl(): string {
-  const configuredApi = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '');
+  const configuredApi = readClientEnv('VITE_API_URL')?.trim().replace(/\/+$/, '');
   if (configuredApi) {
     return configuredApi.endsWith('/api') ? configuredApi : `${configuredApi}/api`;
   }
@@ -64,18 +73,14 @@ export function getConfiguredApiBaseUrl(): string {
 }
 
 export function getSocketOrigin(): string {
-  const configuredSocket = parseValidHttpOrigin(
-    import.meta.env.VITE_SOCKET_URL as string | undefined
-  );
+  const configuredSocket = parseValidHttpOrigin(readClientEnv('VITE_SOCKET_URL'));
   if (configuredSocket) return configuredSocket;
 
-  const apiOrigin = parseValidHttpOrigin(import.meta.env.VITE_API_URL as string | undefined);
+  const apiOrigin = parseValidHttpOrigin(readClientEnv('VITE_API_URL'));
   if (apiOrigin) return apiOrigin;
 
   if (isCapacitorNative()) {
-    const publicOrigin = parseValidHttpOrigin(
-      import.meta.env.VITE_PUBLIC_APP_URL as string | undefined
-    );
+    const publicOrigin = parseValidHttpOrigin(readClientEnv('VITE_PUBLIC_APP_URL'));
     if (publicOrigin) return publicOrigin;
   }
 
@@ -84,9 +89,9 @@ export function getSocketOrigin(): string {
 
 export function getPublicWebOrigin(): string {
   const candidates = [
-    import.meta.env.VITE_PUBLIC_APP_URL as string | undefined,
-    import.meta.env.VITE_API_URL as string | undefined,
-    import.meta.env.VITE_SOCKET_URL as string | undefined,
+    readClientEnv('VITE_PUBLIC_APP_URL'),
+    readClientEnv('VITE_API_URL'),
+    readClientEnv('VITE_SOCKET_URL'),
   ];
 
   for (const raw of candidates) {

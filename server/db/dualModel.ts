@@ -63,6 +63,8 @@ function refNameToCollection(refName: string): string {
     AcademyEnquiryMessage: 'academyenquirymessages',
     AcademyBookmark: 'academybookmarks',
     AcademyReport: 'academyreports',
+    AcademyMembership: 'academymemberships',
+    AcademyConnectionRequest: 'academyconnectionrequests',
     VerificationAuditLog: 'verificationauditlogs',
     ApprovalCelebrationEvent: 'approvalcelebrationevents',
     SocialPost: 'socialposts',
@@ -76,6 +78,8 @@ function refNameToCollection(refName: string): string {
     DirectMessage: 'directmessages',
     TeamMembership: 'teammemberships',
     TeamInvitation: 'teaminvitations',
+    TeamActivity: 'teamactivities',
+    TeamBlock: 'teamblocks',
     ContentReport: 'contentreports',
     PushSubscription: 'pushsubscriptions',
   };

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   Award,
   Building2,
   CalendarCheck2,
@@ -27,6 +28,7 @@ import { playerProfileService } from '../../services/players/playerProfileServic
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
@@ -67,6 +69,8 @@ export function MyPlayerIdPage() {
   const [availabilityStatus, setAvailabilityStatus] = useState<'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS'>('NONE');
   const [availabilityNote, setAvailabilityNote] = useState('');
   const [requestingDeletion, setRequestingDeletion] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingProfile, setDeletingProfile] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -222,6 +226,27 @@ export function MyPlayerIdPage() {
     }
   };
 
+  const handleDeletePlayerId = async () => {
+    setDeletingProfile(true);
+    setError(null);
+    try {
+      const res = await playerProfileService.deleteMyProfile();
+      setDeleteConfirmOpen(false);
+      setSuccess(res.message || 'Your Player ID has been deleted and retired permanently.');
+      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerProfile(customerScope) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerSummary(customerScope) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.playersRoot }),
+      ]);
+    } catch (err) {
+      setDeleteConfirmOpen(false);
+      setError(extractApiError(err, 'Unable to delete Player ID right now.'));
+    } finally {
+      setDeletingProfile(false);
+    }
+  };
+
   const isApproved = profile.approvalStatus === 'APPROVED';
 
   return (
@@ -293,7 +318,12 @@ export function MyPlayerIdPage() {
                   </span>
                 )}
                 <span className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-semibold">
-                  Status: {profile.approvalStatus.replace(/_/g, ' ')}
+                  {profile.approvalStatus === 'APPROVED' &&
+                  profile.identityVerification?.status === 'NOT_SUBMITTED'
+                    ? 'Player ID Active · Identity Docs Not Submitted'
+                    : profile.identityVerification?.status === 'VERIFIED'
+                      ? 'Verified ✓ Identity'
+                      : `Status: ${profile.approvalStatus.replace(/_/g, ' ')}`}
                 </span>
               </div>
 
@@ -304,6 +334,19 @@ export function MyPlayerIdPage() {
               <p className="text-sm text-slate-300">
                 {[profile.city, profile.state, profile.country].filter(Boolean).join(', ')} · {profile.gender}
               </p>
+
+              {(profile.identityVerification?.status === 'NOT_SUBMITTED' ||
+                profile.identityVerification?.status === 'REJECTED') && (
+                <div className="pt-1">
+                  <Link
+                    to="/players/register"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30 text-xs font-semibold"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Verify Identity Now for Verified ✓ Badge →</span>
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
 
@@ -312,7 +355,7 @@ export function MyPlayerIdPage() {
               to={`/players/id/${encodeURIComponent(profile.uniquePlayerId)}`}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-sm font-bold whitespace-nowrap self-start sm:self-center"
             >
-              <span>View Public Profile</span>
+              <span>View Public Card</span>
               <ExternalLink className="w-4 h-4" />
             </Link>
           )}
@@ -584,6 +627,67 @@ export function MyPlayerIdPage() {
           )}
         </section>
       </div>
+
+      {/* Delete Player ID Danger Zone */}
+      <section className="bg-red-50/60 border border-red-200 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-red-900">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <h3 className="font-display text-base font-bold">Delete Player ID</h3>
+          </div>
+          <p className="text-xs text-red-800/90 max-w-2xl">
+            Permanently retire your Player ID ({profile.uniquePlayerId || 'draft'}) and remove your
+            identity documents. Historical match scorecards stay preserved, and retired Player IDs
+            are never reused. Active tournament captains must transfer captaincy before deleting.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setDeleteConfirmOpen(true)}
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-white border border-red-300 hover:bg-red-100 text-red-700 text-xs font-bold whitespace-nowrap shrink-0"
+        >
+          <Trash2 className="w-4 h-4" />
+          <span>Delete Player ID</span>
+        </button>
+      </section>
+
+      <Modal
+        open={deleteConfirmOpen}
+        onClose={() => !deletingProfile && setDeleteConfirmOpen(false)}
+        title="Delete Player ID Permanently?"
+        subtitle={profile.uniquePlayerId || profile.fullName}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 leading-relaxed">
+            This will permanently delete your Player Profile and retire{' '}
+            <strong className="font-mono text-slate-900">
+              {profile.uniquePlayerId || 'your Player ID'}
+            </strong>
+            . If you register again later, a brand new Player ID will be assigned and past match
+            statistics will remain safely archived.
+          </p>
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              disabled={deletingProfile}
+              onClick={() => setDeleteConfirmOpen(false)}
+              className="min-h-[42px] px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deletingProfile}
+              onClick={() => void handleDeletePlayerId()}
+              className="min-h-[42px] px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50"
+            >
+              {deletingProfile ? 'Deleting...' : 'Confirm Delete Player ID'}
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       <SharePlayerProfileModal
         open={shareOpen}

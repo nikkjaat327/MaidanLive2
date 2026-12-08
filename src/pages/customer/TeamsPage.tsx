@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { BellPlus, Check, Clock, MailCheck, Search, Shield, Users } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { BellPlus, Check, Clock, MailCheck, Plus, Search, Shield, Users } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { TeamData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
@@ -16,6 +16,7 @@ import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
@@ -25,6 +26,7 @@ import { getSportSquadLimits } from '../../utils/sportPositions.ts';
 
 export function TeamsPage() {
   const isOnline = useOnlineStatus();
+  const navigate = useNavigate();
   const { customerUser, updateCustomerUser } = useAuth();
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -38,6 +40,14 @@ export function TeamsPage() {
   const [inviteBusyToken, setInviteBusyToken] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamShort, setNewTeamShort] = useState('');
+  const [newTeamSport, setNewTeamSport] = useState<string>(SPORT_OPTIONS[0] || 'Cricket');
+  const [newTeamCity, setNewTeamCity] = useState('');
+  const [newTeamBio, setNewTeamBio] = useState('');
+  const [creatingTeam, setCreatingTeam] = useState(false);
 
   useEffect(() => {
     if (searchParams.get('tab') === 'my-teams' && customerUser) {
@@ -139,6 +149,33 @@ export function TeamsPage() {
     }
   }
 
+  async function handleCreateTeam(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newTeamName.trim()) return;
+    try {
+      setCreatingTeam(true);
+      setMutationError(null);
+      const { team } = await communityService.createMyTeam({
+        name: newTeamName.trim(),
+        shortName: newTeamShort.trim(),
+        sportType: newTeamSport,
+        city: newTeamCity.trim(),
+        bio: newTeamBio.trim(),
+      });
+      setCreateOpen(false);
+      setNewTeamName('');
+      setNewTeamShort('');
+      setNewTeamCity('');
+      setNewTeamBio('');
+      await qc.invalidateQueries({ queryKey: queryKeys.teamsRoot });
+      navigate(`/teams/${team.id}`);
+    } catch (err) {
+      setMutationError(extractApiError(err, 'Unable to create team.'));
+    } finally {
+      setCreatingTeam(false);
+    }
+  }
+
   const followedIds = new Set(customerUser?.followedTeamIds || []);
   const setError = setMutationError;
 
@@ -152,32 +189,44 @@ export function TeamsPage() {
           </p>
         </div>
 
-        {activeTab === 'all' && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search teams..."
-                className="min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-48 sm:w-56"
-              />
-            </div>
-            <select
-              value={sportFilter}
-              onChange={(e) => setSportFilter(e.target.value)}
-              className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+        <div className="flex flex-wrap items-center gap-2.5">
+          {customerUser && (
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#EA580C] text-white text-xs sm:text-sm font-semibold hover:bg-[#c2410c] shrink-0"
             >
-              <option value="">All Sports</option>
-              {SPORT_OPTIONS.map((sp) => (
-                <option key={sp} value={sp}>
-                  {sp}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+              <Plus className="w-4 h-4" />
+              <span>Create Team</span>
+            </button>
+          )}
+          {activeTab === 'all' && (
+            <>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search teams..."
+                  className="min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-48 sm:w-56"
+                />
+              </div>
+              <select
+                value={sportFilter}
+                onChange={(e) => setSportFilter(e.target.value)}
+                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+              >
+                <option value="">All Sports</option>
+                {SPORT_OPTIONS.map((sp) => (
+                  <option key={sp} value={sp}>
+                    {sp}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Directory vs My Teams Switcher */}
@@ -547,6 +596,94 @@ export function TeamsPage() {
           })}
         </div>
       )}
+
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Create New Team"
+        subtitle="Create your own squad, invite players by username or Player ID, and register for tournaments."
+      >
+        <form onSubmit={handleCreateTeam} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Team Name *</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={120}
+                value={newTeamName}
+                onChange={(e) => setNewTeamName(e.target.value)}
+                placeholder="e.g. Jaipur Royals XI"
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Short Code</label>
+              <input
+                type="text"
+                maxLength={12}
+                value={newTeamShort}
+                onChange={(e) => setNewTeamShort(e.target.value.toUpperCase())}
+                placeholder="JRY"
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono uppercase"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Sport *</label>
+              <select
+                value={newTeamSport}
+                onChange={(e) => setNewTeamSport(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              >
+                {SPORT_OPTIONS.map((sp) => (
+                  <option key={sp} value={sp}>
+                    {sp}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">City</label>
+              <input
+                type="text"
+                maxLength={100}
+                value={newTeamCity}
+                onChange={(e) => setNewTeamCity(e.target.value)}
+                placeholder="Bhopal, MP"
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Bio / Squad Notes</label>
+            <textarea
+              rows={2}
+              maxLength={600}
+              value={newTeamBio}
+              onChange={(e) => setNewTeamBio(e.target.value)}
+              placeholder="Optional description of your club or squad..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="min-h-[40px] px-4 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={creatingTeam || newTeamName.trim().length < 2}
+              className="min-h-[40px] px-4 rounded-lg bg-[#EA580C] text-white text-xs font-semibold hover:bg-[#c2410c] disabled:opacity-60"
+            >
+              {creatingTeam ? 'Creating...' : 'Create Team'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

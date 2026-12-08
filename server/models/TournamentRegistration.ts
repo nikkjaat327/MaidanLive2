@@ -25,6 +25,10 @@ export type DepositRefundStatus =
   | 'FORFEITED';
 
 export interface IRosterPlayerEntry {
+  userId?: string;
+  uniquePlayerId?: string;
+  phone?: string;
+  sourceType?: 'TEAM_MEMBER' | 'PLAYER_ID' | 'MANUAL';
   name: string;
   role: string;
   jerseyNumber?: number | null;
@@ -113,6 +117,21 @@ export interface ITournamentRegistration extends Document {
   hasUnverifiedUpdates?: boolean;
   lastUpdatedFields?: Array<Record<string, unknown>>;
   lastUpdatedAt?: Date | null;
+  registrationMode?: 'MY_TEAM' | 'CREATE_NEW_TEAM' | 'MANUAL';
+  rosterLocked?: boolean;
+  rosterLockedAt?: Date | null;
+  rosterLockedBy?: mongoose.Types.ObjectId | null;
+  rosterLockHistory?: Array<{
+    action: 'LOCKED' | 'UNLOCKED' | 'PLAYER_REPLACED';
+    actorId?: mongoose.Types.ObjectId | null;
+    actorName: string;
+    timestamp: Date;
+    reason: string;
+    replacedOutName?: string;
+    replacedInName?: string;
+    replacedOutPlayerId?: string;
+    replacedInPlayerId?: string;
+  }>;
   status: RegistrationStatus;
   reviewNotes: string;
   reviewedBy?: mongoose.Types.ObjectId | null;
@@ -164,6 +183,14 @@ const tournamentRegistrationSchema = new Schema<ITournamentRegistration>(
     verificationNotes: { type: String, trim: true, default: '', maxlength: 500, select: false },
     roster: [
       {
+        userId: { type: String, trim: true, default: '' },
+        uniquePlayerId: { type: String, trim: true, default: '' },
+        phone: { type: String, trim: true, default: '' },
+        sourceType: {
+          type: String,
+          enum: ['TEAM_MEMBER', 'PLAYER_ID', 'MANUAL', ''],
+          default: 'MANUAL',
+        },
         name: { type: String, required: true, trim: true, maxlength: 120 },
         role: { type: String, trim: true, default: '', maxlength: 80 },
         jerseyNumber: { type: Number, default: null },
@@ -257,6 +284,27 @@ const tournamentRegistrationSchema = new Schema<ITournamentRegistration>(
     hasUnverifiedUpdates: { type: Boolean, default: false },
     lastUpdatedFields: { type: [Schema.Types.Mixed], default: [] },
     lastUpdatedAt: { type: Date, default: null },
+    registrationMode: {
+      type: String,
+      enum: ['MY_TEAM', 'CREATE_NEW_TEAM', 'MANUAL'],
+      default: 'MANUAL',
+    },
+    rosterLocked: { type: Boolean, default: false },
+    rosterLockedAt: { type: Date, default: null },
+    rosterLockedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    rosterLockHistory: [
+      {
+        action: { type: String, trim: true, required: true },
+        actorId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+        actorName: { type: String, trim: true, default: '' },
+        timestamp: { type: Date, default: Date.now },
+        reason: { type: String, trim: true, default: '', maxlength: 500 },
+        replacedOutName: { type: String, trim: true, default: '' },
+        replacedInName: { type: String, trim: true, default: '' },
+        replacedOutPlayerId: { type: String, trim: true, default: '' },
+        replacedInPlayerId: { type: String, trim: true, default: '' },
+      },
+    ],
     status: {
       type: String,
       enum: ['PENDING', 'PENDING_REAPPROVAL', 'APPROVED', 'REJECTED', 'WITHDRAWN'],

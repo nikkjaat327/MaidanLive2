@@ -9,6 +9,8 @@ import {
   OrganizerSubscriptionData,
   PlayerMatchStatRecord,
   RevenueRecordData,
+  RosterLockHistoryEntry,
+  RosterPlayerEntry,
   SponsorData,
   SponsorOverlayData,
   SponsorPlacement,
@@ -395,6 +397,7 @@ export const platformOpsService = {
   async getMySavedTeamRosters(): Promise<
     Array<{
       id: string;
+      teamId?: string;
       source: 'PAST_REGISTRATION' | 'MY_TEAM';
       sourceLabel: string;
       sportType: string;
@@ -412,6 +415,76 @@ export const platformOpsService = {
       '/v1/tournaments/my-team-registrations'
     );
     return Array.isArray(data?.teams) ? data.teams : [];
+  },
+  async lookupPlayerByUniqueId(uniquePlayerId: string): Promise<{
+    userId: string;
+    uniquePlayerId: string;
+    name: string;
+    username?: string;
+    primarySport?: string;
+    role: string;
+    avatarUrl?: string;
+    isVerified: boolean;
+    dateOfBirth?: string;
+    isMinor?: boolean;
+  }> {
+    const { data } = await customerApi.get<{ player: any }>('/v1/tournaments/player-id-lookup', {
+      params: { uniquePlayerId },
+    });
+    return data.player;
+  },
+  async listOrganizerRegistrations(
+    tournamentId: string,
+    portal: 'customer' | 'admin' = 'customer'
+  ): Promise<{
+    tournamentRosterLocked: boolean;
+    requireRosterApproval: boolean;
+    rosterLockHistory: RosterLockHistoryEntry[];
+    registrations: TournamentRegistrationData[];
+  }> {
+    const client = portal === 'admin' ? adminApi : customerApi;
+    const { data } = await client.get(`/v1/tournaments/${tournamentId}/organizer-registrations`);
+    return data;
+  },
+  async setTournamentRosterLock(
+    tournamentId: string,
+    payload: { rosterLocked: boolean; reason: string; applyToRegistrations?: boolean },
+    portal: 'customer' | 'admin' = 'customer'
+  ): Promise<{ ok: boolean; rosterLocked: boolean; rosterLockHistory: RosterLockHistoryEntry[] }> {
+    const client = portal === 'admin' ? adminApi : customerApi;
+    const { data } = await client.patch(`/v1/tournaments/${tournamentId}/roster-lock`, payload);
+    return data;
+  },
+  async setRegistrationRosterLock(
+    tournamentId: string,
+    regId: string,
+    payload: { rosterLocked: boolean; reason: string },
+    portal: 'customer' | 'admin' = 'customer'
+  ): Promise<{ ok: boolean; rosterLocked: boolean; rosterLockHistory: RosterLockHistoryEntry[] }> {
+    const client = portal === 'admin' ? adminApi : customerApi;
+    const { data } = await client.patch(
+      `/v1/tournaments/${tournamentId}/registrations/${regId}/roster-lock`,
+      payload
+    );
+    return data;
+  },
+  async replaceRegistrationPlayer(
+    tournamentId: string,
+    regId: string,
+    payload: {
+      outgoingIndex?: number;
+      outgoingPlayerName?: string;
+      incomingPlayer: RosterPlayerEntry;
+      reason: string;
+    },
+    portal: 'customer' | 'admin' = 'customer'
+  ): Promise<{ ok: boolean; registration: TournamentRegistrationData }> {
+    const client = portal === 'admin' ? adminApi : customerApi;
+    const { data } = await client.post(
+      `/v1/tournaments/${tournamentId}/registrations/${regId}/replace-player`,
+      payload
+    );
+    return data;
   },
   async updateRegistration(
     id: string,

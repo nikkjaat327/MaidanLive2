@@ -40,6 +40,7 @@ import { dispatchMatchNotifications } from '../utils/notifications.ts';
 import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
 import { deleteFromCloudinary } from '../services/cloudinaryService.ts';
 import {
+  cleanupRemovedOrReplacedMediaItems,
   cleanupReplacedMediaUrl,
   deleteStoredCommunityMedia,
 } from '../services/communityMediaStorage.ts';
@@ -1030,6 +1031,9 @@ router.patch(
         tournament.format = req.body.format;
       }
       const prevTournamentLogoUrl = String(tournament.logoUrl || '');
+      const prevGalleryImages = Array.isArray(tournament.galleryImages)
+        ? [...tournament.galleryImages]
+        : [];
       if (req.body.logoUrl !== undefined) tournament.logoUrl = sanitizeImageUrl(req.body.logoUrl);
       if (req.body.galleryImages !== undefined) {
         tournament.galleryImages = sanitizeTournamentGalleryImages(req.body.galleryImages);
@@ -1090,6 +1094,9 @@ router.patch(
       }
       if (typeof req.body.registrationOpen === 'boolean') {
         tournament.registrationOpen = req.body.registrationOpen;
+      }
+      if (typeof req.body.requireRosterApproval === 'boolean') {
+        tournament.requireRosterApproval = req.body.requireRosterApproval;
       }
       if (typeof req.body.isPublished === 'boolean') {
         if (!tournament.approvalStatus || tournament.approvalStatus === 'APPROVED') {
@@ -1247,6 +1254,13 @@ router.patch(
           nextUrl: tournament.logoUrl || '',
           resourceType: 'image',
         });
+      }
+
+      if (req.body.galleryImages !== undefined && prevGalleryImages.length > 0) {
+        void cleanupRemovedOrReplacedMediaItems(
+          prevGalleryImages.map((u) => ({ url: u, resourceType: 'image' })),
+          (tournament.galleryImages || []).map((u: string) => ({ url: u }))
+        );
       }
 
       if (tournamentDiffs.length > 0) {
@@ -1548,6 +1562,14 @@ router.delete(
           resourceType: 'image',
         }).catch(() => false);
       }
+      const galleryToClean = Array.from(
+        new Set([...(existing.galleryImages || []), ...(deleted.galleryImages || [])])
+      ).filter(Boolean);
+      for (const galleryUrl of galleryToClean) {
+        void deleteStoredCommunityMedia({ url: galleryUrl, resourceType: 'image' }).catch(
+          () => false
+        );
+      }
       res.json({ message: 'Tournament deleted.' });
     } catch (err) {
       console.error('[Tournaments] Delete error:', err);
@@ -1560,6 +1582,9 @@ router.delete(
 router.get('/teams', async (req: Request, res: Response) => {
   try {
     const query: Record<string, unknown> = {};
+    if (req.query.includeArchived !== 'true') {
+      query.status = { $ne: 'ARCHIVED' };
+    }
     if (typeof req.query.sportType === 'string' && VALID_SPORTS.includes(req.query.sportType)) {
       query.sportType = req.query.sportType;
     }
@@ -1905,13 +1930,35 @@ router.delete(
         res.status(400).json({ message: 'Invalid team ID.' });
         return;
       }
+
+      const tmMatch = buildIdMatchFilter(id);
+      const [existingTeam, streamCount, fixtureCount, registrationCount] = await Promise.all([
+        findDocByAnyId(Team, id, { lean: true }),
+        LiveStream.countDocuments({ $or: [{ teamAId: tmMatch }, { teamBId: tmMatch }] }),
+        Fixture.countDocuments({ $or: [{ teamAId: tmMatch }, { teamBId: tmMatch }] }),
+        TournamentRegistration.countDocuments({ teamId: tmMatch }),
+      ]);
+
+      if (!existingTeam) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (streamCount > 0 || fixtureCount > 0 || registrationCount > 0) {
+        res.status(409).json({
+          code: 'TEAM_HAS_HISTORY',
+          canArchive: true,
+          message:
+            'Teams with match, fixture, or tournament history cannot be permanently deleted. Archive the team instead.',
+        });
+        return;
+      }
+
       const deleted = await deleteDocByAnyId(Team, id);
       if (!deleted) {
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
 
-      const tmMatch = buildIdMatchFilter(id);
       await Promise.all([
         Player.updateMany({ teamId: tmMatch }, { $set: { teamId: null } }),
         Tournament.updateMany({ teamIds: tmMatch }, { $pull: { teamIds: tmMatch } }),

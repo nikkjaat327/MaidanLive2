@@ -35,6 +35,7 @@ import { useMyAcademySummaryQuery } from '../../hooks/queries/useEngagementQueri
 import { useBlockedUsersQuery, useFollowRequestsQuery } from '../../hooks/queries/useUserQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
+import { buildUserProfileUrl } from '../../utils/shareUrl.ts';
 import { AppPermissionsPanel } from '../../components/common/AppPermissionsPanel.tsx';
 
 export function ProfilePage() {
@@ -88,10 +89,7 @@ export function ProfilePage() {
 
   async function handleShareMyProfile() {
     if (!customerUser) return;
-    const path = customerUser.username
-      ? `/u/${encodeURIComponent(customerUser.username)}`
-      : `/users/${customerUser.id}`;
-    const url = `${window.location.origin}${path}`;
+    const url = buildUserProfileUrl(customerUser.username, customerUser.id);
     const outcome = await shareNativeOrWeb({
       title: `${customerUser.name} on MaidanLive`,
       text: `Check out ${customerUser.name}'s sports profile on MaidanLive`,

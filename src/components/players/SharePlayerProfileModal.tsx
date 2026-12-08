@@ -193,17 +193,21 @@ export function SharePlayerProfileModal({
       ctx.font = '700 20px Inter, system-ui, sans-serif';
       ctx.fillText(theme.label, 64, 122);
 
-      // Verified Pill Top-Right
+      // Verified / Active Pill Top-Right
       drawRoundedRect(ctx, W - 360, 52, 296, 56, 28);
-      ctx.fillStyle = theme.badgeBg;
+      ctx.fillStyle = player.isIdentityVerified ? theme.badgeBg : 'rgba(255,255,255,0.12)';
       ctx.fill();
-      ctx.strokeStyle = theme.accent;
+      ctx.strokeStyle = player.isIdentityVerified ? theme.accent : 'rgba(255,255,255,0.35)';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '700 22px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('✓ VERIFIED PLAYER', W - 212, 88);
+      ctx.fillText(
+        player.isIdentityVerified ? '✓ VERIFIED PLAYER' : 'OFFICIAL PLAYER ID',
+        W - 212,
+        88
+      );
       ctx.textAlign = 'left';
 
       // Main Identity Card Surface
@@ -425,7 +429,13 @@ export function SharePlayerProfileModal({
       ctx.fillText(shareUrl.slice(0, 56), 262, footerY + 94);
       ctx.fillStyle = '#059669';
       ctx.font = '700 18px Inter, system-ui, sans-serif';
-      ctx.fillText('Identity Verified by MaidanLive · Protected Privacy', 262, footerY + 126);
+      ctx.fillText(
+        player.isIdentityVerified
+          ? 'Identity Verified by MaidanLive · Protected Privacy'
+          : 'Official MaidanLive Player ID · Protected Privacy',
+        262,
+        footerY + 126
+      );
 
       if (!cancelled) setRendering(false);
     };

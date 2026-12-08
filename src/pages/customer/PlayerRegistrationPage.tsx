@@ -21,7 +21,10 @@ import {
   PlayerProfileData,
   PlayerSportEntry,
 } from '../../types/index.ts';
-import { playerProfileService } from '../../services/players/playerProfileService.ts';
+import {
+  playerProfileService,
+  type PlayerRegistrationPolicy,
+} from '../../services/players/playerProfileService.ts';
 import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
@@ -124,7 +127,13 @@ export function PlayerRegistrationPage() {
   // Step 3: Achievements
   const [achievements, setAchievements] = useState<PlayerAchievementEntry[]>([]);
 
-  // Step 4: Identity Verification + Academies
+  // Step 4: Identity Verification (Optional) + Academies
+  const [registrationPolicy, setRegistrationPolicy] = useState<PlayerRegistrationPolicy>({
+    requirePlayerAdminApproval: false,
+    academyAffiliationMode: 'MULTIPLE',
+    identityVerificationOptional: true,
+  });
+  const [includeIdentityDocs, setIncludeIdentityDocs] = useState(false);
   const [linkedAcademyIds, setLinkedAcademyIds] = useState<string[]>([]);
   const [verificationMethod, setVerificationMethod] = useState<'AADHAAR' | 'ALTERNATIVE_GOV_ID'>('AADHAAR');
   const [aadhaarNumber, setAadhaarNumber] = useState('');
@@ -138,6 +147,13 @@ export function PlayerRegistrationPage() {
   const isMinor = ageYears !== null && ageYears < 18;
 
   useEffect(() => {
+    playerProfileService
+      .getRegistrationPolicy()
+      .then((pol) => {
+        if (pol) setRegistrationPolicy(pol);
+      })
+      .catch(() => {});
+
     academyService
       .listPublicAcademies({ limit: 50, sort: 'alpha' })
       .then((res) =>
@@ -191,7 +207,19 @@ export function PlayerRegistrationPage() {
           }
           setLinkedAcademyIds(p.linkedAcademyIds || []);
           if (p.identityVerification) {
-            setVerificationMethod(p.identityVerification.verificationMethod || 'AADHAAR');
+            const hasSubmittedDocs =
+              p.identityVerification.verificationMethod !== 'NONE' &&
+              Boolean(
+                p.identityVerification.hasIdentityDoc ||
+                  p.identityVerification.aadhaarMasked ||
+                  p.identityVerification.alternativeIdMasked
+              );
+            setIncludeIdentityDocs(hasSubmittedDocs);
+            setVerificationMethod(
+              p.identityVerification.verificationMethod === 'ALTERNATIVE_GOV_ID'
+                ? 'ALTERNATIVE_GOV_ID'
+                : 'AADHAAR'
+            );
             setAlternativeIdType(p.identityVerification.alternativeIdType || 'Passport');
             setAlternativeIdMasked(p.identityVerification.alternativeIdMasked || '');
             setIdentityDocName(p.identityVerification.identityDocName || '');
@@ -443,32 +471,44 @@ export function PlayerRegistrationPage() {
           : `Achievement "${ach.title || `#${i + 1}`}" requires a supporting proof document before submission.`;
       }
     }
-    if (!existingProfile) {
-      if (verificationMethod === 'AADHAAR') {
+    const hasExistingIdentity = Boolean(
+      existingProfile?.identityVerification?.verificationMethod !== 'NONE' &&
+        (existingProfile?.identityVerification?.hasIdentityDoc ||
+          existingProfile?.identityVerification?.aadhaarMasked ||
+          existingProfile?.identityVerification?.alternativeIdMasked)
+    );
+    const submittingIdentity = Boolean(
+      includeIdentityDocs || aadhaarNumber.trim() || identityDocFileId || alternativeIdMasked.trim()
+    );
+
+    if (submittingIdentity) {
+      if (!hasExistingIdentity) {
+        if (verificationMethod === 'AADHAAR') {
+          const digits = aadhaarNumber.replace(/[\s-]/g, '');
+          if (!/^\d{12}$/.test(digits)) {
+            return isHi ? 'कृपया वैध 12-अंकीय आधार संख्या दर्ज करें।' : 'Please enter a valid 12-digit Aadhaar number.';
+          }
+        } else if (!alternativeIdType.trim() || !alternativeIdMasked.trim()) {
+          return isHi
+            ? 'वैकल्पिक सरकारी आईडी प्रकार और संदर्भ संख्या आवश्यक हैं।'
+            : 'Alternative Government ID type and number reference are required.';
+        }
+        if (!identityDocFileId) {
+          return isHi
+            ? 'कृपया अपना पहचान सत्यापन दस्तावेज़ अपलोड करें।'
+            : 'Please upload your Identity Verification document.';
+        }
+      } else if (verificationMethod === 'AADHAAR' && aadhaarNumber.trim()) {
         const digits = aadhaarNumber.replace(/[\s-]/g, '');
         if (!/^\d{12}$/.test(digits)) {
-          return isHi ? 'कृपया वैध 12-अंकीय आधार संख्या दर्ज करें।' : 'Please enter a valid 12-digit Aadhaar number.';
+          return isHi ? 'अपडेट की गई आधार संख्या 12 अंकों की होनी चाहिए।' : 'Updated Aadhaar number must be 12 digits.';
         }
-      } else if (!alternativeIdType.trim() || !alternativeIdMasked.trim()) {
+      }
+      if (!consentAccepted) {
         return isHi
-          ? 'वैकल्पिक सरकारी आईडी प्रकार और संदर्भ संख्या आवश्यक हैं।'
-          : 'Alternative Government ID type and number reference are required.';
+          ? 'सबमिट करने के लिए कृपया पहचान सत्यापन व डेटा सुरक्षा सहमति स्वीकार करें।'
+          : 'Please accept the Identity Verification & Data Protection consent to submit.';
       }
-      if (!identityDocFileId) {
-        return isHi
-          ? 'कृपया अपना पहचान सत्यापन दस्तावेज़ अपलोड करें।'
-          : 'Please upload your Identity Verification document.';
-      }
-    } else if (verificationMethod === 'AADHAAR' && aadhaarNumber.trim()) {
-      const digits = aadhaarNumber.replace(/[\s-]/g, '');
-      if (!/^\d{12}$/.test(digits)) {
-        return isHi ? 'अपडेट की गई आधार संख्या 12 अंकों की होनी चाहिए।' : 'Updated Aadhaar number must be 12 digits.';
-      }
-    }
-    if (!consentAccepted) {
-      return isHi
-        ? 'सबमिट करने के लिए कृपया पहचान सत्यापन व डेटा सुरक्षा सहमति स्वीकार करें।'
-        : 'Please accept the Identity Verification & Data Protection consent to submit.';
     }
     return null;
   };
@@ -483,6 +523,10 @@ export function PlayerRegistrationPage() {
       setError(validationError);
       return;
     }
+
+    const submittingIdentity = Boolean(
+      includeIdentityDocs || aadhaarNumber.trim() || identityDocFileId || alternativeIdMasked.trim()
+    );
 
     setSubmitting(true);
     try {
@@ -514,21 +558,29 @@ export function PlayerRegistrationPage() {
           ...a,
           year: Number(a.year),
         })),
-        linkedAcademyIds,
-        identityVerification: {
-          verificationMethod,
-          ...(verificationMethod === 'AADHAAR' && aadhaarNumber.trim()
-            ? { aadhaarNumber: aadhaarNumber.replace(/[\s-]/g, '') }
-            : {}),
-          ...(verificationMethod === 'ALTERNATIVE_GOV_ID'
-            ? {
-                alternativeIdType: alternativeIdType.trim(),
-                alternativeIdMasked: alternativeIdMasked.trim(),
-              }
-            : {}),
-          identityDocFileId: identityDocFileId || (existingProfile ? 'KEEP_EXISTING' : ''),
-          consentAccepted,
-        },
+        linkedAcademyIds:
+          registrationPolicy.academyAffiliationMode === 'SINGLE'
+            ? linkedAcademyIds.slice(0, 1)
+            : linkedAcademyIds,
+        identityVerification: submittingIdentity
+          ? {
+              verificationMethod,
+              ...(verificationMethod === 'AADHAAR' && aadhaarNumber.trim()
+                ? { aadhaarNumber: aadhaarNumber.replace(/[\s-]/g, '') }
+                : {}),
+              ...(verificationMethod === 'ALTERNATIVE_GOV_ID'
+                ? {
+                    alternativeIdType: alternativeIdType.trim(),
+                    alternativeIdMasked: alternativeIdMasked.trim(),
+                  }
+                : {}),
+              identityDocFileId: identityDocFileId || (existingProfile ? 'KEEP_EXISTING' : ''),
+              consentAccepted,
+            }
+          : {
+              verificationMethod: 'NONE' as const,
+              consentAccepted: false,
+            },
       };
 
       if (existingProfile) {
@@ -543,13 +595,21 @@ export function PlayerRegistrationPage() {
               : 'Player registration updated and submitted for verification.'
         );
       } else {
-        await playerProfileService.submitRegistration(payload as any);
+        const created = await playerProfileService.submitRegistration(payload as any);
         clearPlayerDraft();
-        setSuccess(
-          isHi
-            ? 'खिलाड़ी पंजीकरण सबमिट हो गया! हमारी सत्यापन टीम शीघ्र ही आपकी पहचान और उपलब्धियों की समीक्षा करेगी।'
-            : 'Player registration submitted! Our verification team will review your identity and achievements shortly.'
-        );
+        if (created?.profile?.uniquePlayerId) {
+          setSuccess(
+            isHi
+              ? `बधाई! आपकी प्लेयर आईडी (${created.profile.uniquePlayerId}) तुरंत सक्रिय हो गई है।`
+              : `Player ID issued immediately! Your MaidanLive Player ID (${created.profile.uniquePlayerId}) is now active.`
+          );
+        } else {
+          setSuccess(
+            isHi
+              ? 'खिलाड़ी पंजीकरण सबमिट हो गया! हमारी सत्यापन टीम शीघ्र ही आपकी पहचान और उपलब्धियों की समीक्षा करेगी।'
+              : 'Player registration submitted! Our verification team will review your registration shortly.'
+          );
+        }
       }
       window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
       const refreshed = await playerProfileService.getMyProfile();
@@ -1554,142 +1614,211 @@ export function PlayerRegistrationPage() {
           </div>
         )}
 
-        {/* STEP 4: IDENTITY VERIFICATION + ACADEMY AFFILIATION + SUBMIT */}
+        {/* STEP 4: OPTIONAL IDENTITY VERIFICATION + ACADEMY AFFILIATION + SUBMIT */}
         {step === 4 && (
           <div className="space-y-6">
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4">
+            <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-3">
-                <Lock className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                 <div>
-                  <h2 className="font-display text-lg font-bold text-slate-900">
-                    {isHi ? 'अनिवार्य पहचान सत्यापन (एन्क्रिप्टेड व सीमित)' : 'Mandatory Identity Verification (Encrypted & Restricted)'}
+                  <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                    {registrationPolicy.requirePlayerAdminApproval
+                      ? isHi
+                        ? 'प्लेयर आईडी पंजीकरण (समीक्षा नीति सक्रिय)'
+                        : 'Player ID Registration (Admin Review Enabled)'
+                      : isHi
+                        ? 'तुरंत प्लेयर आईडी पाएं · पहचान सत्यापन वैकल्पिक है'
+                        : 'Instant Player ID · Identity Docs Optional'}
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
                     {isHi
-                      ? 'आधार संख्या AES-256-GCM द्वारा एन्क्रिप्ट की जाती है, तुरंत मास्क होती है और कभी सार्वजनिक नहीं दिखती। सत्यापन दस्तावेज़ केवल अधिकृत MaidanLive समीक्षकों के लिए सीमित हैं।'
-                      : 'Aadhaar numbers are encrypted at rest with AES-256-GCM, masked immediately, and never displayed publicly. Verification documents are restricted solely to authorized MaidanLive reviewers.'}
+                      ? 'आप बिना आधार या सरकारी आईडी के भी अपनी प्लेयर आईडी बना सकते हैं। डिजिटल कार्ड पर "Verified ✓" बैज पाने के लिए पहचान दस्तावेज़ जोड़ें।'
+                      : 'You can create your official Player ID immediately without Aadhaar or Govt ID. Add an optional ID document anytime to earn the "Verified ✓" badge on your Digital Player Card.'}
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  aria-pressed={verificationMethod === 'AADHAAR'}
-                  onClick={() => setVerificationMethod('AADHAAR')}
-                  className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-                    verificationMethod === 'AADHAAR'
-                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  {isHi ? 'आधार सत्यापन' : 'Aadhaar Verification'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={verificationMethod === 'ALTERNATIVE_GOV_ID'}
-                  onClick={() => setVerificationMethod('ALTERNATIVE_GOV_ID')}
-                  className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-                    verificationMethod === 'ALTERNATIVE_GOV_ID'
-                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  {isHi ? 'वैकल्पिक सरकारी आईडी' : 'Alternative Government ID'}
-                </button>
-              </div>
+              <button
+                type="button"
+                aria-pressed={includeIdentityDocs}
+                onClick={() => setIncludeIdentityDocs((prev) => !prev)}
+                className={`min-h-[42px] px-4 py-2 rounded-lg text-xs font-bold border transition-colors shrink-0 ${
+                  includeIdentityDocs
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
+                }`}
+              >
+                {includeIdentityDocs
+                  ? isHi
+                    ? '✓ पहचान दस्तावेज़ जोड़ रहे हैं (बंद करें)'
+                    : '✓ Adding Identity Docs (Skip Instead)'
+                  : isHi
+                    ? '+ Verified ✓ बैज के लिए ID जोड़ें (वैकल्पिक)'
+                    : '+ Verify Identity for Verified ✓ Badge (Optional)'}
+              </button>
+            </div>
 
-              {verificationMethod === 'AADHAAR' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {includeIdentityDocs && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4">
+                <div className="flex items-start gap-3">
+                  <Lock className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isHi ? '12-अंकीय आधार संख्या' : '12-Digit Aadhaar Number'}{' '}
-                      {existingProfile ? (isHi ? '(मौजूदा रखने के लिए खाली छोड़ें)' : '(Leave blank to keep existing)') : '*'}
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={14}
-                      value={aadhaarNumber}
-                      onChange={(e) => setAadhaarNumber(e.target.value)}
-                      placeholder={
-                        existingProfile?.identityVerification?.aadhaarMasked || 'XXXX XXXX 1234'
-                      }
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isHi ? 'आईडी दस्तावेज़ प्रकार *' : 'ID Document Type *'}
-                    </label>
-                    <select
-                      value={alternativeIdType}
-                      onChange={(e) => setAlternativeIdType(e.target.value)}
-                      className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                    >
-                      <option value="Passport">{isHi ? 'पासपोर्ट' : 'Passport'}</option>
-                      <option value="Driving License">{isHi ? 'ड्राइविंग लाइसेंस' : 'Driving License'}</option>
-                      <option value="Voter ID">{isHi ? 'मतदाता पहचान पत्र' : 'Voter ID'}</option>
-                      <option value="School / University ID">{isHi ? 'स्कूल / कॉलेज आईडी' : 'School / University ID'}</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isHi ? 'आईडी संदर्भ संख्या *' : 'ID Number Reference *'}
-                    </label>
-                    <input
-                      type="text"
-                      value={alternativeIdMasked}
-                      onChange={(e) => setAlternativeIdMasked(e.target.value)}
-                      placeholder={isHi ? 'अंतिम 4 अंक या संदर्भ' : 'Last 4 digits or ref'}
-                      className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 text-xs">
-                  <FileText className="w-4 h-4 text-slate-500 shrink-0" />
-                  {identityDocFileId || existingProfile?.identityVerification?.hasIdentityDoc ? (
-                    <span className="font-semibold text-emerald-700">
-                      {isHi ? 'दस्तावेज़ संलग्न: ' : 'Document Attached: '}
-                      {identityDocName || existingProfile?.identityVerification?.identityDocName || (isHi ? 'सत्यापित अपलोड' : 'Verified Upload')}
-                    </span>
-                  ) : (
-                    <span className="font-semibold text-slate-700">
+                    <h3 className="font-display text-base font-bold text-slate-900">
+                      {isHi ? 'वैकल्पिक पहचान सत्यापन (एन्क्रिप्टेड व सीमित)' : 'Optional Identity Verification (Encrypted & Restricted)'}
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
                       {isHi
-                        ? 'आगे/पीछे का आधार या सरकारी आईडी अपलोड करें (छवि या PDF) *'
-                        : 'Upload Front/Back Aadhaar or Govt ID (Image or PDF) *'}
-                    </span>
-                  )}
+                        ? 'आधार संख्या AES-256-GCM द्वारा एन्क्रिप्ट की जाती है, तुरंत मास्क होती है और कभी सार्वजनिक नहीं दिखती। दस्तावेज़ केवल अधिकृत MaidanLive समीक्षकों के लिए सीमित हैं।'
+                        : 'Aadhaar numbers are encrypted at rest with AES-256-GCM, masked immediately, and never displayed publicly. Verification documents are restricted solely to authorized MaidanLive reviewers.'}
+                    </p>
+                  </div>
                 </div>
 
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>
-                    {uploadingIdDoc ? (isHi ? 'अपलोड हो रहा है...' : 'Uploading...') : isHi ? 'आईडी दस्तावेज़ अपलोड करें' : 'Upload ID Document'}
-                  </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={verificationMethod === 'AADHAAR'}
+                    onClick={() => setVerificationMethod('AADHAAR')}
+                    className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                      verificationMethod === 'AADHAAR'
+                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {isHi ? 'आधार सत्यापन' : 'Aadhaar Verification'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={verificationMethod === 'ALTERNATIVE_GOV_ID'}
+                    onClick={() => setVerificationMethod('ALTERNATIVE_GOV_ID')}
+                    className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                      verificationMethod === 'ALTERNATIVE_GOV_ID'
+                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {isHi ? 'वैकल्पिक सरकारी आईडी' : 'Alternative Government ID'}
+                  </button>
+                </div>
+
+                {verificationMethod === 'AADHAAR' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {isHi ? '12-अंकीय आधार संख्या' : '12-Digit Aadhaar Number'}{' '}
+                        {existingProfile?.identityVerification?.aadhaarMasked
+                          ? isHi
+                            ? '(मौजूदा रखने के लिए खाली छोड़ें)'
+                            : '(Leave blank to keep existing)'
+                          : '*'}
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={14}
+                        value={aadhaarNumber}
+                        onChange={(e) => setAadhaarNumber(e.target.value)}
+                        placeholder={
+                          existingProfile?.identityVerification?.aadhaarMasked || 'XXXX XXXX 1234'
+                        }
+                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {isHi ? 'आईडी दस्तावेज़ प्रकार *' : 'ID Document Type *'}
+                      </label>
+                      <select
+                        value={alternativeIdType}
+                        onChange={(e) => setAlternativeIdType(e.target.value)}
+                        className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      >
+                        <option value="Passport">{isHi ? 'पासपोर्ट' : 'Passport'}</option>
+                        <option value="Driving License">{isHi ? 'ड्राइविंग लाइसेंस' : 'Driving License'}</option>
+                        <option value="Voter ID">{isHi ? 'मतदाता पहचान पत्र' : 'Voter ID'}</option>
+                        <option value="School / University ID">{isHi ? 'स्कूल / कॉलेज आईडी' : 'School / University ID'}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {isHi ? 'आईडी संदर्भ संख्या *' : 'ID Number Reference *'}
+                      </label>
+                      <input
+                        type="text"
+                        value={alternativeIdMasked}
+                        onChange={(e) => setAlternativeIdMasked(e.target.value)}
+                        placeholder={isHi ? 'अंतिम 4 अंक या संदर्भ' : 'Last 4 digits or ref'}
+                        className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <FileText className="w-4 h-4 text-slate-500 shrink-0" />
+                    {identityDocFileId || existingProfile?.identityVerification?.hasIdentityDoc ? (
+                      <span className="font-semibold text-emerald-700">
+                        {isHi ? 'दस्तावेज़ संलग्न: ' : 'Document Attached: '}
+                        {identityDocName || existingProfile?.identityVerification?.identityDocName || (isHi ? 'सत्यापित अपलोड' : 'Verified Upload')}
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-slate-700">
+                        {isHi
+                          ? 'आगे/पीछे का आधार या सरकारी आईडी अपलोड करें (छवि या PDF) *'
+                          : 'Upload Front/Back Aadhaar or Govt ID (Image or PDF) *'}
+                      </span>
+                    )}
+                  </div>
+
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>
+                      {uploadingIdDoc ? (isHi ? 'अपलोड हो रहा है...' : 'Uploading...') : isHi ? 'आईडी दस्तावेज़ अपलोड करें' : 'Upload ID Document'}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
+                      className="hidden"
+                      disabled={uploadingIdDoc}
+                      onChange={(e) => handleIdentityDocUpload(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                </div>
+
+                {/* Explicit Consent when submitting identity docs */}
+                <label className="flex items-start gap-2.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-xl p-3.5 cursor-pointer">
                   <input
-                    type="file"
-                    accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
-                    className="hidden"
-                    disabled={uploadingIdDoc}
-                    onChange={(e) => handleIdentityDocUpload(e.target.files?.[0] || null)}
+                    type="checkbox"
+                    checked={consentAccepted}
+                    onChange={(e) => setConsentAccepted(e.target.checked)}
+                    className="mt-0.5"
                   />
+                  <span>
+                    {isHi
+                      ? 'मैं केवल पहचान सत्यापन बैज जारी करने के लिए MaidanLive द्वारा मेरे पहचान दस्तावेज़ को सुरक्षित रूप से एन्क्रिप्ट कर समीक्षा करने की स्पष्ट सहमति देता हूँ।'
+                      : 'I explicitly consent to MaidanLive securely encrypting and reviewing my identity document solely for Identity Verification Badge issuance.'}
+                  </span>
                 </label>
               </div>
-            </div>
+            )}
 
             {/* Optional Academy Affiliation */}
             {availableAcademies.length > 0 && (
               <div className="space-y-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  {isHi ? 'स्पोर्ट्स अकादमियों से लिंक करें (वैकल्पिक)' : 'Link to Sports Academies (Optional)'}
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    {isHi ? 'स्पोर्ट्स अकादमियों से लिंक करें (वैकल्पिक)' : 'Link to Sports Academies (Optional)'}
+                  </label>
+                  {registrationPolicy.academyAffiliationMode === 'SINGLE' && (
+                    <span className="text-[11px] font-semibold text-amber-700">
+                      {isHi ? 'एक समय में अधिकतम 1 अकादमी' : 'Single academy policy active (max 1)'}
+                    </span>
+                  )}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto border border-slate-200 rounded-xl p-3">
                   {availableAcademies.map((ac) => {
                     const checked = linkedAcademyIds.includes(ac.id);
@@ -1702,9 +1831,13 @@ export function PlayerRegistrationPage() {
                           type="checkbox"
                           checked={checked}
                           onChange={() =>
-                            setLinkedAcademyIds((prev) =>
-                              checked ? prev.filter((id) => id !== ac.id) : [...prev, ac.id]
-                            )
+                            setLinkedAcademyIds((prev) => {
+                              if (checked) return prev.filter((id) => id !== ac.id);
+                              if (registrationPolicy.academyAffiliationMode === 'SINGLE') {
+                                return [ac.id];
+                              }
+                              return [...prev, ac.id];
+                            })
                           }
                         />
                         <span className="truncate font-medium">{ac.name}</span>
@@ -1715,21 +1848,6 @@ export function PlayerRegistrationPage() {
                 </div>
               </div>
             )}
-
-            {/* Explicit Consent */}
-            <label className="flex items-start gap-2.5 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={consentAccepted}
-                onChange={(e) => setConsentAccepted(e.target.checked)}
-                className="mt-0.5"
-              />
-              <span>
-                {isHi
-                  ? 'मैं केवल खिलाड़ी सत्यापन और प्लेयर आईडी जारी करने के लिए MaidanLive द्वारा मेरे पहचान दस्तावेज़ व खेल उपलब्धि प्रमाणों को सुरक्षित रूप से एन्क्रिप्ट कर समीक्षा करने की स्पष्ट सहमति देता हूँ।'
-                  : 'I explicitly consent to MaidanLive securely encrypting and reviewing my identity document and sports achievement proofs solely for Player Verification & Player ID issuance.'}
-              </span>
-            </label>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <button
@@ -1752,9 +1870,13 @@ export function PlayerRegistrationPage() {
                     ? isHi
                       ? 'खिलाड़ी प्रोफ़ाइल सहेजें व अपडेट करें'
                       : 'Save & Update Player Profile'
-                    : isHi
-                      ? 'खिलाड़ी पंजीकरण सबमिट करें'
-                      : 'Submit Player Registration'}
+                    : registrationPolicy.requirePlayerAdminApproval
+                      ? isHi
+                        ? 'सत्यापन के लिए सबमिट करें'
+                        : 'Submit for Player ID Review'
+                      : isHi
+                        ? 'तुरंत प्लेयर आईडी बनाएं'
+                        : 'Create My Player ID Now'}
               </button>
             </div>
           </div>

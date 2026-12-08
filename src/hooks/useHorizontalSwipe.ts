@@ -12,9 +12,17 @@ interface SwipeOptions {
 function isInteractiveOrHorizontalScrollTarget(target: EventTarget | null): boolean {
   let el = target instanceof HTMLElement ? target : null;
   while (el) {
-    if (el.dataset.noSwipe === 'true') return true;
+    if (el.dataset.noSwipe === 'true' || el.dataset.appNav === 'true') return true;
+    const role = el.getAttribute('role');
+    if (role === 'tab' || role === 'tablist') return true;
     const tag = el.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'VIDEO') {
+    if (
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      tag === 'VIDEO' ||
+      tag === 'BUTTON'
+    ) {
       return true;
     }
     const style = window.getComputedStyle(el);

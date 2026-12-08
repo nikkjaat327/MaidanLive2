@@ -15,6 +15,7 @@ process.env.JWT_SECRET = 'test_jwt_secret_player_academy_celebration_12345';
 const { connectDatabase, disconnectDatabase } = await import('../config/db.ts');
 const { initSocketServer } = await import('../../backend/realtime/socket.ts');
 const { User } = await import('../models/User.ts');
+const { SecurityPolicy } = await import('../models/SecurityPolicy.ts');
 const { signAuthToken } = await import('../middleware/auth.ts');
 const { triggerApprovalCelebration } = await import('../utils/celebrations.ts');
 const { ApprovalCelebrationEvent } = await import('../models/ApprovalCelebrationEvent.ts');
@@ -88,6 +89,11 @@ async function uploadMedia(
 describe('Module 1, 2 & 3: Player ID, Sports Academies, Security & Celebrations', () => {
   before(async () => {
     await connectDatabase();
+    await SecurityPolicy.create({
+      key: 'default',
+      requirePlayerAdminApproval: true,
+      academyAffiliationMode: 'MULTIPLE',
+    });
 
     const admin = await User.create({
       name: 'Verification Admin',

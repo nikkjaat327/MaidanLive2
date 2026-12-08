@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   AlertCircle,
@@ -89,12 +89,36 @@ export function EditAccountProfileModal({
   const latestQueryRef = useRef('');
 
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
+  const [stagedAvatarFile, setStagedAvatarFile] = useState<File | null>(null);
+  const stagedBlobUrlRef = useRef<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+
+  const formScrollRef = useRef<HTMLFormElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const usernameInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
+
+  function revokeStagedBlobUrl() {
+    if (stagedBlobUrlRef.current) {
+      URL.revokeObjectURL(stagedBlobUrlRef.current);
+      stagedBlobUrlRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      revokeStagedBlobUrl();
+    };
+  }, []);
 
   useEffect(() => {
     if (!open || !customerUser) return;
+    revokeStagedBlobUrl();
+    setStagedAvatarFile(null);
     setName(customerUser.name || '');
     setUsername(customerUser.username || '');
     setEmail(customerUser.email || '');
@@ -107,6 +131,7 @@ export function EditAccountProfileModal({
     setChatPrivacy(customerUser.chatPrivacy || 'everyone');
     setPendingAvatarFile(null);
     setError(null);
+    setDiscardConfirmOpen(false);
     setUsernameSuggestions([]);
     if (customerUser.username) {
       setUsernameStatus('current');
@@ -116,6 +141,45 @@ export function EditAccountProfileModal({
       setUsernameFeedback('');
     }
   }, [open, customerUser]);
+
+  const isDirty = useMemo(() => {
+    if (!customerUser) return false;
+    return (
+      stagedAvatarFile !== null ||
+      name !== (customerUser.name || '') ||
+      username !== (customerUser.username || '') ||
+      email !== (customerUser.email || '') ||
+      phone !== (customerUser.phone || '') ||
+      favoriteSport !== (customerUser.favoriteSport || '') ||
+      bio !== (customerUser.bio || '') ||
+      city !== (customerUser.city || '') ||
+      avatarUrl !== (customerUser.avatarUrl || '') ||
+      isPrivateProfile !== Boolean(customerUser.isPrivateProfile) ||
+      chatPrivacy !== (customerUser.chatPrivacy || 'everyone')
+    );
+  }, [
+    customerUser,
+    stagedAvatarFile,
+    name,
+    username,
+    email,
+    phone,
+    favoriteSport,
+    bio,
+    city,
+    avatarUrl,
+    isPrivateProfile,
+    chatPrivacy,
+  ]);
+
+  const requestClose = useCallback(() => {
+    if (saving || uploadingAvatar) return;
+    if (isDirty) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
+    onClose();
+  }, [isDirty, onClose, saving, uploadingAvatar]);
 
   useEffect(() => {
     if (!open) return;
@@ -184,8 +248,13 @@ export function EditAccountProfileModal({
     if (!open) return;
     document.documentElement.dataset.modalOverlayOpen = 'true';
     const onCloseOverlay = () => {
-      if (pendingAvatarFile) setPendingAvatarFile(null);
-      else if (!saving && !uploadingAvatar) onClose();
+      if (pendingAvatarFile) {
+        setPendingAvatarFile(null);
+      } else if (discardConfirmOpen) {
+        setDiscardConfirmOpen(false);
+      } else {
+        requestClose();
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -200,19 +269,31 @@ export function EditAccountProfileModal({
       window.removeEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, pendingAvatarFile, saving, uploadingAvatar, onClose]);
+  }, [open, pendingAvatarFile, discardConfirmOpen, requestClose]);
 
   if (!open || !customerUser) return null;
 
-  async function uploadCroppedAvatar(file: File) {
+  function focusInvalidField(ref: React.RefObject<HTMLInputElement | null>) {
+    const el = ref.current;
+    if (!el) return;
+    window.requestAnimationFrame(() => {
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+
+  async function stageCroppedAvatar(file: File) {
     setUploadingAvatar(true);
     setError(null);
     try {
       const normalized = await normalizeImageFileForUpload(file, 900, 0.9);
-      const uploaded = await communityService.uploadMedia(normalized, 'avatar');
-      setAvatarUrl(uploaded.url);
+      revokeStagedBlobUrl();
+      const previewUrl = URL.createObjectURL(normalized);
+      stagedBlobUrlRef.current = previewUrl;
+      setStagedAvatarFile(normalized);
+      setAvatarUrl(previewUrl);
     } catch (err) {
-      setError(extractApiError(err, 'Failed to upload avatar photo.'));
+      setError(extractApiError(err, 'Failed to prepare avatar photo.'));
     } finally {
       setUploadingAvatar(false);
     }
@@ -244,15 +325,25 @@ export function EditAccountProfileModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving || uploadingAvatar) return;
+
+    if (!name.trim()) {
+      setError('Full name is required.');
+      focusInvalidField(nameInputRef);
+      return;
+    }
+
     const clientCheck = validateClientUsername(username);
     if (!clientCheck.valid) {
       setUsernameStatus('invalid');
       setUsernameFeedback(clientCheck.message || 'Please enter a valid username.');
       setError(clientCheck.message || 'Please enter a valid username.');
+      focusInvalidField(usernameInputRef);
       return;
     }
     if (usernameStatus === 'taken' || usernameStatus === 'invalid') {
       setError(usernameFeedback || 'Please choose an available username.');
+      focusInvalidField(usernameInputRef);
       return;
     }
 
@@ -263,6 +354,7 @@ export function EditAccountProfileModal({
       !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail)
     ) {
       setError('Please enter a valid email address.');
+      focusInvalidField(emailInputRef);
       return;
     }
 
@@ -271,6 +363,7 @@ export function EditAccountProfileModal({
       const digitsCount = trimmedPhone.replace(/\D/g, '').length;
       if (!/^[0-9+\-\s().]{6,30}$/.test(trimmedPhone) || digitsCount < 7 || digitsCount > 15) {
         setError('Please enter a valid mobile number (7–15 digits).');
+        focusInvalidField(phoneInputRef);
         return;
       }
     }
@@ -279,6 +372,16 @@ export function EditAccountProfileModal({
       setSaving(true);
       setError(null);
       const prevAvatarUrl = customerUser?.avatarUrl || '';
+      let nextAvatarUrl = avatarUrl;
+      if (stagedAvatarFile) {
+        setUploadingAvatar(true);
+        try {
+          const uploaded = await communityService.uploadMedia(stagedAvatarFile, 'avatar');
+          nextAvatarUrl = uploaded.url;
+        } finally {
+          setUploadingAvatar(false);
+        }
+      }
       const updatedUser = await authService.updateCustomerProfile({
         name: name.trim(),
         username: clientCheck.normalized,
@@ -287,10 +390,12 @@ export function EditAccountProfileModal({
         favoriteSport,
         bio,
         city,
-        avatarUrl,
+        avatarUrl: nextAvatarUrl,
         isPrivateProfile,
         chatPrivacy,
       });
+      revokeStagedBlobUrl();
+      setStagedAvatarFile(null);
       if (prevAvatarUrl && prevAvatarUrl !== updatedUser.avatarUrl) {
         invalidateCachedImageUrl(prevAvatarUrl);
       }
@@ -314,6 +419,9 @@ export function EditAccountProfileModal({
       if (msg.toLowerCase().includes('username')) {
         setUsernameStatus('taken');
         setUsernameFeedback(msg);
+        focusInvalidField(usernameInputRef);
+      } else {
+        formScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } finally {
       setSaving(false);
@@ -327,32 +435,47 @@ export function EditAccountProfileModal({
         aria-modal="true"
         aria-label="Account & Community Profile"
         onClick={(e) => {
-          if (e.target === e.currentTarget && !pendingAvatarFile && !saving && !uploadingAvatar) {
-            onClose();
+          if (e.target === e.currentTarget && !pendingAvatarFile) {
+            requestClose();
           }
         }}
         className="fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] overflow-hidden"
+          className="relative w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] overflow-hidden"
         >
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
-            <h2 className="font-display font-bold text-slate-900 text-base">
-              Account &amp; Community Profile
-            </h2>
+          {/* Sticky Header */}
+          <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 bg-white">
+            <div className="min-w-0">
+              <h2 className="font-display font-bold text-slate-900 text-base truncate">
+                Account &amp; Community Profile
+              </h2>
+              {isDirty && (
+                <p className="text-[11px] font-medium text-amber-600">
+                  Unsaved changes
+                </p>
+              )}
+            </div>
             <button
               type="button"
               disabled={saving || uploadingAvatar}
-              onClick={onClose}
+              onClick={requestClose}
               aria-label="Close edit profile modal"
-              className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+              className="min-h-[38px] min-w-[38px] rounded-lg inline-flex items-center justify-center text-slate-500 hover:bg-slate-100 disabled:opacity-40"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {/* Scrollable Form Body */}
+          <form
+            id="edit-account-profile-form"
+            ref={formScrollRef}
+            onSubmit={handleSubmit}
+            noValidate
+            className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 pb-8 space-y-4"
+          >
             <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
             <div className="flex flex-wrap items-center gap-3.5">
@@ -362,6 +485,7 @@ export function EditAccountProfileModal({
                 alt={name || customerUser.name}
                 variant="avatar"
                 maxWidth={160}
+                allowTransientBlob={avatarUrl.startsWith('blob:')}
                 showSkeleton={false}
                 className="w-16 h-16 rounded-full border border-slate-200 font-bold text-lg shrink-0"
                 fallbackClassName="bg-slate-900 text-white"
@@ -413,7 +537,11 @@ export function EditAccountProfileModal({
                   <button
                     type="button"
                     disabled={uploadingAvatar || saving}
-                    onClick={() => setAvatarUrl('')}
+                    onClick={() => {
+                      revokeStagedBlobUrl();
+                      setStagedAvatarFile(null);
+                      setAvatarUrl('');
+                    }}
                     className="min-h-[40px] px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -427,6 +555,7 @@ export function EditAccountProfileModal({
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Full Name</label>
                 <input
+                  ref={nameInputRef}
                   type="text"
                   required
                   value={name}
@@ -440,6 +569,7 @@ export function EditAccountProfileModal({
                 <div className="relative">
                   <AtSign className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
+                    ref={usernameInputRef}
                     type="text"
                     required
                     autoCapitalize="none"
@@ -510,6 +640,7 @@ export function EditAccountProfileModal({
                   Email Address
                 </label>
                 <input
+                  ref={emailInputRef}
                   type="email"
                   required
                   maxLength={160}
@@ -526,6 +657,7 @@ export function EditAccountProfileModal({
                   Mobile Number (Optional)
                 </label>
                 <input
+                  ref={phoneInputRef}
                   type="tel"
                   maxLength={30}
                   autoComplete="tel"
@@ -610,18 +742,47 @@ export function EditAccountProfileModal({
                 </p>
               </div>
             </label>
+          </form>
 
-            <div className="pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] flex items-center justify-end gap-2 border-t border-slate-100">
+          {/* Sticky / Fixed Modal Footer — Always Visible Without Scrolling */}
+          {discardConfirmOpen ? (
+            <div className="shrink-0 bg-amber-50 border-t border-amber-200 px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs font-semibold text-amber-900">
+                Discard unsaved profile changes?
+              </p>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setDiscardConfirmOpen(false)}
+                  className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                >
+                  Keep Editing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscardConfirmOpen(false);
+                    onClose();
+                  }}
+                  className="min-h-[40px] px-3.5 py-1.5 text-xs font-bold text-white bg-red-600 rounded-xl hover:bg-red-700"
+                >
+                  Discard Changes
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="shrink-0 bg-white border-t border-slate-200 px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 disabled={saving || uploadingAvatar}
-                onClick={onClose}
-                className="min-h-[42px] px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-50"
+                onClick={requestClose}
+                className="min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
+                form="edit-account-profile-form"
                 disabled={
                   saving ||
                   uploadingAvatar ||
@@ -629,13 +790,13 @@ export function EditAccountProfileModal({
                   usernameStatus === 'invalid' ||
                   usernameStatus === 'checking'
                 }
-                className="min-h-[42px] px-5 py-2 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 disabled:opacity-60 inline-flex items-center gap-2"
+                className="min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 disabled:opacity-60 inline-flex items-center gap-2"
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>{saving ? 'Saving...' : 'Save Changes'}</span>
               </button>
             </div>
-          </form>
+          )}
         </div>
       </div>
 
@@ -648,11 +809,11 @@ export function EditAccountProfileModal({
         onCancel={() => setPendingAvatarFile(null)}
         onSkipOriginal={(orig) => {
           setPendingAvatarFile(null);
-          uploadCroppedAvatar(orig);
+          void stageCroppedAvatar(orig);
         }}
         onApply={(edited) => {
           setPendingAvatarFile(null);
-          uploadCroppedAvatar(edited);
+          void stageCroppedAvatar(edited);
         }}
       />
     </>
