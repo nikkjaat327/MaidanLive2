@@ -24,13 +24,11 @@ import {
   Share2,
   ShieldAlert,
   ShieldCheck,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  AcademyConnectionRequestData,
   AcademyEnquiryMessage,
   AcademyEnquiryThread,
   AcademyMembershipData,
@@ -127,14 +125,8 @@ export function AcademyDetailPage() {
   const customerIdRef = useRef<string | undefined>(customerUser?.id);
   customerIdRef.current = customerUser?.id;
 
-  // Phase 5 Academy Connections & Public Roster
+  // Academy Public Roster
   const [publicMembers, setPublicMembers] = useState<AcademyMembershipData[]>([]);
-  const [myMembership, setMyMembership] = useState<AcademyMembershipData | null>(null);
-  const [myIncomingInvite, setMyIncomingInvite] = useState<AcademyConnectionRequestData | null>(null);
-  const [myOutgoingReq, setMyOutgoingReq] = useState<AcademyConnectionRequestData | null>(null);
-  const [joinModalOpen, setJoinModalOpen] = useState(false);
-  const [joinMessage, setJoinMessage] = useState('');
-  const [submittingJoin, setSubmittingJoin] = useState(false);
 
   const loadConnectionsState = useCallback(async () => {
     if (!id) return;
@@ -144,23 +136,7 @@ export function AcademyDetailPage() {
     } catch {
       setPublicMembers([]);
     }
-    if (customerUser) {
-      try {
-        const mine = await academyService.getMyConnections();
-        setMyMembership(mine.memberships.find((m) => m.academyId === id) || null);
-        setMyIncomingInvite(mine.incomingInvitations.find((r) => r.academyId === id) || null);
-        setMyOutgoingReq(mine.outgoingRequests.find((r) => r.academyId === id) || null);
-      } catch {
-        setMyMembership(null);
-        setMyIncomingInvite(null);
-        setMyOutgoingReq(null);
-      }
-    } else {
-      setMyMembership(null);
-      setMyIncomingInvite(null);
-      setMyOutgoingReq(null);
-    }
-  }, [id, customerUser]);
+  }, [id]);
 
   useScrollRestoration(id ? `academy_detail:${id}` : undefined, { ready: !loading });
 
@@ -481,68 +457,14 @@ export function AcademyDetailPage() {
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-3">
         <Link
           to="/academies"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900 min-h-[40px]"
         >
           <ArrowLeft className="w-4 h-4" />
           {isHi ? 'अकादमियों पर वापस' : 'Back to Academies'}
         </Link>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleBookmark}
-            className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg border text-xs font-semibold ${
-              bookmarked
-                ? 'bg-amber-50 border-amber-300 text-amber-800'
-                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Bookmark className={`w-4 h-4 ${bookmarked ? 'fill-current' : ''}`} />
-            {bookmarked ? (isHi ? 'सहेजा गया' : 'Saved') : isHi ? 'सहेजें' : 'Save'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setCopied(false);
-              setShareOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold"
-          >
-            <Share2 className="w-4 h-4" />
-            {isHi ? 'शेयर और QR' : 'Share & QR'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setChatShareOpen(true)}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C] hover:bg-orange-100 text-xs font-semibold"
-          >
-            <Send className="w-4 h-4" />
-            {isHi ? 'चैट में भेजें' : 'Send in Chat'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setReportOpen(true)}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-600 text-xs font-semibold"
-          >
-            <Flag className="w-4 h-4" />
-            {isHi ? 'रिपोर्ट' : 'Report'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openEnquiryDrawer()}
-            className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold shadow-sm whitespace-nowrap"
-          >
-            <MessageCircle className="w-4 h-4" />
-            <span>{isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire About Admission'}</span>
-          </button>
-        </div>
       </div>
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
@@ -712,139 +634,76 @@ export function AcademyDetailPage() {
             </div>
           </div>
 
-          <div className="space-y-2.5 pt-3 border-t border-slate-100">
-            <div className="flex flex-wrap gap-2">
+          <div className="pt-3 border-t border-slate-100">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleBookmark}
+                aria-label={bookmarked ? (isHi ? 'सहेजा गया' : 'Saved') : isHi ? 'सहेजें' : 'Save'}
+                title={bookmarked ? (isHi ? 'सहेजा गया' : 'Saved') : isHi ? 'सहेजें' : 'Save'}
+                className={`w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center transition-colors ${
+                  bookmarked
+                    ? 'bg-amber-50 border-amber-300 text-amber-800'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Bookmark className={`w-4 h-4 ${bookmarked ? 'fill-current' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCopied(false);
+                  setShareOpen(true);
+                }}
+                aria-label={isHi ? 'शेयर और QR' : 'Share & QR'}
+                title={isHi ? 'शेयर और QR' : 'Share & QR'}
+                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center justify-center transition-colors"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setChatShareOpen(true)}
+                aria-label={isHi ? 'चैट में भेजें' : 'Send in Chat'}
+                title={isHi ? 'चैट में भेजें' : 'Send in Chat'}
+                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-orange-50 border border-orange-200 text-[#EA580C] hover:bg-orange-100 flex items-center justify-center transition-colors"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                aria-label={isHi ? 'रिपोर्ट' : 'Report'}
+                title={isHi ? 'रिपोर्ट' : 'Report'}
+                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-red-600 hover:bg-red-50/50 flex items-center justify-center transition-colors"
+              >
+                <Flag className="w-4 h-4" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => openEnquiryDrawer()}
-                className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold flex items-center justify-center gap-2"
+                aria-label={isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire'}
+                title={isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire'}
+                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white flex items-center justify-center shadow-sm transition-colors"
               >
                 <MessageCircle className="w-4 h-4" />
-                {isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire About Admission'}
               </button>
+
               <a
                 href={buildAcademyMapUrl(academy)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5"
+                aria-label={isHi ? 'मानचित्र में खोलें' : 'Open in Maps'}
+                title={isHi ? 'मानचित्र में खोलें' : 'Open in Maps'}
+                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center transition-colors"
               >
                 <MapPin className="w-4 h-4" />
-                {isHi ? 'मानचित्र में खोलें' : 'Open in Maps'}
               </a>
             </div>
-
-            {academy.approvalStatus === 'APPROVED' && (
-              <div className="flex flex-wrap items-center gap-2">
-                {!customerUser ? (
-                  <Link
-                    to="/login"
-                    className="w-full min-h-[40px] px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50/70 hover:bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center justify-center gap-2"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    {isHi ? 'अकादमी से जुड़ने के लिए साइन इन करें' : 'Sign in to Request Academy Connection'}
-                  </Link>
-                ) : myMembership ? (
-                  <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
-                    <span className="font-bold text-emerald-800 inline-flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4" />
-                      Connected as {myMembership.roleInAcademy}
-                      {myMembership.joinedAt
-                        ? ` · Since ${new Date(myMembership.joinedAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`
-                        : ''}
-                    </span>
-                    <Link
-                      to={myMembership.isOwner ? `/my-academy?tab=connections&academyId=${academy.id}` : '/my-player-id?tab=academies'}
-                      className="font-bold text-emerald-700 hover:underline"
-                    >
-                      Manage →
-                    </Link>
-                  </div>
-                ) : myIncomingInvite ? (
-                  <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs">
-                    <span className="font-semibold text-amber-900">
-                      Invited you as <strong>{myIncomingInvite.requestedRole}</strong>
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={submittingJoin}
-                        onClick={async () => {
-                          setSubmittingJoin(true);
-                          setError(null);
-                          try {
-                            await academyService.respondToConnectionRequest(myIncomingInvite.id, 'ACCEPT');
-                            setSuccess(`You are now connected with ${academy.name}.`);
-                            await loadConnectionsState();
-                          } catch (err) {
-                            setError(extractApiError(err, 'Unable to accept academy invitation.'));
-                          } finally {
-                            setSubmittingJoin(false);
-                          }
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
-                      >
-                        Accept Invite
-                      </button>
-                      <button
-                        type="button"
-                        disabled={submittingJoin}
-                        onClick={async () => {
-                          setSubmittingJoin(true);
-                          setError(null);
-                          try {
-                            await academyService.respondToConnectionRequest(myIncomingInvite.id, 'REJECT');
-                            setSuccess('Invitation declined.');
-                            await loadConnectionsState();
-                          } catch (err) {
-                            setError(extractApiError(err, 'Unable to decline invitation.'));
-                          } finally {
-                            setSubmittingJoin(false);
-                          }
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-semibold"
-                      >
-                        Decline
-                      </button>
-                    </div>
-                  </div>
-                ) : myOutgoingReq ? (
-                  <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-xs">
-                    <span className="font-semibold text-sky-900">Connection Request Pending Approval</span>
-                    <button
-                      type="button"
-                      disabled={submittingJoin}
-                      onClick={async () => {
-                        setSubmittingJoin(true);
-                        try {
-                          await academyService.cancelConnectionRequest(myOutgoingReq.id);
-                          setSuccess('Connection request cancelled.');
-                          await loadConnectionsState();
-                        } catch (err) {
-                          setError(extractApiError(err, 'Unable to cancel request.'));
-                        } finally {
-                          setSubmittingJoin(false);
-                        }
-                      }}
-                      className="text-red-700 font-bold hover:underline"
-                    >
-                      Cancel Request
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError(null);
-                      setJoinModalOpen(true);
-                    }}
-                    className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-2"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    {isHi ? 'अकादमी से जुड़ने का अनुरोध करें' : 'Request to Join Academy (Player / Member)'}
-                  </button>
-                )}
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -1483,72 +1342,6 @@ export function AcademyDetailPage() {
           city: academy.city,
         }}
       />
-
-      <Modal
-        open={joinModalOpen}
-        onClose={() => !submittingJoin && setJoinModalOpen(false)}
-        title={`Request to Join ${academy.name}`}
-        subtitle="Your MaidanLive Player ID card will be shared with the academy owner/manager for approval."
-        maxWidthClass="max-w-md"
-      >
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setSubmittingJoin(true);
-            setError(null);
-            try {
-              await academyService.requestAcademyConnection(academy.id, joinMessage.trim());
-              setJoinModalOpen(false);
-              setJoinMessage('');
-              setSuccess(`Connection request sent to ${academy.name}. You will be notified once reviewed.`);
-              await loadConnectionsState();
-            } catch (err) {
-              setError(extractApiError(err, 'Unable to send academy connection request.'));
-            } finally {
-              setSubmittingJoin(false);
-            }
-          }}
-          className="space-y-4"
-        >
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Note for Academy Coach / Owner (Optional)
-            </label>
-            <textarea
-              rows={3}
-              maxLength={400}
-              value={joinMessage}
-              onChange={(e) => setJoinMessage(e.target.value)}
-              placeholder="e.g. Left-arm medium pacer from Jaipur, joined U-19 batch..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-          <p className="text-[11px] text-slate-500">
-            Don&apos;t have a Player ID yet?{' '}
-            <Link to="/players/register" className="text-[#EA580C] font-semibold hover:underline">
-              Create your Player ID first
-            </Link>
-            .
-          </p>
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              disabled={submittingJoin}
-              onClick={() => setJoinModalOpen(false)}
-              className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submittingJoin}
-              className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold disabled:opacity-50"
-            >
-              {submittingJoin ? 'Sending...' : 'Send Connection Request'}
-            </button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

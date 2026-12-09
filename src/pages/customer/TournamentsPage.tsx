@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -14,7 +14,6 @@ import {
   Eye,
   Filter,
   MapPin,
-  Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -80,7 +79,6 @@ export function TournamentsPage() {
   const { customerUser } = useAuth();
   const { customerScope, isCustomer } = useViewerScope();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const initialTab =
@@ -149,21 +147,26 @@ export function TournamentsPage() {
     await myApplicationsQuery.refetch();
   }, [isCustomer, myApplicationsQuery]);
 
+  const hasCreatedTournament = Boolean(customerUser && myApplications.length > 0);
+
   useEffect(() => {
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'my-applications' && customerUser) {
+    if (tabParam === 'my-applications' && hasCreatedTournament) {
       setActiveTab('my-applications');
-    } else if (tabParam === 'public') {
+    } else if (tabParam !== 'my-applications' || (!appsLoading && !hasCreatedTournament)) {
       setActiveTab('public');
+      if (tabParam === 'my-applications' && !appsLoading && !hasCreatedTournament) {
+        const next = new URLSearchParams(searchParams);
+        next.delete('tab');
+        setSearchParams(next, { replace: true });
+      }
     }
-    if (searchParams.get('apply') === '1' && customerUser) {
-      setEditingApplication(null);
-      setApplyModalOpen(true);
+    if (searchParams.get('apply') === '1') {
       const next = new URLSearchParams(searchParams);
       next.delete('apply');
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, customerUser, setSearchParams]);
+  }, [searchParams, hasCreatedTournament, appsLoading, setSearchParams]);
 
   // Real-time refresh when Admin approves, marks under review, rejects, or updates tournament status
   useEffect(() => {
@@ -266,16 +269,8 @@ export function TournamentsPage() {
     }
   };
 
-  const handleOpenCreateClick = () => {
-    if (!customerUser) {
-      navigate('/login?next=%2Ftournaments%3Fapply%3D1');
-      return;
-    }
-    setEditingApplication(null);
-    setApplyModalOpen(true);
-  };
-
   const switchTab = (nextTab: 'public' | 'my-applications') => {
+    if (nextTab === 'my-applications' && !hasCreatedTournament) return;
     setActiveTab(nextTab);
     const next = new URLSearchParams(searchParams);
     if (nextTab === 'my-applications') {
@@ -411,37 +406,35 @@ export function TournamentsPage() {
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             {isHi
-              ? 'सत्यापित टूर्नामेंट देखें या एडमिन सत्यापन के लिए अपना टूर्नामेंट सबमिट करें।'
-              : 'Explore verified cups or submit your own tournament for Admin verification.'}
+              ? 'MaidanLive पर सत्यापित टूर्नामेंट, लाइव मैच और फ़िक्सचर देखें।'
+              : 'Explore verified tournaments, live matches, and schedules across MaidanLive.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {customerUser && (
+          {hasCreatedTournament && (
             <button
               type="button"
               onClick={() =>
                 switchTab(activeTab === 'my-applications' ? 'public' : 'my-applications')
               }
-              className={`min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors ${
+              className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors ${
                 activeTab === 'my-applications'
                   ? 'bg-slate-900 text-white border-slate-900'
                   : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
               }`}
             >
               <ClipboardList className="w-4 h-4" />
-              <span>{isHi ? 'मेरे आवेदन' : 'My Applications'}</span>
-              {myApplications.length > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold ${
-                    pendingAppsCount > 0
-                      ? 'bg-[#EA580C] text-white'
-                      : 'bg-slate-200 text-slate-800'
-                  }`}
-                >
-                  {myApplications.length}
-                </span>
-              )}
+              <span>{isHi ? 'मेरा टूर्नामेंट' : 'My Tournament'}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold ${
+                  pendingAppsCount > 0
+                    ? 'bg-[#EA580C] text-white'
+                    : 'bg-slate-200 text-slate-800'
+                }`}
+              >
+                {myApplications.length}
+              </span>
             </button>
           )}
 
@@ -449,7 +442,7 @@ export function TournamentsPage() {
             <button
               type="button"
               onClick={() => setFilterModalOpen(true)}
-              className={`min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors ${
+              className={`min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors ${
                 activeFilterCount > 0
                   ? 'bg-orange-50 text-[#EA580C] border-orange-300'
                   : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
@@ -464,24 +457,15 @@ export function TournamentsPage() {
               )}
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={handleOpenCreateClick}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-700 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isHi ? 'टूर्नामेंट बनाएं' : 'Create Tournament'}</span>
-          </button>
         </div>
       </div>
 
-      {customerUser && (
+      {hasCreatedTournament && (
         <div className="flex items-center gap-2 border-b border-slate-200 pb-1">
           <button
             type="button"
             onClick={() => switchTab('public')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-t-lg border-b-2 transition-colors ${
+            className={`min-h-[44px] px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-t-lg border-b-2 transition-colors ${
               activeTab === 'public'
                 ? 'border-[#EA580C] text-slate-900'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -492,13 +476,13 @@ export function TournamentsPage() {
           <button
             type="button"
             onClick={() => switchTab('my-applications')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-t-lg border-b-2 transition-colors ${
+            className={`min-h-[44px] px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-t-lg border-b-2 transition-colors ${
               activeTab === 'my-applications'
                 ? 'border-[#EA580C] text-slate-900'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            {isHi ? `मेरे आवेदन (${myApplications.length})` : `My Applications (${myApplications.length})`}
+            {isHi ? `मेरा टूर्नामेंट (${myApplications.length})` : `My Tournament (${myApplications.length})`}
           </button>
         </div>
       )}
@@ -506,29 +490,9 @@ export function TournamentsPage() {
       <FeedbackBanner type="error" message={queryError} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      {activeTab === 'my-applications' && customerUser ? (
+      {activeTab === 'my-applications' && hasCreatedTournament ? (
         appsLoading ? (
           <CardGridSkeleton count={3} />
-        ) : myApplications.length === 0 ? (
-          <EmptyState
-            icon={<ClipboardList className="w-6 h-6" />}
-            title={isHi ? 'अभी कोई टूर्नामेंट आवेदन नहीं' : 'No tournament applications yet'}
-            description={
-              isHi
-                ? 'अपने फ़ोन नंबर और आधार सत्यापन के साथ टूर्नामेंट अनुरोध सबमिट करें। एडमिन इसे सत्यापित कर प्रकाशित करेंगे।'
-                : 'Submit a tournament request with your phone number and Aadhaar verification. Admin will verify and publish it.'
-            }
-            action={
-              <button
-                type="button"
-                onClick={handleOpenCreateClick}
-                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-700"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isHi ? 'टूर्नामेंट बनाएं' : 'Create Tournament'}</span>
-              </button>
-            }
-          />
         ) : (
           <div className="space-y-4">
             {myApplications.map((app) => {
@@ -1044,7 +1008,7 @@ export function TournamentsPage() {
       )}
 
       <ApplyTournamentModal
-        open={applyModalOpen}
+        open={applyModalOpen && Boolean(editingApplication)}
         onClose={() => {
           setApplyModalOpen(false);
           setEditingApplication(null);

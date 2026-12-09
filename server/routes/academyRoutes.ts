@@ -22,7 +22,7 @@ import {
 } from '../models/Academy.ts';
 import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
 import { SecurityPolicy } from '../models/SecurityPolicy.ts';
-import { User } from '../models/User.ts';
+import { ADMIN_PORTAL_ROLES, User } from '../models/User.ts';
 import { StoredFile } from '../models/StoredFile.ts';
 import {
   VerificationAuditLog,
@@ -538,6 +538,15 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
+      if (!isAdminCaller) {
+        res.status(403).json({
+          message: 'Academy registration is currently disabled for users. Only administrators can create academies.',
+        });
+        return;
+      }
       const name = sanitizeText(req.body?.name, 160);
       const description = sanitizeText(req.body?.description, 2500);
       const ownerManagerName = sanitizeText(req.body?.ownerManagerName, 140);
@@ -1865,6 +1874,18 @@ router.post(
         return;
       }
 
+      if (decision === 'ACCEPT') {
+        const isAdminCaller = Boolean(
+          req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+        );
+        if (!isAdminCaller) {
+          res.status(403).json({
+            message: 'Joining academies is currently disabled for users.',
+          });
+          return;
+        }
+      }
+
       const reqDoc = await AcademyConnectionRequest.findById(requestId);
       if (!reqDoc) {
         res.status(404).json({ message: 'Academy connection request not found.' });
@@ -2501,6 +2522,15 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
+      if (!isAdminCaller) {
+        res.status(403).json({
+          message: 'Joining academies is currently disabled for users.',
+        });
+        return;
+      }
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         res.status(400).json({ message: 'Invalid academy ID.' });

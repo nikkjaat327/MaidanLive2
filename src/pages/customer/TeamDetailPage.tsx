@@ -66,7 +66,7 @@ import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTeamInviteUrl, buildTeamUrl } from '../../utils/shareUrl.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
-import { useTeamDetailQuery } from '../../hooks/queries/useTeamsQueries.ts';
+import { useMyTeamsQuery, useTeamDetailQuery } from '../../hooks/queries/useTeamsQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { pickFresherScore } from '../../utils/viewerCache.ts';
 
@@ -78,6 +78,7 @@ export function TeamDetailPage() {
   const queryClient = useQueryClient();
 
   const teamDetailQuery = useTeamDetailQuery(id);
+  const myTeamsQuery = useMyTeamsQuery(Boolean(customerUser));
   const rosterQuery = useQuery({
     queryKey: queryKeys.teamRoster(id || '', customerScope),
     queryFn: () => communityService.getTeamRosterManagement(id!, Boolean(customerUser)),
@@ -150,11 +151,6 @@ export function TeamDetailPage() {
 
   const [inviteRole, setInviteRole] = useState<TeamRoleInTeam>('PLAYER');
   const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
-
-  // Player Request-to-Join states
-  const [joinBoxOpen, setJoinBoxOpen] = useState(false);
-  const [joinNote, setJoinNote] = useState('');
-  const [joinBusy, setJoinBusy] = useState(false);
 
   const [followBusy, setFollowBusy] = useState(false);
   const [loading, setLoading] = useState(() => !teamDetailQuery.data?.team);
@@ -727,41 +723,6 @@ export function TeamDetailPage() {
     }
   }
 
-  async function handleRequestToJoin(e?: React.FormEvent) {
-    if (e) e.preventDefault();
-    if (!id) return;
-    try {
-      setJoinBusy(true);
-      setError(null);
-      const res = await communityService.requestToJoinTeam(id, joinNote);
-      setJoinBoxOpen(false);
-      setJoinNote('');
-      setNotice(
-        res.message || 'Join request sent to the team captain, manager, or coach.'
-      );
-      await loadRosterMgmt();
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to send join request.'));
-    } finally {
-      setJoinBusy(false);
-    }
-  }
-
-  async function handleCancelJoinRequest() {
-    if (!id) return;
-    try {
-      setJoinBusy(true);
-      setError(null);
-      await communityService.cancelTeamJoinRequest(id);
-      setNotice('Join request cancelled.');
-      await loadRosterMgmt();
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to cancel join request.'));
-    } finally {
-      setJoinBusy(false);
-    }
-  }
-
   async function handleLeaveTeam(e: React.FormEvent) {
     e.preventDefault();
     if (!id) return;
@@ -816,8 +777,13 @@ export function TeamDetailPage() {
   const tourObj = typeof team.tournamentId === 'object' && team.tournamentId ? team.tournamentId : null;
   const connectedMembers = rosterMgmt?.members || [];
   const isApprovedMember = rosterMgmt?.myMembership?.status === 'APPROVED';
-  const myMembershipStatus = rosterMgmt?.myMembership?.status;
   const isCreator = Boolean(rosterMgmt?.myMembership?.isCreator);
+  const hasCreatedTeam = Boolean(
+    customerUser &&
+      (myTeamsQuery.data?.teams || []).some((t) =>
+        Boolean(t.isCreator || t.joinedVia === 'CREATOR')
+      )
+  );
 
   const fallbackLimits = getSportSquadLimits(team.sportType);
   const currentSquadCount =
@@ -846,12 +812,12 @@ export function TeamDetailPage() {
           <ArrowLeft className="w-4 h-4" />
           <span>All Teams</span>
         </Link>
-        {customerUser && (
+        {(hasCreatedTeam || isCreator) && (
           <Link
             to="/teams?tab=my-teams"
             className="text-xs font-semibold text-[#EA580C] hover:underline"
           >
-            My Teams
+            My Team
           </Link>
         )}
       </div>
@@ -924,50 +890,6 @@ export function TeamDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto md:justify-end">
-          {!isApprovedMember &&
-            (customerUser ? (
-              myMembershipStatus === 'PENDING_REQUEST' ? (
-                <button
-                  type="button"
-                  disabled={joinBusy}
-                  onClick={handleCancelJoinRequest}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-semibold disabled:opacity-60"
-                >
-                  <span>{joinBusy ? 'Cancelling...' : 'Request Pending · Cancel'}</span>
-                </button>
-              ) : myMembershipStatus === 'INVITED' ? (
-                <Link
-                  to="/teams?tab=my-teams"
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white hover:bg-[#c2410c] text-xs font-semibold"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Accept Team Invite</span>
-                </Link>
-              ) : isSquadFull ? (
-                <span className="min-h-[38px] inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
-                  Squad Full ({currentSquadCount}/{maxSquadSize})
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setJoinBoxOpen((v) => !v)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white hover:bg-[#c2410c] text-xs font-semibold transition-colors"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Request to Join</span>
-                </button>
-              )
-            ) : (
-              !isSquadFull && (
-                <Link
-                  to="/login"
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white hover:bg-[#c2410c] text-xs font-semibold"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Sign in to Join</span>
-                </Link>
-              )
-            ))}
 
           <button
             type="button"
@@ -1112,52 +1034,6 @@ export function TeamDetailPage() {
           />
         </div>
       </div>
-
-      {/* Inline Player Request-to-Join Box */}
-      {joinBoxOpen && customerUser && !isApprovedMember && !isSquadFull && (
-        <form
-          onSubmit={handleRequestToJoin}
-          className="bg-orange-50/70 border border-orange-200 rounded-xl p-4 sm:p-5 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Request to Join {team.name}
-              </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Your request will be sent to the team Captain, Manager, or Coach ({slotsAvailable}{' '}
-                slot{slotsAvailable === 1 ? '' : 's'} remaining out of {maxSquadSize}).
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <input
-              type="text"
-              maxLength={240}
-              value={joinNote}
-              onChange={(e) => setJoinNote(e.target.value)}
-              placeholder="Optional note (e.g. Right-arm pacer / Raider, experience)..."
-              className="flex-1 min-h-[40px] px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/30"
-            />
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="submit"
-                disabled={joinBusy}
-                className="min-h-[40px] px-4 rounded-lg bg-[#EA580C] text-white text-xs font-semibold hover:bg-[#c2410c] disabled:opacity-60"
-              >
-                {joinBusy ? 'Sending...' : 'Send Request'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setJoinBoxOpen(false)}
-                className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
 
       {/* Locked Tournament Roster Notice, Archived & Deleted Status Banners */}
       {(rosterMgmt?.teamStatus === 'DELETED' || team.status === 'DELETED') && (

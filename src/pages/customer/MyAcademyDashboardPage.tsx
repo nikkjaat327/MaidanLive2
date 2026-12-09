@@ -9,7 +9,6 @@ import {
   ExternalLink,
   Eye,
   MessageCircle,
-  Plus,
   Search,
   Send,
   ShieldCheck,
@@ -491,14 +490,6 @@ export function MyAcademyDashboardPage() {
             Manage admission open/closed status, update details, and reply live to student enquiries.
           </p>
         </div>
-
-        <Link
-          to="/academies/register"
-          className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold"
-        >
-          <Plus className="w-4 h-4" />
-          Register Another Academy
-        </Link>
       </div>
 
       {/* Tabs */}
@@ -568,17 +559,10 @@ export function MyAcademyDashboardPage() {
         academies.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
             <Building2 className="w-10 h-10 text-slate-400 mx-auto" />
-            <h2 className="font-display text-lg font-bold text-slate-900">No Academies Registered Yet</h2>
+            <h2 className="font-display text-lg font-bold text-slate-900">No Academies Found</h2>
             <p className="text-sm text-slate-500">
-              List your sports academy to start receiving admissions and direct student enquiries.
+              You do not own any academy listings on this account.
             </p>
-            <Link
-              to="/academies/register"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#EA580C] text-white text-sm font-semibold"
-            >
-              <Plus className="w-4 h-4" />
-              Register Sports Academy
-            </Link>
           </div>
         ) : (
           <div className="space-y-4">
@@ -683,17 +667,10 @@ export function MyAcademyDashboardPage() {
         academies.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
             <Users className="w-10 h-10 text-slate-400 mx-auto" />
-            <h2 className="font-display text-lg font-bold text-slate-900">Register an Academy First</h2>
+            <h2 className="font-display text-lg font-bold text-slate-900">No Academies Linked</h2>
             <p className="text-sm text-slate-500">
-              Create your sports academy listing to approve player join requests, invite athletes, and manage coaching staff roles.
+              You do not have an owned sports academy listing to manage here.
             </p>
-            <Link
-              to="/academies/register"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#EA580C] text-white text-sm font-semibold"
-            >
-              <Plus className="w-4 h-4" />
-              Register Sports Academy
-            </Link>
           </div>
         ) : (
           <div className="space-y-6">

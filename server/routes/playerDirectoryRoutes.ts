@@ -1453,14 +1453,7 @@ router.post(
         });
       }
 
-      const pendingRequests = d.linkedAcademyIds.length
-        ? await queuePendingAcademyRequestsForPlayer({
-            userId: req.user!._id as mongoose.Types.ObjectId,
-            playerProfile: created,
-            requestedAcademyIds: d.linkedAcademyIds,
-            policyMode: policy.academyAffiliationMode,
-          })
-        : [];
+      const pendingRequests: any[] = [];
 
       const outObj: any = created.toObject();
       delete outObj.identityVerification?.aadhaarEncrypted;
@@ -1748,15 +1741,7 @@ router.put(
         });
       }
 
-      const editPolicy = await getPlayerRegistrationPolicy();
-      const pendingRequests = d.linkedAcademyIds.length
-        ? await queuePendingAcademyRequestsForPlayer({
-            userId: req.user!._id as mongoose.Types.ObjectId,
-            playerProfile: existing,
-            requestedAcademyIds: d.linkedAcademyIds,
-            policyMode: editPolicy.academyAffiliationMode,
-          })
-        : [];
+      const pendingRequests: any[] = [];
 
       const updatedLinkedAcademies = await resolvePlayerLinkedAcademies(existing, false);
 
@@ -2115,23 +2100,33 @@ router.get(
 
 // ==================== PUBLIC PLAYER DIRECTORY & PROFILE ====================
 
-router.get('/player-profiles/public', async (req: Request, res: Response) => {
-  try {
-    const search = String(req.query.search || '').trim().toLowerCase();
-    const sport = String(req.query.sport || '').trim().toLowerCase();
-    const city = String(req.query.city || '').trim().toLowerCase();
-    const state = String(req.query.state || '').trim().toLowerCase();
-    const availability = String(req.query.availability || '').trim().toUpperCase();
-    const page = Math.max(1, Number(req.query.page || 1));
-    const limit = Math.min(48, Math.max(1, Number(req.query.limit || 20)));
+router.get(
+  '/player-profiles/public',
+  optionalAuthenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const search = String(req.query.search || '').trim().toLowerCase();
+      const sport = String(req.query.sport || '').trim().toLowerCase();
+      const city = String(req.query.city || '').trim().toLowerCase();
+      const state = String(req.query.state || '').trim().toLowerCase();
+      const availability = String(req.query.availability || '').trim().toUpperCase();
+      const page = Math.max(1, Number(req.query.page || 1));
+      const limit = Math.min(48, Math.max(1, Number(req.query.limit || 20)));
 
-    const approvedProfiles: any[] = await PlayerProfile.find({ approvalStatus: 'APPROVED' })
-      .sort({ approvedAt: -1, createdAt: -1 })
-      .lean();
+      const viewerUid = req.user?._id ? String(req.user._id) : '';
+      const approvedProfiles: any[] = await PlayerProfile.find({
+        approvalStatus: 'APPROVED',
+        ...(req.user?._id ? { userId: { $ne: req.user._id } } : {}),
+      })
+        .sort({ approvedAt: -1, createdAt: -1 })
+        .lean();
 
-    const searchableProfiles = approvedProfiles.filter(
-      (p) => p.privacySettings?.allowPublicSearch !== false && Boolean(p.uniquePlayerId)
-    );
+      const searchableProfiles = approvedProfiles.filter(
+        (p) =>
+          p.privacySettings?.allowPublicSearch !== false &&
+          Boolean(p.uniquePlayerId) &&
+          (!viewerUid || String(p.userId || '') !== viewerUid)
+      );
 
     if (searchableProfiles.length === 0) {
       res.json({ players: [], total: 0, page, totalPages: 1 });
@@ -2210,12 +2205,13 @@ router.get('/player-profiles/public', async (req: Request, res: Response) => {
       )
     );
 
-    res.json({ players, total, page, totalPages });
-  } catch (err) {
-    console.error('[PublicPlayerDirectory] Error:', err);
-    res.status(500).json({ message: 'Failed to load verified player directory.' });
+      res.json({ players, total, page, totalPages });
+    } catch (err) {
+      console.error('[PublicPlayerDirectory] Error:', err);
+      res.status(500).json({ message: 'Failed to load verified player directory.' });
+    }
   }
-});
+);
 
 router.get(
   '/player-profiles/public/:identifier',

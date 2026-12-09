@@ -9,7 +9,6 @@ import {
   FileText,
   Lock,
   Plus,
-  Search,
   Shield,
   ShieldCheck,
   Trash2,
@@ -26,7 +25,6 @@ import {
   playerProfileService,
   type PlayerRegistrationPolicy,
 } from '../../services/players/playerProfileService.ts';
-import { academyService } from '../../services/academies/academyService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
@@ -95,10 +93,6 @@ export function PlayerRegistrationPage() {
   const [success, setSuccess] = useState<string | null>(null);
 
   const [existingProfile, setExistingProfile] = useState<PlayerProfileData | null>(null);
-  const [availableAcademies, setAvailableAcademies] = useState<
-    Array<{ id: string; name: string; city: string; state: string; approvalStatus?: string }>
-  >([]);
-  const [academySearch, setAcademySearch] = useState('');
 
   // Step 1: Basic Info
   const [fullName, setFullName] = useState('');
@@ -136,7 +130,6 @@ export function PlayerRegistrationPage() {
     identityVerificationOptional: true,
   });
   const [includeIdentityDocs, setIncludeIdentityDocs] = useState(false);
-  const [linkedAcademyIds, setLinkedAcademyIds] = useState<string[]>([]);
   const [verificationMethod, setVerificationMethod] = useState<'AADHAAR' | 'ALTERNATIVE_GOV_ID'>('AADHAAR');
   const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [alternativeIdType, setAlternativeIdType] = useState('Passport');
@@ -154,21 +147,6 @@ export function PlayerRegistrationPage() {
       .then((pol) => {
         if (pol) setRegistrationPolicy(pol);
       })
-      .catch(() => {});
-
-    academyService
-      .listPublicAcademies({ limit: 80, sort: 'alpha' })
-      .then((res) =>
-        setAvailableAcademies(
-          (res.academies || []).map((a) => ({
-            id: a.id,
-            name: a.name,
-            city: a.city,
-            state: a.state,
-            approvalStatus: a.approvalStatus,
-          }))
-        )
-      )
       .catch(() => {});
   }, []);
 
@@ -208,7 +186,6 @@ export function PlayerRegistrationPage() {
           if (data.achievements?.length) {
             setAchievements(data.achievements);
           }
-          setLinkedAcademyIds(p.linkedAcademyIds || []);
           if (p.identityVerification) {
             const hasSubmittedDocs =
               p.identityVerification.verificationMethod !== 'NONE' &&
@@ -257,7 +234,6 @@ export function PlayerRegistrationPage() {
     guardianConsentAccepted,
     sports,
     achievements,
-    linkedAcademyIds,
   };
 
   const {
@@ -294,7 +270,6 @@ export function PlayerRegistrationPage() {
       }
       if (Array.isArray(d.sports) && d.sports.length > 0) setSports(d.sports);
       if (Array.isArray(d.achievements)) setAchievements(d.achievements);
-      if (Array.isArray(d.linkedAcademyIds)) setLinkedAcademyIds(d.linkedAcademyIds);
     },
   });
 
@@ -561,10 +536,7 @@ export function PlayerRegistrationPage() {
           ...a,
           year: Number(a.year),
         })),
-        linkedAcademyIds:
-          registrationPolicy.academyAffiliationMode === 'SINGLE'
-            ? linkedAcademyIds.slice(0, 1)
-            : linkedAcademyIds,
+        linkedAcademyIds: [],
         identityVerification: submittingIdentity
           ? {
               verificationMethod,
@@ -1806,82 +1778,6 @@ export function PlayerRegistrationPage() {
                       : 'I explicitly consent to MaidanLive securely encrypting and reviewing my identity document solely for Identity Verification Badge issuance.'}
                   </span>
                 </label>
-              </div>
-            )}
-
-            {/* Optional Academy Connection Request */}
-            {availableAcademies.length > 0 && (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      {isHi ? 'स्पोर्ट्स अकादमियों से जुड़ने का अनुरोध करें (वैकल्पिक)' : 'Request Academy Connection (Optional)'}
-                    </label>
-                    <p className="text-[11px] text-slate-500">
-                      {isHi
-                        ? 'चयनित अकादमियों को कनेक्शन अनुरोध भेजा जाएगा (अकादमी मालिक की स्वीकृति के बाद लिंक दिखेगा)।'
-                        : 'Selected academies receive a connection request and appear on your card once accepted by the academy.'}
-                    </p>
-                  </div>
-                  {registrationPolicy.academyAffiliationMode === 'SINGLE' && (
-                    <span className="text-[11px] font-semibold text-amber-700">
-                      {isHi ? 'एक समय में अधिकतम 1 अकादमी' : 'Single academy policy active (max 1)'}
-                    </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={academySearch}
-                    onChange={(e) => setAcademySearch(e.target.value)}
-                    placeholder={isHi ? 'नाम या शहर से अकादमी खोजें...' : 'Search academy by name, city, or state...'}
-                    className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto border border-slate-200 rounded-xl p-3">
-                  {availableAcademies
-                    .filter((ac) => {
-                      const q = academySearch.trim().toLowerCase();
-                      if (!q) return true;
-                      return `${ac.name} ${ac.city} ${ac.state}`.toLowerCase().includes(q);
-                    })
-                    .map((ac) => {
-                      const checked = linkedAcademyIds.includes(ac.id);
-                      return (
-                        <label
-                          key={ac.id}
-                          className={`flex items-center gap-2 text-xs text-slate-700 cursor-pointer p-2 rounded-lg border transition-colors ${
-                            checked
-                              ? 'bg-emerald-50/70 border-emerald-300'
-                              : 'border-transparent hover:bg-slate-50'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setLinkedAcademyIds((prev) => {
-                                if (checked) return prev.filter((id) => id !== ac.id);
-                                if (registrationPolicy.academyAffiliationMode === 'SINGLE') {
-                                  return [ac.id];
-                                }
-                                return [...prev, ac.id];
-                              })
-                            }
-                          />
-                          <span className="truncate font-medium flex-1">{ac.name}</span>
-                          {ac.approvalStatus === 'APPROVED' && (
-                            <ShieldCheck
-                              className="w-3.5 h-3.5 text-emerald-600 shrink-0"
-                              aria-label="Verified Academy"
-                            />
-                          )}
-                          <span className="text-slate-400 shrink-0">({ac.city})</span>
-                        </label>
-                      );
-                    })}
-                </div>
               </div>
             )}
 

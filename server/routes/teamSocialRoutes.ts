@@ -461,6 +461,7 @@ router.get('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Res
         daysRemaining: t.status === 'DELETED' ? daysRemaining : undefined,
         tournamentName: tr?.name || '',
         myRoleInTeam: m.roleInTeam || 'PLAYER',
+        isCreator: Boolean(isCreator || m.joinedVia === 'CREATOR'),
         myPermissions,
         joinedVia: m.joinedVia || 'CREATOR',
         joinedAt: m.joinedAt || m.createdAt,
@@ -886,6 +887,13 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
+      if (!isAdminCaller) {
+        res.status(403).json({ message: 'Joining and inviting players to teams is currently disabled.' });
+        return;
+      }
       const { teamId } = req.params;
       if (!mongoose.Types.ObjectId.isValid(teamId)) {
         res.status(400).json({ message: 'Invalid team ID.' });
@@ -1136,6 +1144,13 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
+      if (!isAdminCaller) {
+        res.status(403).json({ message: 'Team invitation links are currently disabled.' });
+        return;
+      }
       const { teamId } = req.params;
       if (!mongoose.Types.ObjectId.isValid(teamId)) {
         res.status(400).json({ message: 'Invalid team ID.' });
@@ -1620,6 +1635,13 @@ router.post(
       }
 
       // JOIN flow
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
+      if (!isAdminCaller) {
+        res.status(403).json({ message: 'Joining teams is currently disabled for users.' });
+        return;
+      }
       if (team.status === 'ARCHIVED') {
         res.status(409).json({ message: 'This team is archived and is not accepting new members.' });
         return;
@@ -2355,6 +2377,13 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
+      if (!isAdminCaller) {
+        res.status(403).json({ message: 'Joining teams is currently disabled for users.' });
+        return;
+      }
       const { teamId } = req.params;
       if (!mongoose.Types.ObjectId.isValid(teamId)) {
         res.status(400).json({ message: 'Invalid team ID.' });
@@ -2525,9 +2554,18 @@ router.delete(
   }
 );
 
-// 13. User-facing Create Team (available to any authenticated user)
+// 13. Create Team (disabled for customer users)
 router.post('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const isAdminCaller = Boolean(
+      req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+    );
+    if (!isAdminCaller) {
+      res.status(403).json({
+        message: 'Team creation is currently disabled for users.',
+      });
+      return;
+    }
     const name = sanitizeText(req.body?.name, 120);
     if (!name || name.length < 2) {
       res.status(400).json({ message: 'Team name (at least 2 characters) is required.' });

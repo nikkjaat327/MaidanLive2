@@ -98,7 +98,7 @@ import { useLeaderboardsQuery, useSponsorsQuery } from '../../hooks/queries/useE
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { pickFresherScore } from '../../utils/viewerCache.ts';
 
-type TournamentTab = 'matches' | 'bracket' | 'standings' | 'teams' | 'leaderboards' | 'register';
+type TournamentTab = 'matches' | 'bracket' | 'standings' | 'teams' | 'leaderboards';
 
 function extractStreamRefId(val?: string | LiveStreamData | null): string {
   if (!val) return '';
@@ -114,7 +114,6 @@ function normalizeTabParam(raw: string | null): TournamentTab | null {
   if (val === 'standings' || val === 'points') return 'standings';
   if (val === 'teams') return 'teams';
   if (val === 'leaderboards' || val === 'stats') return 'leaderboards';
-  if (val === 'register' || val === 'registration' || val === 'payments') return 'register';
   return null;
 }
 
@@ -452,29 +451,6 @@ export function TournamentDetailPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const handleRegisterButtonClick = () => {
-    pendingRegisterScrollRef.current = true;
-    if (activeTab === 'register') {
-      requestAnimationFrame(() => {
-        if (scrollToRegistrationTarget()) {
-          pendingRegisterScrollRef.current = false;
-        }
-      });
-      return;
-    }
-    handleSelectTab('register');
-  };
-
-  useEffect(() => {
-    if (!pendingRegisterScrollRef.current || activeTab !== 'register' || loading) return;
-    const rafId = requestAnimationFrame(() => {
-      if (scrollToRegistrationTarget()) {
-        pendingRegisterScrollRef.current = false;
-      }
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [activeTab, loading, scrollToRegistrationTarget]);
-
   const trackedSponsorsRef = useRef(new Set<string>());
 
   useEffect(() => {
@@ -657,29 +633,14 @@ export function TournamentDetailPage() {
     });
   }, [id, customerUser, queryClient, customerScope]);
 
-  // Resolve default tab once tournament & registration state are loaded
+  // Resolve default tab once tournament state is loaded
   useEffect(() => {
     if (loading || !myRegLoaded || !tournament) return;
-    const isRegStillOpen =
-      tournament.registrationOpen !== false &&
-      tournament.status === 'UPCOMING' &&
-      (!tournament.approvalStatus || tournament.approvalStatus === 'APPROVED');
-    const canShowRegister = isRegStillOpen || Boolean(myRegistration);
-
     if (!initialTabResolvedRef.current) {
       initialTabResolvedRef.current = true;
-      if (tournament.status === 'ONGOING') {
-        setActiveTab('matches');
-        return;
-      }
-      setActiveTab(canShowRegister ? 'register' : 'matches');
-      return;
-    }
-
-    if (activeTab === 'register' && !canShowRegister) {
       setActiveTab('matches');
     }
-  }, [loading, myRegLoaded, tournament, myRegistration, activeTab]);
+  }, [loading, myRegLoaded, tournament]);
 
   usePullToRefresh(async () => {
     await Promise.all([loadTournament(), loadMyRegistration()]);
@@ -1271,7 +1232,7 @@ export function TournamentDetailPage() {
   }, [id, isTournamentPublisher, isHi]);
 
   useEffect(() => {
-    if (isTournamentPublisher && (activeTab === 'register' || activeTab === 'teams')) {
+    if (isTournamentPublisher && activeTab === 'teams') {
       void loadOrganizerRegistrations();
     }
   }, [isTournamentPublisher, activeTab, loadOrganizerRegistrations]);
@@ -1897,13 +1858,25 @@ export function TournamentDetailPage() {
 
   return (
     <div className="w-full mx-auto px-3.5 sm:px-6 lg:px-[2em] py-5 sm:py-8 space-y-5">
-      <Link
-        to="/tournaments"
-        className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>{isHi ? 'सभी टूर्नामेंट' : 'All Tournaments'}</span>
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          to="/tournaments"
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{isHi ? 'सभी टूर्नामेंट' : 'All Tournaments'}</span>
+        </Link>
+
+        {isTournamentPublisher && (
+          <Link
+            to="/tournaments?tab=my-applications"
+            className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+          >
+            <Trophy className="w-3.5 h-3.5 text-amber-300" />
+            <span>{isHi ? 'मेरा टूर्नामेंट' : 'My Tournament'}</span>
+          </Link>
+        )}
+      </div>
 
       {/* Header Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
@@ -2056,21 +2029,6 @@ export function TournamentDetailPage() {
                     : isHi
                       ? 'सूचित करें'
                       : 'Notify Me'}
-                </span>
-              </button>
-            )}
-
-            {(regOpen || myRegistration) && (
-              <button
-                type="button"
-                onClick={handleRegisterButtonClick}
-                className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-semibold hover:bg-orange-700 transition-colors max-w-full whitespace-nowrap shrink-0"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
-                  {myRegistration
-                    ? `${isHi ? 'पंजीकरण:' : 'Reg:'} ${myRegistration.status.replace('_', ' ')}`
-                    : t('tournament.registerTeam')}
                 </span>
               </button>
             )}
@@ -2739,9 +2697,6 @@ export function TournamentDetailPage() {
       {/* Navigation Tabs (Compact, mobile-friendly) */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         {[
-          ...(regOpen || myRegistration
-            ? [{ key: 'register' as const, label: isHi ? 'टीम पंजीकरण' : 'Team Registration', icon: ClipboardCheck }]
-            : []),
           { key: 'matches' as const, label: `${isHi ? 'मैच' : 'Matches'} (${streams.length})`, icon: Trophy },
           { key: 'bracket' as const, label: `${isHi ? 'ब्रैकेट और फ़िक्सचर' : 'Bracket & Fixtures'} (${fixtures.length})`, icon: GitBranch },
           { key: 'standings' as const, label: `${isHi ? 'अंक तालिका' : 'Points Table'} (${pointsTable.length})`, icon: Table2 },
@@ -3050,6 +3005,256 @@ export function TournamentDetailPage() {
                     </div>
                   )
                 )}
+            </div>
+          )}
+
+          {/* Organizer Roster Lock & Replacement Controls Panel */}
+          {isTournamentPublisher && (
+            <div className="pt-6 mt-6 border-t border-slate-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-[#EA580C]" />
+                    <span>
+                      {isHi ? 'आयोजक रोस्टर प्रबंधन और लॉक' : 'Organizer Roster Controls & Locks'}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {isHi
+                      ? 'पंजीकृत टीमों के रोस्टर लॉक/अनलॉक करें या लॉक के बाद खिलाड़ी बदलें (पूर्ण ऑडिट लॉग सहित)।'
+                      : 'Lock or unlock team rosters across the tournament, or replace a player with a documented audit trail.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLockModalTarget({
+                      scope: 'TOURNAMENT',
+                      nextLocked: !tournamentRosterLocked,
+                    });
+                    setLockReason('');
+                  }}
+                  className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold border ${
+                    tournamentRosterLocked
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+                  }`}
+                >
+                  {tournamentRosterLocked ? (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>{isHi ? 'सभी रोस्टर अनलॉक करें' : 'Unlock All Rosters'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>{isHi ? 'सभी रोस्टर लॉक करें' : 'Lock All Rosters'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {orgRegsError && (
+                <FeedbackBanner
+                  type="error"
+                  message={orgRegsError}
+                  onDismiss={() => setOrgRegsError(null)}
+                />
+              )}
+
+              {orgRegsLoading ? (
+                <div className="flex items-center gap-2 py-4 text-xs text-slate-500">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                  <span>{isHi ? 'टीम पंजीकरण लोड हो रहे हैं...' : 'Loading registered teams...'}</span>
+                </div>
+              ) : orgRegs.length === 0 ? (
+                <p className="text-xs text-slate-500 italic">
+                  {isHi ? 'अभी तक कोई टीम पंजीकृत नहीं हुई है।' : 'No active team registrations yet.'}
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {orgRegs.map((reg) => {
+                    const isExpanded = expandedOrgRegId === reg.id;
+                    const regLocked = Boolean(reg.rosterLocked || tournamentRosterLocked);
+                    return (
+                      <div
+                        key={reg.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <TeamAvatar name={reg.teamName} logoUrl={reg.teamLogoUrl} size="sm" />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-bold text-slate-900 truncate">
+                                  {reg.teamName}
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-700">
+                                  {reg.status.replace(/_/g, ' ')}
+                                </span>
+                                {regLocked && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold">
+                                    <Lock className="w-3 h-3" />
+                                    {isHi ? 'लॉक' : 'Locked'}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500">
+                                {reg.captainName}
+                                {reg.captainPhone ? ` · ${reg.captainPhone}` : ''} ·{' '}
+                                {(reg.roster || []).length} {isHi ? 'खिलाड़ी' : 'players'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedOrgRegId(isExpanded ? null : reg.id)}
+                              className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <Users className="w-3.5 h-3.5" />
+                              <span>
+                                {isExpanded
+                                  ? isHi
+                                    ? 'रोस्टर छिपाएं'
+                                    : 'Hide Roster'
+                                  : isHi
+                                    ? 'रोस्टर और बदलाव'
+                                    : 'Manage Roster'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLockModalTarget({
+                                  scope: 'REGISTRATION',
+                                  regId: reg.id,
+                                  teamName: reg.teamName,
+                                  nextLocked: !reg.rosterLocked,
+                                });
+                                setLockReason('');
+                              }}
+                              className={`min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold border ${
+                                reg.rosterLocked
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              {reg.rosterLocked ? (
+                                <>
+                                  <Unlock className="w-3.5 h-3.5" />
+                                  <span>{isHi ? 'अनलॉक' : 'Unlock'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="w-3.5 h-3.5" />
+                                  <span>{isHi ? 'लॉक करें' : 'Lock'}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                            <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                              {(reg.roster || []).map((pl, pIdx) => (
+                                <div
+                                  key={`${pl.name}-${pIdx}`}
+                                  className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                >
+                                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                    <span className="font-semibold text-slate-900">{pl.name}</span>
+                                    {pl.jerseyNumber != null && (
+                                      <span className="font-mono text-slate-500">#{pl.jerseyNumber}</span>
+                                    )}
+                                    {pl.uniquePlayerId && (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-[10px] font-bold">
+                                        <BadgeCheck className="w-3 h-3" />
+                                        {pl.uniquePlayerId}
+                                      </span>
+                                    )}
+                                    {pl.role && <span className="text-slate-500">· {pl.role}</span>}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setReplaceModalTarget({ reg, outgoingIndex: pIdx });
+                                      setReplaceIncoming({
+                                        ...emptyPlayer(),
+                                        role: pl.role || '',
+                                        jerseyNumber: pl.jerseyNumber ?? null,
+                                      });
+                                      setReplaceReason('');
+                                      setReplacePlayerIdQuery('');
+                                      setReplaceError(null);
+                                    }}
+                                    className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-[11px] font-semibold text-slate-800 hover:bg-slate-50"
+                                  >
+                                    <RefreshCw className="w-3 h-3" />
+                                    <span>{isHi ? 'खिलाड़ी बदलें' : 'Replace Player'}</span>
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+
+                            {reg.rosterLockHistory && reg.rosterLockHistory.length > 0 && (
+                              <div className="space-y-1">
+                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                  {isHi ? 'लॉक / बदलाव इतिहास' : 'Roster Audit Trail'}
+                                </p>
+                                {reg.rosterLockHistory
+                                  .slice()
+                                  .reverse()
+                                  .slice(0, 5)
+                                  .map((entry, hIdx) => (
+                                    <div
+                                      key={hIdx}
+                                      className="px-2.5 py-1.5 rounded bg-white border border-slate-200 text-[11px] flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                      <span>
+                                        <strong>{entry.action.replace(/_/g, ' ')}</strong>
+                                        {entry.replacedOutName && entry.replacedInName
+                                          ? ` (${entry.replacedOutName} → ${entry.replacedInName})`
+                                          : ''}
+                                        {' · '}
+                                        {entry.reason} — {entry.actorName}
+                                      </span>
+                                      <span className="text-slate-400">
+                                        {new Date(entry.timestamp).toLocaleDateString()}
+                                      </span>
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {tournamentLockHistory.length > 0 && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    {isHi ? 'टूर्नामेंट-स्तरीय लॉक इतिहास' : 'Tournament-Wide Lock Audit'}
+                  </p>
+                  {tournamentLockHistory
+                    .slice()
+                    .reverse()
+                    .slice(0, 4)
+                    .map((entry, idx) => (
+                      <div key={idx} className="text-[11px] text-slate-700 flex justify-between gap-2">
+                        <span>
+                          <strong>{entry.action.replace(/_/g, ' ')}</strong> · {entry.reason} — {entry.actorName}
+                        </span>
+                        <span className="text-slate-400">{new Date(entry.timestamp).toLocaleDateString()}</span>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           )}
         </section>

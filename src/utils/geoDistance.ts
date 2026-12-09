@@ -608,24 +608,49 @@ export function findNearestKnownCity(coords: LatLng): string {
 }
 
 export async function reverseGeocodeLabel(coords: LatLng): Promise<string> {
+  const formatParts = (parts: Array<string | undefined | null>): string => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of parts) {
+      const clean = String(raw || '').trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+    }
+    return out.join(', ');
+  };
+
   try {
     const params = new URLSearchParams({
-      format: 'json',
+      format: 'jsonv2',
+      addressdetails: '1',
       lat: String(coords.lat),
       lon: String(coords.lng),
-      zoom: '12',
+      zoom: '18',
+      'accept-language': 'en',
     });
     const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(5500),
     });
     if (resp.ok) {
       const data = (await resp.json()) as {
+        name?: string;
+        display_name?: string;
         address?: {
-          city?: string;
-          town?: string;
           village?: string;
+          hamlet?: string;
+          isolated_dwelling?: string;
+          locality?: string;
+          neighbourhood?: string;
           suburb?: string;
+          quarter?: string;
+          residential?: string;
+          town?: string;
+          city?: string;
+          city_district?: string;
           county?: string;
           state_district?: string;
           state?: string;
@@ -633,18 +658,66 @@ export async function reverseGeocodeLabel(coords: LatLng): Promise<string> {
       };
       const addr = data?.address;
       const primary =
-        addr?.city ||
-        addr?.town ||
         addr?.village ||
+        addr?.hamlet ||
+        addr?.isolated_dwelling ||
+        addr?.locality ||
+        addr?.neighbourhood ||
         addr?.suburb ||
+        addr?.quarter ||
+        addr?.residential ||
+        addr?.town ||
+        addr?.city ||
+        addr?.city_district ||
         addr?.state_district ||
         addr?.county ||
+        (data?.name && !/^\d+$/.test(data.name.trim()) ? data.name.trim() : '') ||
         '';
       if (primary) {
-        return addr?.state && primary.toLowerCase() !== addr.state.toLowerCase()
-          ? `${primary}, ${addr.state}`
-          : primary;
+        const secondary =
+          addr?.city ||
+          addr?.town ||
+          addr?.state_district ||
+          addr?.county ||
+          '';
+        const formatted = formatParts([primary, secondary, addr?.state]);
+        if (formatted) return formatted;
       }
+      if (data?.display_name) {
+        const firstSeg = data.display_name
+          .split(',')
+          .map((s) => s.trim())
+          .find((s) => s && !/^\d+$/.test(s) && !/^\d{5,6}$/.test(s));
+        if (firstSeg) {
+          return formatParts([firstSeg, addr?.state]);
+        }
+      }
+    }
+  } catch {
+    // Fallback to secondary reverse geocoder below
+  }
+
+  try {
+    const bdcParams = new URLSearchParams({
+      latitude: String(coords.lat),
+      longitude: String(coords.lng),
+      localityLanguage: 'en',
+    });
+    const resp = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?${bdcParams.toString()}`,
+      {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (resp.ok) {
+      const bdc = (await resp.json()) as {
+        locality?: string;
+        city?: string;
+        principalSubdivision?: string;
+      };
+      const formatted = formatParts([bdc.locality, bdc.city, bdc.principalSubdivision]);
+      if (formatted) return formatted;
     }
   } catch {
     // Fallback to nearest city below

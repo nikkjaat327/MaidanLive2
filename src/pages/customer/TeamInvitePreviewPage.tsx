@@ -68,8 +68,6 @@ export function TeamInvitePreviewPage() {
     }
   }
 
-  const nextUrl = encodeURIComponent(`/teams/invite/${token}${viaQr ? '?qr=1' : ''}`);
-
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
       <Link
@@ -284,71 +282,21 @@ export function TeamInvitePreviewPage() {
                 <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
                   This direct team invitation was sent to another player account. Sign in with the invited account to accept or decline it.
                 </div>
-              ) : !customerUser ? (
-                <div className="space-y-3">
-                  <p className="text-xs text-slate-600">
-                    Sign in to confirm joining <strong>{preview.team.name}</strong> or decline this invite. Visiting this link never adds you automatically.
-                  </p>
-                  <div className="flex flex-col sm:flex-row gap-2.5">
-                    <Link
-                      to={`/login?next=${nextUrl}`}
-                      className="flex-1 inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-[#EA580C] text-white text-sm font-semibold hover:bg-[#c2410c]"
-                    >
-                      Sign In to Join Team
-                    </Link>
-                    <Link
-                      to={`/register?next=${nextUrl}`}
-                      className="flex-1 inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50"
-                    >
-                      Create Player Account
-                    </Link>
-                  </div>
-                </div>
               ) : (
                 <div className="space-y-3">
-                  {preview.viewerHasPlayerId === false && (
-                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-950">
-                      <span>
-                        {preview.invite.requirePlayerId
-                          ? 'This team requires an active Player ID before joining.'
-                          : 'You do not have a Player ID yet. Create one for verified tournament play.'}
-                      </span>
-                      <Link
-                        to={`/players/register?next=${nextUrl}`}
-                        className="inline-flex items-center justify-center min-h-[34px] px-3 rounded-lg bg-amber-600 text-white font-semibold shrink-0 hover:bg-amber-700"
-                      >
-                        Create Player ID →
-                      </Link>
-                    </div>
-                  )}
-                  <p className="text-xs text-slate-600">
-                    Signed in as <strong>{customerUser.name}</strong>
-                    {customerUser.username ? ` (@${customerUser.username})` : ''}. Confirm whether you want to join{' '}
-                    <strong>{preview.team.name}</strong>.
-                  </p>
-                  <div className="flex flex-col sm:flex-row gap-2.5">
-                    <button
-                      type="button"
-                      disabled={submitting || (Boolean(preview.invite.requirePlayerId) && preview.viewerHasPlayerId === false)}
-                      onClick={() => handleRespond('JOIN')}
-                      className="flex-1 min-h-[44px] px-5 rounded-xl bg-[#EA580C] text-white text-sm font-semibold hover:bg-[#c2410c] disabled:opacity-60"
-                    >
-                      {submitting
-                        ? 'Processing...'
-                        : preview.invite.inviteType === 'LINK_OR_QR' &&
-                            preview.invite.requiresCaptainApproval
-                          ? 'Request to Join Team'
-                          : 'Join Team'}
-                    </button>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700">
+                    Joining teams is currently disabled.
+                  </div>
+                  {customerUser && (
                     <button
                       type="button"
                       disabled={submitting}
                       onClick={() => handleRespond('DECLINE')}
                       className="min-h-[44px] px-5 rounded-xl border border-slate-300 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
                     >
-                      Decline Invite
+                      {submitting ? 'Processing...' : 'Decline Invite'}
                     </button>
-                  </div>
+                  )}
                 </div>
               )}
             </div>

@@ -3,20 +3,26 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  ArrowRight,
   Award,
   Building2,
   CalendarCheck2,
-  CheckCircle2,
+  Check,
   Clock,
+  Copy,
   Edit3,
   ExternalLink,
+  FileText,
+  IdCard,
   Lock,
   LogOut,
+  MapPin,
   Send,
   Share2,
   Shield,
   ShieldCheck,
   Trash2,
+  User,
   UserPlus,
   XCircle,
 } from 'lucide-react';
@@ -79,6 +85,7 @@ export function MyPlayerIdPage() {
   const [deletingProfile, setDeletingProfile] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [copiedPlayerId, setCopiedPlayerId] = useState(false);
 
   const [searchParams] = useSearchParams();
   const focusAcademies = searchParams.get('tab') === 'academies';
@@ -280,7 +287,29 @@ export function MyPlayerIdPage() {
     }
   };
 
+  const handleCopyOwnPlayerId = async () => {
+    const code = profile.uniquePlayerId;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedPlayerId(true);
+      setTimeout(() => setCopiedPlayerId(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const isApproved = profile.approvalStatus === 'APPROVED';
+  const avatarUrl = resolveApiMediaUrl(profile.profilePhotoUrl);
+  const locationLine = [profile.city, profile.state, profile.country].filter(Boolean).join(', ');
+  const genderSymbol =
+    profile.gender === 'Male' ? '♂' : profile.gender === 'Female' ? '♀' : '';
+  const hasAnyAcademySectionData = Boolean(
+    linkedAcademies.length ||
+      connState?.memberships?.length ||
+      connState?.incomingInvitations?.length ||
+      connState?.outgoingRequests?.length
+  );
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
@@ -328,79 +357,139 @@ export function MyPlayerIdPage() {
       <FeedbackBanner type="error" message={queryError} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      {/* Official ID Badge Card */}
-      <section className="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 text-white p-6 sm:p-8 shadow-lg">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="flex items-center gap-5">
-            <TeamAvatar
-              name={profile.fullName}
-              logoUrl={resolveApiMediaUrl(profile.profilePhotoUrl)}
-              size="lg"
-              variant="player"
-            />
-            <div className="space-y-2">
+      {/* Official Dark Emerald Stadium ID Card (Image 3) */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#061816] via-[#082221] to-[#041412] text-white p-5 sm:p-8 shadow-xl border border-emerald-500/25">
+        {/* Bottom-right emerald stadium glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -right-12 w-72 h-72 rounded-full bg-emerald-500/25 blur-3xl"
+        />
+        {/* Decorative subtle batsman / athlete silhouette */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 180 180"
+          className="pointer-events-none absolute right-3 bottom-2 w-44 h-44 sm:w-56 sm:h-56 opacity-[0.14] text-emerald-300"
+          fill="currentColor"
+        >
+          <circle cx="96" cy="40" r="14" />
+          <path d="M90 58c-10 3-18 12-20 23l-6 29 14 4 6-24 8 18-12 42 15 4 13-39 14 39 15-4-16-49c3-14-4-29-17-37l21-15 24-21-7-8-24 19-28 9z" />
+          <path d="M126 30l30-16 4 7-30 16z" />
+        </svg>
+
+        <div className="relative space-y-5">
+          <div className="flex items-start gap-4 sm:gap-6">
+            {/* Rounded-square emerald-glowing avatar */}
+            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl border-2 border-emerald-400/65 shadow-[0_0_24px_rgba(16,185,129,0.28)] bg-slate-300/85 overflow-hidden shrink-0 flex items-center justify-center">
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt={profile.fullName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <User className="w-14 h-14 text-white" />
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-2.5">
+              {/* Top Copyable Player ID Pill */}
               <div className="flex flex-wrap items-center gap-2">
                 {profile.uniquePlayerId ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-mono text-xs font-bold tabular-nums">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
-                    {profile.uniquePlayerId}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyOwnPlayerId()}
+                    className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/60 text-white font-mono text-sm font-bold tabular-nums hover:bg-emerald-500/25 transition-colors"
+                    title="Copy Player ID"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{profile.uniquePlayerId}</span>
+                    {copiedPlayerId ? (
+                      <Check className="w-4 h-4 text-emerald-300 shrink-0" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-slate-300 shrink-0" />
+                    )}
+                  </button>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold">
                     <Clock className="w-3.5 h-3.5" />
                     Player ID Assigned Upon Approval
                   </span>
                 )}
-                <span className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-semibold">
-                  {profile.identityVerification?.status === 'VERIFIED'
-                    ? 'Verified ✓ Identity'
-                    : profile.approvalStatus === 'APPROVED' &&
-                        profile.identityVerification?.status === 'PENDING'
-                      ? 'Player ID Active · Identity Verification Pending'
+              </div>
+
+              {/* Status Pill */}
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/10 text-xs font-semibold text-slate-100">
+                  <FileText className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>
+                    {profile.identityVerification?.status === 'VERIFIED'
+                      ? 'Verified ✓ Identity'
                       : profile.approvalStatus === 'APPROVED' &&
-                          profile.identityVerification?.status === 'NOT_SUBMITTED'
-                        ? 'Player ID Active · Identity Docs Not Submitted'
+                          profile.identityVerification?.status === 'PENDING'
+                        ? 'Player ID Active • Identity Verification Pending'
                         : profile.approvalStatus === 'APPROVED' &&
-                            profile.identityVerification?.status === 'REJECTED'
-                          ? 'Player ID Active · Identity Rejected'
+                            profile.identityVerification?.status === 'NOT_SUBMITTED'
+                          ? 'Player ID Active • Identity Docs Not Submitted'
                           : profile.approvalStatus === 'APPROVED' &&
-                              profile.identityVerification?.status === 'INFO_REQUIRED'
-                            ? 'Player ID Active · Info Requested'
-                            : `Status: ${profile.approvalStatus.replace(/_/g, ' ')}`}
+                              profile.identityVerification?.status === 'REJECTED'
+                            ? 'Player ID Active • Identity Rejected'
+                            : profile.approvalStatus === 'APPROVED' &&
+                                profile.identityVerification?.status === 'INFO_REQUIRED'
+                              ? 'Player ID Active • Info Requested'
+                              : `Status: ${profile.approvalStatus.replace(/_/g, ' ')}`}
+                  </span>
                 </span>
               </div>
 
-              <h2 className="font-display text-2xl sm:text-3xl font-extrabold">
-                {profile.fullName}
-              </h2>
-
-              <p className="text-sm text-slate-300">
-                {[profile.city, profile.state, profile.country].filter(Boolean).join(', ')} · {profile.gender}
-              </p>
-
-              {(profile.identityVerification?.status === 'NOT_SUBMITTED' ||
-                profile.identityVerification?.status === 'REJECTED') && (
-                <div className="pt-1">
-                  <Link
-                    to="/players/register"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30 text-xs font-semibold"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Verify Identity Now for Verified ✓ Badge →</span>
-                  </Link>
-                </div>
-              )}
+              {/* Name & Location | Gender */}
+              <div className="space-y-1">
+                <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight break-words">
+                  {profile.fullName}
+                </h2>
+                <p className="text-sm text-slate-200 flex flex-wrap items-center gap-2">
+                  {locationLine && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin className="w-4 h-4 text-slate-300 shrink-0" />
+                      <span>{locationLine}</span>
+                    </span>
+                  )}
+                  {locationLine && profile.gender && <span className="text-slate-500">|</span>}
+                  {profile.gender && (
+                    <span className="inline-flex items-center gap-1">
+                      {genderSymbol && <span className="font-semibold">{genderSymbol}</span>}
+                      <span>{profile.gender}</span>
+                    </span>
+                  )}
+                </p>
+              </div>
             </div>
           </div>
 
-          {isApproved && profile.uniquePlayerId && (
+          {/* Full-width Verify Identity CTA */}
+          {(profile.identityVerification?.status === 'NOT_SUBMITTED' ||
+            profile.identityVerification?.status === 'REJECTED') && (
             <Link
-              to={`/players/id/${encodeURIComponent(profile.uniquePlayerId)}`}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-sm font-bold whitespace-nowrap self-start sm:self-center"
+              to="/players/register"
+              className="w-full min-h-[48px] flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/60 hover:bg-emerald-500/25 text-white text-sm font-bold transition-colors"
             >
-              <span>View Public Card</span>
-              <ExternalLink className="w-4 h-4" />
+              <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+              <span>Verify Identity Now for Verified Badge</span>
+              <ArrowRight className="w-5 h-5 text-emerald-400 shrink-0" />
             </Link>
+          )}
+
+          {/* Crisp White View Public Card Button */}
+          {isApproved && profile.uniquePlayerId && (
+            <div>
+              <Link
+                to={`/players/id/${encodeURIComponent(profile.uniquePlayerId)}`}
+                className="min-h-[46px] inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-2xl bg-white text-slate-900 hover:bg-slate-100 text-sm font-extrabold shadow-md transition-colors"
+              >
+                <IdCard className="w-5 h-5 text-slate-800 shrink-0" />
+                <span>View Public Card</span>
+                <ExternalLink className="w-4 h-4 text-slate-700 shrink-0" />
+              </Link>
+            </div>
           )}
         </div>
       </section>
@@ -565,221 +654,179 @@ export function MyPlayerIdPage() {
         )}
       </section>
 
-      {/* Linked Academies, Invitations & Requests */}
-      <section
-        id="linked-academies-network"
-        className={`bg-white border rounded-2xl p-5 sm:p-6 space-y-4 ${
-          focusAcademies ? 'border-emerald-400 ring-2 ring-emerald-500/20' : 'border-slate-200'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Building2 className="w-5 h-5 text-emerald-700" />
-              Linked Academies &amp; Network
-            </h3>
-            <p className="text-xs text-slate-500">
-              {connState?.affiliationMode === 'SINGLE'
-                ? 'Single-academy policy active (1 connected academy at a time).'
-                : 'You can connect with multiple verified sports academies.'}
-            </p>
-          </div>
-          <Link
-            to="/academies"
-            className="text-xs font-bold text-[#EA580C] hover:underline"
-          >
-            Browse Academies →
-          </Link>
-        </div>
-
-        {/* Incoming Academy Invitations */}
-        {connState && connState.incomingInvitations.length > 0 && (
-          <div className="space-y-2.5">
-            <div className="text-xs font-bold uppercase tracking-wide text-amber-800">
-              Incoming Academy Invitations ({connState.incomingInvitations.length})
-            </div>
-            <div className="space-y-2">
-              {connState.incomingInvitations.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-sm text-slate-900">
-                      {inv.academy?.name || 'Sports Academy'}{' '}
-                      <span className="text-xs font-semibold text-amber-800">
-                        · Invited as {inv.requestedRole}
-                      </span>
-                    </div>
-                    {inv.academy && (
-                      <div className="text-xs text-slate-600">
-                        {[inv.academy.city, inv.academy.state].filter(Boolean).join(', ')}
-                      </div>
-                    )}
-                    {inv.message && (
-                      <p className="text-xs text-slate-700 mt-1">&ldquo;{inv.message}&rdquo;</p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={connBusy}
-                      onClick={async () => {
-                        setConnBusy(true);
-                        setError(null);
-                        try {
-                          await academyService.respondToConnectionRequest(inv.id, 'ACCEPT');
-                          setSuccess(`Connected with ${inv.academy?.name || 'academy'}.`);
-                          await Promise.all([loadMyAcademyConnections(), loadData()]);
-                        } catch (err) {
-                          setError(extractApiError(err, 'Unable to accept academy invitation.'));
-                        } finally {
-                          setConnBusy(false);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      disabled={connBusy}
-                      onClick={async () => {
-                        setConnBusy(true);
-                        setError(null);
-                        try {
-                          await academyService.respondToConnectionRequest(inv.id, 'REJECT');
-                          setSuccess('Invitation declined.');
-                          await loadMyAcademyConnections();
-                        } catch (err) {
-                          setError(extractApiError(err, 'Unable to decline invitation.'));
-                        } finally {
-                          setConnBusy(false);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold disabled:opacity-50"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      Decline
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Active Memberships */}
-        {(() => {
-          const activeList = connState?.memberships || [];
-          if (activeList.length === 0 && linkedAcademies.length === 0) {
-            return (
+      {/* Linked Academies (shown only if existing affiliations/records exist; joining disabled) */}
+      {hasAnyAcademySectionData && (
+        <section
+          id="linked-academies-network"
+          className={`bg-white border rounded-2xl p-5 sm:p-6 space-y-4 ${
+            focusAcademies ? 'border-emerald-400 ring-2 ring-emerald-500/20' : 'border-slate-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-emerald-700" />
+                Linked Academies &amp; Network
+              </h3>
               <p className="text-xs text-slate-500">
-                No active academy connections yet. Visit the{' '}
-                <Link to="/academies" className="text-[#EA580C] font-semibold hover:underline">
-                  Academy Directory
-                </Link>{' '}
-                to request a connection.
+                {connState?.affiliationMode === 'SINGLE'
+                  ? 'Single-academy policy active (1 connected academy at a time).'
+                  : 'Existing linked academy affiliations.'}
               </p>
-            );
-          }
-          if (activeList.length > 0) {
-            return (
-              <div className="space-y-2.5">
-                {activeList.map((m) => (
+            </div>
+          </div>
+
+          {/* Incoming Academy Invitations (Accept disabled; Decline allowed) */}
+          {connState && connState.incomingInvitations.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                Incoming Academy Invitations ({connState.incomingInvitations.length})
+              </div>
+              <div className="space-y-2">
+                {connState.incomingInvitations.map((inv) => (
                   <div
-                    key={m.id}
-                    className="border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70"
+                    key={inv.id}
+                    className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <Link
-                          to={`/academies/${m.academyId}`}
-                          className="font-bold text-sm text-slate-900 hover:text-emerald-700 hover:underline truncate"
-                        >
-                          {m.academy?.name || 'Academy'}
-                        </Link>
-                        {m.academy?.isVerified && (
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        )}
-                        <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-800 text-[11px] font-bold">
-                          {m.roleInAcademy}
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-sm text-slate-900">
+                        {inv.academy?.name || 'Sports Academy'}{' '}
+                        <span className="text-xs font-semibold text-amber-800">
+                          · Invited as {inv.requestedRole}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        {[m.academy?.city, m.academy?.state].filter(Boolean).join(', ')}
-                        {m.joinedAt
-                          ? ` · Connected since ${new Date(m.joinedAt).toLocaleDateString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric',
-                            })}`
-                          : ''}
-                      </div>
+                      {inv.academy && (
+                        <div className="text-xs text-slate-600">
+                          {[inv.academy.city, inv.academy.state].filter(Boolean).join(', ')}
+                        </div>
+                      )}
+                      {inv.message && (
+                        <p className="text-xs text-slate-700 mt-1">&ldquo;{inv.message}&rdquo;</p>
+                      )}
                     </div>
-                    {!m.isOwner && (
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         disabled={connBusy}
-                        onClick={() => {
-                          setLeaveReason('');
-                          setLeaveTarget(m);
+                        onClick={async () => {
+                          setConnBusy(true);
+                          setError(null);
+                          try {
+                            await academyService.respondToConnectionRequest(inv.id, 'REJECT');
+                            setSuccess('Invitation declined.');
+                            await loadMyAcademyConnections();
+                          } catch (err) {
+                            setError(extractApiError(err, 'Unable to decline invitation.'));
+                          } finally {
+                            setConnBusy(false);
+                          }
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-200 hover:bg-red-50 text-red-700 text-xs font-semibold shrink-0"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold disabled:opacity-50"
                       >
-                        <LogOut className="w-3.5 h-3.5" />
-                        Leave Academy
+                        <XCircle className="w-3.5 h-3.5" />
+                        Decline
                       </button>
-                    )}
+                    </div>
                   </div>
                 ))}
               </div>
-            );
-          }
-          return null;
-        })()}
-
-        {/* Pending Outgoing Requests */}
-        {connState && connState.outgoingRequests.length > 0 && (
-          <div className="pt-2 border-t border-slate-100 space-y-2">
-            <div className="text-xs font-bold text-slate-700">
-              Pending Connection Requests ({connState.outgoingRequests.length})
             </div>
-            <div className="space-y-1.5">
-              {connState.outgoingRequests.map((reqItem) => (
+          )}
+
+          {/* Active Memberships */}
+          {connState && connState.memberships.length > 0 && (
+            <div className="space-y-2.5">
+              {connState.memberships.map((m) => (
                 <div
-                  key={reqItem.id}
-                  className="flex items-center justify-between gap-2 text-xs bg-sky-50/70 border border-sky-200 rounded-lg px-3 py-2"
+                  key={m.id}
+                  className="border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70"
                 >
-                  <span className="font-medium text-slate-800 truncate">
-                    {reqItem.academy?.name || 'Academy'} · Pending approval
-                  </span>
-                  <button
-                    type="button"
-                    disabled={connBusy}
-                    onClick={async () => {
-                      setConnBusy(true);
-                      try {
-                        await academyService.cancelConnectionRequest(reqItem.id);
-                        setSuccess('Connection request cancelled.');
-                        await loadMyAcademyConnections();
-                      } catch (err) {
-                        setError(extractApiError(err, 'Unable to cancel request.'));
-                      } finally {
-                        setConnBusy(false);
-                      }
-                    }}
-                    className="text-red-700 font-bold hover:underline shrink-0"
-                  >
-                    Cancel
-                  </button>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Link
+                        to={`/academies/${m.academyId}`}
+                        className="font-bold text-sm text-slate-900 hover:text-emerald-700 hover:underline truncate"
+                      >
+                        {m.academy?.name || 'Academy'}
+                      </Link>
+                      {m.academy?.isVerified && (
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      )}
+                      <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-800 text-[11px] font-bold">
+                        {m.roleInAcademy}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {[m.academy?.city, m.academy?.state].filter(Boolean).join(', ')}
+                      {m.joinedAt
+                        ? ` · Connected since ${new Date(m.joinedAt).toLocaleDateString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })}`
+                        : ''}
+                    </div>
+                  </div>
+                  {!m.isOwner && (
+                    <button
+                      type="button"
+                      disabled={connBusy}
+                      onClick={() => {
+                        setLeaveReason('');
+                        setLeaveTarget(m);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-200 hover:bg-red-50 text-red-700 text-xs font-semibold shrink-0"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      Leave Academy
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
-          </div>
-        )}
-      </section>
+          )}
+
+          {/* Pending Outgoing Requests */}
+          {connState && connState.outgoingRequests.length > 0 && (
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <div className="text-xs font-bold text-slate-700">
+                Pending Connection Requests ({connState.outgoingRequests.length})
+              </div>
+              <div className="space-y-1.5">
+                {connState.outgoingRequests.map((reqItem) => (
+                  <div
+                    key={reqItem.id}
+                    className="flex items-center justify-between gap-2 text-xs bg-sky-50/70 border border-sky-200 rounded-lg px-3 py-2"
+                  >
+                    <span className="font-medium text-slate-800 truncate">
+                      {reqItem.academy?.name || 'Academy'} · Pending approval
+                    </span>
+                    <button
+                      type="button"
+                      disabled={connBusy}
+                      onClick={async () => {
+                        setConnBusy(true);
+                        try {
+                          await academyService.cancelConnectionRequest(reqItem.id);
+                          setSuccess('Connection request cancelled.');
+                          await loadMyAcademyConnections();
+                        } catch (err) {
+                          setError(extractApiError(err, 'Unable to cancel request.'));
+                        } finally {
+                          setConnBusy(false);
+                        }
+                      }}
+                      className="text-red-700 font-bold hover:underline shrink-0"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Privacy & Data Retention Controls */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

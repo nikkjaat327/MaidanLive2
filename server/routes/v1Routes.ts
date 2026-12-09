@@ -6,7 +6,7 @@ import liveStreamRoutes from './liveStreamRoutes.ts';
 import scoreRoutes from './scoreRoutes.ts';
 import { LiveStream } from '../models/LiveStream.ts';
 import { Fixture } from '../models/Fixture.ts';
-import { User } from '../models/User.ts';
+import { ADMIN_PORTAL_ROLES, User } from '../models/User.ts';
 import { Tournament } from '../models/Tournament.ts';
 import { Venue } from '../models/Venue.ts';
 import { Team } from '../models/Team.ts';
@@ -1169,6 +1169,15 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
+      if (!isAdminCaller) {
+        res.status(403).json({
+          message: 'Tournament creation is currently disabled for users. Only administrators can create tournaments.',
+        });
+        return;
+      }
       const name = sanitizeText(req.body.name, 160);
       if (!name || name.length < 3) {
         res.status(400).json({ message: 'Tournament name must be at least 3 characters.' });
@@ -2804,6 +2813,15 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
+      if (!isAdminCaller) {
+        res.status(403).json({
+          message: 'Joining or registering teams in tournaments is currently disabled for users.',
+        });
+        return;
+      }
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         res.status(400).json({ message: 'Invalid tournament ID.' });

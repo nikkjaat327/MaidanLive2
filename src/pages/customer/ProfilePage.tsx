@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   ArrowRight,
@@ -32,7 +32,8 @@ import {
 } from '../../services/community/communityService.ts';
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
 import { EditAccountProfileModal } from '../../components/profile/EditAccountProfileModal.tsx';
-import { queryKeys } from '../../cache/queryKeys.ts';
+import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
+import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { useMyAcademySummaryQuery } from '../../hooks/queries/useEngagementQueries.ts';
@@ -58,6 +59,13 @@ export function ProfilePage() {
   const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
   const academySummaryQuery = useMyAcademySummaryQuery(Boolean(customerUser));
   const myTeamsQuery = useMyTeamsQuery(Boolean(customerUser));
+  const myTournamentAppsQuery = useQuery({
+    queryKey: ['userPrivate', 'tournamentApplications', customerScope] as const,
+    queryFn: () => platformOpsService.listMyTournamentApplications(),
+    enabled: Boolean(customerUser),
+    staleTime: CACHE_POLICIES.tournaments.staleTime,
+    gcTime: CACHE_POLICIES.tournaments.gcTime,
+  });
   const followRequestsQuery = useFollowRequestsQuery(Boolean(customerUser));
   const blockedUsersQuery = useBlockedUsersQuery(Boolean(customerUser));
 
@@ -68,6 +76,11 @@ export function ProfilePage() {
         unreadEnquiries: academySummaryQuery.data.unreadEnquiries,
       }
     : null;
+  const hasCreatedTournament = (myTournamentAppsQuery.data || []).length > 0;
+  const hasCreatedTeam = (myTeamsQuery.data?.teams || []).some((t) =>
+    Boolean(t.isCreator || t.joinedVia === 'CREATOR')
+  );
+  const hasCreatedAcademy = (academySummary?.ownedCount || 0) > 0;
   const followRequests: FollowRequestItem[] = followRequestsQuery.data || [];
   const blockedUsers: FollowUserItem[] = blockedUsersQuery.data || [];
   const archivedTeams = (myTeamsQuery.data?.archivedTeams || []).filter(
@@ -323,52 +336,60 @@ export function ProfilePage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="h-10 w-10 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C] flex items-center justify-center shrink-0">
-              <Trophy className="w-5 h-5" />
+      {(hasCreatedTournament || hasCreatedTeam) && (
+        <div
+          className={`grid grid-cols-1 ${hasCreatedTournament && hasCreatedTeam ? 'md:grid-cols-2' : ''} gap-4`}
+        >
+          {hasCreatedTournament && (
+            <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="h-10 w-10 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C] flex items-center justify-center shrink-0">
+                  <Trophy className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-slate-900">My Tournament</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Manage tournaments you created and check review updates.
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/tournaments?tab=my-applications"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0"
+              >
+                <span>My Tournament</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             </div>
-            <div>
-              <p className="text-sm font-bold text-slate-900">Host a Tournament &amp; Track Applications</p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Submit a tournament or check verification &amp; refund updates.
-              </p>
-            </div>
-          </div>
-          <Link
-            to="/tournaments?tab=my-applications"
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0"
-          >
-            <span>Applications</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
+          )}
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="h-10 w-10 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5" />
+          {hasCreatedTeam && (
+            <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="h-10 w-10 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Users className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-slate-900">My Team</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Manage the team squad and profile you created.
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/teams?tab=my-teams"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 whitespace-nowrap shrink-0"
+              >
+                <span>My Team</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             </div>
-            <div>
-              <p className="text-sm font-bold text-slate-900">My Teams &amp; Squad Invites</p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                View all teams you joined or manage team invitations.
-              </p>
-            </div>
-          </div>
-          <Link
-            to="/teams?tab=my-teams"
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 whitespace-nowrap shrink-0"
-          >
-            <span>My Teams</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+          )}
         </div>
-      </div>
+      )}
 
-      {/* Player Registration / Verified Player ID + Academy Portal Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Player Registration / Verified Player ID + Optional My Academy Card */}
+      <div className={`grid grid-cols-1 ${hasCreatedAcademy ? 'sm:grid-cols-2' : ''} gap-4`}>
         <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="h-10 w-10 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
@@ -411,26 +432,23 @@ export function ProfilePage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="h-10 w-10 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 flex items-center justify-center shrink-0">
-              <Building2 className="w-5 h-5" />
+        {hasCreatedAcademy && (
+          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 flex items-center justify-center shrink-0">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-slate-900">My Academy</p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Managing {academySummary?.ownedCount} academy listing(s)
+                  {academySummary?.unreadEnquiries
+                    ? ` · ${academySummary.unreadEnquiries} unread enquiry`
+                    : ''}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-sm font-bold text-slate-900">Sports Academy Portal</p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {(academySummary?.ownedCount || 0) > 0
-                  ? `Managing ${academySummary?.ownedCount} academy listing(s)${
-                      academySummary?.unreadEnquiries
-                        ? ` · ${academySummary.unreadEnquiries} unread enquiry`
-                        : ''
-                    }`
-                  : 'Register your sports academy in the verified directory or explore nearby coaching.'}
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(academySummary?.ownedCount || 0) > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
               <Link
                 to="/my-academy"
                 className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 whitespace-nowrap"
@@ -438,16 +456,9 @@ export function ProfilePage() {
                 <span>My Academy</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
-            )}
-            <Link
-              to="/academies/register"
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
-            >
-              <span>Register Academy</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Blocked Users */}

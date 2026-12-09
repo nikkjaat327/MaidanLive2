@@ -663,6 +663,32 @@ export function AcademyRegistrationPage() {
     }
   };
 
+  if (!isEditMode) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-12">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4">
+          <Building2 className="w-10 h-10 text-slate-500 mx-auto" />
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            {isHi ? 'नई अकादमी पंजीकरण बंद है' : 'Academy Registration Closed'}
+          </h1>
+          <p className="text-sm text-slate-600">
+            {isHi
+              ? 'ग्राहक खातों से नई स्पोर्ट्स अकादमी बनाना वर्तमान में बंद है। आप निर्देशिका में सभी सत्यापित अकादमियां देख सकते हैं।'
+              : 'New sports academy creation from user accounts is currently disabled. You can browse all verified academies in the directory.'}
+          </p>
+          <div className="flex justify-center pt-2">
+            <Link
+              to="/academies"
+              className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
+            >
+              {isHi ? 'अकादमियों पर वापस जाएं' : 'Back to Academies'}
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (loadingExisting) {
     return (
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-10 space-y-4">

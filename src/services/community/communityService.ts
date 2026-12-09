@@ -1558,6 +1558,7 @@ export interface MyTeamItem {
   daysRemaining?: number;
   tournamentName: string;
   myRoleInTeam: TeamRoleInTeam;
+  isCreator?: boolean;
   myPermissions?: TeamMemberPermissions;
   joinedVia: string;
   joinedAt: string;

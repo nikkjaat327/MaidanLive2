@@ -11,7 +11,6 @@ import {
   GitCompare,
   IndianRupee,
   MapPin,
-  Plus,
   Search,
   Share2,
   ShieldCheck,
@@ -285,11 +284,11 @@ export function AcademyDirectoryPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {ownedSummary.ownedCount > 0 && (
+        {ownedSummary.ownedCount > 0 && (
+          <div className="flex flex-wrap items-center gap-2.5">
             <Link
               to="/my-academy"
-              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold whitespace-nowrap shadow-sm"
+              className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold whitespace-nowrap shadow-sm"
             >
               <Building2 className="w-4 h-4" />
               <span>{isHi ? 'मेरी अकादमी' : 'My Academy'}</span>
@@ -299,15 +298,8 @@ export function AcademyDirectoryPage() {
                 </span>
               )}
             </Link>
-          )}
-          <Link
-            to="/academies/register"
-            className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold whitespace-nowrap shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isHi ? 'स्पोर्ट्स अकादमी पंजीकृत करें' : 'Register Sports Academy'}</span>
-          </Link>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Primary Search + Sort + Filter Trigger */}
@@ -560,17 +552,8 @@ export function AcademyDirectoryPage() {
           title={isHi ? 'कोई सत्यापित अकादमी नहीं मिली' : 'No verified academies found'}
           description={
             isHi
-              ? 'स्थान, मेरे पास सीमा या खेल फ़िल्टर बदलकर देखें — या अपनी स्पोर्ट्स अकादमी पंजीकृत करें।'
-              : 'Try broadening your location, Near Me radius, or sport filters — or register your sports academy.'
-          }
-          action={
-            <Link
-              to="/academies/register"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] text-white text-sm font-semibold hover:bg-[#DC4C04]"
-            >
-              <Plus className="w-4 h-4" />
-              {isHi ? 'स्पोर्ट्स अकादमी पंजीकृत करें' : 'Register Sports Academy'}
-            </Link>
+              ? 'स्थान, मेरे पास सीमा या खेल फ़िल्टर बदलकर देखें।'
+              : 'Try broadening your location, Near Me radius, or sport filters.'
           }
         />
       ) : (

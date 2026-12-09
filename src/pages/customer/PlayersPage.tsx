@@ -65,11 +65,25 @@ export function PlayersPage() {
     ...(search.trim() ? { search: search.trim() } : {}),
   });
 
-  const verifiedPlayers = verifiedQuery.data?.players || [];
+  const rawVerifiedPlayers = verifiedQuery.data?.players || [];
+  const verifiedPlayers = rawVerifiedPlayers.filter((vp) => {
+    if (customerUser?.id && vp.userId && vp.userId === customerUser.id) {
+      return false;
+    }
+    if (
+      mySummary?.uniquePlayerId &&
+      vp.uniquePlayerId &&
+      vp.uniquePlayerId.toUpperCase() === mySummary.uniquePlayerId.toUpperCase()
+    ) {
+      return false;
+    }
+    return true;
+  });
+  const removedSelfCount = rawVerifiedPlayers.length - verifiedPlayers.length;
   const rankedVerifiedEntries = useNearMeRanked(verifiedPlayers, nearMePref, (vp) => ({
     locationText: [vp.city, vp.state].filter(Boolean).join(', '),
   })).ranked;
-  const verifiedTotal = verifiedQuery.data?.total || 0;
+  const verifiedTotal = Math.max(0, (verifiedQuery.data?.total || 0) - removedSelfCount);
   const verifiedLoading = verifiedQuery.isPending && !verifiedQuery.data;
   const players = rosterQuery.data || [];
   const loading = rosterQuery.isPending && !rosterQuery.data;
