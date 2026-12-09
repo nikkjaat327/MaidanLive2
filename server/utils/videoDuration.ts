@@ -228,3 +228,48 @@ export function validateShortVideoDuration(params: {
         : null,
   };
 }
+
+export function validateVideoDurationLimit(params: {
+  buffer?: Buffer;
+  mimeType?: string;
+  fileName?: string;
+  clientDurationSeconds?: number;
+  minSeconds?: number;
+  maxSeconds?: number;
+}): { ok: boolean; durationSeconds: number | null; reason?: string } {
+  const minSec = Math.max(0.5, Number(params.minSeconds) || 1);
+  const maxSec = Math.max(minSec, Number(params.maxSeconds) || 60);
+  const toleranceMax = maxSec + 0.5;
+
+  const parsed = params.buffer
+    ? extractVideoDurationSeconds(params.buffer, params.mimeType || '', params.fileName || '')
+    : null;
+
+  const effective =
+    parsed !== null
+      ? parsed
+      : typeof params.clientDurationSeconds === 'number' &&
+          Number.isFinite(params.clientDurationSeconds)
+        ? params.clientDurationSeconds
+        : null;
+
+  if (effective !== null) {
+    if (effective < minSec - 0.25) {
+      return {
+        ok: false,
+        durationSeconds: effective,
+        reason: `Reel must be at least ${minSec} second${minSec === 1 ? '' : 's'} long.`,
+      };
+    }
+    if (effective > toleranceMax) {
+      return {
+        ok: false,
+        durationSeconds: effective,
+        reason: `Reel cannot exceed ${maxSec} seconds (detected ${effective.toFixed(1)}s).`,
+      };
+    }
+    return { ok: true, durationSeconds: Number(effective.toFixed(2)) };
+  }
+
+  return { ok: true, durationSeconds: null };
+}

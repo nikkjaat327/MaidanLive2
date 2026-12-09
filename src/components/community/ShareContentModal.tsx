@@ -18,6 +18,7 @@ import {
   type HuddleItem,
   type SocialPostData,
 } from '../../services/community/communityService.ts';
+import { reelService, type ReelItem } from '../../services/community/reelService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import {
@@ -26,6 +27,7 @@ import {
   buildHuddleUrl,
   buildMatchUrl,
   buildPostUrl,
+  buildReelUrl,
   buildTournamentUrl,
   buildVerifiedPlayerUrl,
 } from '../../utils/shareUrl.ts';
@@ -41,6 +43,10 @@ export type ShareModalPayload =
   | {
       mode: 'post';
       post: SocialPostData;
+    }
+  | {
+      mode: 'reel';
+      reel: ReelItem;
     }
   | {
       mode: 'group_invite';
@@ -258,6 +264,21 @@ export function ShareContentModal({
         sharedPayload: { postId: payload.post.id },
       };
     }
+    if (payload.mode === 'reel') {
+      const label = payload.reel.author?.username
+        ? `@${payload.reel.author.username}`
+        : payload.reel.author?.name || 'Athlete';
+      return {
+        title: 'Share Reel',
+        shareUrl: buildReelUrl(payload.reel.id),
+        shareTitle: `${payload.reel.author?.name || 'Athlete'} · MaidanLive Reel`,
+        shareText: payload.reel.caption
+          ? `${label}'s Reel on MaidanLive: ${payload.reel.caption.slice(0, 140)}`
+          : `Watch ${label}'s Reel on MaidanLive`,
+        messageType: 'shared_reel' as const,
+        sharedPayload: { reelId: payload.reel.id },
+      };
+    }
     if (payload.mode === 'match') {
       return {
         title: 'Send Match in Chat',
@@ -362,6 +383,13 @@ export function ShareContentModal({
     if (payload?.mode === 'post') {
       try {
         const res = await communityService.recordShare(payload.post.id);
+        onShared?.({ kind: 'external', sharesCount: res.sharesCount });
+      } catch {
+        // Ignore
+      }
+    } else if (payload?.mode === 'reel') {
+      try {
+        const res = await reelService.recordShare(payload.reel.id);
         onShared?.({ kind: 'external', sharesCount: res.sharesCount });
       } catch {
         // Ignore

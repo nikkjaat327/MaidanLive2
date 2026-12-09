@@ -1,0 +1,732 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AlertCircle,
+  Heart,
+  Loader2,
+  Maximize2,
+  MessageCircle,
+  Minimize2,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Share2,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type { ReelItem } from '../../services/community/reelService.ts';
+import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { AppImage } from '../common/AppImage.tsx';
+
+export type ReelLifecycleState = 'active' | 'preload' | 'idle';
+
+interface ReelsMetricsStore {
+  activeReelId: string | null;
+  firstFrameMsByReel: Record<string, number>;
+  lastFirstFrameMs: number | null;
+  bufferingEvents: number;
+  retries: number;
+  failed: number;
+  dataSaverSwitches: number;
+}
+
+function updateReelMetrics(mutator: (m: ReelsMetricsStore) => void) {
+  if (typeof window === 'undefined') return;
+  const win = window as Window & { __MAIDAN_REELS_METRICS__?: ReelsMetricsStore };
+  if (!win.__MAIDAN_REELS_METRICS__) {
+    win.__MAIDAN_REELS_METRICS__ = {
+      activeReelId: null,
+      firstFrameMsByReel: {},
+      lastFirstFrameMs: null,
+      bufferingEvents: 0,
+      retries: 0,
+      failed: 0,
+      dataSaverSwitches: 0,
+    };
+  }
+  mutator(win.__MAIDAN_REELS_METRICS__);
+}
+
+function fmtDuration(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const mins = Math.floor(total / 60);
+  const rem = String(total % 60).padStart(2, '0');
+  return `${mins}:${rem}`;
+}
+
+interface ReelPlayerCardProps {
+  reel: ReelItem;
+  lifecycle: ReelLifecycleState;
+  muted: boolean;
+  dataSaverMode: boolean;
+  canDelete?: boolean;
+  isFollowingAuthor?: boolean;
+  onToggleMute: () => void;
+  onLikeToggle: (reel: ReelItem) => void;
+  onDoubleTapLike: (reel: ReelItem) => void;
+  onOpenComments: (reel: ReelItem) => void;
+  onOpenShare: (reel: ReelItem) => void;
+  onFollowAuthor?: (authorId: string) => void;
+  onDeleteReel?: (reel: ReelItem) => void;
+  onViewed?: (reelId: string) => void;
+}
+
+export function ReelPlayerCard({
+  reel,
+  lifecycle,
+  muted,
+  dataSaverMode,
+  canDelete = false,
+  isFollowingAuthor = false,
+  onToggleMute,
+  onLikeToggle,
+  onDoubleTapLike,
+  onOpenComments,
+  onOpenShare,
+  onFollowAuthor,
+  onDeleteReel,
+  onViewed,
+}: ReelPlayerCardProps) {
+  const navigate = useNavigate();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const [playing, setPlaying] = useState(false);
+  const [hasFirstFrame, setHasFirstFrame] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [retrySeed, setRetrySeed] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(reel.durationSeconds || 0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [captionExpanded, setCaptionExpanded] = useState(false);
+  const [burstKey, setBurstKey] = useState<number | null>(null);
+  const [tapFeedback, setTapFeedback] = useState<'play' | 'pause' | null>(null);
+
+  const lastTapAtRef = useRef(0);
+  const singleTapTimerRef = useRef<number | null>(null);
+  const bufferingTimerRef = useRef<number | null>(null);
+  const activeStartTsRef = useRef<number | null>(null);
+  const viewedSentRef = useRef(false);
+  const prevSrcRef = useRef<string>('');
+  const resumeTimeRef = useRef<number>(0);
+
+  const primaryRawUrl = dataSaverMode
+    ? reel.dataSaverUrl || reel.playbackUrl
+    : reel.playbackUrl;
+  const resolvedVideoBase = resolveApiMediaUrl(primaryRawUrl);
+  const resolvedVideoSrc =
+    retrySeed > 0
+      ? `${resolvedVideoBase}${resolvedVideoBase.includes('?') ? '&' : '?'}r=${retrySeed}`
+      : resolvedVideoBase;
+  const resolvedPoster = reel.thumbnailUrl ? resolveApiMediaUrl(reel.thumbnailUrl) : '';
+
+  const creatorProfilePath = reel.author?.username
+    ? `/u/${encodeURIComponent(reel.author.username)}`
+    : `/users/${encodeURIComponent(reel.authorUserId)}`;
+
+  // Sync mute state imperatively
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    vid.muted = muted;
+  }, [muted]);
+
+  // Enforce strict video lifecycle & buffer release for idle cards
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    if (bufferingTimerRef.current) {
+      window.clearTimeout(bufferingTimerRef.current);
+      bufferingTimerRef.current = null;
+    }
+
+    if (lifecycle === 'idle') {
+      try {
+        vid.pause();
+      } catch {
+        // ignore
+      }
+      if (vid.hasAttribute('src')) {
+        vid.removeAttribute('src');
+        vid.load();
+      }
+      prevSrcRef.current = '';
+      setPlaying(false);
+      setBuffering(false);
+      setEnded(false);
+      setHasFirstFrame(false);
+      activeStartTsRef.current = null;
+      return;
+    }
+
+    // Active or Preload
+    const srcChanged = prevSrcRef.current !== resolvedVideoSrc;
+    if (srcChanged) {
+      if (prevSrcRef.current && vid.currentTime > 0) {
+        resumeTimeRef.current = vid.currentTime;
+        updateReelMetrics((m) => {
+          m.dataSaverSwitches += 1;
+        });
+      }
+      prevSrcRef.current = resolvedVideoSrc;
+      setVideoError(null);
+      setEnded(false);
+      vid.preload = lifecycle === 'active' ? 'auto' : 'metadata';
+      vid.src = resolvedVideoSrc;
+      vid.load();
+    } else {
+      vid.preload = lifecycle === 'active' ? 'auto' : 'metadata';
+    }
+
+    if (lifecycle === 'preload') {
+      try {
+        vid.pause();
+      } catch {
+        // ignore
+      }
+      setPlaying(false);
+      setBuffering(false);
+      return;
+    }
+
+    // lifecycle === 'active'
+    activeStartTsRef.current = performance.now();
+    updateReelMetrics((m) => {
+      m.activeReelId = reel.id;
+    });
+    if (!viewedSentRef.current) {
+      viewedSentRef.current = true;
+      onViewed?.(reel.id);
+    }
+
+    vid.muted = muted;
+    const playPromise = vid.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          setPlaying(true);
+          setEnded(false);
+        })
+        .catch((err) => {
+          // Browser autoplay policy blocked unmuted autoplay -> fallback cleanly to muted autoplay
+          if (err?.name === 'NotAllowedError' && !vid.muted) {
+            vid.muted = true;
+            onToggleMute();
+            vid
+              .play()
+              .then(() => {
+                setPlaying(true);
+                setEnded(false);
+              })
+              .catch(() => {
+                setPlaying(false);
+              });
+          } else {
+            setPlaying(false);
+          }
+        });
+    }
+  }, [lifecycle, resolvedVideoSrc, reel.id]);
+
+  // Listen to fullscreen state changes
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement === cardRef.current));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
+      if (bufferingTimerRef.current) window.clearTimeout(bufferingTimerRef.current);
+    };
+  }, []);
+
+  function handleRetryVideo() {
+    updateReelMetrics((m) => {
+      m.retries += 1;
+    });
+    setVideoError(null);
+    setBuffering(true);
+    setRetrySeed((s) => s + 1);
+  }
+
+  function handleTogglePlayPause() {
+    const vid = videoRef.current;
+    if (!vid || lifecycle !== 'active') return;
+    if (ended) {
+      vid.currentTime = 0;
+      setEnded(false);
+      vid
+        .play()
+        .then(() => setPlaying(true))
+        .catch(() => {});
+      setTapFeedback('play');
+      window.setTimeout(() => setTapFeedback(null), 500);
+      return;
+    }
+    if (vid.paused) {
+      vid
+        .play()
+        .then(() => setPlaying(true))
+        .catch(() => {});
+      setTapFeedback('play');
+    } else {
+      vid.pause();
+      setPlaying(false);
+      setTapFeedback('pause');
+    }
+    window.setTimeout(() => setTapFeedback(null), 500);
+  }
+
+  function handleVideoStageTap() {
+    const now = Date.now();
+    if (now - lastTapAtRef.current < 275) {
+      // Double tap -> Like!
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      lastTapAtRef.current = 0;
+      setBurstKey(now);
+      window.setTimeout(() => setBurstKey(null), 700);
+      onDoubleTapLike(reel);
+      return;
+    }
+    lastTapAtRef.current = now;
+    if (singleTapTimerRef.current) {
+      window.clearTimeout(singleTapTimerRef.current);
+    }
+    singleTapTimerRef.current = window.setTimeout(() => {
+      singleTapTimerRef.current = null;
+      handleTogglePlayPause();
+    }, 240);
+  }
+
+  async function handleToggleFullscreen() {
+    const el = cardRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement === el) {
+        await document.exitFullscreen();
+      } else if (el.requestFullscreen) {
+        await el.requestFullscreen();
+      }
+    } catch {
+      // Fallback safely if fullscreen API blocked in iframe
+    }
+  }
+
+  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+
+  return (
+    <div
+      ref={cardRef}
+      data-reel-id={reel.id}
+      data-reel-lifecycle={lifecycle}
+      className="relative w-full h-full flex items-center justify-center bg-black select-none overflow-hidden"
+    >
+      {/* 9:16 Stage Frame */}
+      <div className="relative w-full h-full md:h-[min(calc(100dvh-5rem),820px)] md:w-auto md:aspect-[9/16] md:max-w-full bg-slate-950 md:rounded-2xl overflow-hidden shadow-2xl">
+        {/* Immediate Thumbnail Poster Layer */}
+        {resolvedPoster && (
+          <img
+            src={resolvedPoster}
+            alt={reel.caption || `${reel.sportType} reel`}
+            loading="eager"
+            decoding="async"
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 pointer-events-none ${
+              hasFirstFrame ? 'opacity-0' : 'opacity-100'
+            }`}
+          />
+        )}
+
+        {/* Progressive Video Element */}
+        <video
+          ref={videoRef}
+          playsInline
+          muted={muted}
+          poster={resolvedPoster || undefined}
+          onLoadedMetadata={(e) => {
+            const vid = e.currentTarget;
+            if (Number.isFinite(vid.duration) && vid.duration > 0) {
+              setDuration(vid.duration);
+            }
+            if (resumeTimeRef.current > 0 && resumeTimeRef.current < (vid.duration || 999)) {
+              vid.currentTime = resumeTimeRef.current;
+              resumeTimeRef.current = 0;
+            }
+          }}
+          onPlaying={() => {
+            if (bufferingTimerRef.current) {
+              window.clearTimeout(bufferingTimerRef.current);
+              bufferingTimerRef.current = null;
+            }
+            setBuffering(false);
+            setPlaying(true);
+            setHasFirstFrame(true);
+            setVideoError(null);
+            if (activeStartTsRef.current !== null) {
+              const elapsed = Math.round(performance.now() - activeStartTsRef.current);
+              activeStartTsRef.current = null;
+              updateReelMetrics((m) => {
+                m.firstFrameMsByReel[reel.id] = elapsed;
+                m.lastFirstFrameMs = elapsed;
+              });
+            }
+          }}
+          onPause={() => {
+            setPlaying(false);
+          }}
+          onWaiting={() => {
+            if (lifecycle !== 'active') return;
+            if (bufferingTimerRef.current) window.clearTimeout(bufferingTimerRef.current);
+            bufferingTimerRef.current = window.setTimeout(() => {
+              setBuffering(true);
+              updateReelMetrics((m) => {
+                m.bufferingEvents += 1;
+              });
+            }, 250);
+          }}
+          onTimeUpdate={(e) => {
+            const vid = e.currentTarget;
+            setCurrentTime(vid.currentTime || 0);
+            if (Number.isFinite(vid.duration) && vid.duration > 0) {
+              setDuration(vid.duration);
+            }
+          }}
+          onEnded={() => {
+            setPlaying(false);
+            setEnded(true);
+          }}
+          onError={() => {
+            if (lifecycle === 'idle') return;
+            if (bufferingTimerRef.current) {
+              window.clearTimeout(bufferingTimerRef.current);
+              bufferingTimerRef.current = null;
+            }
+            setBuffering(false);
+            setPlaying(false);
+            setVideoError('Could not load video stream.');
+            updateReelMetrics((m) => {
+              m.failed += 1;
+            });
+          }}
+          className="w-full h-full object-cover"
+        />
+
+        {/* Interactive Tap Surface (Play/Pause single-tap, Like double-tap) */}
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={playing ? 'Pause reel' : 'Play reel'}
+          onClick={handleVideoStageTap}
+          onKeyDown={(e) => {
+            if (e.key === ' ' || e.key === 'Enter') {
+              e.preventDefault();
+              handleTogglePlayPause();
+            }
+          }}
+          className="absolute inset-0 z-10 cursor-pointer"
+        />
+
+        {/* Gradient Contrast Scrims */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/55 to-transparent z-10" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/85 via-black/40 to-transparent z-10" />
+
+        {/* Buffering Indicator (only when active & stalled) */}
+        {lifecycle === 'active' && buffering && !videoError && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+            <div className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center">
+              <Loader2 className="w-6 h-6 text-white animate-spin" />
+            </div>
+          </div>
+        )}
+
+        {/* Single-Tap Play/Pause Transient Icon */}
+        <AnimatePresence>
+          {tapFeedback && !ended && !videoError && (
+            <motion.div
+              key={tapFeedback}
+              initial={{ opacity: 0.9, scale: 0.85 }}
+              animate={{ opacity: 0, scale: 1.2 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.45 }}
+              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+            >
+              <div className="w-16 h-16 rounded-full bg-black/55 text-white flex items-center justify-center">
+                {tapFeedback === 'play' ? (
+                  <Play className="w-7 h-7 fill-white ml-0.5" />
+                ) : (
+                  <Pause className="w-7 h-7 fill-white" />
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Paused Badge (when paused manually before finishing) */}
+        {!playing && !ended && !buffering && !videoError && lifecycle === 'active' && hasFirstFrame && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleTogglePlayPause();
+            }}
+            aria-label="Resume playback"
+            className="absolute inset-0 z-20 flex items-center justify-center pointer-events-auto"
+          >
+            <span className="w-16 h-16 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center shadow-lg transition">
+              <Play className="w-8 h-8 fill-white ml-1" />
+            </span>
+          </button>
+        )}
+
+        {/* Double-Tap Heart Animation */}
+        <AnimatePresence>
+          {burstKey && (
+            <motion.div
+              key={burstKey}
+              initial={{ opacity: 0, scale: 0.5 }}
+              animate={{ opacity: 1, scale: 1.15 }}
+              exit={{ opacity: 0, scale: 1.35 }}
+              transition={{ duration: 0.45 }}
+              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+            >
+              <Heart className="w-24 h-24 text-[#EA580C] fill-[#EA580C] drop-shadow-2xl" />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Replay Overlay When Finished */}
+        {ended && !videoError && (
+          <div className="absolute inset-0 z-20 bg-black/45 backdrop-blur-[2px] flex items-center justify-center">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleTogglePlayPause();
+              }}
+              className="min-h-[48px] px-5 py-2.5 rounded-full bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-xl"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Replay Reel</span>
+            </button>
+          </div>
+        )}
+
+        {/* Network Error & Retry Overlay */}
+        {videoError && (
+          <div className="absolute inset-0 z-20 bg-black/70 flex flex-col items-center justify-center gap-3 p-6 text-center">
+            <AlertCircle className="w-8 h-8 text-amber-400" />
+            <p className="text-sm font-semibold text-white">{videoError}</p>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleRetryVideo();
+              }}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold inline-flex items-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
+
+        {/* Right Action Rail (all buttons >= 44px touch targets) */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute right-2.5 bottom-20 z-30 flex flex-col items-center gap-3"
+        >
+          <button
+            type="button"
+            onClick={() => onLikeToggle(reel)}
+            aria-label={reel.likedByMe ? 'Unlike reel' : 'Like reel'}
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
+          >
+            <span
+              className={`w-11 h-11 rounded-full flex items-center justify-center transition ${
+                reel.likedByMe ? 'bg-[#EA580C]/90' : 'bg-black/45 hover:bg-black/65'
+              }`}
+            >
+              <Heart
+                className={`w-5 h-5 ${reel.likedByMe ? 'fill-white text-white' : 'text-white'}`}
+              />
+            </span>
+            <span className="text-[11px] font-bold font-mono">{reel.likesCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenComments(reel)}
+            aria-label="Open comments"
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
+          >
+            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+              <MessageCircle className="w-5 h-5" />
+            </span>
+            <span className="text-[11px] font-bold font-mono">{reel.commentsCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenShare(reel)}
+            aria-label="Share reel"
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
+          >
+            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+              <Share2 className="w-5 h-5" />
+            </span>
+            <span className="text-[11px] font-bold font-mono">{reel.sharesCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? 'Unmute reel' : 'Mute reel'}
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
+          >
+            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+              {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleToggleFullscreen()}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
+          >
+            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+              {isFullscreen ? (
+                <Minimize2 className="w-5 h-5" />
+              ) : (
+                <Maximize2 className="w-5 h-5" />
+              )}
+            </span>
+          </button>
+
+          {canDelete && onDeleteReel && (
+            <button
+              type="button"
+              onClick={() => onDeleteReel(reel)}
+              aria-label="Delete reel"
+              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
+            >
+              <span className="w-11 h-11 rounded-full bg-red-600/75 hover:bg-red-600 flex items-center justify-center">
+                <Trash2 className="w-4 h-4" />
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* Bottom-Left Creator & Caption Overlay */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute left-3.5 right-16 bottom-7 z-30 text-white space-y-2"
+        >
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <Link
+              to={creatorProfilePath}
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(creatorProfilePath);
+              }}
+              className="inline-flex items-center gap-2 min-w-0"
+            >
+              <AppImage
+                src={reel.author?.avatarUrl}
+                name={reel.author?.name || 'Athlete'}
+                alt={reel.author?.name || 'Athlete'}
+                variant="avatar"
+                maxWidth={80}
+                showSkeleton={false}
+                className="w-9 h-9 rounded-full border border-white/40 shrink-0 text-xs font-bold"
+                fallbackClassName="bg-[#EA580C] text-white"
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-bold leading-tight truncate drop-shadow">
+                  {reel.author?.username
+                    ? `@${reel.author.username}`
+                    : reel.author?.name || 'Athlete'}
+                </p>
+                <p className="text-[11px] text-white/80 font-medium truncate">
+                  {reel.sportType}
+                  {reel.durationSeconds ? ` · ${Math.round(reel.durationSeconds)}s` : ''}
+                  {reel.viewsCount > 0 ? ` · ${reel.viewsCount} views` : ''}
+                </p>
+              </div>
+            </Link>
+
+            {onFollowAuthor && reel.authorUserId && !isFollowingAuthor && (
+              <button
+                type="button"
+                onClick={() => onFollowAuthor(reel.authorUserId)}
+                className="min-h-[32px] px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 backdrop-blur-xs border border-white/35 text-xs font-bold text-white"
+              >
+                Follow
+              </button>
+            )}
+          </div>
+
+          {reel.caption && (
+            <button
+              type="button"
+              onClick={() => setCaptionExpanded((v) => !v)}
+              className="text-left block w-full"
+            >
+              <p
+                className={`text-xs text-white/95 leading-relaxed drop-shadow ${
+                  captionExpanded ? '' : 'line-clamp-2'
+                }`}
+              >
+                {reel.caption}
+              </p>
+            </button>
+          )}
+        </div>
+
+        {/* Interactive Video Progress Scrub Bar */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute inset-x-0 bottom-0 z-30 px-3 pb-2 pt-3 flex items-center gap-2"
+        >
+          <input
+            type="range"
+            aria-label="Seek video"
+            min={0}
+            max={duration > 0 ? duration : 1}
+            step={0.1}
+            value={Math.min(currentTime, duration > 0 ? duration : 1)}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              const vid = videoRef.current;
+              if (vid && Number.isFinite(next)) {
+                vid.currentTime = next;
+                setCurrentTime(next);
+              }
+            }}
+            style={{
+              background: `linear-gradient(to right, #EA580C ${progressPct}%, rgba(255,255,255,0.28) ${progressPct}%)`,
+            }}
+            className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-[#EA580C]"
+          />
+          <span className="text-[10px] font-mono text-white/80 shrink-0">
+            {fmtDuration(currentTime)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

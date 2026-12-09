@@ -4,6 +4,7 @@ import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
   ArrowUp,
   Check,
+  Film,
   Loader2,
   Plus,
   Trash2,
@@ -833,26 +834,36 @@ export function UpdatesPage() {
             </select>
           </div>
 
-          {customerUser ? (
-            <button
-              type="button"
-              onClick={() => {
-                setEditingPost(null);
-                setCreatePostOpen(true);
-              }}
-              className="hidden md:inline-flex min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 items-center gap-1.5 shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Post Update</span>
-            </button>
-          ) : (
+          <div className="flex items-center gap-2">
             <Link
-              to="/login?next=/updates"
+              to="/reels"
               className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 inline-flex items-center gap-1.5"
             >
-              <span>Sign in to Post</span>
+              <Film className="w-3.5 h-3.5 text-[#EA580C]" />
+              <span>Reels</span>
             </Link>
-          )}
+
+            {customerUser ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPost(null);
+                  setCreatePostOpen(true);
+                }}
+                className="hidden md:inline-flex min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 items-center gap-1.5 shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Post Update</span>
+              </button>
+            ) : (
+              <Link
+                to="/login?next=/updates"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 inline-flex items-center gap-1.5"
+              >
+                <span>Sign in to Post</span>
+              </Link>
+            )}
+          </div>
         </div>
       </div>
 

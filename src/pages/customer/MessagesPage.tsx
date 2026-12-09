@@ -64,6 +64,7 @@ import {
   type SharedMatchPayload,
   type SharedPlayerPayload,
   type SharedPostPayload,
+  type SharedReelPayload,
   type SharedTournamentPayload,
 } from '../../services/community/communityService.ts';
 import { useUndoToast } from '../../context/UndoToastContext.tsx';
@@ -2829,6 +2830,10 @@ export function MessagesPage() {
                         m.messageType === 'shared_post' && m.sharedPayload
                           ? (m.sharedPayload as SharedPostPayload)
                           : null;
+                      const reelPayload =
+                        m.messageType === 'shared_reel' && m.sharedPayload
+                          ? (m.sharedPayload as SharedReelPayload)
+                          : null;
                       const matchPayload =
                         m.messageType === 'shared_match' && m.sharedPayload
                           ? (m.sharedPayload as SharedMatchPayload)
@@ -3198,6 +3203,68 @@ export function MessagesPage() {
                                     <span>{postPayload.commentsCount} comments</span>
                                   </span>
                                   <span className="font-bold text-[#EA580C]">View Post</span>
+                                </div>
+                              </div>
+                            </button>
+                          )}
+
+                          {/* Interactive Shared Reel Card (9:16 Thumbnail Preview) */}
+                          {reelPayload && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate(`/reels/${encodeURIComponent(reelPayload.reelId)}`)
+                              }
+                              className="block text-left w-[200px] sm:w-[224px] overflow-hidden"
+                            >
+                              <div className="relative aspect-[9/16] max-h-[280px] w-full bg-slate-950 overflow-hidden">
+                                {reelPayload.thumbnailUrl ? (
+                                  <img
+                                    src={resolveApiMediaUrl(reelPayload.thumbnailUrl)}
+                                    alt={reelPayload.caption || `${reelPayload.sportType} Reel`}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center bg-slate-900">
+                                    <Film className="w-8 h-8 text-[#EA580C]" />
+                                  </div>
+                                )}
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/35 flex flex-col justify-between p-2.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="px-2 py-0.5 rounded-full bg-black/60 text-white text-[10px] font-bold inline-flex items-center gap-1">
+                                      <Film className="w-3 h-3 text-[#EA580C]" />
+                                      <span>Reel</span>
+                                    </span>
+                                    {reelPayload.durationSeconds ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-black/60 text-white font-mono text-[10px] font-bold">
+                                        {Math.round(reelPayload.durationSeconds)}s
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="space-y-1">
+                                    <p className="text-[11px] font-bold text-white truncate">
+                                      {reelPayload.authorUsername
+                                        ? `@${reelPayload.authorUsername}`
+                                        : reelPayload.authorName || 'Athlete'}
+                                    </p>
+                                    {reelPayload.caption && (
+                                      <p className="text-[11px] text-white/90 line-clamp-2">
+                                        {reelPayload.caption}
+                                      </p>
+                                    )}
+                                    <div className="flex items-center justify-between text-[10px] text-white/80 pt-0.5">
+                                      <span className="inline-flex items-center gap-1">
+                                        <Heart className="w-3 h-3" />
+                                        <span>{reelPayload.likesCount || 0}</span>
+                                      </span>
+                                      <span className="font-bold text-[#EA580C]">Watch Reel</span>
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                  <span className="w-11 h-11 rounded-full bg-black/55 border border-white/30 text-white flex items-center justify-center">
+                                    <Play className="w-5 h-5 fill-white ml-0.5" />
+                                  </span>
                                 </div>
                               </div>
                             </button>
@@ -3710,7 +3777,9 @@ export function MessagesPage() {
                               ? 'Shared Huddle'
                               : replyingTo.messageType === 'shared_post'
                                 ? 'Shared Post'
-                                : replyingTo.messageType === 'shared_match'
+                                : replyingTo.messageType === 'shared_reel'
+                                  ? 'Shared Reel'
+                                  : replyingTo.messageType === 'shared_match'
                                   ? 'Shared Match'
                                   : replyingTo.messageType === 'shared_tournament'
                                     ? 'Shared Tournament'

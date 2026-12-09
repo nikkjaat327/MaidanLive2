@@ -17,6 +17,7 @@ import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import { Huddle } from '../models/Huddle.ts';
 import { SocialPost } from '../models/SocialPost.ts';
+import { Reel } from '../models/Reel.ts';
 import { Tournament } from '../models/Tournament.ts';
 import { Academy } from '../models/Academy.ts';
 import { Team } from '../models/Team.ts';
@@ -182,6 +183,8 @@ function messageSummaryLabel(msg: { messageType?: string; text?: string }, forRe
       return 'Shared a Huddle';
     case 'shared_post':
       return 'Shared a post';
+    case 'shared_reel':
+      return 'Shared a Reel';
     case 'shared_match':
       return 'Shared a match';
     case 'shared_tournament':
@@ -2121,6 +2124,7 @@ router.get('/messages/conversations/:id/messages', authenticate, async (req: Aut
 type ShareableCardMessageType =
   | 'shared_huddle'
   | 'shared_post'
+  | 'shared_reel'
   | 'shared_match'
   | 'shared_tournament'
   | 'shared_academy'
@@ -2278,6 +2282,64 @@ async function buildVerifiedSharedPayload(
         likesCount: Number(postDoc.likesCount || 0),
         commentsCount: Number(postDoc.commentsCount || 0),
         createdAt: postDoc.createdAt,
+      },
+    };
+  }
+
+  if (messageType === 'shared_reel') {
+    const reelId = String(rawPayload.reelId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(reelId)) {
+      return { ok: false, status: 400, message: 'Valid Reel ID is required.' };
+    }
+    const reelDoc: any = await Reel.findById(reelId);
+    if (!reelDoc || reelDoc.isDeleted || reelDoc.isHidden) {
+      return { ok: false, status: 404, message: 'This Reel is no longer available.' };
+    }
+    const authorId = String(reelDoc.authorUserId);
+    const author: any = await User.findById(authorId)
+      .select('name username avatarUrl isActive isPrivateProfile blockedUserIds')
+      .lean();
+    if (!author || !author.isActive) {
+      return { ok: false, status: 404, message: 'Reel creator is unavailable.' };
+    }
+    if (authorId !== meId) {
+      if ((author.blockedUserIds || []).some((id: any) => String(id) === meId)) {
+        return { ok: false, status: 403, message: 'Cannot share this Reel.' };
+      }
+      if (author.isPrivateProfile) {
+        const follows = await UserFollow.findOne({
+          followerUserId: meId,
+          followingUserId: authorId,
+          status: 'ACCEPTED',
+        }).lean();
+        if (!follows) {
+          return { ok: false, status: 403, message: 'Cannot share a private Reel you do not follow.' };
+        }
+      }
+    }
+
+    reelDoc.sharesCount = Number(reelDoc.sharesCount || 0) + 1;
+    await reelDoc.save();
+    emitCommunityEvent('community:reel:shared', { reelId, sharesCount: reelDoc.sharesCount });
+
+    return {
+      ok: true,
+      summaryText: 'Shared a Reel',
+      payload: {
+        kind: 'reel',
+        reelId: String(reelDoc._id),
+        authorUserId: authorId,
+        authorName: author.name || 'Athlete',
+        authorUsername: author.username || '',
+        authorAvatarUrl: author.avatarUrl || '',
+        caption: String(reelDoc.caption || '').slice(0, 500),
+        sportType: reelDoc.sportType || '',
+        playbackUrl: reelDoc.playbackUrl || '',
+        thumbnailUrl: reelDoc.thumbnailUrl || '',
+        durationSeconds: Number(reelDoc.durationSeconds || 0),
+        likesCount: Number(reelDoc.likesCount || 0),
+        commentsCount: Number(reelDoc.commentsCount || 0),
+        createdAt: reelDoc.createdAt,
       },
     };
   }
@@ -2494,6 +2556,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       'audio',
       'shared_huddle',
       'shared_post',
+      'shared_reel',
       'shared_match',
       'shared_tournament',
       'shared_academy',
@@ -2516,6 +2579,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
     const isSharedType =
       messageType === 'shared_huddle' ||
       messageType === 'shared_post' ||
+      messageType === 'shared_reel' ||
       messageType === 'shared_match' ||
       messageType === 'shared_tournament' ||
       messageType === 'shared_academy' ||

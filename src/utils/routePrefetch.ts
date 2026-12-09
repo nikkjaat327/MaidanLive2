@@ -1,6 +1,7 @@
 import { appQueryClient } from '../cache/queryClient.ts';
 import { CACHE_POLICIES, queryKeys } from '../cache/queryKeys.ts';
 import { communityService } from '../services/community/communityService.ts';
+import { reelService } from '../services/community/reelService.ts';
 import { liveStreamService } from '../services/liveStream/liveStreamService.ts';
 import { entityService } from '../services/entities/entityService.ts';
 
@@ -15,6 +16,7 @@ const prefetchedQueries = new Map<string, number>();
 
 const ROUTE_LOADERS: Array<[prefix: string, loader: () => Promise<unknown>]> = [
   ['/updates', () => import('../pages/customer/UpdatesPage.tsx')],
+  ['/reels', () => import('../pages/customer/ReelsPage.tsx')],
   ['/messages', () => import('../pages/customer/MessagesPage.tsx')],
   ['/live', () => import('../pages/customer/LiveStreamsPage.tsx')],
   ['/tournaments', () => import('../pages/customer/TournamentsPage.tsx')],
@@ -105,6 +107,18 @@ export function prefetchRouteChunks(rawPath: string, ctx?: RoutePrefetchContext)
           ),
         getNextPageParam: (lastPage) =>
           lastPage?.hasMore ? (lastPage.page || 1) + 1 : undefined,
+        staleTime: CACHE_POLICIES.communityFeed.staleTime,
+      });
+    }
+  } else if (key === '/reels') {
+    const defaultFilters = { sportType: '', limit: 8 };
+    if (canWarm(`reels-feed:${customerScope}`, CACHE_POLICIES.communityFeed.staleTime)) {
+      void appQueryClient.prefetchInfiniteQuery({
+        queryKey: queryKeys.reelsFeed(customerScope, defaultFilters),
+        initialPageParam: null as string | null,
+        queryFn: ({ pageParam }) =>
+          reelService.listReels({ cursor: pageParam, limit: 8 }, isCustomer),
+        getNextPageParam: (lastPage) => (lastPage?.hasMore ? lastPage.nextCursor : undefined),
         staleTime: CACHE_POLICIES.communityFeed.staleTime,
       });
     }

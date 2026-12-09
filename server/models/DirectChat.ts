@@ -11,6 +11,7 @@ export type DirectMessageType =
   | 'audio'
   | 'shared_huddle'
   | 'shared_post'
+  | 'shared_reel'
   | 'shared_match'
   | 'shared_tournament'
   | 'shared_academy'
@@ -135,6 +136,7 @@ const directConversationSchema = new Schema<IDirectConversation>(
         'audio',
         'shared_huddle',
         'shared_post',
+        'shared_reel',
         'shared_match',
         'shared_tournament',
         'shared_academy',
@@ -236,6 +238,7 @@ const directMessageSchema = new Schema<IDirectMessage>(
         'audio',
         'shared_huddle',
         'shared_post',
+        'shared_reel',
         'shared_match',
         'shared_tournament',
         'shared_academy',

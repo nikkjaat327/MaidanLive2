@@ -9,6 +9,7 @@ import {
   Building2,
   Calendar,
   Camera,
+  Film,
   Flame,
   Heart,
   Home,
@@ -62,6 +63,9 @@ const LazyCreatePostModal = lazy(() =>
 const LazyCreateHuddleModal = lazy(() =>
   import('../community/CreateHuddleModal.tsx').then((m) => ({ default: m.CreateHuddleModal }))
 );
+const LazyCreateReelModal = lazy(() =>
+  import('../community/CreateReelModal.tsx').then((m) => ({ default: m.CreateReelModal }))
+);
 
 export function CustomerLayout() {
   const {
@@ -78,7 +82,10 @@ export function CustomerLayout() {
   const isDarkArena = theme === 'dark';
   const isUpdatesRoute =
     location.pathname === '/updates' || location.pathname.startsWith('/updates/');
+  const isReelsRoute =
+    location.pathname === '/reels' || location.pathname.startsWith('/reels/');
   const isMessagesRoute = location.pathname.startsWith('/messages');
+  const isFullscreenCanvasRoute = isMessagesRoute || isReelsRoute;
   const isMessagesListRoute = location.pathname === '/messages';
   const isMessageThreadRoute = /^\/messages\/[^/]+/.test(location.pathname);
   const isUpdatesOrChatTab = isUpdatesRoute || isMessagesListRoute;
@@ -87,6 +94,7 @@ export function CustomerLayout() {
   const [composerChooserOpen, setComposerChooserOpen] = useState(false);
   const [globalCreatePostOpen, setGlobalCreatePostOpen] = useState(false);
   const [globalCreateHuddleOpen, setGlobalCreateHuddleOpen] = useState(false);
+  const [globalCreateReelOpen, setGlobalCreateReelOpen] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
   const [messagesViewportHeight, setMessagesViewportHeight] = useState<number | null>(null);
@@ -272,6 +280,7 @@ export function CustomerLayout() {
       composerChooserOpen ||
       globalCreatePostOpen ||
       globalCreateHuddleOpen ||
+      globalCreateReelOpen ||
       searchOpen;
     if (anyOverlay) {
       document.documentElement.dataset.layoutOverlayOpen = 'true';
@@ -281,11 +290,20 @@ export function CustomerLayout() {
     return () => {
       delete document.documentElement.dataset.layoutOverlayOpen;
     };
-  }, [mobileMenuOpen, composerChooserOpen, globalCreatePostOpen, globalCreateHuddleOpen, searchOpen]);
+  }, [
+    mobileMenuOpen,
+    composerChooserOpen,
+    globalCreatePostOpen,
+    globalCreateHuddleOpen,
+    globalCreateReelOpen,
+    searchOpen,
+  ]);
 
   useEffect(() => {
     const handleCloseOverlay = () => {
-      if (globalCreatePostOpen) {
+      if (globalCreateReelOpen) {
+        setGlobalCreateReelOpen(false);
+      } else if (globalCreatePostOpen) {
         setGlobalCreatePostOpen(false);
       } else if (globalCreateHuddleOpen) {
         setGlobalCreateHuddleOpen(false);
@@ -299,7 +317,14 @@ export function CustomerLayout() {
     };
     window.addEventListener('maidanlive:close-layout-overlay', handleCloseOverlay);
     return () => window.removeEventListener('maidanlive:close-layout-overlay', handleCloseOverlay);
-  }, [mobileMenuOpen, composerChooserOpen, globalCreatePostOpen, globalCreateHuddleOpen, searchOpen]);
+  }, [
+    mobileMenuOpen,
+    composerChooserOpen,
+    globalCreatePostOpen,
+    globalCreateHuddleOpen,
+    globalCreateReelOpen,
+    searchOpen,
+  ]);
 
   const lastPrimaryModeRef = useRef<'home' | 'social'>('home');
   useEffect(() => {
@@ -315,6 +340,7 @@ export function CustomerLayout() {
       composerChooserOpen ||
       globalCreatePostOpen ||
       globalCreateHuddleOpen ||
+      globalCreateReelOpen ||
       searchOpen
   );
 
@@ -350,10 +376,14 @@ export function CustomerLayout() {
     },
   });
 
-  function handleSelectComposerMode(mode: 'post' | 'huddle') {
+  function handleSelectComposerMode(mode: 'post' | 'huddle' | 'reel') {
     setComposerChooserOpen(false);
     if (!customerUser) {
-      navigate('/login?next=/updates');
+      navigate(mode === 'reel' ? '/login?next=/reels' : '/login?next=/updates');
+      return;
+    }
+    if (mode === 'reel') {
+      setGlobalCreateReelOpen(true);
       return;
     }
     if (location.pathname === '/updates') {
@@ -373,6 +403,7 @@ export function CustomerLayout() {
   const desktopLinks = [
     { to: '/', label: t('nav.home'), icon: Home, end: true },
     { to: '/updates', label: t('nav.updates'), icon: Flame },
+    { to: '/reels', label: t('nav.reels'), icon: Film },
     { to: '/live', label: t('nav.live'), icon: Radio },
     { to: '/calendar', label: 'Schedule', icon: Calendar },
     { to: '/tournaments', label: t('nav.tournaments'), icon: Trophy },
@@ -436,7 +467,7 @@ export function CustomerLayout() {
           : undefined
       }
       className={`${
-        isMessagesRoute
+        isFullscreenCanvasRoute
           ? `h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col ${
               isMessageThreadRoute
                 ? 'pb-0'
@@ -889,7 +920,7 @@ export function CustomerLayout() {
         onTouchStart={primarySwipeHandlers.onTouchStart}
         onTouchEnd={primarySwipeHandlers.onTouchEnd}
         className={
-          isMessagesRoute
+          isFullscreenCanvasRoute
             ? 'flex-1 min-h-0 w-full flex flex-col overflow-hidden'
             : 'flex-1 w-full'
         }
@@ -897,10 +928,10 @@ export function CustomerLayout() {
         <Outlet key={routeRefreshKey} />
       </main>
 
-      {/* Quiet Footer (Desktop & Tablet — hidden inside fullscreen chat) */}
+      {/* Quiet Footer (Desktop & Tablet — hidden inside fullscreen chat & reels) */}
       <footer
         className={`${
-          isMessagesRoute ? 'hidden' : 'hidden md:block'
+          isFullscreenCanvasRoute ? 'hidden' : 'hidden md:block'
         } border-t border-slate-200 bg-white mt-12`}
       >
         <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
@@ -912,6 +943,9 @@ export function CustomerLayout() {
           <div className="flex items-center gap-5">
             <Link to="/updates" className="hover:text-slate-900">
               {t('nav.updates')}
+            </Link>
+            <Link to="/reels" className="hover:text-slate-900">
+              {t('nav.reels')}
             </Link>
             <Link to="/live" className="hover:text-slate-900">
               {t('nav.live')}
@@ -1123,6 +1157,21 @@ export function CustomerLayout() {
                   </p>
                 </div>
               </button>
+              <button
+                type="button"
+                onClick={() => handleSelectComposerMode('reel')}
+                className="w-full min-h-[52px] px-4 py-3 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 flex items-center gap-3 text-left transition"
+              >
+                <span className="w-10 h-10 rounded-xl bg-[#EA580C] text-white flex items-center justify-center shrink-0">
+                  <Film className="w-5 h-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-bold text-white">Upload Reel</p>
+                  <p className="text-[11px] text-slate-300">
+                    Vertical 9:16 sports clip up to 60s
+                  </p>
+                </div>
+              </button>
             </motion.div>
           </motion.div>
         )}
@@ -1162,6 +1211,19 @@ export function CustomerLayout() {
                 // ignore
               }
               navigate('/updates');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {globalCreateReelOpen && (
+        <Suspense fallback={null}>
+          <LazyCreateReelModal
+            open={globalCreateReelOpen}
+            onClose={() => setGlobalCreateReelOpen(false)}
+            onCreated={(created) => {
+              setGlobalCreateReelOpen(false);
+              navigate(`/reels/${encodeURIComponent(created.id)}`);
             }}
           />
         </Suspense>

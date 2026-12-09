@@ -94,6 +94,13 @@ export const queryKeys = {
   postDetail: (postId: string, scope: string) =>
     ['community', 'post', postId, scope] as const,
   postComments: (postId: string) => ['community', 'comments', postId] as const,
+  reelsRoot: ['reels'] as const,
+  reelsConfig: () => ['reels', 'config'] as const,
+  reelsFeed: (scope: string, filters: Record<string, unknown>) =>
+    ['reels', 'feed', scope, filters] as const,
+  reelDetail: (reelId: string, scope: string) =>
+    ['reels', 'detail', reelId, scope] as const,
+  reelComments: (reelId: string) => ['reels', 'comments', reelId] as const,
   huddles: (scope: string) => ['community', 'huddles', scope] as const,
   entityOptions: (q = '') => ['community', 'entityOptions', q] as const,
   userProfile: (identifier: string, scope: string) =>

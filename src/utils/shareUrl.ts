@@ -48,6 +48,10 @@ export function buildPostUrl(postId: string): string {
   return buildPageUrl(`/updates/${encodeURIComponent(postId)}`);
 }
 
+export function buildReelUrl(reelId: string): string {
+  return buildPageUrl(`/reels/${encodeURIComponent(reelId)}`);
+}
+
 export function buildUserProfileUrl(username?: string | null, userId?: string): string {
   if (username && username.trim()) {
     return buildPageUrl(`/u/${encodeURIComponent(username.trim())}`);

@@ -49,6 +49,7 @@ import { HomePage } from "./pages/customer/HomePage.tsx";
 import { shouldApplyInitialDefaultRedirect } from "./utils/defaultTab.ts";
 
 const UpdatesPage = lazyNamed(() => import("./pages/customer/UpdatesPage.tsx"), "UpdatesPage");
+const ReelsPage = lazyNamed(() => import("./pages/customer/ReelsPage.tsx"), "ReelsPage");
 const PostDetailPage = lazyNamed(() => import("./pages/customer/PostDetailPage.tsx"), "PostDetailPage");
 const UserProfilePage = lazyNamed(() => import("./pages/customer/UserProfilePage.tsx"), "UserProfilePage");
 const MessagesPage = lazyNamed(() => import("./pages/customer/MessagesPage.tsx"), "MessagesPage");
@@ -765,6 +766,8 @@ export default function App() {
                     <Route path="/" element={<InitialHomeOrDefaultRoute />} />
                     <Route path="/updates" element={<UpdatesPage />} />
                     <Route path="/updates/:postId" element={<PostDetailPage />} />
+                    <Route path="/reels" element={<ReelsPage />} />
+                    <Route path="/reels/:reelId" element={<ReelsPage />} />
                     <Route path="/u/:username" element={<UserProfilePage />} />
                     <Route path="/users/:id" element={<UserProfilePage />} />
                     <Route path="/messages" element={<MessagesPage />} />

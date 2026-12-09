@@ -5,6 +5,7 @@ export type AppLanguage = 'en' | 'hi';
 const TRANSLATIONS: Record<string, { en: string; hi: string }> = {
   'nav.home': { en: 'Home', hi: 'होम' },
   'nav.updates': { en: 'Updates', hi: 'अपडेट्स' },
+  'nav.reels': { en: 'Reels', hi: 'रील्स' },
   'nav.live': { en: 'Live', hi: 'लाइव' },
   'nav.tournaments': { en: 'Tournaments', hi: 'टूर्नामेंट' },
   'nav.liveTournaments': { en: 'Live Tournaments', hi: 'लाइव टूर्नामेंट' },

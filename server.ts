@@ -28,6 +28,7 @@ import playerDirectoryRoutes from './server/routes/playerDirectoryRoutes.ts';
 import academyRoutes from './server/routes/academyRoutes.ts';
 import communityMediaRoutes from './server/routes/communityMediaRoutes.ts';
 import communityRoutes from './server/routes/communityRoutes.ts';
+import reelRoutes from './server/routes/reelRoutes.ts';
 import huddleRoutes from './server/routes/huddleRoutes.ts';
 import socialProfileRoutes from './server/routes/socialProfileRoutes.ts';
 import directChatRoutes from './server/routes/directChatRoutes.ts';
@@ -58,6 +59,7 @@ import { Tournament } from './server/models/Tournament.ts';
 import { LiveStream } from './server/models/LiveStream.ts';
 import { LiveScore } from './server/models/LiveScore.ts';
 import { Team } from './server/models/Team.ts';
+import { Reel } from './server/models/Reel.ts';
 import { Player } from './server/models/Player.ts';
 
 dotenv.config();
@@ -314,6 +316,22 @@ async function resolveShareMetadata(
         description: 'View upcoming fixtures, live matches, and tournament schedules on MaidanLive.',
       },
     };
+    const reelMatch = cleanPath.match(/^\/reels\/([^/]+)$/);
+    if (reelMatch) {
+      const reelId = decodeURIComponent(reelMatch[1]);
+      const r: any = await Reel.findById(reelId).catch(() => null);
+      if (r && !r.isDeleted && !r.isHidden) {
+        return {
+          title: r.caption ? `${String(r.caption).slice(0, 70)} | MaidanLive Reels` : 'Sports Reel | MaidanLive',
+          description: r.sportType
+            ? `${r.sportType} Reel on MaidanLive — Watch vertical sports action.`
+            : 'Watch vertical sports action on MaidanLive Reels.',
+          canonicalUrl: `${baseUrl}/reels/${encodeURIComponent(reelId)}`,
+          imageUrl: r.thumbnailUrl?.trim() || defaultImage,
+        };
+      }
+    }
+
     const staticMeta = staticSections[cleanPath];
     if (staticMeta) {
       return {
@@ -578,6 +596,7 @@ async function startServer() {
   app.use('/api', academyRoutes);
   app.use('/api', communityMediaRoutes);
   app.use('/api', communityRoutes);
+  app.use('/api', reelRoutes);
   app.use('/api', huddleRoutes);
   app.use('/api', socialProfileRoutes);
   app.use('/api', directChatRoutes);

@@ -513,6 +513,7 @@ export const communityService = {
       sharedPayload?:
         | { huddleId: string }
         | { postId: string }
+        | { reelId: string }
         | { inviteToken: string }
         | Record<string, any>;
       replyToMessageId?: string | null;
@@ -1106,6 +1107,7 @@ export type DirectMessageType =
   | 'audio'
   | 'shared_huddle'
   | 'shared_post'
+  | 'shared_reel'
   | 'shared_match'
   | 'shared_tournament'
   | 'shared_academy'
@@ -1193,6 +1195,25 @@ export interface SharedPostPayload {
   linkedLabel?: string;
   likesCount: number;
   commentsCount: number;
+  createdAt: string;
+}
+
+export interface SharedReelPayload {
+  kind: 'reel';
+  reelId: string;
+  authorUserId: string;
+  authorName: string;
+  authorUsername: string;
+  authorAvatarUrl: string;
+  sportType: string;
+  caption: string;
+  playbackUrl: string;
+  dataSaverUrl?: string;
+  thumbnailUrl: string;
+  durationSeconds?: number | null;
+  likesCount: number;
+  commentsCount: number;
+  viewsCount?: number;
   createdAt: string;
 }
 
@@ -1338,6 +1359,7 @@ export interface DirectMessageItem {
   sharedPayload?:
     | SharedHuddlePayload
     | SharedPostPayload
+    | SharedReelPayload
     | SharedMatchPayload
     | SharedTournamentPayload
     | SharedAcademyPayload

@@ -1,0 +1,1031 @@
+import mongoose from 'mongoose';
+import { Router } from 'express';
+import type { Response } from 'express';
+import multer from 'multer';
+import rateLimit from 'express-rate-limit';
+import {
+  authenticate,
+  optionalAuthenticate,
+  type AuthenticatedRequest,
+} from '../middleware/auth.ts';
+import { Reel, ReelComment, ReelLike } from '../models/Reel.ts';
+import { User } from '../models/User.ts';
+import { UserFollow } from '../models/UserFollow.ts';
+import {
+  buildCloudinaryReelPlaybackUrl,
+  buildCloudinaryReelThumbnailUrl,
+  createSignedReelUploadParams,
+  deleteFromCloudinary,
+  getCloudinaryUsageStatus,
+  getReelsUploadConfig,
+  isTrustedCloudinaryVideoUrl,
+} from '../services/cloudinaryService.ts';
+import {
+  deleteStoredCommunityMedia,
+  storeCommunityMediaBuffer,
+} from '../services/communityMediaStorage.ts';
+import { validateVideoDurationLimit } from '../utils/videoDuration.ts';
+import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
+import { notifyUser } from '../utils/notifications.ts';
+import { emitCommunityEvent } from '../socket/index.ts';
+
+const router = Router();
+
+const ALLOWED_REEL_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const ALLOWED_THUMB_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+
+const signatureLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many Reel upload requests. Please wait a few minutes.' },
+});
+
+const localUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 100 * 1024 * 1024 },
+});
+
+const recentViewCache = new Map<string, number>();
+
+function recordViewAllowed(key: string): boolean {
+  const now = Date.now();
+  const prev = recentViewCache.get(key) || 0;
+  if (now - prev < 30_000) return false;
+  recentViewCache.set(key, now);
+  if (recentViewCache.size > 5000) {
+    const cutoff = now - 60_000;
+    for (const [k, ts] of recentViewCache.entries()) {
+      if (ts < cutoff) recentViewCache.delete(k);
+    }
+  }
+  return true;
+}
+
+function normalizeVideoMime(rawMime: string, fileName = ''): string {
+  const clean = String(rawMime || '').split(';')[0].trim().toLowerCase();
+  if (ALLOWED_REEL_VIDEO_MIMES.has(clean)) return clean;
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) return 'video/mp4';
+  if (lower.endsWith('.webm')) return 'video/webm';
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  return clean;
+}
+
+function computeAspectRatioLabel(width: number | null, height: number | null): string {
+  if (!width || !height || width <= 0 || height <= 0) return '9:16';
+  if (height >= width * 1.45) return '9:16';
+  if (height > width) return '4:5';
+  if (width >= height * 1.45) return '16:9';
+  return '1:1';
+}
+
+function isValidLocalMediaUrl(rawUrl: string): boolean {
+  const trimmed = String(rawUrl || '').trim();
+  return /^\/api\/community\/media\/files\/[a-zA-Z0-9._-]+$/.test(trimmed);
+}
+
+function isAdminViewer(user: any): boolean {
+  return user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+}
+
+async function getViewerAccessContext(viewerUserId: string) {
+  const blockedIds = new Set<string>();
+  const followingIds = new Set<string>();
+  if (!viewerUserId || !mongoose.Types.ObjectId.isValid(viewerUserId)) {
+    return { blockedIds, followingIds };
+  }
+  const [me, followingRows] = await Promise.all([
+    User.findById(viewerUserId).select('blockedUserIds').lean(),
+    UserFollow.find({ followerUserId: viewerUserId, status: 'ACCEPTED' })
+      .select('followingUserId')
+      .lean(),
+  ]);
+  for (const id of ((me as any)?.blockedUserIds || []) as any[]) {
+    blockedIds.add(String(id));
+  }
+  for (const row of followingRows as any[]) {
+    followingIds.add(String(row.followingUserId));
+  }
+  return { blockedIds, followingIds };
+}
+
+async function hydrateReels(reels: any[], viewerUserId: string) {
+  if (reels.length === 0) return [];
+  const reelIds = reels.map((r) => String(r._id));
+  const authorIds = Array.from(
+    new Set(
+      reels
+        .map((r) => String(r.authorUserId))
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    )
+  );
+
+  const [authors, myLikes, myFollowingRows] = await Promise.all([
+    authorIds.length
+      ? User.find({ _id: { $in: authorIds } })
+          .select('name username avatarUrl city favoriteSport isPrivateProfile role isActive')
+          .lean()
+      : [],
+    viewerUserId
+      ? ReelLike.find({ reelId: { $in: reelIds }, userId: viewerUserId }).select('reelId').lean()
+      : [],
+    viewerUserId && authorIds.length
+      ? UserFollow.find({
+          followerUserId: viewerUserId,
+          followingUserId: { $in: authorIds },
+          status: 'ACCEPTED',
+        })
+          .select('followingUserId')
+          .lean()
+      : [],
+  ]);
+
+  const authorMap = new Map<string, any>(authors.map((u: any) => [String(u._id), u]));
+  const likedSet = new Set(myLikes.map((l: any) => String(l.reelId)));
+  const followingSet = new Set(myFollowingRows.map((f: any) => String(f.followingUserId)));
+
+  return reels.map((r: any) => {
+    const id = String(r._id);
+    const authorId = String(r.authorUserId);
+    const author = authorMap.get(authorId) || null;
+    return {
+      id,
+      authorUserId: authorId,
+      author: author
+        ? {
+            id: String(author._id),
+            name: author.name || 'Athlete',
+            username: author.username || '',
+            avatarUrl: author.avatarUrl || '',
+            favoriteSport: author.favoriteSport || '',
+            city: author.city || '',
+            isPrivateProfile: Boolean(author.isPrivateProfile),
+            isFollowedByMe: followingSet.has(authorId),
+          }
+        : null,
+      caption: r.caption || '',
+      sportType: r.sportType || '',
+      playbackUrl: r.playbackUrl || '',
+      dataSaverUrl: r.dataSaverUrl || r.playbackUrl || '',
+      thumbnailUrl: r.thumbnailUrl || '',
+      cloudinaryPublicId: r.cloudinaryPublicId || '',
+      storageProvider: r.storageProvider || 'cloudinary',
+      mimeType: r.mimeType || 'video/mp4',
+      bytes: Number(r.bytes || 0),
+      durationSeconds: Number(r.durationSeconds || 0),
+      width: typeof r.width === 'number' ? r.width : null,
+      height: typeof r.height === 'number' ? r.height : null,
+      aspectRatio: r.aspectRatio || '9:16',
+      uploadStatus: r.uploadStatus || 'UPLOADED',
+      processingStatus: r.processingStatus || 'READY',
+      processingError: r.processingError || '',
+      likesCount: Number(r.likesCount || 0),
+      commentsCount: Number(r.commentsCount || 0),
+      sharesCount: Number(r.sharesCount || 0),
+      viewsCount: Number(r.viewsCount || 0),
+      likedByMe: viewerUserId ? likedSet.has(id) : false,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    };
+  });
+}
+
+router.get('/reels/config', async (_req, res: Response) => {
+  try {
+    const cfg = getReelsUploadConfig();
+    const usage = await getCloudinaryUsageStatus();
+    res.json({
+      maxSizeMb: cfg.maxSizeMb,
+      maxSizeBytes: cfg.maxSizeBytes,
+      minDurationSeconds: cfg.minDurationSeconds,
+      maxDurationSeconds: cfg.maxDurationSeconds,
+      allowedMimeTypes: Array.from(ALLOWED_REEL_VIDEO_MIMES),
+      cloudinaryConfigured: cfg.cloudinaryConfigured,
+      allowLocalFallback: cfg.allowLocalFallback,
+      usage: {
+        available: usage.available,
+        plan: usage.plan,
+        limitReached: usage.limitReached,
+        thresholdPercent: usage.thresholdPercent,
+        maxUsedPercent: usage.maxUsedPercent,
+        checkedAt: usage.checkedAt,
+      },
+    });
+  } catch (err) {
+    console.error('[Reels] Config fetch error:', err);
+    res.status(500).json({ message: 'Failed to load Reels upload configuration.' });
+  }
+});
+
+router.post(
+  '/reels/upload-signature',
+  authenticate,
+  signatureLimiter,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const cfg = getReelsUploadConfig();
+      const rawMime = String(req.body?.mimeType || '');
+      const fileName = sanitizeText(req.body?.fileName || 'reel.mp4', 120);
+      const mime = normalizeVideoMime(rawMime, fileName);
+      const bytes = Number(req.body?.bytes || 0);
+      const durationSeconds =
+        req.body?.durationSeconds !== undefined && req.body?.durationSeconds !== null
+          ? Number(req.body.durationSeconds)
+          : undefined;
+
+      if (!ALLOWED_REEL_VIDEO_MIMES.has(mime)) {
+        res.status(400).json({
+          message: 'Unsupported video format. Please upload MP4, WEBM, or MOV.',
+        });
+        return;
+      }
+
+      if (!Number.isFinite(bytes) || bytes <= 0) {
+        res.status(400).json({ message: 'Valid video file size is required.' });
+        return;
+      }
+
+      if (bytes > cfg.maxSizeBytes) {
+        res.status(400).json({
+          message: `Reel video must be ${cfg.maxSizeMb} MB or smaller.`,
+        });
+        return;
+      }
+
+      const durationCheck = validateVideoDurationLimit({
+        clientDurationSeconds: durationSeconds,
+        minSeconds: cfg.minDurationSeconds,
+        maxSeconds: cfg.maxDurationSeconds,
+      });
+      if (!durationCheck.ok) {
+        res.status(400).json({ message: durationCheck.reason || 'Invalid Reel duration.' });
+        return;
+      }
+
+      if (cfg.cloudinaryConfigured) {
+        const usage = await getCloudinaryUsageStatus();
+        if (usage.limitReached) {
+          res.status(429).json({
+            code: 'CLOUDINARY_QUOTA_EXCEEDED',
+            message: `Cloudinary free-tier limit reached (${usage.maxUsedPercent}% used of ${usage.thresholdPercent}% cap). New uploads are paused to avoid extra charges.`,
+            usage,
+          });
+          return;
+        }
+
+        const signed = createSignedReelUploadParams({
+          userId: String(req.user!._id),
+          fileName,
+        });
+
+        res.json({
+          ...signed,
+          config: {
+            maxSizeMb: cfg.maxSizeMb,
+            maxSizeBytes: cfg.maxSizeBytes,
+            minDurationSeconds: cfg.minDurationSeconds,
+            maxDurationSeconds: cfg.maxDurationSeconds,
+          },
+          usage: {
+            plan: usage.plan,
+            maxUsedPercent: usage.maxUsedPercent,
+            thresholdPercent: usage.thresholdPercent,
+          },
+        });
+        return;
+      }
+
+      if (!cfg.allowLocalFallback) {
+        res.status(503).json({
+          code: 'CLOUDINARY_NOT_CONFIGURED',
+          message: 'Cloudinary video storage is not configured on this server.',
+        });
+        return;
+      }
+
+      const safeUserSuffix = String(req.user!._id).slice(-8);
+      res.json({
+        mode: 'local_fallback',
+        uploadUrl: '/api/reels/upload-local',
+        folder: 'maidanlive/reels',
+        publicId: `local_reel_${safeUserSuffix}_${Date.now()}`,
+        config: {
+          maxSizeMb: cfg.maxSizeMb,
+          maxSizeBytes: cfg.maxSizeBytes,
+          minDurationSeconds: cfg.minDurationSeconds,
+          maxDurationSeconds: cfg.maxDurationSeconds,
+        },
+      });
+    } catch (err) {
+      console.error('[Reels] Signature generation error:', err);
+      res.status(500).json({ message: 'Failed to initialize Reel upload.' });
+    }
+  }
+);
+
+router.post(
+  '/reels/upload-local',
+  authenticate,
+  signatureLimiter,
+  localUpload.fields([
+    { name: 'file', maxCount: 1 },
+    { name: 'thumbnail', maxCount: 1 },
+  ]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const cfg = getReelsUploadConfig();
+      if (cfg.cloudinaryConfigured) {
+        res.status(403).json({
+          message: 'Direct Cloudinary upload is enabled; local Reel uploads are disabled.',
+        });
+        return;
+      }
+      if (!cfg.allowLocalFallback) {
+        res.status(503).json({ message: 'Local fallback Reel uploads are disabled.' });
+        return;
+      }
+
+      const files = (req.files || {}) as Record<string, Express.Multer.File[]>;
+      const videoFile = files.file?.[0];
+      const thumbFile = files.thumbnail?.[0];
+      if (!videoFile || !videoFile.buffer || videoFile.buffer.length === 0) {
+        res.status(400).json({ message: 'Video file is required.' });
+        return;
+      }
+
+      const mime = normalizeVideoMime(videoFile.mimetype, videoFile.originalname);
+      if (!ALLOWED_REEL_VIDEO_MIMES.has(mime)) {
+        res.status(400).json({
+          message: 'Unsupported video format. Please upload MP4, WEBM, or MOV.',
+        });
+        return;
+      }
+
+      if (videoFile.buffer.length > cfg.maxSizeBytes) {
+        res.status(400).json({
+          message: `Reel video must be ${cfg.maxSizeMb} MB or smaller.`,
+        });
+        return;
+      }
+
+      const clientDurRaw = req.body?.durationSeconds;
+      const clientDuration =
+        clientDurRaw !== undefined && clientDurRaw !== '' ? Number(clientDurRaw) : undefined;
+      const durCheck = validateVideoDurationLimit({
+        buffer: videoFile.buffer,
+        mimeType: mime,
+        fileName: videoFile.originalname,
+        clientDurationSeconds: clientDuration,
+        minSeconds: cfg.minDurationSeconds,
+        maxSeconds: cfg.maxDurationSeconds,
+      });
+      if (!durCheck.ok) {
+        res.status(400).json({ message: durCheck.reason || 'Invalid Reel duration.' });
+        return;
+      }
+
+      const storedVideo = await storeCommunityMediaBuffer({
+        buffer: videoFile.buffer,
+        fileName: videoFile.originalname || 'reel.mp4',
+        mimeType: mime,
+        folder: 'maidanlive/reels',
+        ownerUserId: String(req.user!._id),
+      });
+
+      let thumbnailUrl = storedVideo.thumbnailUrl || '';
+      if (
+        thumbFile &&
+        thumbFile.buffer &&
+        thumbFile.buffer.length > 0 &&
+        thumbFile.buffer.length <= 2 * 1024 * 1024
+      ) {
+        const thumbMime = String(thumbFile.mimetype || '').split(';')[0].trim().toLowerCase();
+        if (ALLOWED_THUMB_IMAGE_MIMES.has(thumbMime)) {
+          const storedThumb = await storeCommunityMediaBuffer({
+            buffer: thumbFile.buffer,
+            fileName: thumbFile.originalname || 'reel-thumb.jpg',
+            mimeType: thumbMime,
+            folder: 'maidanlive/reels/thumbs',
+            ownerUserId: String(req.user!._id),
+          });
+          thumbnailUrl = storedThumb.url;
+        }
+      }
+
+      const width = Number(req.body?.width) || storedVideo.width || null;
+      const height = Number(req.body?.height) || storedVideo.height || null;
+
+      res.status(201).json({
+        storageProvider: 'local',
+        rawUrl: storedVideo.url,
+        playbackUrl: storedVideo.url,
+        dataSaverUrl: storedVideo.url,
+        thumbnailUrl,
+        publicId: storedVideo.publicId || '',
+        bytes: videoFile.buffer.length,
+        mimeType: mime,
+        durationSeconds: durCheck.durationSeconds ?? 0,
+        width: Number.isFinite(width) && width! > 0 ? width : null,
+        height: Number.isFinite(height) && height! > 0 ? height : null,
+      });
+    } catch (err) {
+      console.error('[Reels] Local fallback upload error:', err);
+      res.status(500).json({ message: 'Failed to store Reel video.' });
+    }
+  }
+);
+
+router.post('/reels', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const cfg = getReelsUploadConfig();
+    const caption = sanitizeText(req.body?.caption || '', 1000);
+    const sportType = sanitizeText(req.body?.sportType || '', 60);
+    const rawUrl = String(req.body?.rawUrl || req.body?.secureUrl || '').trim();
+    const publicId = sanitizeText(req.body?.publicId || req.body?.cloudinaryPublicId || '', 240);
+    const mimeType = normalizeVideoMime(String(req.body?.mimeType || 'video/mp4'), rawUrl);
+    const bytes = Number(req.body?.bytes || 0);
+    const durationSeconds = Number(req.body?.durationSeconds || 0);
+    const width = Number(req.body?.width) || null;
+    const height = Number(req.body?.height) || null;
+    const requestedProvider = String(req.body?.storageProvider || '').trim();
+
+    if (!rawUrl) {
+      res.status(400).json({ message: 'Uploaded video URL is required.' });
+      return;
+    }
+
+    if (bytes > cfg.maxSizeBytes) {
+      res.status(400).json({ message: `Reel exceeds max allowed size (${cfg.maxSizeMb} MB).` });
+      return;
+    }
+
+    const durationCheck = validateVideoDurationLimit({
+      clientDurationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : undefined,
+      minSeconds: cfg.minDurationSeconds,
+      maxSeconds: cfg.maxDurationSeconds,
+    });
+    if (!durationCheck.ok) {
+      res.status(400).json({ message: durationCheck.reason || 'Invalid Reel duration.' });
+      return;
+    }
+
+    let storageProvider: 'cloudinary' | 'local' = 'cloudinary';
+    let playbackUrl = '';
+    let dataSaverUrl = '';
+    let thumbnailUrl = '';
+
+    if (isTrustedCloudinaryVideoUrl(rawUrl)) {
+      storageProvider = 'cloudinary';
+      playbackUrl = buildCloudinaryReelPlaybackUrl(rawUrl, 'standard');
+      dataSaverUrl = buildCloudinaryReelPlaybackUrl(rawUrl, 'data_saver');
+      thumbnailUrl = buildCloudinaryReelThumbnailUrl(rawUrl);
+    } else if (
+      (requestedProvider === 'local' || isValidLocalMediaUrl(rawUrl)) &&
+      !cfg.cloudinaryConfigured &&
+      cfg.allowLocalFallback &&
+      isValidLocalMediaUrl(rawUrl)
+    ) {
+      storageProvider = 'local';
+      playbackUrl = rawUrl;
+      dataSaverUrl = rawUrl;
+      const rawThumb = String(req.body?.thumbnailUrl || '').trim();
+      thumbnailUrl = isValidLocalMediaUrl(rawThumb) ? rawThumb : sanitizeImageUrl(rawThumb) || '';
+    } else {
+      res.status(400).json({
+        message: 'Untrusted or invalid Reel video URL. Upload directly via MaidanLive.',
+      });
+      return;
+    }
+
+    const aspectRatio = computeAspectRatioLabel(
+      width && Number.isFinite(width) ? width : null,
+      height && Number.isFinite(height) ? height : null
+    );
+
+    const created: any = await Reel.create({
+      authorUserId: req.user!._id,
+      caption,
+      sportType,
+      playbackUrl,
+      dataSaverUrl,
+      thumbnailUrl,
+      rawUrl,
+      cloudinaryPublicId: publicId,
+      storageProvider,
+      mimeType: ALLOWED_REEL_VIDEO_MIMES.has(mimeType) ? mimeType : 'video/mp4',
+      bytes: Number.isFinite(bytes) && bytes > 0 ? Math.round(bytes) : 0,
+      durationSeconds:
+        Number.isFinite(durationSeconds) && durationSeconds > 0
+          ? Number(durationSeconds.toFixed(2))
+          : 0,
+      width: width && Number.isFinite(width) && width > 0 ? Math.round(width) : null,
+      height: height && Number.isFinite(height) && height > 0 ? Math.round(height) : null,
+      aspectRatio,
+      uploadStatus: 'UPLOADED',
+      processingStatus: 'READY',
+      processingError: '',
+    });
+
+    const [hydrated] = await hydrateReels(
+      [created.toObject ? created.toObject() : created],
+      String(req.user!._id)
+    );
+    emitCommunityEvent('community:reel:created', { reel: hydrated });
+
+    res.status(201).json({ reel: hydrated });
+  } catch (err) {
+    console.error('[Reels] Create error:', err);
+    res.status(500).json({ message: 'Failed to publish Reel.' });
+  }
+});
+
+router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const viewerUserId = req.user?._id ? String(req.user._id) : '';
+    const sportType = sanitizeText(req.query.sportType || '', 60);
+    const authorId = String(req.query.authorId || '').trim();
+    const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 8));
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const cursor = String(req.query.cursor || '').trim();
+
+    const filter: Record<string, any> = {
+      isDeleted: { $ne: true },
+      isHidden: { $ne: true },
+    };
+    if (sportType) filter.sportType = sportType;
+    if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+      filter.authorUserId = authorId;
+    }
+
+    const { blockedIds, followingIds } = await getViewerAccessContext(viewerUserId);
+    const skip = cursor ? 0 : (page - 1) * limit;
+    if (cursor) {
+      const parsedDate = new Date(cursor);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        filter.createdAt = { $lt: parsedDate };
+      }
+    }
+
+    const batchSize = Math.min(80, limit * 3);
+    const candidates: any[] = await Reel.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(batchSize)
+      .lean();
+
+    const candidateAuthorIds = Array.from(
+      new Set(
+        candidates
+          .map((c) => String(c.authorUserId))
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      )
+    );
+    const authors = candidateAuthorIds.length
+      ? await User.find({ _id: { $in: candidateAuthorIds } })
+          .select('isActive isPrivateProfile blockedUserIds')
+          .lean()
+      : [];
+    const authorAccessMap = new Map<string, any>(authors.map((a: any) => [String(a._id), a]));
+
+    const visible: any[] = [];
+    for (const r of candidates) {
+      const aId = String(r.authorUserId);
+      const author = authorAccessMap.get(aId);
+      if (!author || author.isActive === false) continue;
+      if (viewerUserId && aId !== viewerUserId) {
+        if (blockedIds.has(aId)) continue;
+        if ((author.blockedUserIds || []).some((bid: any) => String(bid) === viewerUserId)) {
+          continue;
+        }
+        if (author.isPrivateProfile && !followingIds.has(aId)) {
+          continue;
+        }
+      } else if (!viewerUserId && author.isPrivateProfile) {
+        continue;
+      }
+      visible.push(r);
+      if (visible.length >= limit + 1) break;
+    }
+
+    const hasMore = visible.length > limit;
+    const sliced = visible.slice(0, limit);
+    const hydrated = await hydrateReels(sliced, viewerUserId);
+    const nextCursor =
+      hasMore && sliced.length > 0
+        ? new Date(sliced[sliced.length - 1].createdAt).toISOString()
+        : null;
+
+    res.json({
+      reels: hydrated,
+      page,
+      limit,
+      hasMore,
+      nextCursor,
+    });
+  } catch (err) {
+    console.error('[Reels] Feed error:', err);
+    res.status(500).json({ message: 'Failed to load Reels.' });
+  }
+});
+
+router.get('/reels/:id', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: 'Invalid Reel ID.' });
+      return;
+    }
+    const reel: any = await Reel.findById(id).lean();
+    if (!reel || reel.isDeleted || reel.isHidden) {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+
+    const viewerUserId = req.user?._id ? String(req.user._id) : '';
+    const authorId = String(reel.authorUserId);
+    const author: any = await User.findById(authorId)
+      .select('isActive isPrivateProfile blockedUserIds')
+      .lean();
+    if (!author || author.isActive === false) {
+      res.status(404).json({ message: 'Reel unavailable.' });
+      return;
+    }
+
+    if (viewerUserId !== authorId && !isAdminViewer(req.user)) {
+      if (viewerUserId) {
+        const { blockedIds, followingIds } = await getViewerAccessContext(viewerUserId);
+        if (
+          blockedIds.has(authorId) ||
+          (author.blockedUserIds || []).some((bid: any) => String(bid) === viewerUserId)
+        ) {
+          res.status(403).json({ message: 'Reel unavailable.' });
+          return;
+        }
+        if (author.isPrivateProfile && !followingIds.has(authorId)) {
+          res.status(403).json({ message: 'Follow this private account to watch this Reel.' });
+          return;
+        }
+      } else if (author.isPrivateProfile) {
+        res.status(403).json({ message: 'Sign in and follow to watch this Reel.' });
+        return;
+      }
+    }
+
+    const [hydrated] = await hydrateReels([reel], viewerUserId);
+    res.json({ reel: hydrated });
+  } catch (err) {
+    console.error('[Reels] Detail error:', err);
+    res.status(500).json({ message: 'Failed to load Reel.' });
+  }
+});
+
+router.delete('/reels/:id', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: 'Invalid Reel ID.' });
+      return;
+    }
+    const reel: any = await Reel.findById(id);
+    if (!reel || reel.isDeleted) {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+
+    const viewerId = String(req.user!._id);
+    if (String(reel.authorUserId) !== viewerId && !isAdminViewer(req.user)) {
+      res.status(403).json({ message: 'You can only delete your own Reels.' });
+      return;
+    }
+
+    reel.isDeleted = true;
+    await reel.save();
+
+    if (reel.storageProvider === 'cloudinary' && reel.cloudinaryPublicId) {
+      await deleteFromCloudinary(reel.cloudinaryPublicId, 'video').catch(() => {});
+    } else if (reel.storageProvider === 'local') {
+      await deleteStoredCommunityMedia({
+        url: reel.rawUrl || reel.playbackUrl,
+        publicId: reel.cloudinaryPublicId,
+        resourceType: 'video',
+        skipReferenceCheck: true,
+      }).catch(() => {});
+      if (reel.thumbnailUrl && isValidLocalMediaUrl(reel.thumbnailUrl)) {
+        await deleteStoredCommunityMedia({
+          url: reel.thumbnailUrl,
+          resourceType: 'image',
+          skipReferenceCheck: true,
+        }).catch(() => {});
+      }
+    }
+
+    emitCommunityEvent('community:reel:deleted', { reelId: id });
+    res.json({ ok: true, reelId: id });
+  } catch (err) {
+    console.error('[Reels] Delete error:', err);
+    res.status(500).json({ message: 'Failed to delete Reel.' });
+  }
+});
+
+router.post('/reels/:id/like', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: 'Invalid Reel ID.' });
+      return;
+    }
+    const reel: any = await Reel.findById(id);
+    if (!reel || reel.isDeleted || reel.isHidden) {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+
+    const userId = String(req.user!._id);
+    const existing = await ReelLike.findOne({ reelId: id, userId });
+    let liked = false;
+    if (existing) {
+      await ReelLike.deleteOne({ _id: existing._id });
+      liked = false;
+    } else {
+      await ReelLike.create({ reelId: id, userId });
+      liked = true;
+    }
+
+    const likesCount = await ReelLike.countDocuments({ reelId: id });
+    reel.likesCount = likesCount;
+    await reel.save();
+
+    emitCommunityEvent('community:reel:liked', { reelId: id, likesCount });
+
+    if (liked && String(reel.authorUserId) !== userId) {
+      void notifyUser({
+        userId: String(reel.authorUserId),
+        type: 'SOCIAL_LIKE',
+        title: `${req.user!.name || 'Someone'} liked your Reel`,
+        message: reel.caption ? reel.caption.slice(0, 80) : 'Tap to watch your Reel.',
+        linkUrl: `/reels/${id}`,
+        relatedId: id,
+        pushData: { entityType: 'reel', entityId: id },
+      }).catch(() => {});
+    }
+
+    res.json({ liked, likesCount });
+  } catch (err) {
+    console.error('[Reels] Like toggle error:', err);
+    res.status(500).json({ message: 'Failed to toggle like.' });
+  }
+});
+
+router.get(
+  '/reels/:id/comments',
+  optionalAuthenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid Reel ID.' });
+        return;
+      }
+      const reel: any = await Reel.findById(id).select('_id isDeleted isHidden').lean();
+      if (!reel || reel.isDeleted || reel.isHidden) {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+
+      const rows: any[] = await ReelComment.find({
+        reelId: id,
+        isDeleted: { $ne: true },
+        isHidden: { $ne: true },
+      })
+        .sort({ createdAt: 1 })
+        .limit(200)
+        .lean();
+
+      const userIds = Array.from(
+        new Set(rows.map((r) => String(r.userId)).filter((uid) => mongoose.Types.ObjectId.isValid(uid)))
+      );
+      const users = userIds.length
+        ? await User.find({ _id: { $in: userIds } })
+            .select('name username avatarUrl')
+            .lean()
+        : [];
+      const userMap = new Map<string, any>(users.map((u: any) => [String(u._id), u]));
+
+      const comments = rows.map((c: any) => {
+        const u = userMap.get(String(c.userId)) || null;
+        return {
+          id: String(c._id),
+          reelId: String(c.reelId),
+          userId: String(c.userId),
+          parentCommentId: c.parentCommentId ? String(c.parentCommentId) : null,
+          text: c.text || '',
+          createdAt: c.createdAt,
+          user: u
+            ? {
+                id: String(u._id),
+                name: u.name || 'Athlete',
+                username: u.username || '',
+                avatarUrl: u.avatarUrl || '',
+              }
+            : null,
+        };
+      });
+
+      res.json({ comments });
+    } catch (err) {
+      console.error('[Reels] Comments list error:', err);
+      res.status(500).json({ message: 'Failed to load comments.' });
+    }
+  }
+);
+
+router.post(
+  '/reels/:id/comments',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid Reel ID.' });
+        return;
+      }
+      const reel: any = await Reel.findById(id);
+      if (!reel || reel.isDeleted || reel.isHidden) {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+
+      const text = sanitizeText(req.body?.text || '', 600);
+      if (!text) {
+        res.status(400).json({ message: 'Comment text cannot be empty.' });
+        return;
+      }
+
+      let parentCommentId: string | null = null;
+      const rawParent = String(req.body?.parentCommentId || '').trim();
+      if (rawParent) {
+        if (!mongoose.Types.ObjectId.isValid(rawParent)) {
+          res.status(400).json({ message: 'Invalid parent comment ID.' });
+          return;
+        }
+        const parent: any = await ReelComment.findById(rawParent).lean();
+        if (!parent || String(parent.reelId) !== id || parent.isDeleted) {
+          res.status(404).json({ message: 'Parent comment not found.' });
+          return;
+        }
+        parentCommentId = parent.parentCommentId ? String(parent.parentCommentId) : rawParent;
+      }
+
+      const created: any = await ReelComment.create({
+        reelId: id,
+        userId: req.user!._id,
+        parentCommentId,
+        text,
+      });
+
+      const commentsCount = await ReelComment.countDocuments({
+        reelId: id,
+        isDeleted: { $ne: true },
+        isHidden: { $ne: true },
+      });
+      reel.commentsCount = commentsCount;
+      await reel.save();
+
+      emitCommunityEvent('community:reel:commented', { reelId: id, commentsCount });
+
+      const userId = String(req.user!._id);
+      if (String(reel.authorUserId) !== userId) {
+        void notifyUser({
+          userId: String(reel.authorUserId),
+          type: 'SOCIAL_COMMENT',
+          title: `${req.user!.name || 'Someone'} commented on your Reel`,
+          message: text.slice(0, 90),
+          linkUrl: `/reels/${id}`,
+          relatedId: id,
+          pushData: { entityType: 'reel', entityId: id },
+        }).catch(() => {});
+      }
+
+      res.status(201).json({
+        comment: {
+          id: String(created._id),
+          reelId: id,
+          userId,
+          parentCommentId,
+          text,
+          createdAt: created.createdAt,
+          user: {
+            id: userId,
+            name: req.user!.name || 'Athlete',
+            username: req.user!.username || '',
+            avatarUrl: req.user!.avatarUrl || '',
+          },
+        },
+        commentsCount,
+      });
+    } catch (err) {
+      console.error('[Reels] Comment create error:', err);
+      res.status(500).json({ message: 'Failed to post comment.' });
+    }
+  }
+);
+
+router.delete(
+  '/reels/:id/comments/:commentId',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const commentId = String(req.params.commentId || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(commentId)) {
+        res.status(400).json({ message: 'Invalid ID.' });
+        return;
+      }
+      const [reel, comment]: [any, any] = await Promise.all([
+        Reel.findById(id),
+        ReelComment.findById(commentId),
+      ]);
+      if (!reel || reel.isDeleted || !comment || String(comment.reelId) !== id || comment.isDeleted) {
+        res.status(404).json({ message: 'Comment not found.' });
+        return;
+      }
+
+      const viewerId = String(req.user!._id);
+      if (
+        String(comment.userId) !== viewerId &&
+        String(reel.authorUserId) !== viewerId &&
+        !isAdminViewer(req.user)
+      ) {
+        res.status(403).json({ message: 'Not authorized to delete this comment.' });
+        return;
+      }
+
+      comment.isDeleted = true;
+      await comment.save();
+
+      const commentsCount = await ReelComment.countDocuments({
+        reelId: id,
+        isDeleted: { $ne: true },
+        isHidden: { $ne: true },
+      });
+      reel.commentsCount = commentsCount;
+      await reel.save();
+
+      emitCommunityEvent('community:reel:commented', { reelId: id, commentsCount });
+      res.json({ ok: true, commentId, commentsCount });
+    } catch (err) {
+      console.error('[Reels] Comment delete error:', err);
+      res.status(500).json({ message: 'Failed to delete comment.' });
+    }
+  }
+);
+
+router.post('/reels/:id/share', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: 'Invalid Reel ID.' });
+      return;
+    }
+    const reel: any = await Reel.findById(id);
+    if (!reel || reel.isDeleted || reel.isHidden) {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+    reel.sharesCount = Number(reel.sharesCount || 0) + 1;
+    await reel.save();
+    emitCommunityEvent('community:reel:shared', { reelId: id, sharesCount: reel.sharesCount });
+    res.json({ sharesCount: reel.sharesCount });
+  } catch (err) {
+    console.error('[Reels] Share increment error:', err);
+    res.status(500).json({ message: 'Failed to record Reel share.' });
+  }
+});
+
+router.post('/reels/:id/view', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: 'Invalid Reel ID.' });
+      return;
+    }
+    const reel: any = await Reel.findById(id);
+    if (!reel || reel.isDeleted || reel.isHidden) {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+    const viewerKey = req.user?._id ? `u:${req.user._id}:${id}` : `ip:${req.ip || 'anon'}:${id}`;
+    if (recordViewAllowed(viewerKey)) {
+      reel.viewsCount = Number(reel.viewsCount || 0) + 1;
+      await reel.save();
+    }
+    res.json({ viewsCount: Number(reel.viewsCount || 0) });
+  } catch (err) {
+    console.error('[Reels] View ping error:', err);
+    res.status(500).json({ message: 'Failed to record view.' });
+  }
+});
+
+export default router;

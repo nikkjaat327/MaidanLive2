@@ -1,0 +1,572 @@
+import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Film,
+  Loader2,
+  Scissors,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  reelService,
+  uploadVideoWithProgress,
+  type ReelItem,
+  type ReelsUploadConfig,
+} from '../../services/community/reelService.ts';
+import { SPORT_OPTIONS } from '../../constants/sports.ts';
+import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
+import { extractApiError } from '../../services/api/httpClient.ts';
+import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
+
+interface CreateReelModalProps {
+  open: boolean;
+  onClose: () => void;
+  onCreated: (reel: ReelItem) => void;
+}
+
+const DEFAULT_CONFIG: ReelsUploadConfig = {
+  maxSizeMb: 40,
+  maxSizeBytes: 40 * 1024 * 1024,
+  minDurationSeconds: 1,
+  maxDurationSeconds: 60,
+  allowedMimeTypes: ['video/mp4', 'video/webm', 'video/quicktime'],
+  cloudinaryConfigured: false,
+  allowLocalFallback: true,
+  usage: {
+    available: false,
+    plan: 'unconfigured',
+    limitReached: false,
+    thresholdPercent: 95,
+    maxUsedPercent: 0,
+    checkedAt: null,
+  },
+};
+
+function readVideoFileMetadataAndPoster(file: File): Promise<{
+  durationSeconds: number;
+  width: number;
+  height: number;
+  posterBlob: Blob | null;
+}> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+
+    let finished = false;
+    const cleanup = () => {
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+    };
+
+    const done = (posterBlob: Blob | null) => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timeout);
+      const durationSeconds = Number.isFinite(video.duration) ? video.duration : 0;
+      const width = video.videoWidth || 0;
+      const height = video.videoHeight || 0;
+      cleanup();
+      resolve({ durationSeconds, width, height, posterBlob });
+    };
+
+    const timeout = window.setTimeout(() => {
+      done(null);
+    }, 6000);
+
+    video.onloadedmetadata = () => {
+      const targetTime =
+        Number.isFinite(video.duration) && video.duration > 0.6 ? 0.5 : 0;
+      try {
+        video.currentTime = targetTime;
+      } catch {
+        done(null);
+      }
+    };
+
+    video.onseeked = () => {
+      try {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(1, 720 / video.videoWidth);
+          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob((blob) => done(blob), 'image/jpeg', 0.8);
+            return;
+          }
+        }
+      } catch {
+        // ignore canvas errors
+      }
+      done(null);
+    };
+
+    video.onerror = () => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timeout);
+      cleanup();
+      reject(new Error('Could not read this video file. Please pick an MP4, WebM, or MOV video.'));
+    };
+
+    video.src = url;
+  });
+}
+
+function normalizeMime(file: File): string {
+  const clean = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (clean) return clean;
+  const lower = (file.name || '').toLowerCase();
+  if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) return 'video/mp4';
+  if (lower.endsWith('.webm')) return 'video/webm';
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  return 'video/mp4';
+}
+
+export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalProps) {
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [posterBlob, setPosterBlob] = useState<Blob | null>(null);
+  const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
+  const [videoWidth, setVideoWidth] = useState<number | null>(null);
+  const [videoHeight, setVideoHeight] = useState<number | null>(null);
+
+  const [pendingTrimFile, setPendingTrimFile] = useState<File | null>(null);
+  const [trimModalOpen, setTrimModalOpen] = useState(false);
+
+  const [caption, setCaption] = useState('');
+  const [sportType, setSportType] = useState('Cricket');
+
+  const [stage, setStage] = useState<'idle' | 'uploading' | 'processing' | 'done' | 'error'>('idle');
+  const [uploadPct, setUploadPct] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const configQuery = useQuery({
+    queryKey: queryKeys.reelsConfig(),
+    queryFn: () => reelService.getConfig(true),
+    enabled: open,
+    staleTime: CACHE_POLICIES.communityFeed.staleTime,
+  });
+
+  const config = configQuery.data || DEFAULT_CONFIG;
+  const quotaBlocked =
+    Boolean(config.usage?.limitReached) &&
+    (config.cloudinaryConfigured || !config.allowLocalFallback);
+
+  useEffect(() => {
+    if (!open) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setSelectedFile(null);
+      setPreviewUrl('');
+      setPosterBlob(null);
+      setDurationSeconds(null);
+      setVideoWidth(null);
+      setVideoHeight(null);
+      setPendingTrimFile(null);
+      setTrimModalOpen(false);
+      setCaption('');
+      setStage('idle');
+      setUploadPct(0);
+      setErrorMsg(null);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!selectedFile) {
+      setPreviewUrl('');
+      return;
+    }
+    const url = URL.createObjectURL(selectedFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [selectedFile]);
+
+  if (!open) return null;
+
+  async function handleFilePicked(file: File | undefined | null) {
+    if (!file) return;
+    setErrorMsg(null);
+    const mime = normalizeMime(file);
+    if (!config.allowedMimeTypes.includes(mime)) {
+      setErrorMsg('Unsupported format. Please choose an MP4, WebM, or MOV video.');
+      return;
+    }
+    if (file.size > config.maxSizeBytes) {
+      setErrorMsg(`Video size exceeds ${config.maxSizeMb} MB limit.`);
+      return;
+    }
+
+    try {
+      const meta = await readVideoFileMetadataAndPoster(file);
+      if (meta.durationSeconds > 0 && meta.durationSeconds < config.minDurationSeconds) {
+        setErrorMsg(`Reel must be at least ${config.minDurationSeconds}s long.`);
+        return;
+      }
+      if (meta.durationSeconds > config.maxDurationSeconds) {
+        setPendingTrimFile(file);
+        setTrimModalOpen(true);
+        return;
+      }
+      setSelectedFile(file);
+      setPosterBlob(meta.posterBlob);
+      setDurationSeconds(meta.durationSeconds > 0 ? Number(meta.durationSeconds.toFixed(1)) : 2);
+      setVideoWidth(meta.width || null);
+      setVideoHeight(meta.height || null);
+    } catch {
+      // Allow fallback when synthetic stream duration is Infinity or unreadable metadata
+      setSelectedFile(file);
+      setPosterBlob(null);
+      setDurationSeconds(2);
+      setErrorMsg(null);
+    }
+  }
+
+  async function handlePublish(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!selectedFile) {
+      setErrorMsg('Please select a vertical video first.');
+      return;
+    }
+    if (stage === 'uploading' || stage === 'processing') return;
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setErrorMsg(null);
+    setUploadPct(1);
+    setStage('uploading');
+
+    try {
+      const mimeType = normalizeMime(selectedFile);
+      const effectiveDuration =
+        durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0
+          ? durationSeconds
+          : 2;
+
+      const signature = await reelService.requestUploadSignature({
+        mimeType,
+        bytes: selectedFile.size,
+        durationSeconds: effectiveDuration,
+        fileName: selectedFile.name,
+      });
+
+      const uploaded = await uploadVideoWithProgress(selectedFile, signature, {
+        durationSeconds: effectiveDuration,
+        width: videoWidth,
+        height: videoHeight,
+        thumbnailBlob: signature.mode === 'local_fallback' ? posterBlob : null,
+        signal: controller.signal,
+        onProgress: (pct) => setUploadPct(pct),
+      });
+
+      setUploadPct(100);
+      setStage('processing');
+
+      const created = await reelService.createReel({
+        rawUrl: uploaded.rawUrl,
+        publicId: uploaded.publicId,
+        storageProvider: uploaded.storageProvider,
+        thumbnailUrl: uploaded.thumbnailUrl,
+        durationSeconds: uploaded.durationSeconds ?? effectiveDuration,
+        width: uploaded.width ?? videoWidth,
+        height: uploaded.height ?? videoHeight,
+        bytes: uploaded.bytes ?? selectedFile.size,
+        mimeType: uploaded.mimeType || mimeType,
+        caption: caption.trim(),
+        sportType,
+      });
+
+      setStage('done');
+      onCreated(created);
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        setStage('idle');
+        setUploadPct(0);
+        return;
+      }
+      setStage('error');
+      setErrorMsg(extractApiError(err, 'Failed to upload Reel. Please retry.'));
+    } finally {
+      abortRef.current = null;
+    }
+  }
+
+  const busy = stage === 'uploading' || stage === 'processing';
+
+  return (
+    <>
+      <div
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.target === e.currentTarget && !busy) onClose();
+        }}
+        className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-label="Upload Reel"
+          className="w-full sm:max-w-lg bg-white text-slate-900 rounded-t-2xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
+        >
+          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <Film className="w-4 h-4 text-[#EA580C]" />
+              <span className="font-display font-bold text-sm">Upload Sports Reel</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (busy) abortRef.current?.abort();
+                onClose();
+              }}
+              aria-label="Close Reel uploader"
+              className="min-w-[44px] min-h-[44px] -mr-2 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <form onSubmit={handlePublish} className="flex-1 overflow-y-auto p-4 space-y-4">
+            {quotaBlocked && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  Monthly Cloudinary free-tier safety limit ({config.usage.thresholdPercent}%) reached.
+                  New uploads are temporarily paused to protect free usage.
+                </span>
+              </div>
+            )}
+
+            {errorMsg && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start justify-between gap-2">
+                <span>{errorMsg}</span>
+                {stage === 'error' && selectedFile && (
+                  <button
+                    type="button"
+                    onClick={() => void handlePublish()}
+                    className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold shrink-0"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              onChange={(e) => {
+                void handleFilePicked(e.target.files?.[0]);
+                e.currentTarget.value = '';
+              }}
+              className="hidden"
+            />
+
+            {!selectedFile ? (
+              <button
+                type="button"
+                disabled={quotaBlocked || busy}
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full min-h-[210px] rounded-2xl border-2 border-dashed border-slate-300 hover:border-[#EA580C] bg-slate-50 hover:bg-orange-50/40 transition flex flex-col items-center justify-center gap-2.5 p-6 text-center disabled:opacity-50"
+              >
+                <span className="w-12 h-12 rounded-2xl bg-[#EA580C]/10 text-[#EA580C] flex items-center justify-center">
+                  <Upload className="w-6 h-6" />
+                </span>
+                <div>
+                  <p className="text-sm font-bold text-slate-900">Select vertical video (9:16)</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    MP4, WebM or MOV · {config.minDurationSeconds}s–{config.maxDurationSeconds}s · Max{' '}
+                    {config.maxSizeMb} MB
+                  </p>
+                </div>
+              </button>
+            ) : (
+              <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+                <div className="w-36 aspect-[9/16] rounded-2xl bg-slate-950 overflow-hidden relative shrink-0 border border-slate-200">
+                  {previewUrl && (
+                    <video
+                      src={previewUrl}
+                      controls
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                </div>
+
+                <div className="flex-1 w-full space-y-2.5">
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                    <p className="font-bold text-slate-900 truncate">{selectedFile.name}</p>
+                    <p className="text-slate-500">
+                      {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+                      {durationSeconds ? ` · ${durationSeconds}s` : ''}
+                      {videoWidth && videoHeight ? ` · ${videoWidth}×${videoHeight}` : ''}
+                    </p>
+                  </div>
+
+                  {!busy && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+                      >
+                        Change Video
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingTrimFile(selectedFile);
+                          setTrimModalOpen(true);
+                        }}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1"
+                      >
+                        <Scissors className="w-3.5 h-3.5 text-[#EA580C]" />
+                        <span>Trim</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Separate Upload & Processing Status UI */}
+            {(stage === 'uploading' || stage === 'processing' || stage === 'done') && (
+              <div className="p-3.5 rounded-2xl bg-slate-900 text-white space-y-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="inline-flex items-center gap-1.5">
+                      {stage === 'uploading' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />
+                      ) : (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      )}
+                      <span>1. Video Upload</span>
+                    </span>
+                    <span className="font-mono">{uploadPct}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-[#EA580C] transition-all duration-150"
+                      style={{ width: `${uploadPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    {stage === 'processing' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                    ) : stage === 'done' ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                    <span>2. Optimization &amp; Thumbnail</span>
+                  </span>
+                  <span className="text-[11px] text-slate-300">
+                    {stage === 'uploading'
+                      ? 'Waiting...'
+                      : stage === 'processing'
+                        ? 'Optimizing MP4 & poster...'
+                        : 'Ready'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Caption</label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  disabled={busy}
+                  value={caption}
+                  onChange={(e) => setCaption(e.target.value)}
+                  placeholder="Describe this match moment, drill, or highlight..."
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C] resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Sport</label>
+                <select
+                  disabled={busy}
+                  value={sportType}
+                  onChange={(e) => setSportType(e.target.value)}
+                  className="w-full min-h-[42px] px-3 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                >
+                  {SPORT_OPTIONS.map((sp) => (
+                    <option key={sp} value={sp}>
+                      {sp}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (busy) abortRef.current?.abort();
+                  else onClose();
+                }}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                {busy ? 'Cancel Upload' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                disabled={!selectedFile || busy || quotaBlocked}
+                className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2"
+              >
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>
+                  {stage === 'uploading'
+                    ? `Uploading ${uploadPct}%`
+                    : stage === 'processing'
+                      ? 'Optimizing...'
+                      : 'Publish Reel'}
+                </span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      {trimModalOpen && pendingTrimFile && (
+        <VideoTrimmerModal
+          open={trimModalOpen}
+          file={pendingTrimFile}
+          maxDurationSeconds={config.maxDurationSeconds}
+          title={`Trim Reel (Max ${config.maxDurationSeconds}s)`}
+          onCancel={() => {
+            setTrimModalOpen(false);
+            setPendingTrimFile(null);
+          }}
+          onApply={(trimmedFile, dur) => {
+            setTrimModalOpen(false);
+            setPendingTrimFile(null);
+            setSelectedFile(trimmedFile);
+            setDurationSeconds(Number(dur.toFixed(1)));
+          }}
+        />
+      )}
+    </>
+  );
+}
