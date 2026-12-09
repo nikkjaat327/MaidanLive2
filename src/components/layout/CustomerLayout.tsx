@@ -88,13 +88,19 @@ export function CustomerLayout() {
   const isFullscreenCanvasRoute = isMessagesRoute || isReelsRoute;
   const isMessagesListRoute = location.pathname === '/messages';
   const isMessageThreadRoute = /^\/messages\/[^/]+/.test(location.pathname);
-  const isUpdatesOrChatTab = isUpdatesRoute || isMessagesListRoute;
+  const isUpdatesOrReelsTab = isUpdatesRoute || isReelsRoute;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [composerChooserOpen, setComposerChooserOpen] = useState(false);
   const [globalCreatePostOpen, setGlobalCreatePostOpen] = useState(false);
   const [globalCreateHuddleOpen, setGlobalCreateHuddleOpen] = useState(false);
   const [globalCreateReelOpen, setGlobalCreateReelOpen] = useState(false);
+  const [uploadToast, setUploadToast] = useState<{
+    message: string;
+    to: string;
+    actionLabel: string;
+  } | null>(null);
+  const uploadToastTimerRef = useRef<number | null>(null);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
   const [messagesViewportHeight, setMessagesViewportHeight] = useState<number | null>(null);
@@ -326,14 +332,26 @@ export function CustomerLayout() {
     searchOpen,
   ]);
 
-  const lastPrimaryModeRef = useRef<'home' | 'social'>('home');
   useEffect(() => {
-    if (isUpdatesOrChatTab) {
-      lastPrimaryModeRef.current = 'social';
-    } else if (location.pathname === '/' || location.pathname === '/live') {
-      lastPrimaryModeRef.current = 'home';
-    }
-  }, [isUpdatesOrChatTab, location.pathname]);
+    return () => {
+      if (uploadToastTimerRef.current) {
+        window.clearTimeout(uploadToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showUploadSuccessToast = useCallback(
+    (message: string, to: string, actionLabel = 'View') => {
+      setUploadToast({ message, to, actionLabel });
+      if (uploadToastTimerRef.current) {
+        window.clearTimeout(uploadToastTimerRef.current);
+      }
+      uploadToastTimerRef.current = window.setTimeout(() => {
+        setUploadToast(null);
+      }, 5200);
+    },
+    []
+  );
 
   const anyLayoutOverlayOpen = Boolean(
     mobileMenuOpen ||
@@ -349,8 +367,7 @@ export function CustomerLayout() {
     (location.pathname === '/' ||
       location.pathname === '/updates' ||
       location.pathname === '/messages' ||
-      location.pathname === '/live' ||
-      location.pathname === '/search');
+      location.pathname === '/live');
 
   const primarySwipeHandlers = useHorizontalSwipe({
     enabled: isTopLevelSwipeRoute,
@@ -360,18 +377,18 @@ export function CustomerLayout() {
         navigate('/updates');
       } else if (location.pathname === '/updates') {
         navigate(customerUser ? '/messages' : '/live');
-      } else if (location.pathname === '/messages' || location.pathname === '/live') {
-        navigate('/search');
+      } else if (location.pathname === '/messages') {
+        navigate('/live');
       }
     },
     onSwipeRight: () => {
       markInitialDefaultTabHandled();
       if (location.pathname === '/updates') {
         navigate('/');
-      } else if (location.pathname === '/messages' || location.pathname === '/live') {
+      } else if (location.pathname === '/messages') {
         navigate('/updates');
-      } else if (location.pathname === '/search') {
-        navigate(lastPrimaryModeRef.current === 'social' && customerUser ? '/messages' : '/live');
+      } else if (location.pathname === '/live') {
+        navigate(customerUser ? '/messages' : '/updates');
       }
     },
   });
@@ -559,8 +576,35 @@ export function CustomerLayout() {
             ))}
           </nav>
 
-          {/* Right Zone: Language Toggle, PWA Install, Notifications & Account */}
+          {/* Right Zone: Search (Always), Create +, Language Toggle, PWA Install, Notifications & Account */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search MaidanLive"
+              title="Search (Ctrl+K)"
+              className="min-h-[38px] min-w-[38px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 sm:px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <Search className="w-4 h-4 text-slate-600" />
+              <span className="hidden lg:inline">{t('nav.search', 'Search')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!customerUser) {
+                  navigate('/login?next=/updates');
+                  return;
+                }
+                setComposerChooserOpen(true);
+              }}
+              aria-label="Create post, Huddle, or Reel"
+              title="Create"
+              className="hidden md:inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+            </button>
+
             <button
               type="button"
               onClick={toggleLanguage}
@@ -576,40 +620,20 @@ export function CustomerLayout() {
             </div>
 
             {customerUser && (
-              <>
-                {!isMessagesRoute && (
-                  <Link
-                    to="/messages"
-                    aria-label="Direct Messages"
-                    onPointerEnter={() => prefetchRoute('/messages')}
-                    onTouchStart={() => prefetchRoute('/messages')}
-                    className={`relative min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] ${
-                      isUpdatesRoute ? 'hidden md:inline-flex' : 'inline-flex'
-                    } items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors`}
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    {unreadDmCount > 0 && (
-                      <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#EA580C] text-white font-mono text-[10px] font-bold flex items-center justify-center">
-                        {unreadDmCount > 99 ? '99+' : unreadDmCount}
-                      </span>
-                    )}
-                  </Link>
+              <Link
+                to="/notifications"
+                aria-label="Notifications"
+                onPointerEnter={() => prefetchRoute('/notifications')}
+                onTouchStart={() => prefetchRoute('/notifications')}
+                className="relative min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifications > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white font-mono text-[10px] font-bold flex items-center justify-center">
+                    {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                  </span>
                 )}
-                <Link
-                  to="/notifications"
-                  aria-label="Notifications"
-                  onPointerEnter={() => prefetchRoute('/notifications')}
-                  onTouchStart={() => prefetchRoute('/notifications')}
-                  className="relative min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
-                >
-                  <Bell className="w-4 h-4" />
-                  {unreadNotifications > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white font-mono text-[10px] font-bold flex items-center justify-center">
-                      {unreadNotifications > 99 ? '99+' : unreadNotifications}
-                    </span>
-                  )}
-                </Link>
-              </>
+              </Link>
             )}
 
             {customerUser ? (
@@ -966,7 +990,7 @@ export function CustomerLayout() {
         </div>
       </footer>
 
-      {/* Mobile Fixed Bottom Navigation (always 5 buttons; visible in Chat list tab, hidden only inside an open chat thread) */}
+      {/* Mobile Fixed Bottom Navigation: Home · Updates · + · Chat (always) · Live (or Feed/Reels on Updates) */}
       {!isMessageThreadRoute && (
         <nav
           data-app-nav="true"
@@ -1032,7 +1056,7 @@ export function CustomerLayout() {
               }
               setComposerChooserOpen(true);
             }}
-            aria-label="Create post or Huddle"
+            aria-label="Create post, Huddle, or Reel"
             className="flex items-center justify-center h-full px-1"
           >
             <span className="w-10 h-10 rounded-xl bg-[#EA580C] text-white shadow-sm flex items-center justify-center active:scale-95 transition">
@@ -1040,26 +1064,41 @@ export function CustomerLayout() {
             </span>
           </button>
 
-          {isUpdatesOrChatTab ? (
+          <NavLink
+            to={customerUser ? '/messages' : '/login?next=/messages'}
+            onPointerEnter={() => customerUser && prefetchRoute('/messages')}
+            onTouchStart={() => customerUser && prefetchRoute('/messages')}
+            className={({ isActive }) =>
+              `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+                isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+              }`
+            }
+          >
+            <span className="relative inline-flex">
+              <MessageCircle className="w-5 h-5" />
+              {unreadDmCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#EA580C] text-white font-mono text-[10px] font-bold flex items-center justify-center">
+                  {unreadDmCount > 99 ? '99+' : unreadDmCount}
+                </span>
+              )}
+            </span>
+            <span className="mt-0.5 truncate max-w-full">{t('nav.chat', 'Chat')}</span>
+          </NavLink>
+
+          {isUpdatesOrReelsTab ? (
             <NavLink
-              to={customerUser ? '/messages' : '/login?next=/messages'}
-              onPointerEnter={() => customerUser && prefetchRoute('/messages')}
-              onTouchStart={() => customerUser && prefetchRoute('/messages')}
+              to="/reels"
+              onPointerEnter={() => prefetchRoute('/reels')}
+              onTouchStart={() => prefetchRoute('/reels')}
+              onClick={() => markInitialDefaultTabHandled()}
               className={({ isActive }) =>
-                `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+                `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
                   isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
                 }`
               }
             >
-              <span className="relative inline-flex">
-                <MessageCircle className="w-5 h-5" />
-                {unreadDmCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#EA580C] text-white font-mono text-[10px] font-bold flex items-center justify-center">
-                    {unreadDmCount > 99 ? '99+' : unreadDmCount}
-                  </span>
-                )}
-              </span>
-              <span className="mt-0.5 truncate max-w-full">Chat</span>
+              <Film className="w-5 h-5" />
+              <span className="mt-0.5 truncate max-w-full">{t('nav.feed', 'Feed')}</span>
             </NavLink>
           ) : (
             <NavLink
@@ -1077,21 +1116,6 @@ export function CustomerLayout() {
               <span className="mt-0.5 truncate max-w-full">{t('nav.live')}</span>
             </NavLink>
           )}
-
-          <NavLink
-            to="/search"
-            onPointerEnter={() => prefetchRoute('/search')}
-            onTouchStart={() => prefetchRoute('/search')}
-            onClick={() => markInitialDefaultTabHandled()}
-            className={({ isActive }) =>
-              `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-                isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
-              }`
-            }
-          >
-            <Search className="w-5 h-5" />
-            <span className="mt-0.5 truncate max-w-full">Search</span>
-          </NavLink>
         </nav>
       )}
 
@@ -1184,15 +1208,8 @@ export function CustomerLayout() {
             onClose={() => setGlobalCreatePostOpen(false)}
             onSaved={() => {
               setGlobalCreatePostOpen(false);
-              try {
-                sessionStorage.setItem(
-                  'maidanlive_pending_toast',
-                  'Post published live!'
-                );
-              } catch {
-                // ignore
-              }
-              navigate('/updates');
+              void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
+              showUploadSuccessToast('Post published live!', '/updates', 'View');
             }}
           />
         </Suspense>
@@ -1205,12 +1222,8 @@ export function CustomerLayout() {
             onClose={() => setGlobalCreateHuddleOpen(false)}
             onCreated={() => {
               setGlobalCreateHuddleOpen(false);
-              try {
-                sessionStorage.setItem('maidanlive_pending_toast', '24h Huddle published!');
-              } catch {
-                // ignore
-              }
-              navigate('/updates');
+              void queryClient.invalidateQueries({ queryKey: queryKeys.huddles(customerScope) });
+              showUploadSuccessToast('24h Huddle published!', '/updates', 'View');
             }}
           />
         </Suspense>
@@ -1223,10 +1236,47 @@ export function CustomerLayout() {
             onClose={() => setGlobalCreateReelOpen(false)}
             onCreated={(created) => {
               setGlobalCreateReelOpen(false);
-              navigate(`/reels/${encodeURIComponent(created.id)}`);
+              void queryClient.invalidateQueries({ queryKey: queryKeys.reelsRoot });
+              if (location.pathname === '/reels' || location.pathname.startsWith('/reels/')) {
+                navigate(`/reels/${encodeURIComponent(created.id)}`, { replace: true });
+              } else {
+                showUploadSuccessToast(
+                  'Reel published!',
+                  `/reels/${encodeURIComponent(created.id)}`,
+                  'View'
+                );
+              }
             }}
           />
         </Suspense>
+      )}
+
+      {uploadToast && (
+        <div
+          role="status"
+          className="fixed bottom-[4.5rem] md:bottom-6 left-1/2 -translate-x-1/2 z-[75] px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-semibold shadow-2xl border border-slate-700 flex items-center gap-3 max-w-[92vw]"
+        >
+          <span className="truncate">{uploadToast.message}</span>
+          <button
+            type="button"
+            onClick={() => {
+              const target = uploadToast.to;
+              setUploadToast(null);
+              navigate(target);
+            }}
+            className="min-h-[32px] px-3 py-1 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white font-bold shrink-0"
+          >
+            {uploadToast.actionLabel}
+          </button>
+          <button
+            type="button"
+            onClick={() => setUploadToast(null)}
+            aria-label="Dismiss"
+            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
 
       <MatchStartAlertManager />

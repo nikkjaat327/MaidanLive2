@@ -284,7 +284,7 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
                 inputRef.current?.focus();
               }}
               aria-label="Clear search query"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              className="min-w-[44px] min-h-[44px] rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -293,9 +293,11 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-50"
+            className="min-h-[44px] px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 inline-flex items-center gap-1 shrink-0"
           >
-            ESC
+            <X className="w-3.5 h-3.5 sm:hidden" />
+            <span className="hidden sm:inline">ESC</span>
+            <span className="sm:hidden">Close</span>
           </button>
         </div>
 
@@ -327,8 +329,9 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
             <button
               key={tab.id}
               type="button"
+              aria-pressed={category === tab.id}
               onClick={() => setCategory(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                 category === tab.id
                   ? 'bg-slate-900 text-white'
                   : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'

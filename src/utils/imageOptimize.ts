@@ -1,3 +1,5 @@
+import { getLowDataModePreference } from './viewerPreferences.ts';
+
 export interface CloudinaryTransformOptions {
   width?: number;
   quality?: 'auto' | 'auto:eco' | 'auto:good' | 'auto:low' | 'auto:best';
@@ -7,6 +9,7 @@ export interface CloudinaryTransformOptions {
 }
 
 function getEffectiveNetworkQuality(): 'auto' | 'auto:eco' | 'auto:low' {
+  if (getLowDataModePreference()) return 'auto:eco';
   if (typeof navigator === 'undefined') return 'auto';
   const conn = (navigator as any).connection;
   if (!conn) return 'auto';
@@ -143,7 +146,8 @@ export function buildCloudinaryBlurPlaceholderUrl(url?: string | null): string {
 
 export function buildImageSrcSet(
   url?: string | null,
-  widths: number[] = [320, 640, 960, 1280]
+  widths: number[] = [320, 640, 960, 1280],
+  options?: Pick<CloudinaryTransformOptions, 'quality'>
 ): string | undefined {
   const normalized = normalizeMediaProtocol(url);
   if (!normalized || !normalized.includes('res.cloudinary.com') || !normalized.includes('/image/upload/')) {
@@ -154,7 +158,10 @@ export function buildImageSrcSet(
   );
   if (uniqueSorted.length < 2) return undefined;
   return uniqueSorted
-    .map((w) => `${buildCloudinaryVariantUrl(normalized, { width: w })} ${w}w`)
+    .map(
+      (w) =>
+        `${buildCloudinaryVariantUrl(normalized, { width: w, quality: options?.quality })} ${w}w`
+    )
     .join(', ');
 }
 
@@ -162,7 +169,11 @@ export function buildImageSrcSet(
  * Optimizes thumbnail / avatar / gallery image URLs while preserving local/API routes
  * and safely merging Cloudinary width/quality transforms even when `f_auto,q_auto` exists.
  */
-export function optimizeThumbnailImageUrl(url?: string | null, maxWidth = 360): string {
+export function optimizeThumbnailImageUrl(
+  url?: string | null,
+  maxWidth = 360,
+  options?: Pick<CloudinaryTransformOptions, 'quality'>
+): string {
   if (!url || typeof url !== 'string') return '';
   const trimmed = normalizeMediaProtocol(url);
   if (!trimmed) return '';
@@ -175,5 +186,5 @@ export function optimizeThumbnailImageUrl(url?: string | null, maxWidth = 360): 
     return trimmed;
   }
 
-  return buildCloudinaryVariantUrl(trimmed, { width: maxWidth });
+  return buildCloudinaryVariantUrl(trimmed, { width: maxWidth, quality: options?.quality });
 }

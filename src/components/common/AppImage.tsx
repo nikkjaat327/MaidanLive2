@@ -15,6 +15,7 @@ import {
   markImageLoaded,
   withImageRetryParam,
 } from '../../utils/imageCache.ts';
+import { useLowDataMode } from '../../utils/viewerPreferences.ts';
 
 export type AppImageVariant =
   | 'avatar'
@@ -123,7 +124,10 @@ export function AppImage({
   onLoadError,
 }: AppImageProps) {
   const { placeholderAssets } = useEnvAssets();
-  const effectiveWidth = maxWidth ?? getDefaultMaxWidth(variant);
+  const { lowDataMode } = useLowDataMode();
+  const rawWidth = maxWidth ?? getDefaultMaxWidth(variant);
+  const effectiveWidth = lowDataMode ? Math.min(rawWidth, 480) : rawWidth;
+  const qualityOpt = lowDataMode ? ('auto:eco' as const) : undefined;
 
   const resolvedBaseUrl = useMemo(
     () => resolveApiMediaUrl(src, { allowTransientBlob }),
@@ -131,8 +135,8 @@ export function AppImage({
   );
 
   const optimizedUrl = useMemo(
-    () => optimizeThumbnailImageUrl(resolvedBaseUrl, effectiveWidth),
-    [resolvedBaseUrl, effectiveWidth]
+    () => optimizeThumbnailImageUrl(resolvedBaseUrl, effectiveWidth, { quality: qualityOpt }),
+    [resolvedBaseUrl, effectiveWidth, qualityOpt]
   );
 
   const lqipUrl = useMemo(
@@ -140,10 +144,13 @@ export function AppImage({
     [resolvedBaseUrl]
   );
 
-  const srcSet = useMemo(
-    () => (srcSetWidths && srcSetWidths.length > 1 ? buildImageSrcSet(resolvedBaseUrl, srcSetWidths) : undefined),
-    [resolvedBaseUrl, srcSetWidths]
-  );
+  const srcSet = useMemo(() => {
+    if (!srcSetWidths || srcSetWidths.length <= 1) return undefined;
+    const cappedWidths = lowDataMode ? srcSetWidths.filter((w) => w <= 480) : srcSetWidths;
+    return cappedWidths.length > 1
+      ? buildImageSrcSet(resolvedBaseUrl, cappedWidths, { quality: qualityOpt })
+      : undefined;
+  }, [resolvedBaseUrl, srcSetWidths, lowDataMode, qualityOpt]);
 
   const cachedAlreadyLoaded = useMemo(() => {
     if (!optimizedUrl) return false;

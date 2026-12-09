@@ -4,6 +4,7 @@ import { communityService } from '../services/community/communityService.ts';
 import { reelService } from '../services/community/reelService.ts';
 import { liveStreamService } from '../services/liveStream/liveStreamService.ts';
 import { entityService } from '../services/entities/entityService.ts';
+import { getLowDataModePreference } from './viewerPreferences.ts';
 
 export interface RoutePrefetchContext {
   isCustomer?: boolean;
@@ -44,6 +45,7 @@ function normalizeRouteKey(rawPath: string): string {
 function shouldPrefetchDataOnNetwork(): boolean {
   if (typeof navigator === 'undefined') return false;
   if (navigator.onLine === false) return false;
+  if (getLowDataModePreference()) return false;
   const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (conn?.saveData) return false;
   if (conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return false;

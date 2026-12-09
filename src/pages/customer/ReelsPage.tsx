@@ -12,7 +12,6 @@ import {
   ChevronUp,
   Film,
   Loader2,
-  Plus,
   RefreshCw,
   Wifi,
 } from 'lucide-react';
@@ -27,9 +26,9 @@ import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useLowDataMode } from '../../utils/viewerPreferences.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 import { ReelPlayerCard, type ReelLifecycleState } from '../../components/community/ReelPlayerCard.tsx';
 import { ReelCommentsDrawer } from '../../components/community/ReelCommentsDrawer.tsx';
-import { CreateReelModal } from '../../components/community/CreateReelModal.tsx';
 import { ShareContentModal, type ShareModalPayload } from '../../components/community/ShareContentModal.tsx';
 
 export function ReelsPage() {
@@ -39,12 +38,12 @@ export function ReelsPage() {
   const { customerScope, isCustomer } = useViewerScope();
   const queryClient = useQueryClient();
   const { lowDataMode, toggleLowDataMode } = useLowDataMode();
+  const { t } = useLanguage();
 
   const [sportFilter, setSportFilter] = useState<string>('ALL');
   const [muted, setMuted] = useState<boolean>(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [followingOverrides, setFollowingOverrides] = useState<Record<string, boolean>>({});
-  const [uploadOpen, setUploadOpen] = useState(false);
   const [commentsReel, setCommentsReel] = useState<ReelItem | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareModalPayload | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -167,7 +166,7 @@ export function ReelsPage() {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (uploadOpen || commentsReel || sharePayload) return;
+      if (commentsReel || sharePayload) return;
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -181,7 +180,7 @@ export function ReelsPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, scrollToIndex, uploadOpen, commentsReel, sharePayload]);
+  }, [activeIndex, scrollToIndex, commentsReel, sharePayload]);
 
   function patchReelInCaches(reelId: string, updater: (r: ReelItem) => ReelItem) {
     queryClient.setQueryData<InfiniteData<ReelsFeedPage>>(feedQueryKey, (prev) => {
@@ -270,14 +269,6 @@ export function ReelsPage() {
     }
   }
 
-  const handleOpenUpload = () => {
-    if (!customerUser) {
-      navigate('/login?next=/reels');
-      return;
-    }
-    setUploadOpen(true);
-  };
-
   return (
     <div className="relative w-full h-full bg-black text-white overflow-hidden">
       {/* Floating Top Bar */}
@@ -287,22 +278,22 @@ export function ReelsPage() {
             type="button"
             onClick={() => navigate('/updates')}
             aria-label="Back to Updates"
-            className="min-w-[40px] min-h-[40px] rounded-xl bg-black/55 hover:bg-black/75 backdrop-blur-xs border border-white/15 flex items-center justify-center text-white"
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-black/55 hover:bg-black/75 backdrop-blur-xs border border-white/15 flex items-center justify-center text-white"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-black/55 backdrop-blur-xs border border-white/15">
+          <div className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-xl bg-black/55 backdrop-blur-xs border border-white/15">
             <Film className="w-4 h-4 text-[#EA580C]" />
-            <span className="font-display font-bold text-sm">Reels</span>
+            <span className="font-display font-bold text-sm">{t('nav.reels', 'Reels')}</span>
           </div>
           <select
             aria-label="Filter reels by sport"
             value={sportFilter}
             onChange={(e) => setSportFilter(e.target.value)}
-            className="min-h-[40px] px-2.5 rounded-xl bg-black/55 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+            className="min-h-[44px] px-2.5 rounded-xl bg-black/55 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
           >
             <option value="ALL" className="bg-slate-900 text-white">
-              All Sports
+              {t('common.allSports', 'All Sports')}
             </option>
             {SPORT_OPTIONS.map((sp) => (
               <option key={sp} value={sp} className="bg-slate-900 text-white">
@@ -323,7 +314,7 @@ export function ReelsPage() {
                 ? 'Data Saver ON (480p eco delivery)'
                 : 'Standard HD delivery (tap for Data Saver 480p)'
             }
-            className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 backdrop-blur-xs transition ${
+            className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 backdrop-blur-xs transition ${
               lowDataMode
                 ? 'bg-emerald-600/90 border-emerald-400 text-white'
                 : 'bg-black/55 hover:bg-black/75 border-white/15 text-white/90'
@@ -333,15 +324,6 @@ export function ReelsPage() {
             <span className="hidden sm:inline">
               {lowDataMode ? 'Data Saver On' : 'Data Saver'}
             </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenUpload}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Upload Reel</span>
           </button>
         </div>
       </div>
@@ -393,20 +375,15 @@ export function ReelsPage() {
           <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center">
             <Film className="w-8 h-8 text-[#EA580C]" />
           </div>
-          <div className="space-y-1 max-w-xs">
+          <div className="space-y-1.5 max-w-xs">
             <h1 className="font-display font-bold text-lg">No Reels yet</h1>
             <p className="text-xs text-slate-300">
-              Upload the first vertical match clip, training drill, or highlight on MaidanLive.
+              {t(
+                'reels.uploadViaPlusHint',
+                'Tap the + button in the navigation bar to upload your first Reel.'
+              )}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleOpenUpload}
-            className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold inline-flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Upload Reel</span>
-          </button>
         </div>
       ) : (
         <div
@@ -465,37 +442,6 @@ export function ReelsPage() {
           })}
         </div>
       )}
-
-      <CreateReelModal
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        onCreated={(created) => {
-          setUploadOpen(false);
-          queryClient.setQueryData<InfiniteData<ReelsFeedPage>>(feedQueryKey, (prev) => {
-            if (!prev) {
-              return {
-                pages: [{ reels: [created], nextCursor: null, hasMore: false }],
-                pageParams: [null],
-              };
-            }
-            const [first, ...rest] = prev.pages;
-            return {
-              ...prev,
-              pages: [
-                {
-                  ...(first || { nextCursor: null, hasMore: false }),
-                  reels: [created, ...(first?.reels || []).filter((r) => r.id !== created.id)],
-                },
-                ...rest,
-              ],
-            };
-          });
-          setActiveIndex(0);
-          if (feedContainerRef.current) {
-            feedContainerRef.current.scrollTop = 0;
-          }
-        }}
-      />
 
       <ReelCommentsDrawer
         open={Boolean(commentsReel)}
