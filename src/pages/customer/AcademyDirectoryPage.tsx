@@ -284,8 +284,15 @@ export function AcademyDirectoryPage() {
           </p>
         </div>
 
-        {ownedSummary.ownedCount > 0 && (
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/academies/register"
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-semibold whitespace-nowrap shadow-sm"
+          >
+            <Building2 className="w-4 h-4" />
+            <span>{isHi ? 'अकादमी पंजीकृत करें' : 'Register Academy'}</span>
+          </Link>
+          {ownedSummary.ownedCount > 0 && (
             <Link
               to="/my-academy"
               className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold whitespace-nowrap shadow-sm"
@@ -298,8 +305,8 @@ export function AcademyDirectoryPage() {
                 </span>
               )}
             </Link>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Primary Search + Sort + Filter Trigger */}

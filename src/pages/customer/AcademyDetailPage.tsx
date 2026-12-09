@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   Eye,
@@ -24,6 +25,7 @@ import {
   Share2,
   ShieldAlert,
   ShieldCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -59,11 +61,18 @@ import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { useUndoToast } from '../../context/UndoToastContext.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
+import {
+  buildPlayerRegistrationRedirectPath,
+  hasCompletedPlayerId,
+  isPlayerIdRequiredApiError,
+} from '../../utils/playerIdGate.ts';
 
 export function AcademyDetailPage() {
   const { language } = useLanguage();
   const isHi = language === 'hi';
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const isOnline = useOnlineStatus();
   const [searchParams] = useSearchParams();
   const enquiryParam = searchParams.get('enquiry');
@@ -71,6 +80,8 @@ export function AcademyDetailPage() {
   const { customerScope } = useViewerScope();
   const qc = useQueryClient();
   const { showUndoToast } = useUndoToast();
+  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const playerIdComplete = hasCompletedPlayerId(playerSummaryQuery.data);
 
   const academyQuery = useAcademyDetailQuery(id);
   const bookmarksQuery = useAcademyBookmarksQuery(Boolean(customerUser));
@@ -125,8 +136,14 @@ export function AcademyDetailPage() {
   const customerIdRef = useRef<string | undefined>(customerUser?.id);
   customerIdRef.current = customerUser?.id;
 
-  // Academy Public Roster
+  // Academy Public Roster & Viewer Connection Status
   const [publicMembers, setPublicMembers] = useState<AcademyMembershipData[]>([]);
+  const [viewerConnStatus, setViewerConnStatus] = useState<
+    'NONE' | 'ACTIVE' | 'PENDING_OUTGOING' | 'PENDING_INCOMING'
+  >('NONE');
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinMessage, setJoinMessage] = useState('');
+  const [joinBusy, setJoinBusy] = useState(false);
 
   const loadConnectionsState = useCallback(async () => {
     if (!id) return;
@@ -136,7 +153,25 @@ export function AcademyDetailPage() {
     } catch {
       setPublicMembers([]);
     }
-  }, [id]);
+    if (customerUser) {
+      try {
+        const myConn = await academyService.getMyConnections();
+        if (myConn.memberships.some((m) => m.academyId === id && m.status === 'ACTIVE')) {
+          setViewerConnStatus('ACTIVE');
+        } else if (myConn.outgoingRequests.some((r) => r.academyId === id && r.status === 'PENDING')) {
+          setViewerConnStatus('PENDING_OUTGOING');
+        } else if (myConn.incomingInvitations.some((r) => r.academyId === id && r.status === 'PENDING')) {
+          setViewerConnStatus('PENDING_INCOMING');
+        } else {
+          setViewerConnStatus('NONE');
+        }
+      } catch {
+        setViewerConnStatus('NONE');
+      }
+    } else {
+      setViewerConnStatus('NONE');
+    }
+  }, [id, customerUser]);
 
   useScrollRestoration(id ? `academy_detail:${id}` : undefined, { ready: !loading });
 
@@ -424,6 +459,52 @@ export function AcademyDetailPage() {
     }
   };
 
+  const handleOpenJoinAcademy = () => {
+    if (!academy) return;
+    if (!customerUser) {
+      navigate(`/login?redirect=${encodeURIComponent(`/academies/${academy.id}`)}`);
+      return;
+    }
+    if (!playerSummaryQuery.isPending && !playerIdComplete) {
+      navigate(buildPlayerRegistrationRedirectPath(`/academies/${academy.id}`, 'academy-join'));
+      return;
+    }
+    setJoinOpen(true);
+  };
+
+  const handleJoinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!academy) return;
+    setJoinBusy(true);
+    setError(null);
+    try {
+      await academyService.requestAcademyConnection(academy.id, joinMessage.trim() || undefined);
+      setJoinOpen(false);
+      setJoinMessage('');
+      setViewerConnStatus('PENDING_OUTGOING');
+      setSuccess(
+        isHi
+          ? 'अकादमी से जुड़ने का अनुरोध सफलतापूर्वक भेजा गया!'
+          : 'Academy join request submitted! The academy owner/manager will review it shortly.'
+      );
+      await loadConnectionsState();
+    } catch (err) {
+      if (isPlayerIdRequiredApiError(err)) {
+        setJoinOpen(false);
+        navigate(buildPlayerRegistrationRedirectPath(`/academies/${academy.id}`, 'academy-join'));
+        return;
+      }
+      setError(
+        extractApiError(
+          err,
+          isHi ? 'अकादमी से जुड़ने का अनुरोध नहीं भेजा जा सका।' : 'Unable to send academy join request.'
+        )
+      );
+    } finally {
+      setJoinBusy(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
@@ -703,10 +784,95 @@ export function AcademyDetailPage() {
               >
                 <MapPin className="w-4 h-4" />
               </a>
+
+              {academy.approvalStatus === 'APPROVED' && (
+                viewerConnStatus === 'ACTIVE' ? (
+                  <span className="min-h-[44px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{isHi ? 'जुड़े हुए' : 'Connected Member'}</span>
+                  </span>
+                ) : viewerConnStatus === 'PENDING_OUTGOING' ? (
+                  <span className="min-h-[44px] px-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5">
+                    <Clock className="w-4 h-4" />
+                    <span>{isHi ? 'अनुरोध लंबित' : 'Join Request Pending'}</span>
+                  </span>
+                ) : viewerConnStatus === 'PENDING_INCOMING' ? (
+                  <Link
+                    to="/my-player-id?tab=academies"
+                    className="min-h-[44px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{isHi ? 'निमंत्रण स्वीकार करें' : 'Accept Academy Invite'}</span>
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleOpenJoinAcademy}
+                    className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{isHi ? 'अकादमी से जुड़ें' : 'Join Academy'}</span>
+                  </button>
+                )
+              )}
             </div>
           </div>
         </div>
       </div>
+
+      <Modal
+        open={joinOpen}
+        onClose={() => setJoinOpen(false)}
+        title={isHi ? `${academy.name} से जुड़ें` : `Join ${academy.name}`}
+        subtitle={
+          isHi
+            ? 'अकादमी मालिक या प्रबंधक की समीक्षा के लिए जुड़ने का अनुरोध भेजें।'
+            : 'Send an affiliation request using your Verified Player ID.'
+        }
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleJoinSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {isHi ? 'संदेश (वैकल्पिक)' : 'Message to Academy (Optional)'}
+            </label>
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={joinMessage}
+              onChange={(e) => setJoinMessage(e.target.value)}
+              placeholder={
+                isHi
+                  ? 'अपना खेल, आयु वर्ग या बैच रुचि बताएं...'
+                  : 'Share your sport, age category, or preferred batch...'
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setJoinOpen(false)}
+              className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+            >
+              {isHi ? 'रद्द करें' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              disabled={joinBusy}
+              className="min-h-[44px] px-5 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs sm:text-sm font-bold disabled:opacity-60"
+            >
+              {joinBusy
+                ? isHi
+                  ? 'भेजा जा रहा है...'
+                  : 'Submitting...'
+                : isHi
+                  ? 'अनुरोध भेजें'
+                  : 'Request to Join'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Programs, Fees, Hostel & Facilities Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

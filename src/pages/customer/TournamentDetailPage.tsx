@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -95,10 +95,16 @@ import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useTournamentDetailQuery } from '../../hooks/queries/useTournamentsQueries.ts';
 import { useLeaderboardsQuery, useSponsorsQuery } from '../../hooks/queries/useEngagementQueries.ts';
+import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { pickFresherScore } from '../../utils/viewerCache.ts';
+import {
+  buildPlayerRegistrationRedirectPath,
+  hasCompletedPlayerId,
+  isPlayerIdRequiredApiError,
+} from '../../utils/playerIdGate.ts';
 
-type TournamentTab = 'matches' | 'bracket' | 'standings' | 'teams' | 'leaderboards';
+type TournamentTab = 'matches' | 'bracket' | 'standings' | 'teams' | 'leaderboards' | 'register';
 
 function extractStreamRefId(val?: string | LiveStreamData | null): string {
   if (!val) return '';
@@ -114,6 +120,7 @@ function normalizeTabParam(raw: string | null): TournamentTab | null {
   if (val === 'standings' || val === 'points') return 'standings';
   if (val === 'teams') return 'teams';
   if (val === 'leaderboards' || val === 'stats') return 'leaderboards';
+  if (val === 'register' || val === 'registration') return 'register';
   return null;
 }
 
@@ -233,6 +240,7 @@ function validateRosterList(list: RosterPlayerEntry[], isHi = false): string | n
 
 export function TournamentDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { customerUser, updateCustomerUser } = useAuth();
   const { scope, customerScope } = useViewerScope();
@@ -241,6 +249,9 @@ export function TournamentDetailPage() {
   const isHi = language === 'hi';
   const { isTournamentReminded, toggleTournamentReminder } = useMatchReminders();
   const [followBusy, setFollowBusy] = useState(false);
+  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const playerSummary = playerSummaryQuery.data ?? null;
+  const playerIdComplete = hasCompletedPlayerId(playerSummary);
 
   const detailQuery = useTournamentDetailQuery(id);
   const sponsorsQuery = useSponsorsQuery(
@@ -1072,6 +1083,12 @@ export function TournamentDetailPage() {
         queryKey: ['userPrivate', 'myTournamentRegistration', id, customerScope],
       });
     } catch (err) {
+      if (isPlayerIdRequiredApiError(err)) {
+        navigate(
+          buildPlayerRegistrationRedirectPath(`/tournaments/${id}?tab=register`, 'tournament-join')
+        );
+        return;
+      }
       setRegMessage({
         type: 'error',
         text: extractApiError(
@@ -2702,6 +2719,17 @@ export function TournamentDetailPage() {
           { key: 'standings' as const, label: `${isHi ? 'अंक तालिका' : 'Points Table'} (${pointsTable.length})`, icon: Table2 },
           { key: 'teams' as const, label: `${isHi ? 'टीमें' : 'Teams'} (${teams.length})`, icon: Users },
           { key: 'leaderboards' as const, label: isHi ? 'लीडरबोर्ड' : 'Leaderboards', icon: Award },
+          {
+            key: 'register' as const,
+            label: myRegistration
+              ? isHi
+                ? 'मेरी टीम पंजीकरण'
+                : 'My Registration'
+              : isHi
+                ? 'टीम पंजीकरण'
+                : 'Register Team',
+            icon: ClipboardCheck,
+          },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -3430,6 +3458,34 @@ export function TournamentDetailPage() {
                   className="min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-semibold"
                 >
                   {isHi ? 'खाता बनाएं' : 'Create Account'}
+                </Link>
+              </div>
+            </div>
+          ) : !myRegistration && !playerSummaryQuery.isPending && !playerIdComplete ? (
+            <div className="p-5 rounded-xl bg-orange-50 border border-orange-200 text-center space-y-3">
+              <ShieldCheck className="w-8 h-8 text-[#EA580C] mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-slate-900">
+                  {isHi
+                    ? 'टूर्नामेंट में भाग लेने के लिए Player ID आवश्यक है'
+                    : 'Verified Player ID Required to Join Tournament'}
+                </p>
+                <p className="text-xs text-slate-600 max-w-md mx-auto">
+                  {isHi
+                    ? 'किसी भी टूर्नामेंट में टीम पंजीकृत करने या शामिल होने से पहले अपनी Player ID पूरी करें।'
+                    : 'Complete your Verified Player ID first. You cannot join or register a team in any tournament until your Player ID is complete.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2.5">
+                <Link
+                  to={buildPlayerRegistrationRedirectPath(
+                    `/tournaments/${id}?tab=register`,
+                    'tournament-join'
+                  )}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs sm:text-sm font-bold"
+                >
+                  <span>{isHi ? 'Player ID पूरी करें' : 'Complete Player ID & Continue'}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
             </div>

@@ -17,6 +17,7 @@ const { User } = await import('../models/User.ts');
 const { Team } = await import('../models/Team.ts');
 const { Player } = await import('../models/Player.ts');
 const { TeamMembership } = await import('../models/TeamSocial.ts');
+const { PlayerProfile } = await import('../models/PlayerProfile.ts');
 const { Notification } = await import('../models/Notification.ts');
 const { signAuthToken } = await import('../middleware/auth.ts');
 const { getSportSquadLimits } = await import('../../src/utils/sportPositions.ts');
@@ -92,6 +93,19 @@ describe('Sport Squad Limits & Player Request-to-Join Workflow (Captain/Manager/
       passwordHash: 'not_used',
       role: 'SPECTATOR',
       isActive: true,
+    });
+
+    await PlayerProfile.create({
+      userId: applicantUser._id,
+      fullName: 'Raider Applicant',
+      approvalStatus: 'APPROVED',
+      uniquePlayerId: 'ML-PLY-800001',
+    });
+    await PlayerProfile.create({
+      userId: extraApplicantUser._id,
+      fullName: 'Overflow Applicant',
+      approvalStatus: 'APPROVED',
+      uniquePlayerId: 'ML-PLY-800002',
     });
 
     adminToken = signAuthToken(admin, 'admin');

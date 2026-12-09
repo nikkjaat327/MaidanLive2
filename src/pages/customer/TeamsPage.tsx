@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { BellPlus, Check, Search, Shield, Users } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { BellPlus, Check, Plus, Search, Shield, Users } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { TeamData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
+import { communityService } from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { useMyTeamsQuery, useTeamsListQuery } from '../../hooks/queries/useTeamsQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
@@ -15,17 +18,25 @@ import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTeamUrl } from '../../utils/shareUrl.ts';
 import { getSportSquadLimits } from '../../utils/sportPositions.ts';
+import {
+  buildPlayerRegistrationRedirectPath,
+  hasCompletedPlayerId,
+  isPlayerIdRequiredApiError,
+} from '../../utils/playerIdGate.ts';
 
 export function TeamsPage() {
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
+  const { customerScope } = useViewerScope();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab =
     searchParams.get('tab') === 'my-teams' && customerUser ? 'my-teams' : 'all';
@@ -35,6 +46,16 @@ export function TeamsPage() {
   const [sportFilter, setSportFilter] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [creatingTeam, setCreatingTeam] = useState(false);
+  const [createDraft, setCreateDraft] = useState({
+    name: '',
+    shortName: '',
+    sportType: 'Cricket',
+    city: '',
+    captainName: '',
+    bio: '',
+  });
 
   const teamParams = {
     ...(sportFilter ? { sportType: sportFilter } : {}),
@@ -43,24 +64,72 @@ export function TeamsPage() {
 
   const teamsQuery = useTeamsListQuery(teamParams);
   const myTeamsQuery = useMyTeamsQuery(Boolean(customerUser));
+  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const playerSummary = playerSummaryQuery.data ?? null;
 
   const teams = teamsQuery.data || [];
   const loading = teamsQuery.isPending && !teamsQuery.data;
   const myTeams = customerUser ? myTeamsQuery.data?.teams || [] : [];
-  const createdTeams = myTeams.filter((t) => Boolean(t.isCreator || t.joinedVia === 'CREATOR'));
-  const hasCreatedTeam = Boolean(customerUser && createdTeams.length > 0);
+  const hasAnyMyTeams = Boolean(customerUser && myTeams.length > 0);
+  const canOpenMyTeamsTab = Boolean(customerUser);
   const myTeamsLoading = Boolean(customerUser) && myTeamsQuery.isPending && !myTeamsQuery.data;
 
+  const handleOpenCreateTeam = useCallback(() => {
+    if (!customerUser) {
+      navigate('/login');
+      return;
+    }
+    if (!playerSummaryQuery.isPending && !hasCompletedPlayerId(playerSummary)) {
+      navigate(buildPlayerRegistrationRedirectPath('/teams?create=1', 'team-create'));
+      return;
+    }
+    setCreateDraft((prev) => ({
+      ...prev,
+      captainName: prev.captainName || customerUser.name || '',
+    }));
+    setCreateModalOpen(true);
+  }, [customerUser, navigate, playerSummaryQuery.isPending, playerSummary]);
+
   useEffect(() => {
-    if (searchParams.get('tab') === 'my-teams' && hasCreatedTeam) {
+    if (searchParams.get('tab') === 'my-teams' && canOpenMyTeamsTab) {
       setActiveTab('my-teams');
-    } else if (searchParams.get('tab') !== 'my-teams' || (!myTeamsLoading && !hasCreatedTeam)) {
+    } else if (searchParams.get('tab') !== 'my-teams' || !customerUser) {
       setActiveTab('all');
-      if (searchParams.get('tab') === 'my-teams' && !myTeamsLoading && !hasCreatedTeam) {
+      if (searchParams.get('tab') === 'my-teams' && !customerUser) {
         setSearchParams({}, { replace: true });
       }
     }
-  }, [searchParams, hasCreatedTeam, myTeamsLoading, setSearchParams]);
+
+    if (searchParams.get('create') === '1') {
+      if (!customerUser) {
+        navigate('/login');
+        return;
+      }
+      if (playerSummaryQuery.isPending) return;
+      if (!hasCompletedPlayerId(playerSummary)) {
+        navigate(buildPlayerRegistrationRedirectPath('/teams?create=1', 'team-create'), {
+          replace: true,
+        });
+        return;
+      }
+      setCreateDraft((prev) => ({
+        ...prev,
+        captainName: prev.captainName || customerUser.name || '',
+      }));
+      setCreateModalOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('create');
+      setSearchParams(next, { replace: true });
+    }
+  }, [
+    searchParams,
+    canOpenMyTeamsTab,
+    customerUser,
+    playerSummaryQuery.isPending,
+    playerSummary,
+    navigate,
+    setSearchParams,
+  ]);
 
   const error =
     mutationError ||
@@ -78,12 +147,54 @@ export function TeamsPage() {
   useScrollRestoration(`teams:${activeTab}:${sportFilter}`, { ready: !loading });
 
   function switchTab(next: 'all' | 'my-teams') {
-    if (next === 'my-teams' && !hasCreatedTeam) return;
+    if (next === 'my-teams' && !canOpenMyTeamsTab) return;
     setActiveTab(next);
     if (next === 'my-teams') {
       setSearchParams({ tab: 'my-teams' }, { replace: true });
     } else {
       setSearchParams({}, { replace: true });
+    }
+  }
+
+  async function handleCreateTeamSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!createDraft.name.trim()) return;
+    try {
+      setCreatingTeam(true);
+      setMutationError(null);
+      const res = await communityService.createMyTeam({
+        name: createDraft.name.trim(),
+        shortName: createDraft.shortName.trim().toUpperCase() || undefined,
+        sportType: createDraft.sportType,
+        city: createDraft.city.trim() || undefined,
+        captainName: createDraft.captainName.trim() || undefined,
+        bio: createDraft.bio.trim() || undefined,
+      });
+      setCreateModalOpen(false);
+      setCreateDraft({
+        name: '',
+        shortName: '',
+        sportType: 'Cricket',
+        city: '',
+        captainName: customerUser?.name || '',
+        bio: '',
+      });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) }),
+        qc.invalidateQueries({ queryKey: ['teams', 'list'] }),
+      ]);
+      if (res?.team?.id) {
+        navigate(`/teams/${res.team.id}`);
+      }
+    } catch (err) {
+      if (isPlayerIdRequiredApiError(err)) {
+        setCreateModalOpen(false);
+        navigate(buildPlayerRegistrationRedirectPath('/teams?create=1', 'team-create'));
+        return;
+      }
+      setMutationError(extractApiError(err, 'Unable to create team right now.'));
+    } finally {
+      setCreatingTeam(false);
     }
   }
 
@@ -130,6 +241,15 @@ export function TeamsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleOpenCreateTeam}
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-bold whitespace-nowrap shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Team</span>
+          </button>
+
           {activeTab === 'all' && (
             <>
               <div className="relative">
@@ -159,8 +279,8 @@ export function TeamsPage() {
         </div>
       </div>
 
-      {/* Directory vs My Team Switcher (only shown if user created a team) */}
-      {hasCreatedTeam && (
+      {/* Directory vs My Teams Switcher */}
+      {canOpenMyTeamsTab && (
         <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
           <button
             type="button"
@@ -183,7 +303,7 @@ export function TeamsPage() {
             }`}
           >
             <Shield className="w-4 h-4" />
-            <span>My Team</span>
+            <span>My Teams</span>
             <span
               className={`px-1.5 py-0.5 rounded text-[11px] font-bold tabular-nums ${
                 activeTab === 'my-teams'
@@ -191,7 +311,7 @@ export function TeamsPage() {
                   : 'bg-slate-200 text-slate-800'
               }`}
             >
-              {createdTeams.length}
+              {myTeams.length}
             </span>
           </button>
         </div>
@@ -199,18 +319,35 @@ export function TeamsPage() {
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
-      {activeTab === 'my-teams' && hasCreatedTeam ? (
+      {activeTab === 'my-teams' && canOpenMyTeamsTab ? (
         <div className="space-y-8">
           {myTeamsLoading ? (
             <CardGridSkeleton count={3} />
+          ) : !hasAnyMyTeams ? (
+            <EmptyState
+              variant="teams"
+              icon={<Users className="w-6 h-6" />}
+              title="No teams yet"
+              description="Create your own squad or request to join a team once your Player ID is complete."
+              action={
+                <button
+                  type="button"
+                  onClick={handleOpenCreateTeam}
+                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-bold"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Team</span>
+                </button>
+              }
+            />
           ) : (
             <section className="space-y-3">
               <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
                 <Users className="w-5 h-5 text-emerald-600" />
-                <span>My Team ({createdTeams.length})</span>
+                <span>My Teams ({myTeams.length})</span>
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {createdTeams.map((team) => (
+                {myTeams.map((team) => (
                       <Link
                         key={team.id}
                         to={`/teams/${team.id}`}
@@ -396,6 +533,120 @@ export function TeamsPage() {
           })}
         </div>
       )}
+
+      <Modal
+        open={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        title="Create New Team"
+        subtitle="Build your squad, invite verified players, and register for tournaments."
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleCreateTeamSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Team Name *
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={120}
+                value={createDraft.name}
+                onChange={(e) => setCreateDraft((d) => ({ ...d, name: e.target.value }))}
+                placeholder="e.g. Rampur Strikers"
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Sport *
+              </label>
+              <select
+                value={createDraft.sportType}
+                onChange={(e) => setCreateDraft((d) => ({ ...d, sportType: e.target.value }))}
+                className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+              >
+                {SPORT_OPTIONS.map((sp) => (
+                  <option key={sp} value={sp}>
+                    {sp}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Short Code (Optional)
+              </label>
+              <input
+                type="text"
+                maxLength={8}
+                value={createDraft.shortName}
+                onChange={(e) =>
+                  setCreateDraft((d) => ({ ...d, shortName: e.target.value.toUpperCase() }))
+                }
+                placeholder="e.g. RPS"
+                className="w-full min-h-[42px] px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                City / Village
+              </label>
+              <input
+                type="text"
+                maxLength={100}
+                value={createDraft.city}
+                onChange={(e) => setCreateDraft((d) => ({ ...d, city: e.target.value }))}
+                placeholder="e.g. Meerut"
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Captain Name
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={createDraft.captainName}
+                onChange={(e) => setCreateDraft((d) => ({ ...d, captainName: e.target.value }))}
+                placeholder="Captain full name"
+                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Team Bio (Optional)
+              </label>
+              <textarea
+                rows={3}
+                maxLength={600}
+                value={createDraft.bio}
+                onChange={(e) => setCreateDraft((d) => ({ ...d, bio: e.target.value }))}
+                placeholder="Tell players about your squad, home ground, or playing style..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateModalOpen(false)}
+              className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={creatingTeam || createDraft.name.trim().length < 2}
+              className="min-h-[44px] px-5 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs sm:text-sm font-bold disabled:opacity-60"
+            >
+              {creatingTeam ? 'Creating...' : 'Create Team'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

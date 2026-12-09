@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
@@ -67,11 +67,18 @@ import { buildTeamInviteUrl, buildTeamUrl } from '../../utils/shareUrl.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMyTeamsQuery, useTeamDetailQuery } from '../../hooks/queries/useTeamsQueries.ts';
+import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { pickFresherScore } from '../../utils/viewerCache.ts';
+import {
+  buildPlayerRegistrationRedirectPath,
+  hasCompletedPlayerId,
+  isPlayerIdRequiredApiError,
+} from '../../utils/playerIdGate.ts';
 
 export function TeamDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
   const { scope, customerScope } = useViewerScope();
@@ -79,6 +86,9 @@ export function TeamDetailPage() {
 
   const teamDetailQuery = useTeamDetailQuery(id);
   const myTeamsQuery = useMyTeamsQuery(Boolean(customerUser));
+  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const playerSummary = playerSummaryQuery.data ?? null;
+  const playerIdComplete = hasCompletedPlayerId(playerSummary);
   const rosterQuery = useQuery({
     queryKey: queryKeys.teamRoster(id || '', customerScope),
     queryFn: () => communityService.getTeamRosterManagement(id!, Boolean(customerUser)),
@@ -153,6 +163,9 @@ export function TeamDetailPage() {
   const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
 
   const [followBusy, setFollowBusy] = useState(false);
+  const [joinBusy, setJoinBusy] = useState(false);
+  const [joinModalOpen, setJoinModalOpen] = useState(false);
+  const [joinMessage, setJoinMessage] = useState('');
   const [loading, setLoading] = useState(() => !teamDetailQuery.data?.team);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -513,6 +526,60 @@ export function TeamDetailPage() {
       await loadRosterMgmt();
     } catch (err) {
       setError(extractApiError(err, 'Failed to revoke invite.'));
+    }
+  }
+
+  function handleOpenJoinTeam() {
+    if (!id) return;
+    if (!customerUser) {
+      navigate(`/login?redirect=${encodeURIComponent(`/teams/${id}`)}`);
+      return;
+    }
+    if (!playerSummaryQuery.isPending && !playerIdComplete) {
+      navigate(buildPlayerRegistrationRedirectPath(`/teams/${id}`, 'team-join'));
+      return;
+    }
+    setJoinModalOpen(true);
+  }
+
+  async function handleSubmitJoinRequest(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id) return;
+    try {
+      setJoinBusy(true);
+      setError(null);
+      const res = await communityService.requestToJoinTeam(id, joinMessage);
+      setJoinModalOpen(false);
+      setJoinMessage('');
+      setNotice(res.message || 'Join request sent to the team captain.');
+      await Promise.all([
+        loadTeamProfile(true),
+        queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) }),
+      ]);
+    } catch (err) {
+      if (isPlayerIdRequiredApiError(err)) {
+        setJoinModalOpen(false);
+        navigate(buildPlayerRegistrationRedirectPath(`/teams/${id}`, 'team-join'));
+        return;
+      }
+      setError(extractApiError(err, 'Failed to submit join request.'));
+    } finally {
+      setJoinBusy(false);
+    }
+  }
+
+  async function handleCancelJoinRequest() {
+    if (!id) return;
+    try {
+      setJoinBusy(true);
+      setError(null);
+      await communityService.cancelTeamJoinRequest(id);
+      setNotice('Join request cancelled.');
+      await loadTeamProfile(true);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to cancel join request.'));
+    } finally {
+      setJoinBusy(false);
     }
   }
 
@@ -986,6 +1053,34 @@ export function TeamDetailPage() {
               </>
             );
           })()}
+          {!isApprovedMember &&
+            rosterMgmt?.teamStatus !== 'ARCHIVED' &&
+            rosterMgmt?.teamStatus !== 'DELETED' &&
+            team.status !== 'ARCHIVED' &&
+            team.status !== 'DELETED' && (
+              rosterMgmt?.myMembership?.status === 'PENDING_REQUEST' ? (
+                <button
+                  type="button"
+                  disabled={joinBusy}
+                  onClick={() => void handleCancelJoinRequest()}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 text-xs font-semibold whitespace-nowrap disabled:opacity-60"
+                >
+                  <span>{joinBusy ? 'Cancelling...' : 'Join Request Pending · Cancel'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSquadFull || joinBusy}
+                  onClick={handleOpenJoinTeam}
+                  title={isSquadFull ? 'Squad is currently full' : 'Request to join this squad'}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{isSquadFull ? 'Squad Full' : 'Join Team'}</span>
+                </button>
+              )
+            )}
+
           {isApprovedMember && !isCreator && (
             <button
               type="button"
@@ -1123,6 +1218,47 @@ export function TeamDetailPage() {
           </div>
         </form>
       )}
+
+      {/* Join Team Request Modal */}
+      <Modal
+        open={joinModalOpen}
+        onClose={() => setJoinModalOpen(false)}
+        title={`Request to Join ${team.name}`}
+        subtitle="Send an optional introduction note for the team captain/manager."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSubmitJoinRequest} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Message to Captain (Optional)
+            </label>
+            <textarea
+              rows={3}
+              maxLength={300}
+              value={joinMessage}
+              onChange={(e) => setJoinMessage(e.target.value)}
+              placeholder="e.g. Right-arm fast bowler, playing club level..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setJoinModalOpen(false)}
+              className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={joinBusy}
+              className="min-h-[44px] px-5 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs sm:text-sm font-bold disabled:opacity-60"
+            >
+              {joinBusy ? 'Sending...' : 'Send Join Request'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Captain / Manager / Coach Invite & Squad Management Panel */}
       {rosterMgmt?.isCaptainOrManager && (

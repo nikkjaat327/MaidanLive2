@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -14,6 +14,7 @@ import {
   Eye,
   Filter,
   MapPin,
+  Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -52,8 +53,13 @@ import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
+import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import {
+  buildPlayerRegistrationRedirectPath,
+  hasCompletedPlayerId,
+} from '../../utils/playerIdGate.ts';
 import { useMatchReminders } from '../../utils/viewerPreferences.ts';
 import {
   calculateDistanceKm,
@@ -79,7 +85,10 @@ export function TournamentsPage() {
   const { customerUser } = useAuth();
   const { customerScope, isCustomer } = useViewerScope();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const playerSummary = playerSummaryQuery.data ?? null;
 
   const initialTab =
     searchParams.get('tab') === 'my-applications' && customerUser ? 'my-applications' : 'public';
@@ -148,25 +157,64 @@ export function TournamentsPage() {
   }, [isCustomer, myApplicationsQuery]);
 
   const hasCreatedTournament = Boolean(customerUser && myApplications.length > 0);
+  const canOpenMyAppsTab = Boolean(customerUser);
+
+  const handleOpenHostTournament = useCallback(() => {
+    if (!customerUser) {
+      navigate('/login');
+      return;
+    }
+    if (!playerSummaryQuery.isPending && !hasCompletedPlayerId(playerSummary)) {
+      navigate(
+        buildPlayerRegistrationRedirectPath('/tournaments?apply=1', 'tournament-create')
+      );
+      return;
+    }
+    setEditingApplication(null);
+    setApplyModalOpen(true);
+  }, [customerUser, navigate, playerSummaryQuery.isPending, playerSummary]);
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'my-applications' && hasCreatedTournament) {
+    if (tabParam === 'my-applications' && canOpenMyAppsTab) {
       setActiveTab('my-applications');
-    } else if (tabParam !== 'my-applications' || (!appsLoading && !hasCreatedTournament)) {
+    } else if (tabParam !== 'my-applications' || !customerUser) {
       setActiveTab('public');
-      if (tabParam === 'my-applications' && !appsLoading && !hasCreatedTournament) {
+      if (tabParam === 'my-applications' && !customerUser) {
         const next = new URLSearchParams(searchParams);
         next.delete('tab');
         setSearchParams(next, { replace: true });
       }
     }
+
     if (searchParams.get('apply') === '1') {
+      if (!customerUser) {
+        navigate('/login');
+        return;
+      }
+      if (playerSummaryQuery.isPending) return;
+      if (!hasCompletedPlayerId(playerSummary)) {
+        navigate(
+          buildPlayerRegistrationRedirectPath('/tournaments?apply=1', 'tournament-create'),
+          { replace: true }
+        );
+        return;
+      }
+      setEditingApplication(null);
+      setApplyModalOpen(true);
       const next = new URLSearchParams(searchParams);
       next.delete('apply');
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, hasCreatedTournament, appsLoading, setSearchParams]);
+  }, [
+    searchParams,
+    canOpenMyAppsTab,
+    customerUser,
+    playerSummaryQuery.isPending,
+    playerSummary,
+    navigate,
+    setSearchParams,
+  ]);
 
   // Real-time refresh when Admin approves, marks under review, rejects, or updates tournament status
   useEffect(() => {
@@ -412,7 +460,16 @@ export function TournamentsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {hasCreatedTournament && (
+          <button
+            type="button"
+            onClick={handleOpenHostTournament}
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-[#EA580C] hover:bg-orange-700 text-white shadow-sm transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{isHi ? 'टूर्नामेंट होस्ट करें' : 'Host Tournament'}</span>
+          </button>
+
+          {canOpenMyAppsTab && (
             <button
               type="button"
               onClick={() =>
@@ -425,7 +482,7 @@ export function TournamentsPage() {
               }`}
             >
               <ClipboardList className="w-4 h-4" />
-              <span>{isHi ? 'मेरा टूर्नामेंट' : 'My Tournament'}</span>
+              <span>{isHi ? 'मेरे आवेदन' : 'Applications'}</span>
               <span
                 className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold ${
                   pendingAppsCount > 0
@@ -460,7 +517,7 @@ export function TournamentsPage() {
         </div>
       </div>
 
-      {hasCreatedTournament && (
+      {canOpenMyAppsTab && (
         <div className="flex items-center gap-2 border-b border-slate-200 pb-1">
           <button
             type="button"
@@ -482,7 +539,7 @@ export function TournamentsPage() {
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            {isHi ? `मेरा टूर्नामेंट (${myApplications.length})` : `My Tournament (${myApplications.length})`}
+            {isHi ? `मेरे टूर्नामेंट आवेदन (${myApplications.length})` : `My Applications (${myApplications.length})`}
           </button>
         </div>
       )}
@@ -490,9 +547,29 @@ export function TournamentsPage() {
       <FeedbackBanner type="error" message={queryError} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      {activeTab === 'my-applications' && hasCreatedTournament ? (
+      {activeTab === 'my-applications' && canOpenMyAppsTab ? (
         appsLoading ? (
           <CardGridSkeleton count={3} />
+        ) : myApplications.length === 0 ? (
+          <EmptyState
+            icon={<Trophy className="w-6 h-6" />}
+            title={isHi ? 'अभी तक कोई टूर्नामेंट आवेदन नहीं है' : 'No tournament applications yet'}
+            description={
+              isHi
+                ? 'सत्यापित टूर्नामेंट आयोजित करने के लिए आवेदन सबमिट करें।'
+                : 'Host a verified tournament on MaidanLive and track approval & deposit updates here.'
+            }
+            action={
+              <button
+                type="button"
+                onClick={handleOpenHostTournament}
+                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs sm:text-sm font-bold"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isHi ? 'टूर्नामेंट होस्ट करें' : 'Host a Tournament'}</span>
+              </button>
+            }
+          />
         ) : (
           <div className="space-y-4">
             {myApplications.map((app) => {
@@ -1008,7 +1085,7 @@ export function TournamentsPage() {
       )}
 
       <ApplyTournamentModal
-        open={applyModalOpen && Boolean(editingApplication)}
+        open={applyModalOpen}
         onClose={() => {
           setApplyModalOpen(false);
           setEditingApplication(null);
@@ -1024,6 +1101,9 @@ export function TournamentsPage() {
         draftUserId={customerUser?.id || 'anon'}
         defaultApplicantName={customerUser?.name || ''}
         defaultApplicantPhone={customerUser?.phone || ''}
+        onPlayerIdRequired={() => {
+          navigate(buildPlayerRegistrationRedirectPath('/tournaments?apply=1', 'tournament-create'));
+        }}
         onSuccess={(_created, msg) => {
           setSuccess(msg);
           void queryClient.invalidateQueries({

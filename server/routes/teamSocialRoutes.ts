@@ -28,6 +28,7 @@ import {
 } from '../middleware/auth.ts';
 import { notifyUser } from '../utils/notifications.ts';
 import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
+import { findCompletedPlayerProfile } from '../utils/playerProfileHelper.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { normalizeUsername } from '../utils/username.ts';
 import { getTeamSquadLimits } from '../utils/teamSquadLimits.ts';
@@ -887,13 +888,6 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const isAdminCaller = Boolean(
-        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
-      );
-      if (!isAdminCaller) {
-        res.status(403).json({ message: 'Joining and inviting players to teams is currently disabled.' });
-        return;
-      }
       const { teamId } = req.params;
       if (!mongoose.Types.ObjectId.isValid(teamId)) {
         res.status(400).json({ message: 'Invalid team ID.' });
@@ -1144,13 +1138,6 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const isAdminCaller = Boolean(
-        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
-      );
-      if (!isAdminCaller) {
-        res.status(403).json({ message: 'Team invitation links are currently disabled.' });
-        return;
-      }
       const { teamId } = req.params;
       if (!mongoose.Types.ObjectId.isValid(teamId)) {
         res.status(400).json({ message: 'Invalid team ID.' });
@@ -1638,10 +1625,6 @@ router.post(
       const isAdminCaller = Boolean(
         req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
       );
-      if (!isAdminCaller) {
-        res.status(403).json({ message: 'Joining teams is currently disabled for users.' });
-        return;
-      }
       if (team.status === 'ARCHIVED') {
         res.status(409).json({ message: 'This team is archived and is not accepting new members.' });
         return;
@@ -1657,15 +1640,12 @@ router.post(
         return;
       }
 
-      if (invite.requirePlayerId) {
-        const myProf: any = await PlayerProfile.findOne({ userId: uid })
-          .select('uniquePlayerId')
-          .lean()
-          .catch(() => null);
-        if (!myProf?.uniquePlayerId) {
+      if (!isAdminCaller) {
+        const completedPlayer = await findCompletedPlayerProfile(uid);
+        if (!completedPlayer) {
           res.status(412).json({
             code: 'PLAYER_ID_REQUIRED',
-            message: 'Create your Player ID before accepting this team invitation.',
+            message: 'Complete your Player ID registration before joining a team.',
           });
           return;
         }
@@ -2380,10 +2360,6 @@ router.post(
       const isAdminCaller = Boolean(
         req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
       );
-      if (!isAdminCaller) {
-        res.status(403).json({ message: 'Joining teams is currently disabled for users.' });
-        return;
-      }
       const { teamId } = req.params;
       if (!mongoose.Types.ObjectId.isValid(teamId)) {
         res.status(400).json({ message: 'Invalid team ID.' });
@@ -2401,6 +2377,15 @@ router.post(
       }
 
       const uid = String(req.user!._id);
+      const completedProfile = !isAdminCaller ? await findCompletedPlayerProfile(uid) : null;
+      if (!isAdminCaller && !completedProfile) {
+        res.status(412).json({
+          code: 'PLAYER_ID_REQUIRED',
+          message: 'Complete your Player ID registration before requesting to join a team.',
+        });
+        return;
+      }
+
       const activeBlock = await TeamBlock.findOne({
         teamId: String(team._id),
         blockedUserId: uid,
@@ -2437,10 +2422,12 @@ router.post(
       }
 
       const requestMessage = sanitizeText(req.body?.message, 300);
-      const profile: any = await PlayerProfile.findOne({ userId: uid })
-        .select('_id')
-        .lean()
-        .catch(() => null);
+      const profile: any =
+        completedProfile ||
+        (await PlayerProfile.findOne({ userId: uid })
+          .select('_id')
+          .lean()
+          .catch(() => null));
 
       const membership: any = existingMem
         ? await TeamMembership.findOneAndUpdate(
@@ -2554,15 +2541,19 @@ router.delete(
   }
 );
 
-// 13. Create Team (disabled for customer users)
+// 13. Create Team (authenticated users with completed Player ID)
 router.post('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const isAdminCaller = Boolean(
       req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
     );
-    if (!isAdminCaller) {
-      res.status(403).json({
-        message: 'Team creation is currently disabled for users.',
+    const completedProfile = !isAdminCaller
+      ? await findCompletedPlayerProfile(req.user?._id)
+      : await findCompletedPlayerProfile(req.user?._id);
+    if (!isAdminCaller && !completedProfile) {
+      res.status(412).json({
+        code: 'PLAYER_ID_REQUIRED',
+        message: 'Complete your Player ID registration before creating a team.',
       });
       return;
     }
@@ -2595,6 +2586,7 @@ router.post('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Re
     await TeamMembership.create({
       teamId: team._id,
       userId: req.user!._id,
+      playerProfileId: completedProfile?._id || null,
       roleInTeam: 'CAPTAIN',
       permissions: getDefaultPermissionsForRole('CAPTAIN'),
       status: 'APPROVED',

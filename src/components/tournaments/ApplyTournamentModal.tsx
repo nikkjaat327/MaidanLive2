@@ -28,6 +28,7 @@ import type {
 import { SPORT_OPTIONS, type SportOption } from '../../constants/sports.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { isPlayerIdRequiredApiError } from '../../utils/playerIdGate.ts';
 import { safeExternalUrl } from '../../utils/safeUrl.ts';
 import { computeDateDrivenTournamentStatus } from '../../utils/tournamentStatus.ts';
 import { Modal } from '../common/Modal.tsx';
@@ -65,6 +66,7 @@ interface ApplyTournamentModalProps {
   defaultApplicantName?: string;
   defaultApplicantPhone?: string;
   onSuccess: (tournament: TournamentData, message: string) => void;
+  onPlayerIdRequired?: () => void;
 }
 
 export function ApplyTournamentModal({
@@ -76,6 +78,7 @@ export function ApplyTournamentModal({
   defaultApplicantName = '',
   defaultApplicantPhone = '',
   onSuccess,
+  onPlayerIdRequired,
 }: ApplyTournamentModalProps) {
   const { language } = useLanguage();
   const isHi = language === 'hi';
@@ -604,6 +607,11 @@ export function ApplyTournamentModal({
       onSuccess(res.tournament, res.message);
       onClose();
     } catch (err) {
+      if (isPlayerIdRequiredApiError(err) && onPlayerIdRequired) {
+        onClose();
+        onPlayerIdRequired();
+        return;
+      }
       setError(
         extractApiError(
           err,

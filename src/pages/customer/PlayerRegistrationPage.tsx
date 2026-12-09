@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Capacitor } from '@capacitor/core';
 import {
   AlertTriangle,
@@ -32,6 +33,12 @@ import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { useFormDraft } from '../../hooks/useFormDraft.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
+import { queryKeys } from '../../cache/queryKeys.ts';
+import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+import {
+  getPlayerIdGateReasonCopy,
+  sanitizeSafeInternalPath,
+} from '../../utils/playerIdGate.ts';
 
 const CORE_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball'] as const;
 
@@ -79,9 +86,21 @@ function computeAge(dobStr: string): number | null {
 
 export function PlayerRegistrationPage() {
   const { customerUser } = useAuth();
+  const { customerScope } = useViewerScope();
+  const queryClient = useQueryClient();
   const { language } = useLanguage();
   const isHi = language === 'hi';
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const safeNextPath = useMemo(
+    () => sanitizeSafeInternalPath(searchParams.get('next')),
+    [searchParams]
+  );
+  const gateReason = searchParams.get('reason');
+  const gateCopy = useMemo(
+    () => (gateReason || safeNextPath ? getPlayerIdGateReasonCopy(gateReason, isHi) : null),
+    [gateReason, safeNextPath, isHi]
+  );
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [loading, setLoading] = useState(true);
@@ -558,8 +577,12 @@ export function PlayerRegistrationPage() {
             },
       };
 
+      let issuedPlayerIdNow = false;
       if (existingProfile) {
-        await playerProfileService.updateMyProfile(payload);
+        const updatedRes = await playerProfileService.updateMyProfile(payload);
+        issuedPlayerIdNow = Boolean(
+          updatedRes?.profile?.approvalStatus === 'APPROVED' && updatedRes?.profile?.uniquePlayerId
+        );
         setSuccess(
           existingProfile.approvalStatus === 'APPROVED'
             ? isHi
@@ -572,6 +595,7 @@ export function PlayerRegistrationPage() {
       } else {
         const created = await playerProfileService.submitRegistration(payload as any);
         clearPlayerDraft();
+        issuedPlayerIdNow = Boolean(created?.profile?.uniquePlayerId);
         if (created?.profile?.uniquePlayerId) {
           setSuccess(
             isHi
@@ -587,9 +611,22 @@ export function PlayerRegistrationPage() {
         }
       }
       window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerSummary(customerScope) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerProfile(customerScope) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.playersRoot }),
+      ]);
       const refreshed = await playerProfileService.getMyProfile();
       if (refreshed.profile) setExistingProfile(refreshed.profile);
       setAadhaarNumber('');
+
+      if (
+        safeNextPath &&
+        (issuedPlayerIdNow ||
+          (refreshed.profile?.approvalStatus === 'APPROVED' && refreshed.profile?.uniquePlayerId))
+      ) {
+        window.setTimeout(() => navigate(safeNextPath), 700);
+      }
     } catch (err) {
       setError(extractApiError(err, isHi ? 'खिलाड़ी पंजीकरण सबमिट करने में विफल।' : 'Failed to submit player registration.'));
     } finally {
@@ -625,16 +662,35 @@ export function PlayerRegistrationPage() {
           </p>
         </div>
 
-        {existingProfile?.approvalStatus === 'APPROVED' && (
-          <Link
-            to="/my-player-id"
-            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold whitespace-nowrap"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            {isHi ? `मेरी प्लेयर आईडी देखें (${existingProfile.uniquePlayerId})` : `View My Player ID (${existingProfile.uniquePlayerId})`}
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {safeNextPath && existingProfile?.approvalStatus === 'APPROVED' && existingProfile?.uniquePlayerId && (
+            <Link
+              to={safeNextPath}
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs sm:text-sm font-bold whitespace-nowrap"
+            >
+              <span>{isHi ? 'आगे बढ़ें' : 'Continue Where You Left Off'}</span>
+            </Link>
+          )}
+          {existingProfile?.approvalStatus === 'APPROVED' && (
+            <Link
+              to="/my-player-id"
+              className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap"
+            >
+              {isHi ? 'मेरी प्लेयर आईडी' : 'My Player ID'}
+            </Link>
+          )}
+        </div>
       </div>
+
+      {gateCopy && !(existingProfile?.approvalStatus === 'APPROVED' && existingProfile?.uniquePlayerId) && (
+        <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 flex items-start gap-3 text-xs sm:text-sm text-orange-950">
+          <ShieldCheck className="w-5 h-5 text-[#EA580C] shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-bold">{gateCopy.title}</p>
+            <p className="text-orange-900">{gateCopy.description}</p>
+          </div>
+        </div>
+      )}
 
       {/* Status Banner when existing profile exists */}
       {existingProfile && (

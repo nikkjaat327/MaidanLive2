@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -51,10 +51,15 @@ import {
   useVerifiedPlayerDetailQuery,
 } from '../../hooks/queries/usePlayersQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import {
+  buildPlayerRegistrationRedirectPath,
+  isPlayerIdRequiredApiError,
+} from '../../utils/playerIdGate.ts';
 
 export function MyPlayerIdPage() {
   const { customerUser } = useAuth();
   const { customerScope } = useViewerScope();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const myProfileQuery = useMyPlayerProfileQuery(Boolean(customerUser));
   const data = myProfileQuery.data;
@@ -654,7 +659,7 @@ export function MyPlayerIdPage() {
         )}
       </section>
 
-      {/* Linked Academies (shown only if existing affiliations/records exist; joining disabled) */}
+      {/* Linked Academies & Network */}
       {hasAnyAcademySectionData && (
         <section
           id="linked-academies-network"
@@ -671,12 +676,12 @@ export function MyPlayerIdPage() {
               <p className="text-xs text-slate-500">
                 {connState?.affiliationMode === 'SINGLE'
                   ? 'Single-academy policy active (1 connected academy at a time).'
-                  : 'Existing linked academy affiliations.'}
+                  : 'Manage linked academy affiliations and invitations.'}
               </p>
             </div>
           </div>
 
-          {/* Incoming Academy Invitations (Accept disabled; Decline allowed) */}
+          {/* Incoming Academy Invitations */}
           {connState && connState.incomingInvitations.length > 0 && (
             <div className="space-y-2.5">
               <div className="text-xs font-bold uppercase tracking-wide text-amber-800">
@@ -709,6 +714,45 @@ export function MyPlayerIdPage() {
                         type="button"
                         disabled={connBusy}
                         onClick={async () => {
+                          if (!profile?.approvalStatus || profile.approvalStatus !== 'APPROVED' || !profile.uniquePlayerId) {
+                            navigate(
+                              buildPlayerRegistrationRedirectPath(
+                                '/my-player-id?tab=academies',
+                                'academy-join'
+                              )
+                            );
+                            return;
+                          }
+                          setConnBusy(true);
+                          setError(null);
+                          try {
+                            await academyService.respondToConnectionRequest(inv.id, 'ACCEPT');
+                            setSuccess(`Connected to ${inv.academy?.name || 'academy'}!`);
+                            await Promise.all([loadMyAcademyConnections(), loadData()]);
+                          } catch (err) {
+                            if (isPlayerIdRequiredApiError(err)) {
+                              navigate(
+                                buildPlayerRegistrationRedirectPath(
+                                  '/my-player-id?tab=academies',
+                                  'academy-join'
+                                )
+                              );
+                              return;
+                            }
+                            setError(extractApiError(err, 'Unable to accept invitation.'));
+                          } finally {
+                            setConnBusy(false);
+                          }
+                        }}
+                        className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        disabled={connBusy}
+                        onClick={async () => {
                           setConnBusy(true);
                           setError(null);
                           try {
@@ -721,7 +765,7 @@ export function MyPlayerIdPage() {
                             setConnBusy(false);
                           }
                         }}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold disabled:opacity-50"
+                        className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold disabled:opacity-50"
                       >
                         <XCircle className="w-3.5 h-3.5" />
                         Decline

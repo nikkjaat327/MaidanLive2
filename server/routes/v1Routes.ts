@@ -29,6 +29,7 @@ import { decryptObsSecret, verifyScopedToken } from '../utils/obsCrypto.ts';
 import { emitFullStudioState } from '../services/obsControllerService.ts';
 import { getDatabaseDiagnostics, retryMongoConnection } from '../config/db.ts';
 import { ensureCreatorMembership } from '../utils/teamMembershipBackfill.ts';
+import { findCompletedPlayerProfile } from '../utils/playerProfileHelper.ts';
 import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
 import {
   getDefaultPermissionsForRole,
@@ -1173,10 +1174,14 @@ router.post(
         req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
       );
       if (!isAdminCaller) {
-        res.status(403).json({
-          message: 'Tournament creation is currently disabled for users. Only administrators can create tournaments.',
-        });
-        return;
+        const completedPlayer = await findCompletedPlayerProfile(req.user?._id);
+        if (!completedPlayer) {
+          res.status(412).json({
+            code: 'PLAYER_ID_REQUIRED',
+            message: 'Complete your Player ID registration before creating a tournament.',
+          });
+          return;
+        }
       }
       const name = sanitizeText(req.body.name, 160);
       if (!name || name.length < 3) {
@@ -2817,10 +2822,14 @@ router.post(
         req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
       );
       if (!isAdminCaller) {
-        res.status(403).json({
-          message: 'Joining or registering teams in tournaments is currently disabled for users.',
-        });
-        return;
+        const completedPlayer = await findCompletedPlayerProfile(req.user?._id);
+        if (!completedPlayer) {
+          res.status(412).json({
+            code: 'PLAYER_ID_REQUIRED',
+            message: 'Complete your Player ID registration before joining a tournament.',
+          });
+          return;
+        }
       }
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {

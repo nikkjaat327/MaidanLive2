@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -17,14 +17,24 @@ import {
 } from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
+import {
+  buildPlayerRegistrationRedirectPath,
+  hasCompletedPlayerId,
+  isPlayerIdRequiredApiError,
+} from '../../utils/playerIdGate.ts';
 
 export function TeamInvitePreviewPage() {
   const { token = '' } = useParams<{ token: string }>();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const viaQr = searchParams.get('qr') === '1';
   const { customerUser } = useAuth();
+  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const playerIdComplete = hasCompletedPlayerId(playerSummaryQuery.data);
+  const currentInvitePath = `/teams/invite/${token}${viaQr ? '?qr=1' : ''}`;
 
   const [preview, setPreview] = useState<TeamInvitePreviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,6 +65,10 @@ export function TeamInvitePreviewPage() {
 
   async function handleRespond(action: 'JOIN' | 'DECLINE') {
     if (!token || !customerUser) return;
+    if (action === 'JOIN' && !playerSummaryQuery.isPending && !playerIdComplete) {
+      navigate(buildPlayerRegistrationRedirectPath(currentInvitePath, 'team-join'));
+      return;
+    }
     try {
       setSubmitting(true);
       setError(null);
@@ -62,6 +76,10 @@ export function TeamInvitePreviewPage() {
       setActionResult({ status: res.status, teamId: res.teamId });
       await loadPreview();
     } catch (err) {
+      if (isPlayerIdRequiredApiError(err)) {
+        navigate(buildPlayerRegistrationRedirectPath(currentInvitePath, 'team-join'));
+        return;
+      }
       setError(extractApiError(err, 'Unable to process your response.'));
     } finally {
       setSubmitting(false);
@@ -282,12 +300,30 @@ export function TeamInvitePreviewPage() {
                 <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
                   This direct team invitation was sent to another player account. Sign in with the invited account to accept or decline it.
                 </div>
-              ) : (
+              ) : !customerUser ? (
                 <div className="space-y-3">
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700">
-                    Joining teams is currently disabled.
+                    Sign in to accept this invitation and join <strong>{preview.team.name}</strong>.
                   </div>
-                  {customerUser && (
+                  <Link
+                    to={`/login?redirect=${encodeURIComponent(currentInvitePath)}`}
+                    className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-bold"
+                  >
+                    Sign In to Join Team
+                  </Link>
+                </div>
+              ) : !playerSummaryQuery.isPending && !playerIdComplete ? (
+                <div className="space-y-3">
+                  <div className="p-4 rounded-xl bg-orange-50 border border-orange-200 text-xs sm:text-sm text-orange-950">
+                    Complete your Verified Player ID before joining <strong>{preview.team.name}</strong>.
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <Link
+                      to={buildPlayerRegistrationRedirectPath(currentInvitePath, 'team-join')}
+                      className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-bold"
+                    >
+                      Complete Player ID to Join
+                    </Link>
                     <button
                       type="button"
                       disabled={submitting}
@@ -296,7 +332,31 @@ export function TeamInvitePreviewPage() {
                     >
                       {submitting ? 'Processing...' : 'Decline Invite'}
                     </button>
-                  )}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleRespond('JOIN')}
+                    className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-bold disabled:opacity-60"
+                  >
+                    {submitting
+                      ? 'Joining...'
+                      : preview.invite.inviteType === 'LINK_OR_QR' &&
+                          preview.invite.requiresCaptainApproval
+                        ? 'Request to Join Team'
+                        : 'Accept & Join Team'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleRespond('DECLINE')}
+                    className="min-h-[44px] px-5 rounded-xl border border-slate-300 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    {submitting ? 'Processing...' : 'Decline Invite'}
+                  </button>
                 </div>
               )}
             </div>

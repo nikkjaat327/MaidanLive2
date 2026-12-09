@@ -21,6 +21,7 @@ import {
   type AcademyRole,
 } from '../models/Academy.ts';
 import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
+import { findCompletedPlayerProfile } from '../utils/playerProfileHelper.ts';
 import { SecurityPolicy } from '../models/SecurityPolicy.ts';
 import { ADMIN_PORTAL_ROLES, User } from '../models/User.ts';
 import { StoredFile } from '../models/StoredFile.ts';
@@ -538,15 +539,6 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const isAdminCaller = Boolean(
-        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
-      );
-      if (!isAdminCaller) {
-        res.status(403).json({
-          message: 'Academy registration is currently disabled for users. Only administrators can create academies.',
-        });
-        return;
-      }
       const name = sanitizeText(req.body?.name, 160);
       const description = sanitizeText(req.body?.description, 2500);
       const ownerManagerName = sanitizeText(req.body?.ownerManagerName, 140);
@@ -1874,17 +1866,9 @@ router.post(
         return;
       }
 
-      if (decision === 'ACCEPT') {
-        const isAdminCaller = Boolean(
-          req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
-        );
-        if (!isAdminCaller) {
-          res.status(403).json({
-            message: 'Joining academies is currently disabled for users.',
-          });
-          return;
-        }
-      }
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
 
       const reqDoc = await AcademyConnectionRequest.findById(requestId);
       if (!reqDoc) {
@@ -1905,16 +1889,30 @@ router.post(
       const actorUid = req.user!._id.toString();
       if (reqDoc.direction === 'PLAYER_TO_ACADEMY') {
         const actorRole = await resolveAcademyActorRole(academy, actorUid);
-        if (actorRole !== 'OWNER' && actorRole !== 'MANAGER') {
+        if (actorRole !== 'OWNER' && actorRole !== 'MANAGER' && !isAdminCaller) {
           res.status(403).json({
             message: 'Forbidden: Only the Academy Owner or Manager can approve or reject player connection requests.',
           });
           return;
         }
       } else {
-        if (reqDoc.userId.toString() !== actorUid) {
+        if (reqDoc.userId.toString() !== actorUid && !isAdminCaller) {
           res.status(403).json({
             message: 'Forbidden: Only the invited player can accept or decline this invitation.',
+          });
+          return;
+        }
+      }
+
+      if (decision === 'ACCEPT' && !isAdminCaller) {
+        const joiningProfile = await findCompletedPlayerProfile(reqDoc.userId);
+        if (!joiningProfile) {
+          res.status(412).json({
+            code: 'PLAYER_ID_REQUIRED',
+            message:
+              reqDoc.direction === 'ACADEMY_TO_PLAYER'
+                ? 'Complete your Player ID registration before joining an academy.'
+                : 'This player must complete their Verified Player ID before joining the academy.',
           });
           return;
         }
@@ -2522,15 +2520,6 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const isAdminCaller = Boolean(
-        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
-      );
-      if (!isAdminCaller) {
-        res.status(403).json({
-          message: 'Joining academies is currently disabled for users.',
-        });
-        return;
-      }
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         res.status(400).json({ message: 'Invalid academy ID.' });
@@ -2546,12 +2535,11 @@ router.post(
       const uid = req.user!._id;
       const uidStr = uid.toString();
 
-      const profile: any = await PlayerProfile.findOne({ userId: uid })
-        .select('_id uniquePlayerId fullName approvalStatus')
-        .lean();
+      const profile = await findCompletedPlayerProfile(uid);
       if (!profile) {
-        res.status(400).json({
-          message: 'Please complete your Player ID registration before requesting an academy connection.',
+        res.status(412).json({
+          code: 'PLAYER_ID_REQUIRED',
+          message: 'Complete your Player ID registration before requesting to join an academy.',
         });
         return;
       }
