@@ -342,7 +342,7 @@ export function ReelPlayerCard({
         {resolvedPoster && (
           <img
             src={resolvedPoster}
-            alt={reel.caption || `${reel.sportType} reel`}
+            alt={reel.caption || `${reel.sportType} skill`}
             loading="eager"
             decoding="async"
             className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 pointer-events-none ${
@@ -429,7 +429,7 @@ export function ReelPlayerCard({
         <div
           role="button"
           tabIndex={0}
-          aria-label={playing ? 'Pause reel' : 'Play reel'}
+          aria-label={playing ? 'Pause skill video' : 'Play skill video'}
           onClick={handleVideoStageTap}
           onKeyDown={(e) => {
             if (e.key === ' ' || e.key === 'Enter') {
@@ -520,7 +520,7 @@ export function ReelPlayerCard({
               className="min-h-[48px] px-5 py-2.5 rounded-full bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-xl"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Replay Reel</span>
+              <span>Replay Skill</span>
             </button>
           </div>
         )}
@@ -552,7 +552,7 @@ export function ReelPlayerCard({
           <button
             type="button"
             onClick={() => onLikeToggle(reel)}
-            aria-label={reel.likedByMe ? 'Unlike reel' : 'Like reel'}
+            aria-label={reel.likedByMe ? 'Unlike skill' : 'Like skill'}
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
           >
             <span
@@ -582,7 +582,7 @@ export function ReelPlayerCard({
           <button
             type="button"
             onClick={() => onOpenShare(reel)}
-            aria-label="Share reel"
+            aria-label="Share skill"
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
           >
             <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
@@ -594,7 +594,7 @@ export function ReelPlayerCard({
           <button
             type="button"
             onClick={onToggleMute}
-            aria-label={muted ? 'Unmute reel' : 'Mute reel'}
+            aria-label={muted ? 'Unmute skill' : 'Mute skill'}
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
           >
             <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
@@ -621,7 +621,7 @@ export function ReelPlayerCard({
             <button
               type="button"
               onClick={() => onDeleteReel(reel)}
-              aria-label="Delete reel"
+              aria-label="Delete skill"
               className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
             >
               <span className="w-11 h-11 rounded-full bg-red-600/75 hover:bg-red-600 flex items-center justify-center">

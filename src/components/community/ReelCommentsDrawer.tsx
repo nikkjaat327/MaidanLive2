@@ -148,7 +148,7 @@ export function ReelCommentsDrawer({
       <div
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Reel comments"
+        aria-label="Skill comments"
         className="w-full sm:max-w-md bg-white text-slate-900 rounded-t-2xl sm:rounded-2xl max-h-[82dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
       >
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
@@ -182,7 +182,7 @@ export function ReelCommentsDrawer({
           ) : grouped.roots.length === 0 ? (
             <div className="text-center py-10 space-y-1">
               <p className="text-sm font-semibold text-slate-700">No comments yet</p>
-              <p className="text-xs text-slate-500">Be the first to react to this Reel.</p>
+              <p className="text-xs text-slate-500">Be the first to react to this Skill.</p>
             </div>
           ) : (
             grouped.roots.map((comment) => {
@@ -306,7 +306,7 @@ export function ReelCommentsDrawer({
             <div className="flex items-center justify-between gap-3 py-1">
               <span className="text-xs text-slate-600">Sign in to join the conversation.</span>
               <Link
-                to={`/login?next=${encodeURIComponent(`/reels/${reelId}`)}`}
+                to={`/login?next=${encodeURIComponent(`/skills/${reelId}`)}`}
                 onClick={onClose}
                 className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#EA580C] text-white text-xs font-bold inline-flex items-center justify-center"
               >

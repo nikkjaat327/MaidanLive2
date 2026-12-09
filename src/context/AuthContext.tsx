@@ -552,7 +552,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           : msg.messageType === 'shared_post'
             ? 'Shared a post'
             : msg.messageType === 'shared_reel'
-              ? 'Shared a Reel'
+              ? 'Shared a Skill'
               : msg.messageType === 'shared_match'
               ? 'Shared a match'
               : msg.messageType === 'shared_tournament'

@@ -495,7 +495,7 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
       if (isVerticalStatus) {
         ctx.fillStyle = '#94A3B8';
         ctx.font = '700 20px system-ui, -apple-system, sans-serif';
-        ctx.fillText('OFFICIAL STORY POSTER · WHATSAPP & REELS', 138, 174 + topShift * 0.45);
+        ctx.fillText('OFFICIAL STORY POSTER · WHATSAPP & SKILLS', 138, 174 + topShift * 0.45);
       }
 
       // Card Type Badge

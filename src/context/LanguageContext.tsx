@@ -5,7 +5,8 @@ export type AppLanguage = 'en' | 'hi';
 const TRANSLATIONS: Record<string, { en: string; hi: string }> = {
   'nav.home': { en: 'Home', hi: 'होम' },
   'nav.updates': { en: 'Updates', hi: 'अपडेट्स' },
-  'nav.reels': { en: 'Reels', hi: 'रील्स' },
+  'nav.skills': { en: 'Skills', hi: 'स्किल्स' },
+  'nav.reels': { en: 'Skills', hi: 'स्किल्स' },
   'nav.live': { en: 'Live', hi: 'लाइव' },
   'nav.tournaments': { en: 'Tournaments', hi: 'टूर्नामेंट' },
   'nav.liveTournaments': { en: 'Live Tournaments', hi: 'लाइव टूर्नामेंट' },
@@ -16,7 +17,7 @@ const TRANSLATIONS: Record<string, { en: string; hi: string }> = {
   'nav.following': { en: 'Following', hi: 'फॉलोइंग' },
   'nav.messages': { en: 'Messages', hi: 'चैट' },
   'nav.chat': { en: 'Chat', hi: 'चैट' },
-  'nav.feed': { en: 'Feed', hi: 'फ़ीड' },
+  'nav.feed': { en: 'Skills', hi: 'स्किल्स' },
   'nav.search': { en: 'Search', hi: 'खोजें' },
   'nav.academies': { en: 'Academies', hi: 'अकादमी' },
   'nav.notifications': { en: 'Alerts', hi: 'अलर्ट' },
@@ -42,8 +43,8 @@ const TRANSLATIONS: Record<string, { en: string; hi: string }> = {
   'home.myAcademy': { en: 'My Academy', hi: 'मेरी अकादमी' },
   'home.myTeams': { en: 'My Teams', hi: 'मेरी टीमें' },
   'reels.uploadViaPlusHint': {
-    en: 'Tap the + button in the navigation bar to upload your first Reel.',
-    hi: 'पहली रील अपलोड करने के लिए नेविगेशन बार में + बटन टैप करें।',
+    en: 'Tap the + button in the navigation bar to upload your first Skill.',
+    hi: 'पहला स्किल वीडियो अपलोड करने के लिए नेविगेशन बार में + बटन टैप करें।',
   },
   'hero.badge': { en: 'Grassroots Indian Sports Broadcasts', hi: 'भारतीय जमीनी खेल प्रसारण' },
   'hero.title': {

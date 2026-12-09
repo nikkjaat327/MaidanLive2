@@ -83,7 +83,10 @@ export function CustomerLayout() {
   const isUpdatesRoute =
     location.pathname === '/updates' || location.pathname.startsWith('/updates/');
   const isReelsRoute =
-    location.pathname === '/reels' || location.pathname.startsWith('/reels/');
+    location.pathname === '/skills' ||
+    location.pathname.startsWith('/skills/') ||
+    location.pathname === '/reels' ||
+    location.pathname.startsWith('/reels/');
   const isMessagesRoute = location.pathname.startsWith('/messages');
   const isFullscreenCanvasRoute = isMessagesRoute || isReelsRoute;
   const isMessagesListRoute = location.pathname === '/messages';
@@ -396,7 +399,7 @@ export function CustomerLayout() {
   function handleSelectComposerMode(mode: 'post' | 'huddle' | 'reel') {
     setComposerChooserOpen(false);
     if (!customerUser) {
-      navigate(mode === 'reel' ? '/login?next=/reels' : '/login?next=/updates');
+      navigate(mode === 'reel' ? '/login?next=/skills' : '/login?next=/updates');
       return;
     }
     if (mode === 'reel') {
@@ -420,7 +423,7 @@ export function CustomerLayout() {
   const desktopLinks = [
     { to: '/', label: t('nav.home'), icon: Home, end: true },
     { to: '/updates', label: t('nav.updates'), icon: Flame },
-    { to: '/reels', label: t('nav.reels'), icon: Film },
+    { to: '/skills', label: t('nav.skills', 'Skills'), icon: Film },
     { to: '/live', label: t('nav.live'), icon: Radio },
     { to: '/calendar', label: 'Schedule', icon: Calendar },
     { to: '/tournaments', label: t('nav.tournaments'), icon: Trophy },
@@ -598,7 +601,7 @@ export function CustomerLayout() {
                 }
                 setComposerChooserOpen(true);
               }}
-              aria-label="Create post, Huddle, or Reel"
+              aria-label="Create post, Huddle, or Skill"
               title="Create"
               className="hidden md:inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs"
             >
@@ -968,8 +971,8 @@ export function CustomerLayout() {
             <Link to="/updates" className="hover:text-slate-900">
               {t('nav.updates')}
             </Link>
-            <Link to="/reels" className="hover:text-slate-900">
-              {t('nav.reels')}
+            <Link to="/skills" className="hover:text-slate-900">
+              {t('nav.skills', 'Skills')}
             </Link>
             <Link to="/live" className="hover:text-slate-900">
               {t('nav.live')}
@@ -1056,7 +1059,7 @@ export function CustomerLayout() {
               }
               setComposerChooserOpen(true);
             }}
-            aria-label="Create post, Huddle, or Reel"
+            aria-label="Create post, Huddle, or Skill"
             className="flex items-center justify-center h-full px-1"
           >
             <span className="w-10 h-10 rounded-xl bg-[#EA580C] text-white shadow-sm flex items-center justify-center active:scale-95 transition">
@@ -1087,9 +1090,9 @@ export function CustomerLayout() {
 
           {isUpdatesOrReelsTab ? (
             <NavLink
-              to="/reels"
-              onPointerEnter={() => prefetchRoute('/reels')}
-              onTouchStart={() => prefetchRoute('/reels')}
+              to="/skills"
+              onPointerEnter={() => prefetchRoute('/skills')}
+              onTouchStart={() => prefetchRoute('/skills')}
               onClick={() => markInitialDefaultTabHandled()}
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
@@ -1098,7 +1101,7 @@ export function CustomerLayout() {
               }
             >
               <Film className="w-5 h-5" />
-              <span className="mt-0.5 truncate max-w-full">{t('nav.feed', 'Feed')}</span>
+              <span className="mt-0.5 truncate max-w-full">{t('nav.skills', 'Skills')}</span>
             </NavLink>
           ) : (
             <NavLink
@@ -1190,7 +1193,7 @@ export function CustomerLayout() {
                   <Film className="w-5 h-5" />
                 </span>
                 <div>
-                  <p className="text-sm font-bold text-white">Upload Reel</p>
+                  <p className="text-sm font-bold text-white">Upload Skill</p>
                   <p className="text-[11px] text-slate-300">
                     Vertical 9:16 sports clip up to 60s
                   </p>
@@ -1209,6 +1212,7 @@ export function CustomerLayout() {
             onSaved={() => {
               setGlobalCreatePostOpen(false);
               void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.reelsRoot });
               showUploadSuccessToast('Post published live!', '/updates', 'View');
             }}
           />
@@ -1237,12 +1241,17 @@ export function CustomerLayout() {
             onCreated={(created) => {
               setGlobalCreateReelOpen(false);
               void queryClient.invalidateQueries({ queryKey: queryKeys.reelsRoot });
-              if (location.pathname === '/reels' || location.pathname.startsWith('/reels/')) {
-                navigate(`/reels/${encodeURIComponent(created.id)}`, { replace: true });
+              if (
+                location.pathname === '/skills' ||
+                location.pathname.startsWith('/skills/') ||
+                location.pathname === '/reels' ||
+                location.pathname.startsWith('/reels/')
+              ) {
+                navigate(`/skills/${encodeURIComponent(created.id)}`, { replace: true });
               } else {
                 showUploadSuccessToast(
-                  'Reel published!',
-                  `/reels/${encodeURIComponent(created.id)}`,
+                  'Skill published!',
+                  `/skills/${encodeURIComponent(created.id)}`,
                   'View'
                 );
               }

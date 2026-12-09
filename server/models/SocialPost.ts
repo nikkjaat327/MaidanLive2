@@ -21,6 +21,7 @@ export interface SocialPostMediaItem {
   durationSeconds?: number | null;
   width?: number | null;
   height?: number | null;
+  skillId?: string;
 }
 
 export interface TournamentAnnouncementMeta {
@@ -94,6 +95,7 @@ const socialPostSchema = new Schema<ISocialPost>(
         durationSeconds: { type: Number, default: null },
         width: { type: Number, default: null },
         height: { type: Number, default: null },
+        skillId: { type: String, trim: true, default: '' },
       },
     ],
     linkedTournamentId: { type: Schema.Types.ObjectId, ref: 'Tournament', default: null, index: true },

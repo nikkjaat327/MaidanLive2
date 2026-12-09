@@ -3208,12 +3208,12 @@ export function MessagesPage() {
                             </button>
                           )}
 
-                          {/* Interactive Shared Reel Card (9:16 Thumbnail Preview) */}
+                          {/* Interactive Shared Skill Card (9:16 Thumbnail Preview) */}
                           {reelPayload && (
                             <button
                               type="button"
                               onClick={() =>
-                                navigate(`/reels/${encodeURIComponent(reelPayload.reelId)}`)
+                                navigate(`/skills/${encodeURIComponent(reelPayload.reelId)}`)
                               }
                               className="block text-left w-[200px] sm:w-[224px] overflow-hidden"
                             >
@@ -3221,7 +3221,7 @@ export function MessagesPage() {
                                 {reelPayload.thumbnailUrl ? (
                                   <img
                                     src={resolveApiMediaUrl(reelPayload.thumbnailUrl)}
-                                    alt={reelPayload.caption || `${reelPayload.sportType} Reel`}
+                                    alt={reelPayload.caption || `${reelPayload.sportType} Skill`}
                                     className="w-full h-full object-cover"
                                   />
                                 ) : (
@@ -3233,7 +3233,7 @@ export function MessagesPage() {
                                   <div className="flex items-center justify-between gap-2">
                                     <span className="px-2 py-0.5 rounded-full bg-black/60 text-white text-[10px] font-bold inline-flex items-center gap-1">
                                       <Film className="w-3 h-3 text-[#EA580C]" />
-                                      <span>Reel</span>
+                                      <span>Skill</span>
                                     </span>
                                     {reelPayload.durationSeconds ? (
                                       <span className="px-1.5 py-0.5 rounded bg-black/60 text-white font-mono text-[10px] font-bold">
@@ -3257,7 +3257,7 @@ export function MessagesPage() {
                                         <Heart className="w-3 h-3" />
                                         <span>{reelPayload.likesCount || 0}</span>
                                       </span>
-                                      <span className="font-bold text-[#EA580C]">Watch Reel</span>
+                                      <span className="font-bold text-[#EA580C]">Watch Skill</span>
                                     </div>
                                   </div>
                                 </div>
@@ -3778,7 +3778,7 @@ export function MessagesPage() {
                               : replyingTo.messageType === 'shared_post'
                                 ? 'Shared Post'
                                 : replyingTo.messageType === 'shared_reel'
-                                  ? 'Shared Reel'
+                                  ? 'Shared Skill'
                                   : replyingTo.messageType === 'shared_match'
                                   ? 'Shared Match'
                                   : replyingTo.messageType === 'shared_tournament'

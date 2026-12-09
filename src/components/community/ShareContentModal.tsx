@@ -269,12 +269,12 @@ export function ShareContentModal({
         ? `@${payload.reel.author.username}`
         : payload.reel.author?.name || 'Athlete';
       return {
-        title: 'Share Reel',
+        title: 'Share Skill',
         shareUrl: buildReelUrl(payload.reel.id),
-        shareTitle: `${payload.reel.author?.name || 'Athlete'} · MaidanLive Reel`,
+        shareTitle: `${payload.reel.author?.name || 'Athlete'} · MaidanLive Skill`,
         shareText: payload.reel.caption
-          ? `${label}'s Reel on MaidanLive: ${payload.reel.caption.slice(0, 140)}`
-          : `Watch ${label}'s Reel on MaidanLive`,
+          ? `${label}'s Skill on MaidanLive: ${payload.reel.caption.slice(0, 140)}`
+          : `Watch ${label}'s Skill on MaidanLive`,
         messageType: 'shared_reel' as const,
         sharedPayload: { reelId: payload.reel.id },
       };

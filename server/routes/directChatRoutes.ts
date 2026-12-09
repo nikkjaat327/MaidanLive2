@@ -184,7 +184,7 @@ function messageSummaryLabel(msg: { messageType?: string; text?: string }, forRe
     case 'shared_post':
       return 'Shared a post';
     case 'shared_reel':
-      return 'Shared a Reel';
+      return 'Shared a Skill';
     case 'shared_match':
       return 'Shared a match';
     case 'shared_tournament':
@@ -2289,22 +2289,22 @@ async function buildVerifiedSharedPayload(
   if (messageType === 'shared_reel') {
     const reelId = String(rawPayload.reelId || '').trim();
     if (!mongoose.Types.ObjectId.isValid(reelId)) {
-      return { ok: false, status: 400, message: 'Valid Reel ID is required.' };
+      return { ok: false, status: 400, message: 'Valid Skill ID is required.' };
     }
     const reelDoc: any = await Reel.findById(reelId);
     if (!reelDoc || reelDoc.isDeleted || reelDoc.isHidden) {
-      return { ok: false, status: 404, message: 'This Reel is no longer available.' };
+      return { ok: false, status: 404, message: 'This Skill is no longer available.' };
     }
     const authorId = String(reelDoc.authorUserId);
     const author: any = await User.findById(authorId)
       .select('name username avatarUrl isActive isPrivateProfile blockedUserIds')
       .lean();
     if (!author || !author.isActive) {
-      return { ok: false, status: 404, message: 'Reel creator is unavailable.' };
+      return { ok: false, status: 404, message: 'Skill creator is unavailable.' };
     }
     if (authorId !== meId) {
       if ((author.blockedUserIds || []).some((id: any) => String(id) === meId)) {
-        return { ok: false, status: 403, message: 'Cannot share this Reel.' };
+        return { ok: false, status: 403, message: 'Cannot share this Skill.' };
       }
       if (author.isPrivateProfile) {
         const follows = await UserFollow.findOne({
@@ -2313,7 +2313,7 @@ async function buildVerifiedSharedPayload(
           status: 'ACCEPTED',
         }).lean();
         if (!follows) {
-          return { ok: false, status: 403, message: 'Cannot share a private Reel you do not follow.' };
+          return { ok: false, status: 403, message: 'Cannot share a private Skill you do not follow.' };
         }
       }
     }
@@ -2324,7 +2324,7 @@ async function buildVerifiedSharedPayload(
 
     return {
       ok: true,
-      summaryText: 'Shared a Reel',
+      summaryText: 'Shared a Skill',
       payload: {
         kind: 'reel',
         reelId: String(reelDoc._id),

@@ -2,6 +2,7 @@ import { User } from '../models/User.ts';
 import { PlayerProfile } from '../models/PlayerProfile.ts';
 import { Player } from '../models/Player.ts';
 import { SocialPost } from '../models/SocialPost.ts';
+import { Reel } from '../models/Reel.ts';
 import { Huddle } from '../models/Huddle.ts';
 import { Team } from '../models/Team.ts';
 import { Academy, AcademyCoach } from '../models/Academy.ts';
@@ -153,6 +154,23 @@ export async function isMediaUrlStillReferenced(params: {
       $or: [
         ...(urlList.length ? [{ mediaUrl: { $in: urlList } }, { thumbnailUrl: { $in: urlList } }] : []),
         ...(targetPublicIds.size ? [{ mediaPublicId: { $in: Array.from(targetPublicIds) } }] : []),
+      ],
+    })
+      .select('_id')
+      .lean(),
+    Reel.findOne({
+      isDeleted: false,
+      $or: [
+        ...(urlList.length
+          ? [
+              { rawUrl: { $in: urlList } },
+              { playbackUrl: { $in: urlList } },
+              { thumbnailUrl: { $in: urlList } },
+            ]
+          : []),
+        ...(targetPublicIds.size
+          ? [{ cloudinaryPublicId: { $in: Array.from(targetPublicIds) } }]
+          : []),
       ],
     })
       .select('_id')

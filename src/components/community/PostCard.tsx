@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bookmark,
   Calendar,
@@ -102,6 +102,7 @@ export function PostCard({
   isPreview = false,
 }: PostCardProps) {
   const { customerUser } = useAuth();
+  const navigate = useNavigate();
   const [mediaIdx, setMediaIdx] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [unfollowConfirmOpen, setUnfollowConfirmOpen] = useState(false);
@@ -345,6 +346,7 @@ export function PostCard({
             thumbnailUrl: m.thumbnailUrl,
             durationSeconds: m.durationSeconds,
             caption: post.caption,
+            skillId: m.skillId,
           }))}
           activeIndex={mediaIdx}
           onIndexChange={setMediaIdx}
@@ -363,6 +365,14 @@ export function PostCard({
             setLightboxOpen(true);
           }}
           onImageDoubleTap={() => triggerHeartLike()}
+          onVideoTap={(_idx, item) => {
+            if (isPreview) return;
+            if (item.skillId) {
+              navigate(`/skills/${encodeURIComponent(item.skillId)}`);
+            } else {
+              navigate(`/skills?videoUrl=${encodeURIComponent(item.url)}`);
+            }
+          }}
         />
       )}
 

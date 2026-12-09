@@ -11,6 +11,7 @@ export interface CarouselMediaItem {
   thumbnailUrl?: string;
   durationSeconds?: number | null;
   caption?: string;
+  skillId?: string;
 }
 
 interface MediaGalleryCarouselProps {
@@ -31,6 +32,7 @@ interface MediaGalleryCarouselProps {
   showHeartBurst?: boolean;
   onImageTap?: (index: number) => void;
   onImageDoubleTap?: (index: number) => void;
+  onVideoTap?: (index: number, item: CarouselMediaItem) => void;
   allowWrapChevrons?: boolean;
   disableSwipe?: boolean;
 }
@@ -53,6 +55,7 @@ export function MediaGalleryCarousel({
   showHeartBurst = false,
   onImageTap,
   onImageDoubleTap,
+  onVideoTap,
   allowWrapChevrons = true,
   disableSwipe = false,
 }: MediaGalleryCarouselProps) {
@@ -137,7 +140,7 @@ export function MediaGalleryCarousel({
     if (disableSwipe || items.length <= 1) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button, a, video, input')) return;
+    if (target?.closest('button, a, input')) return;
 
     pointerStateRef.current = {
       active: true,
@@ -235,7 +238,11 @@ export function MediaGalleryCarousel({
       return;
     }
     const item = items[idx];
-    if (!item || item.type === 'video' || isPreview) return;
+    if (!item || isPreview) return;
+    if (item.type === 'video') {
+      onVideoTap?.(idx, item);
+      return;
+    }
 
     const now = Date.now();
     if (onImageDoubleTap && now - lastTapAtRef.current < 260) {
@@ -313,7 +320,10 @@ export function MediaGalleryCarousel({
               key={`${item.url}_${idx}`}
               onClick={() => handleSlideClick(idx)}
               className={`w-full shrink-0 flex items-center justify-center relative ${slideClassName} ${
-                !isVideo && !isPreview && (onImageTap || onImageDoubleTap) ? 'cursor-pointer' : ''
+                (isVideo && !isPreview && onVideoTap) ||
+                (!isVideo && !isPreview && (onImageTap || onImageDoubleTap))
+                  ? 'cursor-pointer'
+                  : ''
               }`}
             >
               {!isNear ? (
@@ -324,6 +334,7 @@ export function MediaGalleryCarousel({
                   poster={item.thumbnailUrl ? resolveApiMediaUrl(item.thumbnailUrl) : undefined}
                   durationSeconds={item.durationSeconds}
                   autoPlayWhenVisible={autoPlayVideoWhenVisible && idx === currentIdx && !isPreview}
+                  disableInternalClickToggle={Boolean(!isPreview && onVideoTap)}
                   className={
                     variant === 'post' ? 'aspect-[4/5] sm:aspect-video w-full' : 'w-full h-full'
                   }

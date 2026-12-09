@@ -37,6 +37,7 @@ export interface SocialMediaItem {
   durationSeconds?: number | null;
   width?: number | null;
   height?: number | null;
+  skillId?: string;
 }
 
 export interface SocialAuthorSummary {

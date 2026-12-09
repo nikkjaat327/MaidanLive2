@@ -24,6 +24,9 @@ import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { notifyUser } from '../utils/notifications.ts';
 import { emitCommunityEvent } from '../socket/index.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
+import { promotePostVideosToSkills } from '../utils/skillPromotion.ts';
+import { Reel } from '../models/Reel.ts';
+import { hydrateReels } from './reelRoutes.ts';
 
 const router = Router();
 
@@ -59,6 +62,7 @@ function sanitizeMediaItems(rawItems: unknown): {
     durationSeconds: number | null;
     width: number | null;
     height: number | null;
+    skillId?: string;
   }>;
   error?: string;
 } {
@@ -72,6 +76,7 @@ function sanitizeMediaItems(rawItems: unknown): {
     durationSeconds: number | null;
     width: number | null;
     height: number | null;
+    skillId?: string;
   }> = [];
 
   for (const raw of rawItems.slice(0, 10)) {
@@ -90,6 +95,10 @@ function sanitizeMediaItems(rawItems: unknown): {
         error: 'Short videos in posts must be 15 seconds or less.',
       };
     }
+    const existingSkillId =
+      type === 'video' && typeof raw.skillId === 'string'
+        ? sanitizeText(raw.skillId, 64)
+        : '';
     items.push({
       type,
       url,
@@ -99,6 +108,7 @@ function sanitizeMediaItems(rawItems: unknown): {
       durationSeconds: type === 'video' ? dur : null,
       width: typeof raw.width === 'number' ? raw.width : null,
       height: typeof raw.height === 'number' ? raw.height : null,
+      ...(existingSkillId ? { skillId: existingSkillId } : {}),
     });
   }
   return { valid: true, items };
@@ -204,6 +214,32 @@ export async function hydratePosts(posts: any[], viewerUserId: string) {
   const savedSet = new Set(myBookmarks.map((b: any) => String(b.postId)));
   const followingAuthorSet = new Set(myFollowingRows.map((f: any) => String(f.followingUserId)));
   const followerOfMeSet = new Set(followersOfMeRows.map((f: any) => String(f.followerUserId)));
+
+  // Ensure <=15s video items on posts resolve their linked Skills ID cleanly (including legacy posts)
+  for (const p of posts) {
+    if (!Array.isArray(p.mediaItems) || p.approvalStatus === 'REJECTED') continue;
+    const needsSkillLink = p.mediaItems.some(
+      (m: any) => m?.type === 'video' && m?.url && !m?.skillId
+    );
+    if (needsSkillLink) {
+      try {
+        const promo = await promotePostVideosToSkills({
+          authorUserId: String(p.authorUserId),
+          caption: p.caption || '',
+          sportType: p.sportType || '',
+          mediaItems: p.mediaItems,
+        });
+        if (promo.changed && p._id) {
+          void SocialPost.updateOne(
+            { _id: p._id },
+            { $set: { mediaItems: promo.mediaItems } }
+          ).catch(() => {});
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+  }
 
   return posts.map((p: any) => {
     const id = String(p._id);
@@ -658,13 +694,20 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
           }
         : undefined;
 
+    const promoted = await promotePostVideosToSkills({
+      authorUserId: String(user._id),
+      caption,
+      sportType,
+      mediaItems: mediaCheck.items,
+    });
+
     const created: any = await SocialPost.create({
       authorUserId: user._id,
       category,
       sportType,
       caption,
       location,
-      mediaItems: mediaCheck.items,
+      mediaItems: promoted.mediaItems,
       linkedTournamentId,
       linkedAcademyId,
       linkedTeamId,
@@ -675,6 +718,23 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
       hashtags,
       approvalStatus: 'APPROVED',
     });
+
+    if (promoted.createdReelIds.length > 0) {
+      void (async () => {
+        try {
+          const createdReels = await Reel.find({
+            _id: { $in: promoted.createdReelIds },
+            isDeleted: { $ne: true },
+          }).lean();
+          const hydratedReels = await hydrateReels(createdReels, String(user._id));
+          for (const hr of hydratedReels) {
+            emitCommunityEvent('community:reel:created', { reel: hr });
+          }
+        } catch {
+          // ignore
+        }
+      })();
+    }
 
     const plain = created.toObject ? created.toObject() : created;
     const [hydrated] = await hydratePosts([plain], String(user._id));
@@ -810,7 +870,13 @@ router.patch('/community/posts/:id', authenticate, async (req: AuthenticatedRequ
         res.status(400).json({ message: 'Post must have a caption, media, or shared card.' });
         return;
       }
-      post.mediaItems = mediaCheck.items;
+      const promoted = await promotePostVideosToSkills({
+        authorUserId: String(post.authorUserId),
+        caption: post.caption || '',
+        sportType: post.sportType || '',
+        mediaItems: mediaCheck.items,
+      });
+      post.mediaItems = promoted.mediaItems;
     }
     if (req.body.location !== undefined) {
       post.location = sanitizeText(req.body.location, 140);

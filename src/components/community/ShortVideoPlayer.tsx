@@ -7,6 +7,7 @@ interface ShortVideoPlayerProps {
   durationSeconds?: number | null;
   className?: string;
   autoPlayWhenVisible?: boolean;
+  disableInternalClickToggle?: boolean;
 }
 
 export function ShortVideoPlayer({
@@ -15,6 +16,7 @@ export function ShortVideoPlayer({
   durationSeconds,
   className = '',
   autoPlayWhenVisible = true,
+  disableInternalClickToggle = false,
 }: ShortVideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -78,7 +80,7 @@ export function ShortVideoPlayer({
   return (
     <div
       ref={containerRef}
-      onClick={togglePlay}
+      onClick={disableInternalClickToggle ? undefined : togglePlay}
       className={`relative bg-slate-950 overflow-hidden select-none cursor-pointer group ${className}`}
     >
       <video
@@ -125,6 +127,8 @@ export function ShortVideoPlayer({
           }
         }}
         className={`w-full h-full max-h-[540px] object-contain mx-auto bg-black transition-opacity duration-200 ${
+          disableInternalClickToggle ? 'pointer-events-none ' : ''
+        }${
           poster && !videoReady && !playing ? 'opacity-90' : 'opacity-100'
         }`}
       />
@@ -157,14 +161,14 @@ export function ShortVideoPlayer({
 
       {/* Center play/pause indicator */}
       {!playing && !buffering && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
           <div className="w-12 h-12 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg">
             <Play className="w-5 h-5 fill-white ml-0.5" />
           </div>
         </div>
       )}
       {playing && (
-        <div className="absolute bottom-4 left-3 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="pointer-events-none absolute bottom-4 left-3 opacity-0 group-hover:opacity-100 transition-opacity">
           <div className="w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center">
             <Pause className="w-3.5 h-3.5" />
           </div>
@@ -172,7 +176,7 @@ export function ShortVideoPlayer({
       )}
 
       {/* Bottom progress bar */}
-      <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/20">
+      <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-1 bg-white/20">
         <div
           className="h-full bg-[#EA580C] transition-all duration-100"
           style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}

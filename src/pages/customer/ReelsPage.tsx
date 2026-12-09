@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   useInfiniteQuery,
   useQuery,
@@ -21,6 +21,7 @@ import {
   type ReelsFeedPage,
 } from '../../services/community/reelService.ts';
 import { communityService } from '../../services/community/communityService.ts';
+import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
@@ -33,6 +34,8 @@ import { ShareContentModal, type ShareModalPayload } from '../../components/comm
 
 export function ReelsPage() {
   const { reelId: routeReelId } = useParams<{ reelId?: string }>();
+  const [searchParams] = useSearchParams();
+  const videoUrlParam = searchParams.get('videoUrl') || '';
   const navigate = useNavigate();
   const { customerUser } = useAuth();
   const { customerScope, isCustomer } = useViewerScope();
@@ -97,8 +100,22 @@ export function ReelsPage() {
         }
       }
     }
+    if (!routeReelId && videoUrlParam && merged.length > 1) {
+      const targetResolved = resolveApiMediaUrl(videoUrlParam);
+      const matchIdx = merged.findIndex(
+        (r) =>
+          r.playbackUrl === videoUrlParam ||
+          r.rawUrl === videoUrlParam ||
+          resolveApiMediaUrl(r.playbackUrl) === targetResolved ||
+          resolveApiMediaUrl(r.rawUrl) === targetResolved
+      );
+      if (matchIdx > 0) {
+        const [matched] = merged.splice(matchIdx, 1);
+        merged.unshift(matched);
+      }
+    }
     return merged;
-  }, [feedQuery.data, deepLinkQuery.data]);
+  }, [feedQuery.data, deepLinkQuery.data, routeReelId, videoUrlParam]);
 
   // Reset to top when sport filter or deep-link ID changes
   useEffect(() => {
@@ -106,7 +123,7 @@ export function ReelsPage() {
     if (feedContainerRef.current) {
       feedContainerRef.current.scrollTop = 0;
     }
-  }, [sportFilter, routeReelId]);
+  }, [sportFilter, routeReelId, videoUrlParam]);
 
   // IntersectionObserver for active Reel detection
   useEffect(() => {
@@ -203,7 +220,7 @@ export function ReelsPage() {
 
   async function handleLike(reel: ReelItem, onlyIfNotLiked = false) {
     if (!customerUser) {
-      navigate(`/login?next=${encodeURIComponent(routeReelId ? `/reels/${routeReelId}` : '/reels')}`);
+      navigate(`/login?next=${encodeURIComponent(routeReelId ? `/skills/${routeReelId}` : '/skills')}`);
       return;
     }
     if (onlyIfNotLiked && reel.likedByMe) return;
@@ -235,12 +252,12 @@ export function ReelsPage() {
 
   async function handleFollowAuthor(authorId: string) {
     if (!customerUser) {
-      navigate('/login?next=/reels');
+      navigate('/login?next=/skills');
       return;
     }
     setFollowingOverrides((p) => ({ ...p, [authorId]: true }));
     try {
-      await communityService.followUser(authorId);
+      await communityService.toggleFollowUser(authorId);
     } catch {
       setFollowingOverrides((p) => ({ ...p, [authorId]: false }));
     }
@@ -262,7 +279,7 @@ export function ReelsPage() {
         };
       });
       if (routeReelId === reel.id) {
-        navigate('/reels', { replace: true });
+        navigate('/skills', { replace: true });
       }
     } finally {
       setDeletingId(null);
@@ -284,10 +301,10 @@ export function ReelsPage() {
           </button>
           <div className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-xl bg-black/55 backdrop-blur-xs border border-white/15">
             <Film className="w-4 h-4 text-[#EA580C]" />
-            <span className="font-display font-bold text-sm">{t('nav.reels', 'Reels')}</span>
+            <span className="font-display font-bold text-sm">{t('nav.skills', 'Skills')}</span>
           </div>
           <select
-            aria-label="Filter reels by sport"
+            aria-label="Filter skills by sport"
             value={sportFilter}
             onChange={(e) => setSportFilter(e.target.value)}
             className="min-h-[44px] px-2.5 rounded-xl bg-black/55 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
@@ -328,14 +345,14 @@ export function ReelsPage() {
         </div>
       </div>
 
-      {/* Desktop Previous / Next Reel Controls */}
+      {/* Desktop Previous / Next Skill Controls */}
       {reels.length > 1 && (
         <div className="hidden md:flex flex-col gap-2 fixed right-6 top-1/2 -translate-y-1/2 z-40">
           <button
             type="button"
             disabled={activeIndex <= 0}
             onClick={() => scrollToIndex(activeIndex - 1)}
-            aria-label="Previous reel"
+            aria-label="Previous skill"
             className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-30 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs"
           >
             <ChevronUp className="w-5 h-5" />
@@ -344,7 +361,7 @@ export function ReelsPage() {
             type="button"
             disabled={activeIndex >= reels.length - 1}
             onClick={() => scrollToIndex(activeIndex + 1)}
-            aria-label="Next reel"
+            aria-label="Next skill"
             className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-30 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs"
           >
             <ChevronDown className="w-5 h-5" />
@@ -356,11 +373,11 @@ export function ReelsPage() {
       {feedQuery.isLoading && reels.length === 0 ? (
         <div className="w-full h-full flex flex-col items-center justify-center gap-3">
           <Loader2 className="w-7 h-7 animate-spin text-[#EA580C]" />
-          <p className="text-xs text-slate-300">Loading sports Reels...</p>
+          <p className="text-xs text-slate-300">Loading sports Skills...</p>
         </div>
       ) : feedQuery.isError && reels.length === 0 ? (
         <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center">
-          <p className="text-sm font-semibold text-white">Could not load Reels right now.</p>
+          <p className="text-sm font-semibold text-white">Could not load Skills right now.</p>
           <button
             type="button"
             onClick={() => void feedQuery.refetch()}
@@ -376,11 +393,11 @@ export function ReelsPage() {
             <Film className="w-8 h-8 text-[#EA580C]" />
           </div>
           <div className="space-y-1.5 max-w-xs">
-            <h1 className="font-display font-bold text-lg">No Reels yet</h1>
+            <h1 className="font-display font-bold text-lg">No Skills yet</h1>
             <p className="text-xs text-slate-300">
               {t(
                 'reels.uploadViaPlusHint',
-                'Tap the + button in the navigation bar to upload your first Reel.'
+                'Tap the + button in the navigation bar to upload your first Skill.'
               )}
             </p>
           </div>

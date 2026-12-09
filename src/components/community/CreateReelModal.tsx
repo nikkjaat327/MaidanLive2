@@ -212,7 +212,7 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
     try {
       const meta = await readVideoFileMetadataAndPoster(file);
       if (meta.durationSeconds > 0 && meta.durationSeconds < config.minDurationSeconds) {
-        setErrorMsg(`Reel must be at least ${config.minDurationSeconds}s long.`);
+        setErrorMsg(`Skill video must be at least ${config.minDurationSeconds}s long.`);
         return;
       }
       if (meta.durationSeconds > config.maxDurationSeconds) {
@@ -297,7 +297,7 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
         return;
       }
       setStage('error');
-      setErrorMsg(extractApiError(err, 'Failed to upload Reel. Please retry.'));
+      setErrorMsg(extractApiError(err, 'Failed to upload Skill. Please retry.'));
     } finally {
       abortRef.current = null;
     }
@@ -317,13 +317,13 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
         <div
           onClick={(e) => e.stopPropagation()}
           role="dialog"
-          aria-label="Upload Reel"
+          aria-label="Upload Skill"
           className="w-full sm:max-w-lg bg-white text-slate-900 rounded-t-2xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
         >
           <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
               <Film className="w-4 h-4 text-[#EA580C]" />
-              <span className="font-display font-bold text-sm">Upload Sports Reel</span>
+              <span className="font-display font-bold text-sm">Upload Sports Skill</span>
             </div>
             <button
               type="button"
@@ -331,7 +331,7 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
                 if (busy) abortRef.current?.abort();
                 onClose();
               }}
-              aria-label="Close Reel uploader"
+              aria-label="Close Skill uploader"
               className="min-w-[44px] min-h-[44px] -mr-2 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center"
             >
               <X className="w-5 h-5" />
@@ -541,7 +541,7 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
                     ? `Uploading ${uploadPct}%`
                     : stage === 'processing'
                       ? 'Optimizing...'
-                      : 'Publish Reel'}
+                      : 'Publish Skill'}
                 </span>
               </button>
             </div>
@@ -554,7 +554,7 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
           open={trimModalOpen}
           file={pendingTrimFile}
           maxDurationSeconds={config.maxDurationSeconds}
-          title={`Trim Reel (Max ${config.maxDurationSeconds}s)`}
+          title={`Trim Skill (Max ${config.maxDurationSeconds}s)`}
           onCancel={() => {
             setTrimModalOpen(false);
             setPendingTrimFile(null);

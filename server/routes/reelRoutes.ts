@@ -24,6 +24,7 @@ import {
   deleteStoredCommunityMedia,
   storeCommunityMediaBuffer,
 } from '../services/communityMediaStorage.ts';
+import { isMediaUrlStillReferenced } from '../services/mediaReferenceService.ts';
 import { validateVideoDurationLimit } from '../utils/videoDuration.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { notifyUser } from '../utils/notifications.ts';
@@ -39,7 +40,7 @@ const signatureLimiter = rateLimit({
   max: 40,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { message: 'Too many Reel upload requests. Please wait a few minutes.' },
+  message: { message: 'Too many Skill upload requests. Please wait a few minutes.' },
 });
 
 const localUpload = multer({
@@ -111,7 +112,7 @@ async function getViewerAccessContext(viewerUserId: string) {
   return { blockedIds, followingIds };
 }
 
-async function hydrateReels(reels: any[], viewerUserId: string) {
+export async function hydrateReels(reels: any[], viewerUserId: string) {
   if (reels.length === 0) return [];
   const reelIds = reels.map((r) => String(r._id));
   const authorIds = Array.from(
@@ -704,19 +705,23 @@ router.delete('/reels/:id', authenticate, async (req: AuthenticatedRequest, res:
     await reel.save();
 
     if (reel.storageProvider === 'cloudinary' && reel.cloudinaryPublicId) {
-      await deleteFromCloudinary(reel.cloudinaryPublicId, 'video').catch(() => {});
+      const stillReferenced = await isMediaUrlStillReferenced({
+        url: reel.rawUrl || reel.playbackUrl,
+        publicId: reel.cloudinaryPublicId,
+      }).catch(() => true);
+      if (!stillReferenced) {
+        await deleteFromCloudinary(reel.cloudinaryPublicId, 'video').catch(() => {});
+      }
     } else if (reel.storageProvider === 'local') {
       await deleteStoredCommunityMedia({
         url: reel.rawUrl || reel.playbackUrl,
         publicId: reel.cloudinaryPublicId,
         resourceType: 'video',
-        skipReferenceCheck: true,
       }).catch(() => {});
       if (reel.thumbnailUrl && isValidLocalMediaUrl(reel.thumbnailUrl)) {
         await deleteStoredCommunityMedia({
           url: reel.thumbnailUrl,
           resourceType: 'image',
-          skipReferenceCheck: true,
         }).catch(() => {});
       }
     }
@@ -725,7 +730,7 @@ router.delete('/reels/:id', authenticate, async (req: AuthenticatedRequest, res:
     res.json({ ok: true, reelId: id });
   } catch (err) {
     console.error('[Reels] Delete error:', err);
-    res.status(500).json({ message: 'Failed to delete Reel.' });
+    res.status(500).json({ message: 'Failed to delete Skill.' });
   }
 });
 
@@ -763,9 +768,9 @@ router.post('/reels/:id/like', authenticate, async (req: AuthenticatedRequest, r
       void notifyUser({
         userId: String(reel.authorUserId),
         type: 'SOCIAL_LIKE',
-        title: `${req.user!.name || 'Someone'} liked your Reel`,
-        message: reel.caption ? reel.caption.slice(0, 80) : 'Tap to watch your Reel.',
-        linkUrl: `/reels/${id}`,
+        title: `${req.user!.name || 'Someone'} liked your Skill`,
+        message: reel.caption ? reel.caption.slice(0, 80) : 'Tap to watch your Skill.',
+        linkUrl: `/skills/${id}`,
         relatedId: id,
         pushData: { entityType: 'reel', entityId: id },
       }).catch(() => {});
@@ -900,9 +905,9 @@ router.post(
         void notifyUser({
           userId: String(reel.authorUserId),
           type: 'SOCIAL_COMMENT',
-          title: `${req.user!.name || 'Someone'} commented on your Reel`,
+          title: `${req.user!.name || 'Someone'} commented on your Skill`,
           message: text.slice(0, 90),
-          linkUrl: `/reels/${id}`,
+          linkUrl: `/skills/${id}`,
           relatedId: id,
           pushData: { entityType: 'reel', entityId: id },
         }).catch(() => {});

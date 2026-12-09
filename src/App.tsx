@@ -6,6 +6,7 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useParams,
 } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -54,6 +55,12 @@ const PostDetailPage = lazyNamed(() => import("./pages/customer/PostDetailPage.t
 const UserProfilePage = lazyNamed(() => import("./pages/customer/UserProfilePage.tsx"), "UserProfilePage");
 const MessagesPage = lazyNamed(() => import("./pages/customer/MessagesPage.tsx"), "MessagesPage");
 const GroupInvitePreviewPage = lazyNamed(() => import("./pages/customer/GroupInvitePreviewPage.tsx"), "GroupInvitePreviewPage");
+
+function LegacySkillRedirect() {
+  const { reelId } = useParams<{ reelId?: string }>();
+  const target = reelId ? `/skills/${encodeURIComponent(reelId)}` : "/skills";
+  return <Navigate to={target} replace />;
+}
 
 const CHUNK_RELOAD_GUARD_KEY = "maidanlive_chunk_reload_at";
 
@@ -766,8 +773,10 @@ export default function App() {
                     <Route path="/" element={<InitialHomeOrDefaultRoute />} />
                     <Route path="/updates" element={<UpdatesPage />} />
                     <Route path="/updates/:postId" element={<PostDetailPage />} />
-                    <Route path="/reels" element={<ReelsPage />} />
-                    <Route path="/reels/:reelId" element={<ReelsPage />} />
+                    <Route path="/skills" element={<ReelsPage />} />
+                    <Route path="/skills/:reelId" element={<ReelsPage />} />
+                    <Route path="/reels" element={<LegacySkillRedirect />} />
+                    <Route path="/reels/:reelId" element={<LegacySkillRedirect />} />
                     <Route path="/u/:username" element={<UserProfilePage />} />
                     <Route path="/users/:id" element={<UserProfilePage />} />
                     <Route path="/messages" element={<MessagesPage />} />

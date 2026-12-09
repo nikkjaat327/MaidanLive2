@@ -17,6 +17,7 @@ const prefetchedQueries = new Map<string, number>();
 
 const ROUTE_LOADERS: Array<[prefix: string, loader: () => Promise<unknown>]> = [
   ['/updates', () => import('../pages/customer/UpdatesPage.tsx')],
+  ['/skills', () => import('../pages/customer/ReelsPage.tsx')],
   ['/reels', () => import('../pages/customer/ReelsPage.tsx')],
   ['/messages', () => import('../pages/customer/MessagesPage.tsx')],
   ['/live', () => import('../pages/customer/LiveStreamsPage.tsx')],
@@ -112,9 +113,9 @@ export function prefetchRouteChunks(rawPath: string, ctx?: RoutePrefetchContext)
         staleTime: CACHE_POLICIES.communityFeed.staleTime,
       });
     }
-  } else if (key === '/reels') {
+  } else if (key === '/skills' || key === '/reels') {
     const defaultFilters = { sportType: '', limit: 8 };
-    if (canWarm(`reels-feed:${customerScope}`, CACHE_POLICIES.communityFeed.staleTime)) {
+    if (canWarm(`skills-feed:${customerScope}`, CACHE_POLICIES.communityFeed.staleTime)) {
       void appQueryClient.prefetchInfiniteQuery({
         queryKey: queryKeys.reelsFeed(customerScope, defaultFilters),
         initialPageParam: null as string | null,

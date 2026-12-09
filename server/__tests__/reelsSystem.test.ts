@@ -394,4 +394,72 @@ describe('MaidanLive Instagram-Style Reels System (Zero Additional Cost)', () =>
     const afterDel = await apiJson('GET', `/reels/${targetReelId}`, bobToken);
     assert.equal(afterDel.status, 404);
   });
+
+  it('auto-promotes <=15s video posts into Skills with skillId linkage and preserves shared media files on partial delete', async () => {
+    const localSig = await apiJson('POST', '/reels/upload-signature', aliceToken, {
+      mimeType: 'video/webm',
+      bytes: 2048,
+      durationSeconds: 15,
+      fileName: 'post-skill-15s.webm',
+    });
+    assert.equal(localSig.status, 200);
+
+    const form = new FormData();
+    const videoBytes = Buffer.from('WEBM_HEADER_SYNTHETIC_POST_15S_SKILL_DATA_9876543210');
+    form.append('file', new Blob([videoBytes], { type: 'video/webm' }), 'post-skill-15s.webm');
+    form.append('durationSeconds', '15');
+    form.append('width', '720');
+    form.append('height', '1280');
+
+    const uploadRes = await fetch(`${originUrl}${localSig.json.uploadUrl}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${aliceToken}` },
+      body: form,
+    });
+    assert.equal(uploadRes.status, 201);
+    const uploaded: any = await uploadRes.json();
+
+    const postRes = await apiJson('POST', '/community/posts', aliceToken, {
+      category: 'SPORTS_POST',
+      sportType: 'Cricket',
+      caption: '15s match yorker drill posted in feed',
+      mediaItems: [
+        {
+          type: 'video',
+          url: uploaded.rawUrl,
+          publicId: uploaded.publicId,
+          durationSeconds: 15,
+          width: 720,
+          height: 1280,
+        },
+      ],
+    });
+    assert.equal(postRes.status, 201);
+    const createdPost = postRes.json.post;
+    assert.ok(createdPost?.mediaItems?.[0]?.skillId, 'Expected skillId on 15s post video');
+
+    const promotedSkillId = createdPost.mediaItems[0].skillId;
+
+    // Promoted Skill is directly playable via Skills API and appears in Skills feed
+    const skillDetail = await apiJson('GET', `/reels/${promotedSkillId}`, bobToken);
+    assert.equal(skillDetail.status, 200);
+    assert.equal(skillDetail.json.reel.id, promotedSkillId);
+    assert.equal(skillDetail.json.reel.sportType, 'Cricket');
+
+    const skillsFeed = await apiJson('GET', '/reels?limit=10', bobToken);
+    assert.equal(skillsFeed.status, 200);
+    assert.ok(
+      skillsFeed.json.reels.some((r: any) => r.id === promotedSkillId),
+      'Promoted 15s post video should appear in Skills feed'
+    );
+
+    // Deleting the Skill should keep the underlying file alive because the SocialPost still uses it
+    const delSkill = await apiJson('DELETE', `/reels/${promotedSkillId}`, aliceToken);
+    assert.equal(delSkill.status, 200);
+
+    const fileAfterSkillDelete = await fetch(`${originUrl}${uploaded.rawUrl}`, {
+      headers: { Range: 'bytes=0-7' },
+    });
+    assert.equal(fileAfterSkillDelete.status, 206);
+  });
 });

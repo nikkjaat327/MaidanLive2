@@ -420,6 +420,10 @@ export function attachSocketQueryCacheSync(): () => void {
     void appQueryClient.invalidateQueries({ queryKey: ['community', 'huddles'] });
   };
 
+  const onSkillReelChanged = () => {
+    void appQueryClient.invalidateQueries({ queryKey: queryKeys.reelsRoot });
+  };
+
   const onUserProfileUpdated = (payload?: UserProfileUpdatePayload) => {
     if (!payload?.userId) return;
     syncUserAvatarInQueryCaches(payload);
@@ -456,6 +460,8 @@ export function attachSocketQueryCacheSync(): () => void {
   socket.on('community:post:approved', onCommunityPostChanged);
   socket.on('community:post:deleted', onCommunityPostChanged);
   socket.on('community:huddle:new', onHuddleNew);
+  socket.on('community:reel:created', onSkillReelChanged);
+  socket.on('community:reel:deleted', onSkillReelChanged);
   socket.on('user:profile-updated', onUserProfileUpdated);
 
   return () => {
@@ -484,6 +490,8 @@ export function attachSocketQueryCacheSync(): () => void {
     socket.off('community:post:approved', onCommunityPostChanged);
     socket.off('community:post:deleted', onCommunityPostChanged);
     socket.off('community:huddle:new', onHuddleNew);
+    socket.off('community:reel:created', onSkillReelChanged);
+    socket.off('community:reel:deleted', onSkillReelChanged);
     socket.off('user:profile-updated', onUserProfileUpdated);
   };
 }

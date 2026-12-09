@@ -49,7 +49,7 @@ export function buildPostUrl(postId: string): string {
 }
 
 export function buildReelUrl(reelId: string): string {
-  return buildPageUrl(`/reels/${encodeURIComponent(reelId)}`);
+  return buildPageUrl(`/skills/${encodeURIComponent(reelId)}`);
 }
 
 export function buildUserProfileUrl(username?: string | null, userId?: string): string {
