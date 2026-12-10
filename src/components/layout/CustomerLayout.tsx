@@ -30,9 +30,11 @@ import {
   User,
   UserCheck,
   Users,
+  Wifi,
   X,
 } from 'lucide-react';
 import { markInitialDefaultTabHandled } from '../../utils/defaultTab.ts';
+import { useLowDataMode } from '../../utils/viewerPreferences.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
@@ -77,6 +79,7 @@ export function CustomerLayout() {
   } = useAuth();
   const { language, toggleLanguage, t } = useLanguage();
   const { theme, toggleTheme } = useCustomerTheme();
+  const { lowDataMode } = useLowDataMode();
   const location = useLocation();
   const navigate = useNavigate();
   const isDarkArena = theme === 'dark';
@@ -495,7 +498,11 @@ export function CustomerLayout() {
             }`
           : `min-h-screen flex flex-col ${isMessageThreadRoute ? 'pb-0' : 'pb-16 md:pb-0'}`
       } transition-colors ${
-        isDarkArena ? 'bg-[#060A14] text-slate-100' : 'bg-slate-50 text-slate-900'
+        isReelsRoute
+          ? 'bg-black text-white'
+          : isDarkArena
+            ? 'bg-[#060A14] text-slate-100'
+            : 'bg-slate-50 text-slate-900'
       }`}
     >
       <OfflineIndicator />
@@ -518,23 +525,35 @@ export function CustomerLayout() {
       {/* Desktop & Mobile Top Navigation */}
       <header
         data-app-nav="true"
-        className="shrink-0 sticky top-0 z-40 h-[calc(3.5rem+env(safe-area-inset-top,0px))] md:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 backdrop-blur-md border-b border-slate-200 safe-pt"
+        className={`shrink-0 sticky top-0 z-40 backdrop-blur-md border-b safe-pt transition-colors ${
+          isReelsRoute
+            ? 'h-[calc(3rem+env(safe-area-inset-top,0px))] md:h-[calc(3.5rem+env(safe-area-inset-top,0px))] bg-black/95 border-white/10 text-white'
+            : 'h-[calc(3.5rem+env(safe-area-inset-top,0px))] md:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 border-slate-200'
+        }`}
       >
         <div
           ref={headerInnerRef}
-          className="w-full mx-auto h-full px-3 sm:px-6 lg:px-[2em] flex items-center justify-between gap-2 lg:gap-5 overflow-hidden"
+          className={`w-full mx-auto h-full flex items-center justify-between overflow-hidden ${
+            isReelsRoute
+              ? 'px-2.5 sm:px-5 lg:px-[2em] gap-1.5 sm:gap-4'
+              : 'px-3 sm:px-6 lg:px-[2em] gap-2 lg:gap-5'
+          }`}
         >
           {/* Left Zone: Menu Trigger (Mobile/Tablet or when PC nav has insufficient space) + Brand Wordmark */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className={`flex items-center shrink-0 ${isReelsRoute ? 'gap-1.5 sm:gap-2' : 'gap-2'}`}>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
               className={`${
                 navCollapsed ? 'inline-flex' : 'inline-flex xl:hidden'
-              } min-h-[36px] min-w-[36px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition shrink-0`}
+              } items-center justify-center rounded-xl border active:scale-95 transition shrink-0 ${
+                isReelsRoute
+                  ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] border-white/15 bg-white/10 text-white hover:bg-white/15'
+                  : 'min-h-[36px] min-w-[36px] border-slate-200 bg-white text-slate-800 hover:bg-slate-100'
+              }`}
             >
-              <Menu className="w-4.5 h-4.5" />
+              <Menu className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             </button>
 
             <Link
@@ -542,7 +561,12 @@ export function CustomerLayout() {
               aria-label="MaidanLive Home"
               className="whitespace-nowrap flex items-center shrink-0"
             >
-              <BrandLogo themeTone={theme} size="sm" />
+              <BrandLogo
+                themeTone={isReelsRoute ? 'dark' : theme}
+                size={isReelsRoute ? 'xs' : 'sm'}
+                wordmarkClassName={isReelsRoute ? '!text-[13px] sm:!text-[16px] text-white' : undefined}
+                imgClassName={isReelsRoute ? '!h-6 !w-6 sm:!h-7 sm:!w-7' : undefined}
+              />
             </Link>
           </div>
 
@@ -552,7 +576,9 @@ export function CustomerLayout() {
             aria-label="Primary Navigation"
             className={`${
               navCollapsed ? 'hidden' : 'hidden xl:flex'
-            } items-center gap-4 2xl:gap-6 text-sm font-medium text-slate-600 overflow-hidden min-w-0`}
+            } items-center gap-4 2xl:gap-6 text-sm font-medium overflow-hidden min-w-0 ${
+              isReelsRoute ? 'text-slate-300' : 'text-slate-600'
+            }`}
           >
             {desktopLinks.slice(1).map((item) => (
               <NavLink
@@ -561,9 +587,11 @@ export function CustomerLayout() {
                 onPointerEnter={() => prefetchRoute(item.to)}
                 onTouchStart={() => prefetchRoute(item.to)}
                 className={({ isActive }) =>
-                  `relative whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 ${
+                  `relative whitespace-nowrap shrink-0 py-1 transition-colors ${
+                    isReelsRoute ? 'hover:text-white' : 'hover:text-slate-900'
+                  } ${
                     isActive
-                      ? 'text-slate-900 font-semibold border-b-2 border-[#EA580C]'
+                      ? `${isReelsRoute ? 'text-white' : 'text-slate-900'} font-semibold border-b-2 border-[#EA580C]`
                       : ''
                   }`
                 }
@@ -579,18 +607,60 @@ export function CustomerLayout() {
             ))}
           </nav>
 
-          {/* Right Zone: Search (Always), Create +, Language Toggle, PWA Install, Notifications & Account */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Right Zone: Search (Always), Live/Data Saver on Skills, Create +, Language Toggle, PWA Install, Notifications & Account */}
+          <div className={`flex items-center shrink-0 ${isReelsRoute ? 'gap-1 sm:gap-2' : 'gap-1.5 sm:gap-2'}`}>
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Search MaidanLive"
               title="Search (Ctrl+K)"
-              className="min-h-[38px] min-w-[38px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 sm:px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                isReelsRoute
+                  ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-0 sm:px-2.5 border-white/15 bg-white/10 text-white hover:bg-white/15'
+                  : 'min-h-[38px] min-w-[38px] sm:min-w-0 sm:px-2.5 border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
             >
-              <Search className="w-4 h-4 text-slate-600" />
+              <Search className={`w-4 h-4 ${isReelsRoute ? 'text-white' : 'text-slate-600'}`} />
               <span className="hidden lg:inline">{t('nav.search', 'Search')}</span>
             </button>
+
+            {isReelsRoute && (
+              <>
+                <Link
+                  to="/live"
+                  aria-label="Live Matches"
+                  title="Live Matches"
+                  onPointerEnter={() => prefetchRoute('/live')}
+                  onTouchStart={() => prefetchRoute('/live')}
+                  className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white hover:bg-white/15 transition-colors"
+                >
+                  <Radio className="w-4 h-4" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent('maidanlive:reels-toggle-data-saver'))
+                  }
+                  aria-pressed={lowDataMode}
+                  aria-label="Toggle Data Saver"
+                  title={
+                    lowDataMode
+                      ? 'Data Saver ON (480p eco delivery)'
+                      : 'Standard HD delivery (tap for Data Saver 480p)'
+                  }
+                  className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 sm:px-2.5 rounded-lg border text-xs font-bold transition-colors ${
+                    lowDataMode
+                      ? 'bg-emerald-600/90 border-emerald-400 text-white'
+                      : 'border-white/15 bg-white/10 text-white/90 hover:bg-white/15'
+                  }`}
+                >
+                  <Wifi className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <span className="hidden lg:inline">
+                    {lowDataMode ? 'Data Saver On' : 'Data Saver'}
+                  </span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -603,7 +673,9 @@ export function CustomerLayout() {
               }}
               aria-label="Create post, Huddle, or Skill"
               title="Create"
-              className="hidden md:inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs"
+              className={`hidden md:inline-flex items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs ${
+                isReelsRoute ? 'min-h-[36px] min-w-[36px]' : 'min-h-[38px] min-w-[38px]'
+              }`}
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
             </button>
@@ -612,7 +684,9 @@ export function CustomerLayout() {
               type="button"
               onClick={toggleLanguage}
               title="Switch English / Hindi"
-              className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+              className={`${
+                isReelsRoute ? 'hidden md:inline-flex min-h-[36px] border-white/15 bg-white/10 text-white hover:bg-white/15' : 'hidden sm:inline-flex min-h-[38px] border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              } items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors`}
             >
               <Languages className="w-3.5 h-3.5 text-[#EA580C]" />
               <span>{language === 'en' ? 'EN' : 'हिन्दी'}</span>
@@ -628,7 +702,11 @@ export function CustomerLayout() {
                 aria-label="Notifications"
                 onPointerEnter={() => prefetchRoute('/notifications')}
                 onTouchStart={() => prefetchRoute('/notifications')}
-                className="relative min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
+                className={`relative inline-flex items-center justify-center rounded-lg border transition-colors ${
+                  isReelsRoute
+                    ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] border-white/15 bg-white/10 text-white hover:bg-white/15'
+                    : 'min-h-[38px] min-w-[38px] border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifications > 0 && (
@@ -646,7 +724,11 @@ export function CustomerLayout() {
                 title={customerUser.name}
                 onPointerEnter={() => prefetchRoute('/profile')}
                 onTouchStart={() => prefetchRoute('/profile')}
-                className="min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-0 inline-flex items-center justify-center gap-2 p-0.5 sm:pl-1.5 sm:pr-3 sm:py-1 text-xs font-semibold text-white bg-slate-900 rounded-full sm:rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 overflow-hidden"
+                className={`${
+                  isReelsRoute
+                    ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] bg-white/10 border border-white/15 hover:bg-white/15'
+                    : 'min-h-[36px] min-w-[36px] sm:min-h-[38px] bg-slate-900 hover:bg-slate-800'
+                } sm:min-w-0 inline-flex items-center justify-center gap-2 p-0.5 sm:pl-1.5 sm:pr-3 sm:py-1 text-xs font-semibold text-white rounded-full sm:rounded-lg transition-colors whitespace-nowrap shrink-0 overflow-hidden`}
               >
                 <AppImage
                   src={customerUser.avatarUrl}
@@ -655,7 +737,7 @@ export function CustomerLayout() {
                   variant="avatar"
                   maxWidth={96}
                   showSkeleton={false}
-                  className="w-8 h-8 sm:w-6 sm:h-6 rounded-full shrink-0 text-xs font-bold"
+                  className={`${isReelsRoute ? 'w-7 h-7 sm:w-6 sm:h-6' : 'w-8 h-8 sm:w-6 sm:h-6'} rounded-full shrink-0 text-xs font-bold`}
                   fallbackClassName="bg-slate-800 text-white"
                 />
                 <span className="hidden sm:inline max-w-[120px] truncate">{customerUser.name}</span>
@@ -663,9 +745,21 @@ export function CustomerLayout() {
             ) : (
               <Link
                 to="/login"
-                className="min-h-[36px] sm:min-h-[38px] inline-flex items-center px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                aria-label={t('nav.signIn')}
+                className={`${
+                  isReelsRoute
+                    ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-0 sm:px-3 bg-white/10 border border-white/15 hover:bg-white/15'
+                    : 'min-h-[36px] sm:min-h-[38px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800'
+                } inline-flex items-center justify-center text-xs font-semibold text-white rounded-lg transition-colors whitespace-nowrap shrink-0`}
               >
-                {t('nav.signIn')}
+                {isReelsRoute ? (
+                  <>
+                    <User className="w-4 h-4 sm:hidden" />
+                    <span className="hidden sm:inline">{t('nav.signIn')}</span>
+                  </>
+                ) : (
+                  t('nav.signIn')
+                )}
               </Link>
             )}
           </div>
@@ -998,7 +1092,11 @@ export function CustomerLayout() {
         <nav
           data-app-nav="true"
           aria-label="Mobile Navigation"
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-15 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 items-center safe-pb"
+          className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-15 backdrop-blur-md border-t grid grid-cols-5 items-center safe-pb transition-colors ${
+            isReelsRoute
+              ? 'bg-black/95 border-white/10'
+              : 'bg-white/95 border-slate-200'
+          }`}
         >
           <NavLink
             to="/"
@@ -1012,7 +1110,11 @@ export function CustomerLayout() {
             }}
             className={({ isActive }) =>
               `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-                isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+                isActive
+                  ? 'text-[#EA580C] font-semibold'
+                  : isReelsRoute
+                    ? 'text-slate-400 hover:text-white'
+                    : 'text-slate-500'
               }`
             }
           >
@@ -1034,7 +1136,11 @@ export function CustomerLayout() {
             }}
             className={({ isActive }) =>
               `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-                isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+                isActive
+                  ? 'text-[#EA580C] font-semibold'
+                  : isReelsRoute
+                    ? 'text-slate-400 hover:text-white'
+                    : 'text-slate-500'
               }`
             }
           >
@@ -1043,7 +1149,9 @@ export function CustomerLayout() {
               {hasUnseenUpdates && !isUpdatesRoute && (
                 <span
                   aria-label="New updates available"
-                  className="absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-[#EA580C] ring-2 ring-white"
+                  className={`absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-[#EA580C] ring-2 ${
+                    isReelsRoute ? 'ring-black' : 'ring-white'
+                  }`}
                 />
               )}
             </span>
@@ -1073,7 +1181,11 @@ export function CustomerLayout() {
             onTouchStart={() => customerUser && prefetchRoute('/messages')}
             className={({ isActive }) =>
               `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-                isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+                isActive
+                  ? 'text-[#EA580C] font-semibold'
+                  : isReelsRoute
+                    ? 'text-slate-400 hover:text-white'
+                    : 'text-slate-500'
               }`
             }
           >
@@ -1096,7 +1208,11 @@ export function CustomerLayout() {
               onClick={() => markInitialDefaultTabHandled()}
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-                  isActive ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
+                  isActive
+                    ? 'text-[#EA580C] font-semibold'
+                    : isReelsRoute
+                      ? 'text-slate-400 hover:text-white'
+                      : 'text-slate-500'
                 }`
               }
             >

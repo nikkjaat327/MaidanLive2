@@ -7,11 +7,14 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query';
 import {
+  Activity,
   ChevronDown,
   ChevronUp,
   Film,
   Loader2,
   RefreshCw,
+  ShieldCheck,
+  Target,
   Wifi,
   X,
 } from 'lucide-react';
@@ -249,7 +252,7 @@ export function ReelsPage() {
     setCssFullscreen(true);
   }, [nativeFullscreen, cssFullscreen]);
 
-  function handleToggleDataSaver() {
+  const handleToggleDataSaver = useCallback(() => {
     const nextEnabled = !lowDataMode;
     toggleLowDataMode();
     if (dataSaverNoticeTimerRef.current) {
@@ -263,7 +266,17 @@ export function ReelsPage() {
     dataSaverNoticeTimerRef.current = window.setTimeout(() => {
       setDataSaverNotice(null);
     }, 4500);
-  }
+  }, [lowDataMode, toggleLowDataMode]);
+
+  useEffect(() => {
+    const onHeaderToggle = () => {
+      handleToggleDataSaver();
+    };
+    window.addEventListener('maidanlive:reels-toggle-data-saver', onHeaderToggle);
+    return () => {
+      window.removeEventListener('maidanlive:reels-toggle-data-saver', onHeaderToggle);
+    };
+  }, [handleToggleDataSaver]);
 
   // Keyboard navigation on desktop
   useEffect(() => {
@@ -384,103 +397,144 @@ export function ReelsPage() {
           : 'relative w-full h-full bg-black text-white overflow-hidden'
       }
     >
-      {/* Floating Top Bar */}
-      <div className="absolute inset-x-0 top-0 z-40 px-3 sm:px-5 pt-3 pb-2 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="flex flex-wrap items-center gap-2 pointer-events-auto max-w-[calc(100%-3.5rem)] sm:max-w-none">
-          <div
-            role="tablist"
-            aria-label="Skills feed mode"
-            className="inline-flex items-center rounded-xl bg-black/55 backdrop-blur-xs border border-white/15 p-0.5"
-          >
-            {(
-              [
-                { id: 'for-you', label: 'For You' },
-                { id: 'following', label: 'Following' },
-                { id: 'verified', label: 'Verified Talent' },
-              ] as const
-            ).map((tab) => {
-              const active = feedMode === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setFeedMode(tab.id)}
-                  className={`min-h-[40px] px-2.5 sm:px-3 rounded-lg text-xs font-bold whitespace-nowrap transition ${
-                    active ? 'bg-[#EA580C] text-white' : 'text-white/80 hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <select
-            aria-label="Filter skills by sport"
-            value={sportFilter}
-            onChange={(e) => {
-              setSportFilter(e.target.value);
-              setSkillFilter('ALL');
-            }}
-            className="min-h-[44px] px-2.5 rounded-xl bg-black/55 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-          >
-            <option value="ALL" className="bg-slate-900 text-white">
-              {t('common.allSports', 'All Sports')}
-            </option>
-            {SPORT_OPTIONS.map((sp) => (
-              <option key={sp} value={sp} className="bg-slate-900 text-white">
-                {sp}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter skills by drill"
-            value={skillFilter}
-            onChange={(e) => setSkillFilter(e.target.value)}
-            className="min-h-[44px] px-2.5 rounded-xl bg-black/55 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-          >
-            <option value="ALL" className="bg-slate-900 text-white">
-              All Drills
-            </option>
-            {drillOptions.map((tag) => (
-              <option key={tag} value={tag} className="bg-slate-900 text-white">
-                {tag}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-2 pointer-events-auto">
+      {/* Compact Single-Row Floating Top Navigation & Filter Pills */}
+      <div className="absolute inset-x-0 top-0 z-40 px-1 sm:px-5 pt-2 pb-4 bg-gradient-to-b from-black/75 via-black/30 to-transparent pointer-events-none">
+        <div
+          role="tablist"
+          aria-label="Skills feed mode"
+          className="pointer-events-auto w-full flex flex-nowrap items-center justify-between sm:justify-center gap-0.5 sm:gap-2 overflow-x-auto no-scrollbar"
+        >
           <button
             type="button"
-            onClick={handleToggleDataSaver}
-            aria-pressed={lowDataMode}
-            aria-label="Toggle Data Saver"
-            title={
-              lowDataMode
-                ? 'Data Saver ON (480p eco delivery)'
-                : 'Standard HD delivery (tap for Data Saver 480p)'
-            }
-            className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 backdrop-blur-xs transition ${
-              lowDataMode
-                ? 'bg-emerald-600/90 border-emerald-400 text-white'
-                : 'bg-black/55 hover:bg-black/75 border-white/15 text-white/90'
+            role="tab"
+            aria-selected={feedMode === 'for-you'}
+            onClick={() => setFeedMode('for-you')}
+            className={`shrink-0 h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-full text-[10px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center ${
+              feedMode === 'for-you'
+                ? 'bg-[#EA580C] text-white shadow-sm'
+                : 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90 backdrop-blur-xs'
             }`}
           >
-            <Wifi className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">
-              {lowDataMode ? 'Data Saver On' : 'Data Saver'}
-            </span>
+            For You
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={feedMode === 'following'}
+            onClick={() => setFeedMode('following')}
+            className={`shrink-0 h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-full text-[10px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center ${
+              feedMode === 'following'
+                ? 'bg-[#EA580C] text-white shadow-sm'
+                : 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90 backdrop-blur-xs'
+            }`}
+          >
+            Following
+          </button>
+
+          <span aria-hidden="true" className="hidden sm:block h-4 w-px bg-white/15 shrink-0" />
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={feedMode === 'verified'}
+            aria-label="Verified Talent"
+            onClick={() => setFeedMode('verified')}
+            className={`shrink-0 h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-full text-[10px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center gap-1 ${
+              feedMode === 'verified'
+                ? 'bg-[#EA580C] text-white shadow-sm'
+                : 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90 backdrop-blur-xs'
+            }`}
+          >
+            <ShieldCheck
+              className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
+                feedMode === 'verified' ? 'text-white' : 'text-[#EA580C]'
+              }`}
+            />
+            <span className="sm:hidden">Verified</span>
+            <span className="hidden sm:inline">Verified Talent</span>
+          </button>
+
+          <span aria-hidden="true" className="hidden sm:block h-4 w-px bg-white/15 shrink-0" />
+
+          <div
+            className={`relative shrink-0 h-8 sm:h-9 rounded-full overflow-hidden border backdrop-blur-xs transition ${
+              sportFilter !== 'ALL'
+                ? 'bg-[#EA580C]/25 border-[#EA580C]/70 text-orange-200'
+                : 'bg-white/10 hover:bg-white/15 border-white/15 text-white/90'
+            }`}
+          >
+            <div className="pointer-events-none h-full px-1.5 sm:px-3 flex items-center gap-0.5 sm:gap-1 text-[10px] sm:text-xs font-semibold whitespace-nowrap">
+              <Activity
+                className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
+                  sportFilter !== 'ALL' ? 'text-orange-300' : 'text-[#EA580C]'
+                }`}
+              />
+              <span className="max-w-[48px] sm:max-w-[110px] truncate">
+                {sportFilter === 'ALL' ? 'Sports' : sportFilter}
+              </span>
+              <ChevronDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 opacity-80" />
+            </div>
+            <select
+              aria-label="Filter skills by sport"
+              value={sportFilter}
+              onChange={(e) => {
+                setSportFilter(e.target.value);
+                setSkillFilter('ALL');
+              }}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            >
+              <option value="ALL" className="bg-slate-900 text-white">
+                {t('common.allSports', 'All Sports')}
+              </option>
+              {SPORT_OPTIONS.map((sp) => (
+                <option key={sp} value={sp} className="bg-slate-900 text-white">
+                  {sp}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div
+            className={`relative shrink-0 h-8 sm:h-9 rounded-full overflow-hidden border backdrop-blur-xs transition ${
+              skillFilter !== 'ALL'
+                ? 'bg-[#EA580C]/25 border-[#EA580C]/70 text-orange-200'
+                : 'bg-white/10 hover:bg-white/15 border-white/15 text-white/90'
+            }`}
+          >
+            <div className="pointer-events-none h-full px-1.5 sm:px-3 flex items-center gap-0.5 sm:gap-1 text-[10px] sm:text-xs font-semibold whitespace-nowrap">
+              <Target
+                className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
+                  skillFilter !== 'ALL' ? 'text-orange-300' : 'text-[#EA580C]'
+                }`}
+              />
+              <span className="max-w-[48px] sm:max-w-[120px] truncate">
+                {skillFilter === 'ALL' ? 'Drills' : skillFilter}
+              </span>
+              <ChevronDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 opacity-80" />
+            </div>
+            <select
+              aria-label="Filter skills by drill"
+              value={skillFilter}
+              onChange={(e) => setSkillFilter(e.target.value)}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            >
+              <option value="ALL" className="bg-slate-900 text-white">
+                All Drills
+              </option>
+              {drillOptions.map((tag) => (
+                <option key={tag} value={tag} className="bg-slate-900 text-white">
+                  {tag}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
       {/* Data Saver Toggle Explanation Banner */}
       {dataSaverNotice && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,26rem)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 backdrop-blur-xs border border-white/20 text-xs font-medium text-white shadow-xl flex items-start justify-between gap-2">
+        <div className="absolute top-12 sm:top-14 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,26rem)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 backdrop-blur-xs border border-white/20 text-xs font-medium text-white shadow-xl flex items-start justify-between gap-2">
           <div className="flex items-start gap-2 min-w-0">
             <Wifi
               className={`w-4 h-4 shrink-0 mt-0.5 ${

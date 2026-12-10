@@ -431,10 +431,10 @@ export function ReelPlayerCard({
     >
       {/* 9:16 Stage Frame */}
       <div
-        className={`relative w-full h-full bg-slate-950 overflow-hidden shadow-2xl ${
+        className={`relative w-full h-full bg-black overflow-hidden shadow-2xl ${
           isFullscreen
             ? ''
-            : 'md:h-[min(calc(100dvh-5rem),820px)] md:w-auto md:aspect-[9/16] md:max-w-full md:rounded-2xl'
+            : 'md:h-[min(calc(100dvh-4.25rem),860px)] md:w-auto md:aspect-[9/16] md:max-w-full md:rounded-2xl'
         }`}
       >
         {/* Immediate Thumbnail Poster Layer (stays visible until first video frame renders) */}
@@ -541,8 +541,8 @@ export function ReelPlayerCard({
         />
 
         {/* Gradient Contrast Scrims */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/55 to-transparent z-10" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/85 via-black/40 to-transparent z-10" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/65 via-black/20 to-transparent z-10" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-black/85 via-black/40 to-transparent z-10" />
 
         {/* Buffering / Slow-Network Indicator (shows over poster thumbnail until stream loads) */}
         {lifecycle === 'active' && !videoError && (buffering || !hasFirstFrame) && (
@@ -685,10 +685,10 @@ export function ReelPlayerCard({
           </div>
         )}
 
-        {/* Right Action Rail (all buttons >= 44px touch targets) */}
+        {/* Right Action Rail */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute right-2.5 bottom-20 z-30 flex flex-col items-center gap-2.5"
+          className="absolute right-2.5 sm:right-3 bottom-12 sm:bottom-14 z-30 flex flex-col items-center gap-1.5 sm:gap-2"
         >
           <button
             type="button"
@@ -697,15 +697,21 @@ export function ReelPlayerCard({
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
           >
             <span
-              className={`w-11 h-11 rounded-full flex items-center justify-center transition ${
-                reel.likedByMe ? 'bg-[#EA580C]/90' : 'bg-black/45 hover:bg-black/65'
+              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-xs border flex items-center justify-center transition ${
+                reel.likedByMe
+                  ? 'bg-[#EA580C]/90 border-[#EA580C]'
+                  : 'bg-black/45 hover:bg-black/65 border-white/10'
               }`}
             >
               <Heart
                 className={`w-5 h-5 ${reel.likedByMe ? 'fill-white text-white' : 'text-white'}`}
               />
             </span>
-            <span className="text-[11px] font-bold font-mono tabular-nums">{reel.likesCount}</span>
+            {reel.likesCount > 0 && (
+              <span className="text-[11px] font-bold font-mono tabular-nums leading-none">
+                {reel.likesCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -714,10 +720,14 @@ export function ReelPlayerCard({
             aria-label="Open comments"
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
           >
-            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
               <MessageCircle className="w-5 h-5" />
             </span>
-            <span className="text-[11px] font-bold font-mono tabular-nums">{reel.commentsCount}</span>
+            {reel.commentsCount > 0 && (
+              <span className="text-[11px] font-bold font-mono tabular-nums leading-none">
+                {reel.commentsCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -726,10 +736,14 @@ export function ReelPlayerCard({
             aria-label="Share skill"
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
           >
-            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
               <Share2 className="w-5 h-5" />
             </span>
-            <span className="text-[11px] font-bold font-mono tabular-nums">{reel.sharesCount}</span>
+            {reel.sharesCount > 0 && (
+              <span className="text-[11px] font-bold font-mono tabular-nums leading-none">
+                {reel.sharesCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -746,15 +760,17 @@ export function ReelPlayerCard({
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
           >
             <span
-              className={`w-11 h-11 rounded-full flex items-center justify-center transition ${
+              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-xs border flex items-center justify-center transition ${
                 playbackSpeed !== 1
-                  ? 'bg-[#EA580C]/90 text-white'
-                  : 'bg-black/45 hover:bg-black/65 text-white'
+                  ? 'bg-[#EA580C]/90 border-[#EA580C] text-white'
+                  : 'bg-black/45 hover:bg-black/65 border-white/10 text-white'
               }`}
             >
               <Gauge className="w-5 h-5" />
             </span>
-            <span className="text-[10px] font-bold font-mono tabular-nums">{playbackSpeed}x</span>
+            <span className="text-[10px] font-bold font-mono tabular-nums leading-none">
+              {playbackSpeed}x
+            </span>
           </button>
 
           <button
@@ -765,7 +781,7 @@ export function ReelPlayerCard({
             title="Download with MaidanLive watermark"
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow disabled:opacity-70"
           >
-            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
               {downloading ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
@@ -780,7 +796,7 @@ export function ReelPlayerCard({
             aria-label={muted ? 'Unmute skill' : 'Mute skill'}
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
           >
-            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
               {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
             </span>
           </button>
@@ -791,7 +807,7 @@ export function ReelPlayerCard({
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
           >
-            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
               {isFullscreen ? (
                 <Minimize2 className="w-5 h-5" />
               ) : (
@@ -807,15 +823,15 @@ export function ReelPlayerCard({
               aria-label="Delete skill"
               className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
             >
-              <span className="w-11 h-11 rounded-full bg-red-600/75 hover:bg-red-600 flex items-center justify-center">
-                <Trash2 className="w-4 h-4" />
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-red-600/90 hover:bg-red-600 border border-red-400/25 flex items-center justify-center transition">
+                <Trash2 className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
               </span>
             </button>
           )}
         </div>
 
         {downloadNotice && (
-          <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-30 max-w-[85%] px-3.5 py-2 rounded-xl bg-black/80 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white text-center shadow-lg">
+          <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 max-w-[85%] px-3.5 py-2 rounded-xl bg-black/80 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white text-center shadow-lg">
             {downloadNotice}
           </div>
         )}
@@ -823,16 +839,16 @@ export function ReelPlayerCard({
         {/* Bottom-Left Creator & Caption Overlay */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute left-3.5 right-16 bottom-7 z-30 text-white space-y-2"
+          className="absolute left-3.5 right-16 bottom-8 sm:bottom-9 z-30 text-white space-y-1.5"
         >
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <Link
               to={creatorProfilePath}
               onClick={(e) => {
                 e.stopPropagation();
                 navigate(creatorProfilePath);
               }}
-              className="inline-flex items-center gap-2 min-w-0"
+              className="inline-flex items-center gap-2.5 min-w-0"
             >
               <AppImage
                 src={reel.author?.avatarUrl}
@@ -841,7 +857,7 @@ export function ReelPlayerCard({
                 variant="avatar"
                 maxWidth={80}
                 showSkeleton={false}
-                className="w-9 h-9 rounded-full border border-white/40 shrink-0 text-xs font-bold"
+                className="w-9 h-9 rounded-full border-2 border-white/75 shrink-0 text-xs font-bold"
                 fallbackClassName="bg-[#EA580C] text-white"
               />
               <div className="min-w-0">
@@ -876,31 +892,31 @@ export function ReelPlayerCard({
               </div>
             </Link>
 
-            {reel.author?.isVerifiedPlayer && reel.author?.uniquePlayerId && (
-              <Link
-                to={`/player/${encodeURIComponent(reel.author.uniquePlayerId)}`}
-                onClick={(e) => e.stopPropagation()}
-                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-black/50 hover:bg-black/70 border border-white/25 text-[11px] font-mono font-bold text-emerald-300 inline-flex items-center"
-              >
-                {reel.author.uniquePlayerId}
-              </Link>
-            )}
-
             {onFollowAuthor && reel.authorUserId && !isFollowingAuthor && (
               <button
                 type="button"
                 onClick={() => onFollowAuthor(reel.authorUserId)}
-                className="min-h-[36px] px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 backdrop-blur-xs border border-white/35 text-xs font-bold text-white"
+                className="min-h-[34px] px-3.5 py-1 rounded-lg bg-black/35 hover:bg-black/55 backdrop-blur-xs border border-white/45 text-xs font-bold text-white transition"
               >
                 Follow
               </button>
+            )}
+
+            {reel.author?.isVerifiedPlayer && reel.author?.uniquePlayerId && (
+              <Link
+                to={`/player/${encodeURIComponent(reel.author.uniquePlayerId)}`}
+                onClick={(e) => e.stopPropagation()}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-black/45 hover:bg-black/65 border border-white/25 text-[11px] font-mono font-bold text-emerald-300 inline-flex items-center"
+              >
+                {reel.author.uniquePlayerId}
+              </Link>
             )}
 
             {onInviteAuthor && reel.authorUserId && (
               <button
                 type="button"
                 onClick={() => onInviteAuthor(reel)}
-                className="min-h-[36px] px-3 py-1 rounded-lg bg-[#EA580C]/90 hover:bg-[#EA580C] text-xs font-bold text-white inline-flex items-center gap-1"
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#EA580C]/90 hover:bg-[#EA580C] text-xs font-bold text-white inline-flex items-center gap-1 transition"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>Invite</span>
@@ -915,7 +931,7 @@ export function ReelPlayerCard({
               className="text-left block w-full"
             >
               <p
-                className={`text-xs text-white/95 leading-relaxed drop-shadow ${
+                className={`text-xs text-white/95 leading-snug drop-shadow ${
                   captionExpanded ? '' : 'line-clamp-2'
                 }`}
               >
@@ -928,7 +944,7 @@ export function ReelPlayerCard({
         {/* Interactive Video Progress Scrub Bar */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute inset-x-0 bottom-0 z-30 px-3 pb-2 pt-3 flex items-center gap-2"
+          className="absolute inset-x-0 bottom-0 z-30 px-3.5 pb-2 pt-2.5 flex items-center gap-2.5"
         >
           <input
             type="range"
@@ -946,12 +962,12 @@ export function ReelPlayerCard({
               }
             }}
             style={{
-              background: `linear-gradient(to right, #EA580C ${progressPct}%, rgba(255,255,255,0.28) ${progressPct}%)`,
+              background: `linear-gradient(to right, #EA580C ${progressPct}%, rgba(255,255,255,0.3) ${progressPct}%)`,
             }}
-            className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-[#EA580C]"
+            className="w-full h-1 rounded-full appearance-none cursor-pointer accent-[#EA580C] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[#EA580C] [&::-webkit-slider-thumb]:shadow-sm [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-[#EA580C] [&::-moz-range-thumb]:border-0"
           />
-          <span className="text-[10px] font-mono text-white/80 shrink-0">
-            {fmtDuration(currentTime)}
+          <span className="text-[11px] font-mono tabular-nums text-white/85 shrink-0">
+            {fmtDuration(currentTime)} / {fmtDuration(duration)}
           </span>
         </div>
       </div>
