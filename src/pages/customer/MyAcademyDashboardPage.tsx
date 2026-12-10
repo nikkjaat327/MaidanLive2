@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
+  Calendar,
   CheckCircle2,
   Clock,
   Edit3,
@@ -119,11 +120,17 @@ export function MyAcademyDashboardPage() {
 
   useScrollRestoration('my-academy-dashboard', { ready: !loading });
 
-  // Selected Chat Thread
+  // Selected Chat Thread & Trial Booking Management
+  const [enquiryFilter, setEnquiryFilter] = useState<'ALL' | 'TRIALS' | 'GENERAL'>('ALL');
   const [activeThread, setActiveThread] = useState<AcademyEnquiryThread | null>(null);
   const [threadMessages, setThreadMessages] = useState<AcademyEnquiryMessage[]>([]);
   const [replyInput, setReplyInput] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
+  const [trialBusy, setTrialBusy] = useState(false);
+  const [rescheduleMode, setRescheduleMode] = useState(false);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleSlot, setRescheduleSlot] = useState('');
+  const [rescheduleNote, setRescheduleNote] = useState('');
   const msgEndRef = useRef<HTMLDivElement | null>(null);
   const activeThreadRef = useRef<AcademyEnquiryThread | null>(null);
   activeThreadRef.current = activeThread;
@@ -471,6 +478,48 @@ export function MyAcademyDashboardPage() {
       setError(extractApiError(err, 'Unable to send reply.'));
     } finally {
       setSendingReply(false);
+    }
+  };
+
+  const handleUpdateTrialStatus = async (status: 'CONFIRMED' | 'RESCHEDULED') => {
+    if (!activeThread) return;
+    setTrialBusy(true);
+    setError(null);
+    try {
+      const res = await academyService.updateTrialBookingStatus(activeThread.id, {
+        status,
+        ...(status === 'RESCHEDULED'
+          ? {
+              preferredDate: rescheduleDate || activeThread.trialBooking?.preferredDate,
+              preferredSlot: rescheduleSlot || activeThread.trialBooking?.preferredSlot,
+              note: rescheduleNote.trim() || undefined,
+            }
+          : {
+              note: rescheduleNote.trim() || undefined,
+            }),
+      });
+      if (res.message) {
+        setThreadMessages((prev) =>
+          prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+        );
+      }
+      if (res.thread) {
+        const patched = { ...res.thread, unreadForOwner: 0 };
+        setActiveThread(patched);
+        setReceivedThreads((prev) => upsertSortedThread(prev, patched));
+      }
+      setRescheduleMode(false);
+      setRescheduleNote('');
+      setSuccess(
+        status === 'CONFIRMED'
+          ? 'Trial session slot confirmed and athlete notified.'
+          : 'New trial slot suggestion sent to athlete.'
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myEnquiries(customerScope) });
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to update trial slot status.'));
+    } finally {
+      setTrialBusy(false);
     }
   };
 
@@ -1131,24 +1180,61 @@ export function MyAcademyDashboardPage() {
         /* Real-Time Enquiry Inbox */
         <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-5">
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col max-h-[580px]">
-            <div className="px-4 py-3 border-b border-slate-100 font-bold text-sm text-slate-900">
-              Admission Threads ({allThreads.length})
+            <div className="px-4 py-3 border-b border-slate-100 space-y-2">
+              <div className="font-bold text-sm text-slate-900">
+                Admission &amp; Trial Inbox ({allThreads.length})
+              </div>
+              <div className="flex items-center gap-1.5 text-xs">
+                {(
+                  [
+                    { key: 'ALL' as const, label: 'All' },
+                    {
+                      key: 'TRIALS' as const,
+                      label: `Trials (${allThreads.filter((t) => t.enquiryKind === 'TRIAL_BOOKING').length})`,
+                    },
+                    { key: 'GENERAL' as const, label: 'General' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setEnquiryFilter(item.key)}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-lg font-semibold transition-colors ${
+                      enquiryFilter === item.key
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-              {allThreads.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
-                  No enquiries received or sent yet.
-                </div>
-              ) : (
-                allThreads.map((th) => {
+              {(() => {
+                const visibleThreads = allThreads.filter((t) => {
+                  if (enquiryFilter === 'TRIALS') return t.enquiryKind === 'TRIAL_BOOKING';
+                  if (enquiryFilter === 'GENERAL') return t.enquiryKind !== 'TRIAL_BOOKING';
+                  return true;
+                });
+                if (visibleThreads.length === 0) {
+                  return (
+                    <div className="p-6 text-center text-xs text-slate-500">
+                      No matching threads in this view.
+                    </div>
+                  );
+                }
+                return visibleThreads.map((th) => {
                   const isOwnerThread = th.academyOwnerUserId === customerUser.id;
                   const unread = isOwnerThread ? th.unreadForOwner : th.unreadForEnquirer;
                   const active = activeThread?.id === th.id;
+                  const isTrial = th.enquiryKind === 'TRIAL_BOOKING' && th.trialBooking;
                   return (
                     <button
                       key={th.id}
                       type="button"
                       onClick={() => {
+                        setRescheduleMode(false);
                         setSearchParams({ tab: 'enquiries', thread: th.id }, { replace: true });
                         openThread(th);
                       }}
@@ -1167,13 +1253,15 @@ export function MyAcademyDashboardPage() {
                         )}
                       </div>
                       <div className="text-[11px] text-emerald-700 font-semibold truncate">
-                        {th.academyName} {th.sportInterest ? `· ${th.sportInterest}` : ''}
+                        {isTrial
+                          ? `Trial · ${th.trialBooking!.sportName} · ${th.trialBooking!.preferredDate} (${th.trialBooking!.status})`
+                          : `${th.academyName}${th.sportInterest ? ` · ${th.sportInterest}` : ''}`}
                       </div>
                       <p className="text-xs text-slate-500 truncate mt-1">{th.lastMessagePreview}</p>
                     </button>
                   );
-                })
-              )}
+                });
+              })()}
             </div>
           </div>
 
@@ -1185,19 +1273,105 @@ export function MyAcademyDashboardPage() {
               </div>
             ) : (
               <>
-                <div className="pb-3 border-b border-slate-100 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-slate-900">
-                      {activeThread.academyOwnerUserId === customerUser.id
-                        ? activeThread.enquirerName
-                        : activeThread.academyName}
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      {activeThread.academyName}
-                      {activeThread.sportInterest ? ` · Sport: ${activeThread.sportInterest}` : ''}
-                      {activeThread.ageGroup ? ` · Age: ${activeThread.ageGroup}` : ''}
+                <div className="pb-3 border-b border-slate-100 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        {activeThread.academyOwnerUserId === customerUser.id
+                          ? activeThread.enquirerName
+                          : activeThread.academyName}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {activeThread.academyName}
+                        {activeThread.sportInterest ? ` · Sport: ${activeThread.sportInterest}` : ''}
+                        {activeThread.ageGroup ? ` · Age: ${activeThread.ageGroup}` : ''}
+                      </div>
                     </div>
                   </div>
+
+                  {activeThread.enquiryKind === 'TRIAL_BOOKING' && activeThread.trialBooking && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                          <Calendar className="w-3.5 h-3.5 text-[#EA580C]" />
+                          Trial Session · {activeThread.trialBooking.sportName}
+                        </span>
+                        <span
+                          className={`font-bold tabular-nums ${
+                            activeThread.trialBooking.status === 'CONFIRMED'
+                              ? 'text-emerald-700'
+                              : activeThread.trialBooking.status === 'RESCHEDULED'
+                                ? 'text-amber-700'
+                                : 'text-[#EA580C]'
+                          }`}
+                        >
+                          {activeThread.trialBooking.status}
+                        </span>
+                      </div>
+
+                      <div className="text-slate-600 tabular-nums">
+                        {activeThread.trialBooking.preferredDate} · {activeThread.trialBooking.preferredSlot} ·{' '}
+                        {activeThread.trialBooking.experienceLevel}
+                      </div>
+
+                      {activeThread.academyOwnerUserId === customerUser.id && (
+                        <>
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {activeThread.trialBooking.status !== 'CONFIRMED' && (
+                              <button
+                                type="button"
+                                disabled={trialBusy}
+                                onClick={() => handleUpdateTrialStatus('CONFIRMED')}
+                                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Confirm Trial Slot</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={trialBusy}
+                              onClick={() => {
+                                setRescheduleDate(activeThread.trialBooking?.preferredDate || '');
+                                setRescheduleSlot(activeThread.trialBooking?.preferredSlot || '');
+                                setRescheduleMode((v) => !v);
+                              }}
+                              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-semibold"
+                            >
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>{rescheduleMode ? 'Cancel Reschedule' : 'Suggest Another Time'}</span>
+                            </button>
+                          </div>
+
+                          {rescheduleMode && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                              <input
+                                type="date"
+                                value={rescheduleDate}
+                                onChange={(e) => setRescheduleDate(e.target.value)}
+                                className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs tabular-nums"
+                              />
+                              <input
+                                type="text"
+                                value={rescheduleSlot}
+                                onChange={(e) => setRescheduleSlot(e.target.value)}
+                                placeholder="e.g. Evening 5:30 PM"
+                                className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
+                              />
+                              <button
+                                type="button"
+                                disabled={trialBusy}
+                                onClick={() => handleUpdateTrialStatus('RESCHEDULED')}
+                                className="min-h-[38px] px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold disabled:opacity-50"
+                              >
+                                {trialBusy ? 'Saving...' : 'Send New Slot'}
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex-1 overflow-y-auto py-4 space-y-3">

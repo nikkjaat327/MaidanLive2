@@ -974,6 +974,20 @@ export function TournamentsPage() {
                         {t.description && (
                           <p className="text-sm text-slate-600 line-clamp-2">{t.description}</p>
                         )}
+                        <p className="text-xs font-medium text-slate-500 tabular-nums pt-0.5">
+                          {(t.teamIds?.length || 0) > 0
+                            ? isHi
+                              ? `${t.teamIds?.length} टीमें जुड़ीं`
+                              : `${t.teamIds?.length} team${t.teamIds?.length === 1 ? '' : 's'} enrolled`
+                            : isHi
+                              ? 'पंजीकरण खुला'
+                              : 'Open for squad entries'}
+                          {t.paymentMode === 'SECURITY_DEPOSIT' && (t.securityDepositAmount || 0) > 0
+                            ? ` · Deposit ₹${t.securityDepositAmount}`
+                            : (t.registrationFee || 0) > 0 && t.paymentMode !== 'NONE'
+                              ? ` · Entry ₹${t.registrationFee}`
+                              : ` · ${isHi ? 'निःशुल्क प्रवेश' : 'Free Entry'}`}
+                        </p>
                       </div>
                     </Link>
 
@@ -984,14 +998,14 @@ export function TournamentsPage() {
                             <MapPin className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{t.location}</span>
                             {distanceBadge && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
-                                {distanceBadge}
+                              <span className="text-emerald-700 text-[11px] font-bold font-mono tabular-nums shrink-0">
+                                · {distanceBadge}
                               </span>
                             )}
                           </span>
                         )}
                         {t.startDate && (
-                          <span className="inline-flex items-center gap-1">
+                          <span className="inline-flex items-center gap-1 tabular-nums">
                             <Calendar className="w-3.5 h-3.5 shrink-0" />
                             <span>{new Date(t.startDate).toLocaleDateString()}</span>
                           </span>
@@ -1006,6 +1020,14 @@ export function TournamentsPage() {
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {t.registrationOpen && t.status === 'UPCOMING' && (
+                          <Link
+                            to={`/tournaments/${t.id}?tab=register`}
+                            className="min-h-[36px] inline-flex items-center px-2.5 py-1 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+                          >
+                            {isHi ? 'टीम दर्ज करें' : 'Register'}
+                          </Link>
+                        )}
                         {t.status === 'UPCOMING' && (
                           <button
                             type="button"

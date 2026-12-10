@@ -10,6 +10,7 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/auth.ts';
 import { Reel, ReelComment, ReelLike } from '../models/Reel.ts';
+import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
 import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import {
@@ -130,7 +131,7 @@ export async function hydrateReels(reels: any[], viewerUserId: string) {
     )
   );
 
-  const [authors, myLikes, myFollowingRows] = await Promise.all([
+  const [authors, myLikes, myFollowingRows, playerProfiles, playerSports] = await Promise.all([
     authorIds.length
       ? User.find({ _id: { $in: authorIds } })
           .select('name username avatarUrl city favoriteSport isPrivateProfile role isActive')
@@ -148,16 +149,42 @@ export async function hydrateReels(reels: any[], viewerUserId: string) {
           .select('followingUserId')
           .lean()
       : [],
+    authorIds.length
+      ? PlayerProfile.find({ userId: { $in: authorIds }, approvalStatus: 'APPROVED' })
+          .select('userId uniquePlayerId availabilityStatus availabilityNote')
+          .lean()
+      : [],
+    authorIds.length
+      ? PlayerSportProfile.find({ userId: { $in: authorIds } })
+          .select('userId sportName playingRole playingPosition')
+          .lean()
+      : [],
   ]);
 
   const authorMap = new Map<string, any>(authors.map((u: any) => [String(u._id), u]));
   const likedSet = new Set(myLikes.map((l: any) => String(l.reelId)));
   const followingSet = new Set(myFollowingRows.map((f: any) => String(f.followingUserId)));
+  const playerProfileMap = new Map<string, any>(
+    playerProfiles.map((p: any) => [String(p.userId), p])
+  );
+  const playerSportMap = new Map<string, any[]>();
+  for (const sp of playerSports as any[]) {
+    const uid = String(sp.userId);
+    const list = playerSportMap.get(uid) || [];
+    list.push(sp);
+    playerSportMap.set(uid, list);
+  }
 
   return reels.map((r: any) => {
     const id = String(r._id);
     const authorId = String(r.authorUserId);
     const author = authorMap.get(authorId) || null;
+    const pProfile = playerProfileMap.get(authorId) || null;
+    const pSports = playerSportMap.get(authorId) || [];
+    const matchedSport =
+      pSports.find(
+        (s) => r.sportType && String(s.sportName || '').toLowerCase() === String(r.sportType).toLowerCase()
+      ) || pSports[0];
     return {
       id,
       authorUserId: authorId,
@@ -171,10 +198,18 @@ export async function hydrateReels(reels: any[], viewerUserId: string) {
             city: author.city || '',
             isPrivateProfile: Boolean(author.isPrivateProfile),
             isFollowedByMe: followingSet.has(authorId),
+            isVerifiedPlayer: Boolean(pProfile?.uniquePlayerId),
+            uniquePlayerId: pProfile?.uniquePlayerId || '',
+            availabilityStatus: pProfile?.availabilityStatus || 'NONE',
+            availabilityNote: pProfile?.availabilityNote || '',
+            primaryRole: matchedSport?.playingRole || matchedSport?.playingPosition || '',
           }
         : null,
       caption: r.caption || '',
       sportType: r.sportType || '',
+      skillTag: r.skillTag || '',
+      coverTimestampSeconds:
+        typeof r.coverTimestampSeconds === 'number' ? r.coverTimestampSeconds : null,
       playbackUrl: r.playbackUrl || '',
       dataSaverUrl: r.dataSaverUrl || r.playbackUrl || '',
       thumbnailUrl: r.thumbnailUrl || '',
@@ -469,6 +504,15 @@ router.post('/reels', authenticate, async (req: AuthenticatedRequest, res: Respo
     const cfg = getReelsUploadConfig();
     const caption = sanitizeText(req.body?.caption || '', 1000);
     const sportType = sanitizeText(req.body?.sportType || '', 60);
+    const skillTag = sanitizeText(req.body?.skillTag || '', 60);
+    const rawCoverTs =
+      req.body?.coverTimestampSeconds !== undefined && req.body?.coverTimestampSeconds !== null
+        ? Number(req.body.coverTimestampSeconds)
+        : null;
+    const coverTimestampSeconds =
+      rawCoverTs !== null && Number.isFinite(rawCoverTs) && rawCoverTs >= 0 && rawCoverTs <= 180
+        ? Number(rawCoverTs.toFixed(2))
+        : null;
     const rawUrl = String(req.body?.rawUrl || req.body?.secureUrl || '').trim();
     const publicId = sanitizeText(req.body?.publicId || req.body?.cloudinaryPublicId || '', 240);
     const mimeType = normalizeVideoMime(String(req.body?.mimeType || 'video/mp4'), rawUrl);
@@ -507,7 +551,7 @@ router.post('/reels', authenticate, async (req: AuthenticatedRequest, res: Respo
       storageProvider = 'cloudinary';
       playbackUrl = buildCloudinaryReelPlaybackUrl(rawUrl, 'standard');
       dataSaverUrl = buildCloudinaryReelPlaybackUrl(rawUrl, 'data_saver');
-      thumbnailUrl = buildCloudinaryReelThumbnailUrl(rawUrl);
+      thumbnailUrl = buildCloudinaryReelThumbnailUrl(rawUrl, coverTimestampSeconds);
     } else if (
       (requestedProvider === 'local' || isValidLocalMediaUrl(rawUrl)) &&
       !cfg.cloudinaryConfigured &&
@@ -535,6 +579,8 @@ router.post('/reels', authenticate, async (req: AuthenticatedRequest, res: Respo
       authorUserId: req.user!._id,
       caption,
       sportType,
+      skillTag,
+      coverTimestampSeconds,
       playbackUrl,
       dataSaverUrl,
       thumbnailUrl,
@@ -572,6 +618,10 @@ router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res
   try {
     const viewerUserId = req.user?._id ? String(req.user._id) : '';
     const sportType = sanitizeText(req.query.sportType || '', 60);
+    const skillTag = sanitizeText(req.query.skillTag || '', 60);
+    const rawFeedMode = String(req.query.feedMode || 'for-you').trim().toLowerCase();
+    const feedMode =
+      rawFeedMode === 'following' || rawFeedMode === 'verified' ? rawFeedMode : 'for-you';
     const authorId = String(req.query.authorId || '').trim();
     const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 8));
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -582,11 +632,51 @@ router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res
       isHidden: { $ne: true },
     };
     if (sportType) filter.sportType = sportType;
-    if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+    if (skillTag) filter.skillTag = skillTag;
+
+    const { blockedIds, followingIds } = await getViewerAccessContext(viewerUserId);
+
+    if (feedMode === 'following') {
+      if (!viewerUserId || followingIds.size === 0) {
+        res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
+        return;
+      }
+      if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+        if (!followingIds.has(authorId) && authorId !== viewerUserId) {
+          res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
+          return;
+        }
+        filter.authorUserId = authorId;
+      } else {
+        filter.authorUserId = { $in: Array.from(followingIds) };
+      }
+    } else if (feedMode === 'verified') {
+      const approvedProfiles: any[] = await PlayerProfile.find({
+        approvalStatus: 'APPROVED',
+        uniquePlayerId: { $ne: null },
+      })
+        .select('userId')
+        .lean();
+      const verifiedSet = new Set(
+        approvedProfiles.map((p) => String(p.userId)).filter((id) => mongoose.Types.ObjectId.isValid(id))
+      );
+      if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+        if (!verifiedSet.has(authorId)) {
+          res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
+          return;
+        }
+        filter.authorUserId = authorId;
+      } else {
+        if (verifiedSet.size === 0) {
+          res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
+          return;
+        }
+        filter.authorUserId = { $in: Array.from(verifiedSet) };
+      }
+    } else if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
       filter.authorUserId = authorId;
     }
 
-    const { blockedIds, followingIds } = await getViewerAccessContext(viewerUserId);
     const skip = cursor ? 0 : (page - 1) * limit;
     if (cursor) {
       const parsedDate = new Date(cursor);
@@ -934,12 +1024,14 @@ router.post('/reels/:id/like', authenticate, async (req: AuthenticatedRequest, r
     if (liked && String(reel.authorUserId) !== userId) {
       void notifyUser({
         userId: String(reel.authorUserId),
-        type: 'SOCIAL_LIKE',
+        type: 'POST_LIKE',
         title: `${req.user!.name || 'Someone'} liked your Skill`,
         message: reel.caption ? reel.caption.slice(0, 80) : 'Tap to watch your Skill.',
-        linkUrl: `/skills/${id}`,
-        relatedId: id,
-        pushData: { entityType: 'reel', entityId: id },
+        entityType: 'Reel',
+        entityId: id,
+        link: `/skills/${id}`,
+        dedupeKey: `reel-like-${id}-${userId}`,
+        respectPreference: true,
       }).catch(() => {});
     }
 
@@ -993,6 +1085,8 @@ router.get(
           userId: String(c.userId),
           parentCommentId: c.parentCommentId ? String(c.parentCommentId) : null,
           text: c.text || '',
+          commentKind: c.commentKind === 'COACH_FEEDBACK' ? 'COACH_FEEDBACK' : 'COMMENT',
+          feedbackFocus: c.feedbackFocus || '',
           createdAt: c.createdAt,
           user: u
             ? {
@@ -1035,6 +1129,11 @@ router.post(
         return;
       }
 
+      const commentKind =
+        req.body?.commentKind === 'COACH_FEEDBACK' ? 'COACH_FEEDBACK' : 'COMMENT';
+      const feedbackFocus =
+        commentKind === 'COACH_FEEDBACK' ? sanitizeText(req.body?.feedbackFocus || '', 60) : '';
+
       let parentCommentId: string | null = null;
       const rawParent = String(req.body?.parentCommentId || '').trim();
       if (rawParent) {
@@ -1055,6 +1154,8 @@ router.post(
         userId: req.user!._id,
         parentCommentId,
         text,
+        commentKind,
+        feedbackFocus,
       });
 
       const commentsCount = await ReelComment.countDocuments({
@@ -1071,12 +1172,17 @@ router.post(
       if (String(reel.authorUserId) !== userId) {
         void notifyUser({
           userId: String(reel.authorUserId),
-          type: 'SOCIAL_COMMENT',
-          title: `${req.user!.name || 'Someone'} commented on your Skill`,
+          type: commentKind === 'COACH_FEEDBACK' ? 'POST_COMMENT' : 'POST_COMMENT',
+          title:
+            commentKind === 'COACH_FEEDBACK'
+              ? `${req.user!.name || 'A Coach'} shared technique feedback on your Skill`
+              : `${req.user!.name || 'Someone'} commented on your Skill`,
           message: text.slice(0, 90),
-          linkUrl: `/skills/${id}`,
-          relatedId: id,
-          pushData: { entityType: 'reel', entityId: id },
+          entityType: 'Reel',
+          entityId: id,
+          link: `/skills/${id}`,
+          dedupeKey: `reel-comment-${String(created._id)}`,
+          respectPreference: true,
         }).catch(() => {});
       }
 
@@ -1087,6 +1193,8 @@ router.post(
           userId,
           parentCommentId,
           text,
+          commentKind,
+          feedbackFocus,
           createdAt: created.createdAt,
           user: {
             id: userId,

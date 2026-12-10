@@ -3,7 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
+  BadgeCheck,
   Download,
+  Gauge,
   Heart,
   Loader2,
   Maximize2,
@@ -14,7 +16,10 @@ import {
   RefreshCw,
   RotateCcw,
   Share2,
+  SkipBack,
+  SkipForward,
   Trash2,
+  UserPlus,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -29,6 +34,8 @@ import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { AppImage } from '../common/AppImage.tsx';
 
 export type ReelLifecycleState = 'active' | 'preload' | 'idle';
+
+const PLAYBACK_SPEEDS = [1, 0.5, 0.75, 1.5] as const;
 
 interface ReelsMetricsStore {
   activeReelId: string | null;
@@ -80,6 +87,7 @@ interface ReelPlayerCardProps {
   onOpenComments: (reel: ReelItem) => void;
   onOpenShare: (reel: ReelItem) => void;
   onFollowAuthor?: (authorId: string) => void;
+  onInviteAuthor?: (reel: ReelItem) => void;
   onDeleteReel?: (reel: ReelItem) => void;
   onViewed?: (reelId: string) => void;
 }
@@ -99,6 +107,7 @@ export function ReelPlayerCard({
   onOpenComments,
   onOpenShare,
   onFollowAuthor,
+  onInviteAuthor,
   onDeleteReel,
   onViewed,
 }: ReelPlayerCardProps) {
@@ -107,6 +116,7 @@ export function ReelPlayerCard({
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const [playing, setPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [hasFirstFrame, setHasFirstFrame] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [ended, setEnded] = useState(false);
@@ -153,6 +163,13 @@ export function ReelPlayerCard({
     if (!vid) return;
     vid.muted = muted;
   }, [muted]);
+
+  // Sync playback rate imperatively
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    vid.playbackRate = playbackSpeed;
+  }, [playbackSpeed, lifecycle, reel.id]);
 
   // Enforce strict video lifecycle & buffer release for idle cards
   useEffect(() => {
@@ -558,21 +575,62 @@ export function ReelPlayerCard({
           )}
         </AnimatePresence>
 
-        {/* Paused Badge (when paused manually before finishing) */}
+        {/* Paused Badge & Frame-Step Controls (when paused manually before finishing) */}
         {!playing && !ended && !buffering && !videoError && lifecycle === 'active' && hasFirstFrame && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleTogglePlayPause();
-            }}
-            aria-label="Resume playback"
-            className="absolute inset-0 z-20 flex items-center justify-center pointer-events-auto"
-          >
-            <span className="w-16 h-16 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center shadow-lg transition">
-              <Play className="w-8 h-8 fill-white ml-1" />
-            </span>
-          </button>
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 pointer-events-none">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleTogglePlayPause();
+              }}
+              aria-label="Resume playback"
+              className="pointer-events-auto"
+            >
+              <span className="w-16 h-16 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center shadow-lg transition">
+                <Play className="w-8 h-8 fill-white ml-1" />
+              </span>
+            </button>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/65 backdrop-blur-xs border border-white/15"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  const vid = videoRef.current;
+                  if (!vid) return;
+                  const next = Math.max(0, (vid.currentTime || 0) - 0.04);
+                  vid.currentTime = next;
+                  setCurrentTime(next);
+                }}
+                aria-label="Step backward one frame"
+                className="min-w-[36px] min-h-[36px] px-2 rounded-lg text-white hover:bg-white/15 text-[11px] font-bold inline-flex items-center gap-1 tabular-nums"
+              >
+                <SkipBack className="w-3.5 h-3.5" />
+                <span>-1f</span>
+              </button>
+              <span className="text-[11px] font-mono text-white/75 px-1 tabular-nums">
+                {playbackSpeed}x
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const vid = videoRef.current;
+                  if (!vid) return;
+                  const maxT = duration > 0 ? duration : vid.duration || 60;
+                  const next = Math.min(maxT, (vid.currentTime || 0) + 0.04);
+                  vid.currentTime = next;
+                  setCurrentTime(next);
+                }}
+                aria-label="Step forward one frame"
+                className="min-w-[36px] min-h-[36px] px-2 rounded-lg text-white hover:bg-white/15 text-[11px] font-bold inline-flex items-center gap-1 tabular-nums"
+              >
+                <span>+1f</span>
+                <SkipForward className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Double-Tap Heart Animation */}
@@ -630,7 +688,7 @@ export function ReelPlayerCard({
         {/* Right Action Rail (all buttons >= 44px touch targets) */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute right-2.5 bottom-20 z-30 flex flex-col items-center gap-3"
+          className="absolute right-2.5 bottom-20 z-30 flex flex-col items-center gap-2.5"
         >
           <button
             type="button"
@@ -647,7 +705,7 @@ export function ReelPlayerCard({
                 className={`w-5 h-5 ${reel.likedByMe ? 'fill-white text-white' : 'text-white'}`}
               />
             </span>
-            <span className="text-[11px] font-bold font-mono">{reel.likesCount}</span>
+            <span className="text-[11px] font-bold font-mono tabular-nums">{reel.likesCount}</span>
           </button>
 
           <button
@@ -659,7 +717,7 @@ export function ReelPlayerCard({
             <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
               <MessageCircle className="w-5 h-5" />
             </span>
-            <span className="text-[11px] font-bold font-mono">{reel.commentsCount}</span>
+            <span className="text-[11px] font-bold font-mono tabular-nums">{reel.commentsCount}</span>
           </button>
 
           <button
@@ -671,7 +729,32 @@ export function ReelPlayerCard({
             <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
               <Share2 className="w-5 h-5" />
             </span>
-            <span className="text-[11px] font-bold font-mono">{reel.sharesCount}</span>
+            <span className="text-[11px] font-bold font-mono tabular-nums">{reel.sharesCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const currIdx = PLAYBACK_SPEEDS.indexOf(
+                playbackSpeed as (typeof PLAYBACK_SPEEDS)[number]
+              );
+              const nextSpeed = PLAYBACK_SPEEDS[(currIdx + 1) % PLAYBACK_SPEEDS.length];
+              setPlaybackSpeed(nextSpeed);
+            }}
+            aria-label={`Playback speed ${playbackSpeed}x`}
+            title="Cycle slow-motion playback speed (0.5x / 0.75x / 1x / 1.5x)"
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
+          >
+            <span
+              className={`w-11 h-11 rounded-full flex items-center justify-center transition ${
+                playbackSpeed !== 1
+                  ? 'bg-[#EA580C]/90 text-white'
+                  : 'bg-black/45 hover:bg-black/65 text-white'
+              }`}
+            >
+              <Gauge className="w-5 h-5" />
+            </span>
+            <span className="text-[10px] font-bold font-mono tabular-nums">{playbackSpeed}x</span>
           </button>
 
           <button
@@ -742,7 +825,7 @@ export function ReelPlayerCard({
           onClick={(e) => e.stopPropagation()}
           className="absolute left-3.5 right-16 bottom-7 z-30 text-white space-y-2"
         >
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             <Link
               to={creatorProfilePath}
               onClick={(e) => {
@@ -762,26 +845,65 @@ export function ReelPlayerCard({
                 fallbackClassName="bg-[#EA580C] text-white"
               />
               <div className="min-w-0">
-                <p className="text-sm font-bold leading-tight truncate drop-shadow">
-                  {reel.author?.username
-                    ? `@${reel.author.username}`
-                    : reel.author?.name || 'Athlete'}
-                </p>
-                <p className="text-[11px] text-white/80 font-medium truncate">
-                  {reel.sportType}
-                  {reel.durationSeconds ? ` · ${Math.round(reel.durationSeconds)}s` : ''}
-                  {reel.viewsCount > 0 ? ` · ${reel.viewsCount} views` : ''}
+                <div className="flex items-center gap-1 min-w-0">
+                  <p className="text-sm font-bold leading-tight truncate drop-shadow">
+                    {reel.author?.username
+                      ? `@${reel.author.username}`
+                      : reel.author?.name || 'Athlete'}
+                  </p>
+                  {reel.author?.isVerifiedPlayer && (
+                    <BadgeCheck
+                      aria-label="Verified Athlete"
+                      className="w-4 h-4 text-emerald-400 shrink-0"
+                    />
+                  )}
+                </div>
+                <p className="text-[11px] text-white/85 font-medium truncate tabular-nums">
+                  {[
+                    reel.sportType,
+                    reel.skillTag,
+                    reel.durationSeconds ? `${Math.round(reel.durationSeconds)}s` : '',
+                    reel.viewsCount > 0 ? `${reel.viewsCount} views` : '',
+                    reel.author?.availabilityStatus === 'OPEN_TO_JOIN'
+                      ? 'Open to Join'
+                      : reel.author?.availabilityStatus === 'LOOKING_FOR_TRIALS'
+                        ? 'Seeking Trials'
+                        : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               </div>
             </Link>
+
+            {reel.author?.isVerifiedPlayer && reel.author?.uniquePlayerId && (
+              <Link
+                to={`/player/${encodeURIComponent(reel.author.uniquePlayerId)}`}
+                onClick={(e) => e.stopPropagation()}
+                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-black/50 hover:bg-black/70 border border-white/25 text-[11px] font-mono font-bold text-emerald-300 inline-flex items-center"
+              >
+                {reel.author.uniquePlayerId}
+              </Link>
+            )}
 
             {onFollowAuthor && reel.authorUserId && !isFollowingAuthor && (
               <button
                 type="button"
                 onClick={() => onFollowAuthor(reel.authorUserId)}
-                className="min-h-[32px] px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 backdrop-blur-xs border border-white/35 text-xs font-bold text-white"
+                className="min-h-[36px] px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 backdrop-blur-xs border border-white/35 text-xs font-bold text-white"
               >
                 Follow
+              </button>
+            )}
+
+            {onInviteAuthor && reel.authorUserId && (
+              <button
+                type="button"
+                onClick={() => onInviteAuthor(reel)}
+                className="min-h-[36px] px-3 py-1 rounded-lg bg-[#EA580C]/90 hover:bg-[#EA580C] text-xs font-bold text-white inline-flex items-center gap-1"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Invite</span>
               </button>
             )}
           </div>

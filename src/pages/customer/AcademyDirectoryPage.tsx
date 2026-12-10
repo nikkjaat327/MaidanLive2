@@ -5,6 +5,7 @@ import {
   BedDouble,
   Bookmark,
   Building2,
+  Calendar,
   Check,
   Copy,
   Filter,
@@ -17,6 +18,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { BookTrialModal } from '../../components/academies/BookTrialModal.tsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { AcademyData } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
@@ -114,6 +116,8 @@ export function AcademyDirectoryPage() {
   const [page, setPage] = useState(1);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
+  const [trialAcademy, setTrialAcademy] = useState<AcademyData | null>(null);
+  const [trialNotice, setTrialNotice] = useState<string | null>(null);
 
   // Filters
   const [showFilters, setShowFilters] = useState(false);
@@ -544,6 +548,7 @@ export function AcademyDirectoryPage() {
       )}
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="success" message={trialNotice} onDismiss={() => setTrialNotice(null)} />
 
       {/* Directory Grid */}
       {loading ? (
@@ -708,31 +713,27 @@ export function AcademyDirectoryPage() {
                       </div>
                     </div>
 
-                    {/* Sports Pills */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {(ac.sports || []).slice(0, 4).map((sp, i) => (
-                        <span
-                          key={`${ac.id}-sp-${i}`}
-                          className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-medium"
-                        >
-                          {sp.sportName}
-                        </span>
-                      ))}
-                      {(ac.sports || []).length === 0 && (
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-xs">
-                          {isHi ? 'मल्टी-स्पोर्ट प्रशिक्षण' : 'Multi-Sport Training'}
-                        </span>
-                      )}
-                    </div>
+                    {/* Sports Summary (clean typographic line) */}
+                    <p className="text-xs font-medium text-slate-600 truncate">
+                      {(ac.sports || []).length > 0
+                        ? (ac.sports || [])
+                            .slice(0, 4)
+                            .map((sp) => sp.sportName)
+                            .join(' · ') +
+                          ((ac.sports || []).length > 4 ? ` +${(ac.sports || []).length - 4}` : '')
+                        : isHi
+                          ? 'मल्टी-स्पोर्ट प्रशिक्षण'
+                          : 'Multi-Sport Training'}
+                    </p>
 
-                    <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                    <div className="mt-auto pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="inline-flex items-center gap-1 font-bold text-slate-800 tabular-nums">
                         <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
                         {formatAcademyFeeSummary(ac, isHi)}
                       </span>
 
-                      <div className="flex items-center gap-2">
-                        <label className="inline-flex items-center gap-1 text-slate-600 cursor-pointer">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-slate-600 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={isCompared}
@@ -740,9 +741,19 @@ export function AcademyDirectoryPage() {
                           />
                           <span>{isHi ? 'तुलना' : 'Compare'}</span>
                         </label>
+                        {ac.approvalStatus === 'APPROVED' && ac.admissionOpen && (
+                          <button
+                            type="button"
+                            onClick={() => setTrialAcademy(ac)}
+                            className="min-h-[44px] inline-flex items-center gap-1 px-3 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white font-semibold"
+                          >
+                            <Calendar className="w-3.5 h-3.5" />
+                            <span>{isHi ? 'ट्रायल बुक करें' : 'Book Trial'}</span>
+                          </button>
+                        )}
                         <Link
                           to={`/academies/${ac.id}`}
-                          className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                          className="min-h-[44px] inline-flex items-center px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold"
                         >
                           {isHi ? 'विवरण' : 'Details'}
                         </Link>
@@ -868,6 +879,28 @@ export function AcademyDirectoryPage() {
                   );
                 })}
               </tr>
+              <tr>
+                <td className="py-3 pr-4 font-semibold text-slate-600">{isHi ? 'अगला कदम' : 'Trial'}</td>
+                {compareAcademies.map((ac) => (
+                  <td key={ac.id} className="py-3 px-3">
+                    {ac.approvalStatus === 'APPROVED' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCompareOpen(false);
+                          setTrialAcademy(ac);
+                        }}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+                      >
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>{isHi ? 'ट्रायल बुक करें' : 'Book Trial'}</span>
+                      </button>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                ))}
+              </tr>
             </tbody>
           </table>
         </div>
@@ -938,6 +971,20 @@ export function AcademyDirectoryPage() {
           </div>
         )}
       </Modal>
+
+      <BookTrialModal
+        open={Boolean(trialAcademy)}
+        academy={trialAcademy}
+        onClose={() => setTrialAcademy(null)}
+        onBooked={(thread) => {
+          setTrialNotice(
+            isHi
+              ? `${thread.academyName} को ट्रायल अनुरोध भेजा गया। उत्तर के लिए मेरा अकादमी इनबॉक्स देखें।`
+              : `Trial request sent to ${thread.academyName}. Track confirmation inside My Academy > Enquiries.`
+          );
+          void qc.invalidateQueries({ queryKey: queryKeys.myEnquiries(customerScope) });
+        }}
+      />
     </div>
   );
 }

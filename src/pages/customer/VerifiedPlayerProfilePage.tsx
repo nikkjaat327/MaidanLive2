@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
@@ -12,6 +13,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Copy,
+  Film,
   GraduationCap,
   Heart,
   Mail,
@@ -32,11 +34,13 @@ import {
   Users,
 } from 'lucide-react';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { CACHE_POLICIES } from '../../cache/queryKeys.ts';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { SharePlayerProfileModal } from '../../components/players/SharePlayerProfileModal.tsx';
+import { InvitePlayerToTeamModal } from '../../components/players/InvitePlayerToTeamModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { useVerifiedPlayerDetailQuery } from '../../hooks/queries/usePlayersQueries.ts';
@@ -44,6 +48,7 @@ import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { communityService } from '../../services/community/communityService.ts';
+import { reelService } from '../../services/community/reelService.ts';
 import { buildVerifiedPlayerUrl } from '../../utils/shareUrl.ts';
 import type { PublicPlayerCardStats } from '../../types/index.ts';
 
@@ -143,10 +148,22 @@ export function VerifiedPlayerProfilePage() {
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [chatShareOpen, setChatShareOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [followStatus, setFollowStatus] = useState<'NONE' | 'PENDING' | 'ACCEPTED'>('NONE');
   const [followersCount, setFollowersCount] = useState<number>(0);
   const [followBusy, setFollowBusy] = useState(false);
   const [followError, setFollowError] = useState<string | null>(null);
+
+  const playerReelsQuery = useQuery({
+    queryKey: ['reels', 'playerShowcase', player?.userId || ''],
+    queryFn: () =>
+      reelService.listReels(
+        { authorId: player!.userId!, limit: 6 },
+        Boolean(customerUser)
+      ),
+    enabled: Boolean(player?.userId),
+    staleTime: CACHE_POLICIES.communityFeed.staleTime,
+  });
 
   useScrollRestoration(`verified-player-${identifier}`, { ready: !loading });
 
@@ -632,18 +649,25 @@ export function VerifiedPlayerProfilePage() {
               )}
 
               {player.availabilityStatus && player.availabilityStatus !== 'NONE' && (
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/60 text-emerald-300 text-xs font-semibold">
-                  <Users className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {player.availabilityStatus === 'OPEN_TO_JOIN'
-                      ? isHi
-                        ? 'टीम से जुड़ने को उपलब्ध'
-                        : 'Open to Join Team'
-                      : isHi
-                        ? 'ट्रायल्स की तलाश में'
-                        : 'Looking for Trials'}
+                <div className="inline-flex flex-col sm:flex-row sm:items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/60 text-emerald-200 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                    <Users className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {player.availabilityStatus === 'OPEN_TO_JOIN'
+                        ? isHi
+                          ? 'टीम से जुड़ने को उपलब्ध'
+                          : 'Open to Join Team'
+                        : isHi
+                          ? 'ट्रायल्स की तलाश में'
+                          : 'Looking for Trials'}
+                    </span>
                   </span>
-                </span>
+                  {player.availabilityNote && (
+                    <span className="text-slate-200/90 sm:border-l sm:border-emerald-400/35 sm:pl-2">
+                      {player.availabilityNote}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
 
@@ -1139,6 +1163,79 @@ export function VerifiedPlayerProfilePage() {
                   )}
                 </div>
               </div>
+
+              {/* Skill Reels Showcase */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <Film className="w-5 h-5 text-[#EA580C]" />
+                    <h2 className="font-display text-lg font-bold text-slate-900">
+                      {isHi ? 'स्किल रील्स शोकेस' : 'Skill Reels Showcase'}
+                      {playerReelsQuery.data?.reels?.length ? (
+                        <span className="text-slate-400 font-semibold ml-1.5 tabular-nums">
+                          ({playerReelsQuery.data.reels.length})
+                        </span>
+                      ) : null}
+                    </h2>
+                  </div>
+                  <Link
+                    to="/skills"
+                    className="text-xs font-semibold text-[#EA580C] hover:underline"
+                  >
+                    {isHi ? 'स्किल्स फ़ीड देखें' : 'Explore Skills Feed →'}
+                  </Link>
+                </div>
+
+                {playerReelsQuery.isPending ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                    {Array.from({ length: 3 }).map((_, idx) => (
+                      <div key={idx} className="aspect-[9/16] rounded-xl bg-slate-100 animate-pulse" />
+                    ))}
+                  </div>
+                ) : (playerReelsQuery.data?.reels || []).length === 0 ? (
+                  <p className="text-sm text-slate-500 py-1">
+                    {isHi
+                      ? 'इस खिलाड़ी द्वारा अभी तक कोई स्किल वीडियो अपलोड नहीं किया गया है।'
+                      : 'No skill highlight reels uploaded by this athlete yet.'}
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                    {(playerReelsQuery.data?.reels || []).map((reel) => {
+                      const thumbSrc = resolveApiMediaUrl(reel.thumbnailUrl);
+                      return (
+                        <Link
+                          key={reel.id}
+                          to={`/skills/${reel.id}`}
+                          className="group relative aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200 hover:border-[#EA580C] transition-colors"
+                        >
+                          {thumbSrc ? (
+                            <img
+                              src={thumbSrc}
+                              alt={reel.caption || `${player.fullName} skill clip`}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-white/30">
+                              <Film className="w-7 h-7" />
+                            </div>
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+                          <div className="absolute inset-x-2 bottom-2 space-y-0.5 text-white">
+                            <p className="text-[11px] font-bold truncate">
+                              {reel.skillTag || reel.sportType || 'Skill Clip'}
+                            </p>
+                            <p className="text-[10px] text-white/80 tabular-nums truncate">
+                              {[reel.sportType, `${(reel.viewsCount || 0).toLocaleString()} views`]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -1459,6 +1556,17 @@ export function VerifiedPlayerProfilePage() {
 
           {/* Bottom Card Footer Action Bar */}
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+            {!isOwnCard && (player.userId || player.uniquePlayerId) && (
+              <button
+                type="button"
+                onClick={() => setInviteOpen(true)}
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition-colors shadow-xs"
+              >
+                <UserPlus className="w-4 h-4 text-[#EA580C]" />
+                <span>{isHi ? 'टीम में आमंत्रित करें' : 'Invite to Team'}</span>
+              </button>
+            )}
+
             {!isOwnCard && player.userId && (
               <button
                 type="button"
@@ -1591,6 +1699,19 @@ export function VerifiedPlayerProfilePage() {
           uniquePlayerId: player.uniquePlayerId || player.id,
           fullName: player.fullName,
         }}
+      />
+
+      <InvitePlayerToTeamModal
+        open={inviteOpen}
+        player={{
+          userId: player.userId,
+          uniquePlayerId: player.uniquePlayerId,
+          name: player.fullName,
+          avatarUrl: avatarSrc,
+          sportHint: primarySport?.sportName,
+          city: locationText,
+        }}
+        onClose={() => setInviteOpen(false)}
       />
     </div>
   );

@@ -811,6 +811,48 @@ export const communityService = {
     await customerApi.patch(`/teams/${encodeURIComponent(teamId)}/details`, payload);
   },
 
+  async updateTeamRecruitment(
+    teamId: string,
+    payload: {
+      recruitingOpen: boolean;
+      recruitingNote?: string;
+      recruitingRoles?: string[];
+    }
+  ): Promise<{ ok: boolean; recruitingOpen: boolean; recruitingNote: string; recruitingRoles: string[] }> {
+    const { data } = await customerApi.patch<{
+      ok: boolean;
+      recruitingOpen: boolean;
+      recruitingNote: string;
+      recruitingRoles: string[];
+    }>(`/teams/${encodeURIComponent(teamId)}/recruitment`, payload);
+    return data;
+  },
+
+  async saveTeamLineup(
+    teamId: string,
+    payload: {
+      formationLabel: string;
+      slots: Array<{
+        slotKey: string;
+        positionLabel: string;
+        row: number;
+        col: number;
+        membershipId?: string;
+        playerId?: string;
+        playerName: string;
+        jerseyNumber?: number | null;
+        isCaptain?: boolean;
+        isKeeper?: boolean;
+      }>;
+    }
+  ): Promise<{ ok: boolean; startingLineup: any }> {
+    const { data } = await customerApi.put<{ ok: boolean; startingLineup: any }>(
+      `/teams/${encodeURIComponent(teamId)}/lineup`,
+      payload
+    );
+    return data;
+  },
+
   async archiveTeam(teamId: string, reason?: string): Promise<void> {
     await customerApi.post(`/teams/${encodeURIComponent(teamId)}/archive`, {
       ...(reason ? { reason } : {}),

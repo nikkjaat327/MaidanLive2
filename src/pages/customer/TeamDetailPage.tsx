@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
@@ -19,6 +19,7 @@ import {
   Link2,
   Lock,
   LogOut,
+  Megaphone,
   QrCode,
   RefreshCw,
   Search,
@@ -56,6 +57,7 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { TeamLineupBoard, type LineupRosterOption } from '../../components/teams/TeamLineupBoard.tsx';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import {
   saveBase64OrDataUrl,
@@ -169,6 +171,13 @@ export function TeamDetailPage() {
   const [loading, setLoading] = useState(() => !teamDetailQuery.data?.team);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [recruitmentModalOpen, setRecruitmentModalOpen] = useState(false);
+  const [recruitingDraft, setRecruitingDraft] = useState({
+    recruitingOpen: false,
+    recruitingNote: '',
+    recruitingRolesText: '',
+  });
+  const [savingRecruitment, setSavingRecruitment] = useState(false);
 
   useScrollRestoration(`team-detail-${id || ''}`, { ready: !loading });
 
@@ -730,6 +739,47 @@ export function TeamDetailPage() {
     }
   }
 
+  async function handleSaveRecruitment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id) return;
+    try {
+      setSavingRecruitment(true);
+      setError(null);
+      const roles = recruitingDraft.recruitingRolesText
+        .split(',')
+        .map((r) => r.trim())
+        .filter(Boolean)
+        .slice(0, 8);
+      const res = await communityService.updateTeamRecruitment(id, {
+        recruitingOpen: recruitingDraft.recruitingOpen,
+        recruitingNote: recruitingDraft.recruitingNote.trim(),
+        recruitingRoles: roles,
+      });
+      setTeam((prev) =>
+        prev
+          ? {
+              ...prev,
+              recruitingOpen: res.recruitingOpen,
+              recruitingNote: res.recruitingNote,
+              recruitingRoles: res.recruitingRoles,
+            }
+          : prev
+      );
+      setRecruitmentModalOpen(false);
+      setNotice(
+        res.recruitingOpen
+          ? 'Team marked Open for Trials and listed in recruiting searches.'
+          : 'Team trials recruitment closed.'
+      );
+      void queryClient.invalidateQueries({ queryKey: ['teams', 'list'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.teamDetail(id, scope) });
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to update team trial recruitment settings.'));
+    } finally {
+      setSavingRecruitment(false);
+    }
+  }
+
   async function handleArchiveToggle() {
     if (!id || !team) return;
     try {
@@ -986,23 +1036,44 @@ export function TeamDetailPage() {
             return (
               <>
                 {isLeader && !isDeleted && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditTeamDraft({
-                        name: team.name,
-                        shortName: team.shortName || '',
-                        city: team.city || '',
-                        bio: team.bio || '',
-                      });
-                      setEditTeamModalOpen(true);
-                    }}
-                    aria-label="Edit Team"
-                    title="Edit Team"
-                    className="min-h-[34px] w-[34px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditTeamDraft({
+                          name: team.name,
+                          shortName: team.shortName || '',
+                          city: team.city || '',
+                          bio: team.bio || '',
+                        });
+                        setEditTeamModalOpen(true);
+                      }}
+                      aria-label="Edit Team"
+                      title="Edit Team"
+                      className="min-h-[34px] w-[34px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecruitingDraft({
+                          recruitingOpen: Boolean(team.recruitingOpen),
+                          recruitingNote: team.recruitingNote || '',
+                          recruitingRolesText: (team.recruitingRoles || []).join(', '),
+                        });
+                        setRecruitmentModalOpen(true);
+                      }}
+                      className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap ${
+                        team.recruitingOpen
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Megaphone className="w-3.5 h-3.5" />
+                      <span>{team.recruitingOpen ? 'Trials Open' : 'Open Trials'}</span>
+                    </button>
+                  </>
                 )}
                 {rosterMgmt?.myPermissions?.transferCaptain &&
                   !isDeleted &&
@@ -1129,6 +1200,49 @@ export function TeamDetailPage() {
           />
         </div>
       </div>
+
+      {/* Open Trials Recruiting Banner */}
+      {team.recruitingOpen && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-emerald-900">
+              <Megaphone className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>Open for Squad Trials</span>
+              {(team.recruitingRoles || []).length > 0 && (
+                <span className="font-medium text-emerald-800">
+                  · Needed: {(team.recruitingRoles || []).join(', ')}
+                </span>
+              )}
+            </div>
+            {team.recruitingNote && (
+              <p className="text-xs text-emerald-900/90">{team.recruitingNote}</p>
+            )}
+          </div>
+          {!isApprovedMember &&
+            rosterMgmt?.teamStatus !== 'ARCHIVED' &&
+            rosterMgmt?.teamStatus !== 'DELETED' &&
+            team.status !== 'ARCHIVED' &&
+            team.status !== 'DELETED' &&
+            rosterMgmt?.myMembership?.status !== 'PENDING_REQUEST' && (
+              <button
+                type="button"
+                disabled={isSquadFull || joinBusy}
+                onClick={() => {
+                  setJoinMessage(
+                    `Applying for ${team.name} squad trial${
+                      team.recruitingRoles?.length ? ` (${team.recruitingRoles[0]})` : ''
+                    }.`
+                  );
+                  handleOpenJoinTeam();
+                }}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{isSquadFull ? 'Squad Full' : 'Apply for Trial'}</span>
+              </button>
+            )}
+        </div>
+      )}
 
       {/* Locked Tournament Roster Notice, Archived & Deleted Status Banners */}
       {(rosterMgmt?.teamStatus === 'DELETED' || team.status === 'DELETED') && (
@@ -1770,6 +1884,53 @@ export function TeamDetailPage() {
         </div>
       )}
 
+      {/* Visual Starting Lineup & Formation Board */}
+      <TeamLineupBoard
+        teamId={team.id}
+        teamName={team.name}
+        sportType={team.sportType}
+        startingLineup={team.startingLineup}
+        rosterOptions={(() => {
+          const seen = new Set<string>();
+          const list: LineupRosterOption[] = [];
+          for (const m of connectedMembers) {
+            const key = m.name.trim().toLowerCase();
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            list.push({
+              id: `member_${m.id}`,
+              membershipId: m.id,
+              name: m.name,
+              roleLabel: m.roleInTeam.replace(/_/g, ' '),
+            });
+          }
+          for (const p of players) {
+            const key = p.name.trim().toLowerCase();
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            list.push({
+              id: `player_${p.id}`,
+              playerId: p.id,
+              name: p.name,
+              jerseyNumber: p.jerseyNumber,
+              roleLabel: p.role || p.position,
+            });
+          }
+          return list;
+        })()}
+        canEdit={Boolean(
+          rosterMgmt?.isCaptainOrManager ||
+            rosterMgmt?.myPermissions?.editTeam ||
+            rosterMgmt?.myPermissions?.transferCaptain
+        )}
+        onSaved={(lineup) => {
+          setTeam((prev) => (prev ? { ...prev, startingLineup: lineup, hasStartingLineup: true } : prev));
+          setNotice('Starting lineup published.');
+          void queryClient.invalidateQueries({ queryKey: queryKeys.teamDetail(team.id, scope) });
+          void queryClient.invalidateQueries({ queryKey: ['teams', 'list'] });
+        }}
+      />
+
       {/* Connected Squad Accounts (Common Team Membership) */}
       {connectedMembers.length > 0 && (
         <section className="space-y-4">
@@ -2350,6 +2511,75 @@ export function TeamDetailPage() {
             </button>
           </div>
         </div>
+      </Modal>
+      {/* Open Trials / Recruiting Settings Modal */}
+      <Modal
+        open={recruitmentModalOpen}
+        onClose={() => setRecruitmentModalOpen(false)}
+        title={`Trials & Recruitment · ${team.name}`}
+        subtitle="Advertise open squad slots so verified athletes searching for teams can apply."
+      >
+        <form onSubmit={handleSaveRecruitment} className="space-y-4">
+          <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={recruitingDraft.recruitingOpen}
+              onChange={(e) =>
+                setRecruitingDraft((d) => ({ ...d, recruitingOpen: e.target.checked }))
+              }
+              className="rounded border-slate-300 text-[#EA580C] focus:ring-[#EA580C]"
+            />
+            <span className="text-sm font-semibold text-slate-900">
+              Mark team as Open for Trials / Recruiting
+            </span>
+          </label>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Roles / Positions Needed (comma-separated)
+            </label>
+            <input
+              type="text"
+              maxLength={200}
+              value={recruitingDraft.recruitingRolesText}
+              onChange={(e) =>
+                setRecruitingDraft((d) => ({ ...d, recruitingRolesText: e.target.value }))
+              }
+              placeholder="e.g. Fast Bowler, Wicketkeeper, All-Rounder"
+              className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Trial Ground &amp; Schedule Note (Optional)
+            </label>
+            <textarea
+              rows={3}
+              maxLength={280}
+              value={recruitingDraft.recruitingNote}
+              onChange={(e) =>
+                setRecruitingDraft((d) => ({ ...d, recruitingNote: e.target.value }))
+              }
+              placeholder="e.g. Sunday morning nets at 7 AM, District Stadium ground."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRecruitmentModalOpen(false)}
+              className="min-h-[44px] px-4 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingRecruitment}
+              className="min-h-[44px] px-5 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs sm:text-sm font-bold disabled:opacity-60"
+            >
+              {savingRecruitment ? 'Saving…' : 'Save Trial Settings'}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

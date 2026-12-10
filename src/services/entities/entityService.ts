@@ -146,8 +146,14 @@ export const entityService = {
     sportType?: string;
     tournamentId?: string;
     search?: string;
+    recruiting?: boolean;
   }): Promise<TeamData[]> {
-    const { data } = await publicApi.get<{ teams: TeamData[] }>('/teams', { params });
+    const { data } = await publicApi.get<{ teams: TeamData[] }>('/teams', {
+      params: {
+        ...params,
+        ...(params?.recruiting ? { recruiting: 'true' } : {}),
+      },
+    });
     return dedupeEntitiesById(data.teams || []);
   },
 

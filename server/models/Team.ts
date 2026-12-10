@@ -3,6 +3,27 @@ import type { Document } from 'mongoose';
 import type { SportType } from './LiveStream.ts';
 import { createDualModel } from '../db/dualModel.ts';
 
+export interface ITeamLineupSlot {
+  slotKey: string;
+  positionLabel: string;
+  row: number;
+  col: number;
+  membershipId?: string;
+  playerId?: string;
+  playerName: string;
+  jerseyNumber?: number | null;
+  isCaptain?: boolean;
+  isKeeper?: boolean;
+}
+
+export interface ITeamStartingLineup {
+  formationLabel: string;
+  updatedAt?: Date | null;
+  updatedBy?: mongoose.Types.ObjectId | null;
+  updatedByName?: string;
+  slots: ITeamLineupSlot[];
+}
+
 export interface ITeam extends Document {
   name: string;
   shortName: string;
@@ -11,6 +32,10 @@ export interface ITeam extends Document {
   city: string;
   captainName: string;
   bio: string;
+  recruitingOpen: boolean;
+  recruitingNote: string;
+  recruitingRoles: string[];
+  startingLineup?: ITeamStartingLineup | null;
   followersCount: number;
   tournamentId?: mongoose.Types.ObjectId | null;
   status: 'ACTIVE' | 'ARCHIVED' | 'DELETED';
@@ -43,6 +68,10 @@ const teamSchema = new Schema<ITeam>(
     city: { type: String, trim: true, default: '', maxlength: 100 },
     captainName: { type: String, trim: true, default: '', maxlength: 120 },
     bio: { type: String, trim: true, default: '', maxlength: 600 },
+    recruitingOpen: { type: Boolean, default: false, index: true },
+    recruitingNote: { type: String, trim: true, default: '', maxlength: 240 },
+    recruitingRoles: { type: [String], default: [] },
+    startingLineup: { type: Schema.Types.Mixed, default: null },
     followersCount: { type: Number, default: 0, min: 0 },
     tournamentId: { type: Schema.Types.ObjectId, ref: 'Tournament', default: null },
     status: {

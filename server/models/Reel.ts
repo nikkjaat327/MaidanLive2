@@ -9,6 +9,8 @@ export interface IReel extends Document {
   authorUserId: mongoose.Types.ObjectId;
   caption: string;
   sportType: string;
+  skillTag: string;
+  coverTimestampSeconds?: number | null;
   playbackUrl: string;
   dataSaverUrl: string;
   thumbnailUrl: string;
@@ -44,6 +46,8 @@ const reelSchema = new Schema<IReel>(
     },
     caption: { type: String, trim: true, default: '', maxlength: 1000 },
     sportType: { type: String, trim: true, default: '', maxlength: 60, index: true },
+    skillTag: { type: String, trim: true, default: '', maxlength: 60, index: true },
+    coverTimestampSeconds: { type: Number, default: null, min: 0 },
     playbackUrl: { type: String, trim: true, required: true },
     dataSaverUrl: { type: String, trim: true, default: '' },
     thumbnailUrl: { type: String, trim: true, default: '' },
@@ -84,6 +88,7 @@ const reelSchema = new Schema<IReel>(
 reelSchema.index({ isDeleted: 1, isHidden: 1, createdAt: -1 });
 reelSchema.index({ authorUserId: 1, isDeleted: 1, createdAt: -1 });
 reelSchema.index({ sportType: 1, isDeleted: 1, createdAt: -1 });
+reelSchema.index({ skillTag: 1, isDeleted: 1, createdAt: -1 });
 
 export interface IReelLike extends Document {
   reelId: mongoose.Types.ObjectId;
@@ -106,6 +111,8 @@ export interface IReelComment extends Document {
   userId: mongoose.Types.ObjectId;
   parentCommentId?: mongoose.Types.ObjectId | null;
   text: string;
+  commentKind: 'COMMENT' | 'COACH_FEEDBACK';
+  feedbackFocus: string;
   isHidden: boolean;
   isDeleted: boolean;
   createdAt: Date;
@@ -123,6 +130,12 @@ const reelCommentSchema = new Schema<IReelComment>(
       index: true,
     },
     text: { type: String, trim: true, required: true, maxlength: 600 },
+    commentKind: {
+      type: String,
+      enum: ['COMMENT', 'COACH_FEEDBACK'],
+      default: 'COMMENT',
+    },
+    feedbackFocus: { type: String, trim: true, default: '', maxlength: 60 },
     isHidden: { type: Boolean, default: false },
     isDeleted: { type: Boolean, default: false },
   },

@@ -3230,4 +3230,153 @@ router.delete(
   }
 );
 
+// 21. Toggle Open Trials / Recruiting banner on Team
+router.patch(
+  '/teams/:teamId/recruitment',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId);
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (team.status === 'DELETED') {
+        res.status(400).json({ message: 'Restore this team before updating recruitment settings.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'editTeam'))) {
+        res.status(403).json({ message: 'Only captains or managers can update open recruitment.' });
+        return;
+      }
+
+      team.recruitingOpen = Boolean(req.body?.recruitingOpen);
+      team.recruitingNote = sanitizeText(req.body?.recruitingNote || '', 240);
+      team.recruitingRoles = Array.isArray(req.body?.recruitingRoles)
+        ? req.body.recruitingRoles
+            .map((r: unknown) => sanitizeText(r, 40))
+            .filter(Boolean)
+            .slice(0, 8)
+        : [];
+      team.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+      await team.save();
+
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'TEAM_EDITED',
+        metadata: {
+          recruitingOpen: team.recruitingOpen,
+          recruitingRoles: team.recruitingRoles,
+        },
+      });
+
+      res.json({
+        ok: true,
+        recruitingOpen: team.recruitingOpen,
+        recruitingNote: team.recruitingNote,
+        recruitingRoles: team.recruitingRoles,
+      });
+    } catch (err) {
+      console.error('[TeamSocial] PATCH /teams/:teamId/recruitment error:', err);
+      res.status(500).json({ message: 'Failed to update recruitment settings.' });
+    }
+  }
+);
+
+// 22. Save Starting Lineup / Playing XI Formation
+router.put(
+  '/teams/:teamId/lineup',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId);
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (team.status === 'DELETED') {
+        res.status(400).json({ message: 'Restore this team before updating its starting lineup.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'editTeam'))) {
+        res.status(403).json({ message: 'Only captains or managers can save the starting lineup.' });
+        return;
+      }
+
+      const formationLabel = sanitizeText(req.body?.formationLabel || 'Starting Lineup', 60) || 'Starting Lineup';
+      const rawSlots = Array.isArray(req.body?.slots) ? req.body.slots : [];
+      const slots = rawSlots
+        .slice(0, 15)
+        .map((s: any, idx: number) => {
+          const slotKey = sanitizeText(s?.slotKey || `slot_${idx + 1}`, 40) || `slot_${idx + 1}`;
+          const positionLabel = sanitizeText(s?.positionLabel || '', 60);
+          const playerName = sanitizeText(s?.playerName || '', 100);
+          const jerseyRaw =
+            s?.jerseyNumber !== undefined && s?.jerseyNumber !== null && String(s.jerseyNumber) !== ''
+              ? Number(s.jerseyNumber)
+              : null;
+          const jerseyNumber =
+            jerseyRaw !== null && Number.isFinite(jerseyRaw) && jerseyRaw >= 0 && jerseyRaw <= 999
+              ? Math.floor(jerseyRaw)
+              : null;
+          return {
+            slotKey,
+            positionLabel,
+            row: Math.max(0, Math.min(10, Number(s?.row) || 0)),
+            col: Math.max(0, Math.min(10, Number(s?.col) || 0)),
+            ...(s?.membershipId ? { membershipId: sanitizeText(s.membershipId, 48) } : {}),
+            ...(s?.playerId ? { playerId: sanitizeText(s.playerId, 48) } : {}),
+            playerName,
+            jerseyNumber,
+            isCaptain: Boolean(s?.isCaptain),
+            isKeeper: Boolean(s?.isKeeper),
+          };
+        })
+        .filter((s: any) => Boolean(s.slotKey));
+
+      team.startingLineup = {
+        formationLabel,
+        updatedAt: new Date(),
+        updatedBy: req.user!._id as mongoose.Types.ObjectId,
+        updatedByName: req.user!.name || 'Captain',
+        slots,
+      };
+      team.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+      await team.save();
+
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'TEAM_EDITED',
+        metadata: {
+          startingLineupUpdated: true,
+          formationLabel,
+          assignedCount: slots.filter((s: any) => Boolean(s.playerName)).length,
+        },
+      });
+
+      res.json({
+        ok: true,
+        startingLineup: team.startingLineup,
+      });
+    } catch (err) {
+      console.error('[TeamSocial] PUT /teams/:teamId/lineup error:', err);
+      res.status(500).json({ message: 'Failed to save starting lineup.' });
+    }
+  }
+);
+
 export default router;

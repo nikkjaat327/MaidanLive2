@@ -3234,12 +3234,40 @@ router.post(
       }
 
       const initialMessage = sanitizeText(req.body?.message, 1500);
-      if (!initialMessage) {
+      const enquiryKind = req.body?.enquiryKind === 'TRIAL_BOOKING' ? 'TRIAL_BOOKING' : 'GENERAL';
+      const rawTrial = req.body?.trialBooking && typeof req.body.trialBooking === 'object' ? req.body.trialBooking : null;
+
+      let trialBooking: Record<string, any> | null = null;
+      if (enquiryKind === 'TRIAL_BOOKING' && rawTrial) {
+        const myProfile: any = await PlayerProfile.findOne({
+          userId: req.user!._id,
+          approvalStatus: 'APPROVED',
+        })
+          .select('uniquePlayerId')
+          .lean()
+          .catch(() => null);
+        trialBooking = {
+          sportProgramId: rawTrial.sportProgramId ? sanitizeText(rawTrial.sportProgramId, 48) : '',
+          sportName: sanitizeText(rawTrial.sportName || req.body?.sportInterest, 80),
+          preferredDate: sanitizeText(rawTrial.preferredDate, 40),
+          preferredSlot: sanitizeText(rawTrial.preferredSlot, 80),
+          experienceLevel: sanitizeText(rawTrial.experienceLevel, 40),
+          playerUniqueId: myProfile?.uniquePlayerId || '',
+          status: 'REQUESTED',
+          updatedAt: new Date(),
+        };
+      }
+
+      if (!initialMessage && !trialBooking) {
         res.status(400).json({ message: 'Please write an enquiry message.' });
         return;
       }
 
-      const sportInterest = sanitizeText(req.body?.sportInterest, 80);
+      const finalMessage =
+        initialMessage ||
+        `Trial Request (${trialBooking?.sportName || 'Academy'}): ${trialBooking?.preferredDate || 'Flexible Date'} · ${trialBooking?.preferredSlot || 'Any Batch'}`;
+
+      const sportInterest = sanitizeText(req.body?.sportInterest || trialBooking?.sportName, 80);
       const ageGroup = sanitizeText(req.body?.ageGroup, 60);
       const enquirerMobile = sanitizeText(req.body?.mobile || req.user!.phone, 24);
 
@@ -3258,7 +3286,9 @@ router.post(
           enquirerMobile,
           sportInterest,
           ageGroup,
-          lastMessagePreview: initialMessage.slice(0, 200),
+          enquiryKind,
+          trialBooking,
+          lastMessagePreview: finalMessage.slice(0, 200),
           lastMessageAt: new Date(),
           unreadForOwner: 1,
           unreadForEnquirer: 0,
@@ -3268,7 +3298,11 @@ router.post(
         if (sportInterest) thread.sportInterest = sportInterest;
         if (ageGroup) thread.ageGroup = ageGroup;
         if (enquirerMobile) thread.enquirerMobile = enquirerMobile;
-        thread.lastMessagePreview = initialMessage.slice(0, 200);
+        if (enquiryKind === 'TRIAL_BOOKING' && trialBooking) {
+          thread.enquiryKind = 'TRIAL_BOOKING';
+          thread.trialBooking = trialBooking as any;
+        }
+        thread.lastMessagePreview = finalMessage.slice(0, 200);
         thread.lastMessageAt = new Date();
         thread.unreadForOwner = Number(thread.unreadForOwner || 0) + 1;
         await thread.save();
@@ -3280,7 +3314,7 @@ router.post(
         senderUserId: req.user!._id,
         senderName: req.user!.name,
         senderRole: 'ENQUIRER',
-        message: initialMessage,
+        message: finalMessage,
         isRead: false,
       });
 
@@ -3303,8 +3337,11 @@ router.post(
       await notifyUser({
         userId: ownerId,
         type: 'ACADEMY_ENQUIRY_NEW',
-        title: `New Admission Enquiry · ${academy.name}`,
-        message: `${req.user!.name}: "${initialMessage.slice(0, 120)}"`,
+        title:
+          enquiryKind === 'TRIAL_BOOKING'
+            ? `New Trial Booking · ${academy.name}`
+            : `New Admission Enquiry · ${academy.name}`,
+        message: `${req.user!.name}: "${finalMessage.slice(0, 120)}"`,
         entityType: 'AcademyEnquiryThread',
         entityId: threadPayload.id,
         link: `/my-academy?tab=enquiries&thread=${threadPayload.id}`,
@@ -3318,6 +3355,100 @@ router.post(
     } catch (err) {
       console.error('[AcademyEnquiryStart] Error:', err);
       res.status(500).json({ message: 'Failed to send admission enquiry.' });
+    }
+  }
+);
+
+router.patch(
+  '/enquiries/:threadId/trial-status',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { threadId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(threadId)) {
+        res.status(400).json({ message: 'Invalid thread ID.' });
+        return;
+      }
+      const thread = await AcademyEnquiryThread.findById(threadId);
+      if (!thread) {
+        res.status(404).json({ message: 'Enquiry thread not found.' });
+        return;
+      }
+      if (thread.academyOwnerUserId.toString() !== req.user!._id.toString()) {
+        res.status(403).json({ message: 'Only the academy owner can confirm or reschedule trials.' });
+        return;
+      }
+
+      const rawStatus = String(req.body?.status || '').trim().toUpperCase();
+      if (!['CONFIRMED', 'RESCHEDULED'].includes(rawStatus)) {
+        res.status(400).json({ message: 'Invalid trial status.' });
+        return;
+      }
+      const note = sanitizeText(req.body?.note, 300);
+      const currentMeta = (thread.trialBooking || {}) as Record<string, any>;
+      thread.enquiryKind = 'TRIAL_BOOKING';
+      thread.trialBooking = {
+        ...currentMeta,
+        sportName: currentMeta.sportName || thread.sportInterest || 'Trial Session',
+        preferredDate: sanitizeText(req.body?.preferredDate, 40) || currentMeta.preferredDate || '',
+        preferredSlot: sanitizeText(req.body?.preferredSlot, 80) || currentMeta.preferredSlot || '',
+        experienceLevel: currentMeta.experienceLevel || '',
+        playerUniqueId: currentMeta.playerUniqueId || '',
+        status: rawStatus as 'CONFIRMED' | 'RESCHEDULED',
+        updatedAt: new Date(),
+      };
+
+      const statusText =
+        rawStatus === 'CONFIRMED'
+          ? `Trial confirmed for ${thread.trialBooking.preferredDate || 'selected date'} (${thread.trialBooking.preferredSlot || 'scheduled slot'}).${note ? ` Note: ${note}` : ''}`
+          : `New trial slot suggested: ${thread.trialBooking.preferredDate || 'TBD'} (${thread.trialBooking.preferredSlot || 'TBD'}).${note ? ` Note: ${note}` : ''}`;
+
+      const msg = await AcademyEnquiryMessage.create({
+        threadId: thread._id,
+        academyId: thread.academyId,
+        senderUserId: req.user!._id,
+        senderName: req.user!.name,
+        senderRole: 'ACADEMY_OWNER',
+        message: statusText,
+        isRead: false,
+      });
+
+      thread.lastMessagePreview = statusText.slice(0, 200);
+      thread.lastMessageAt = new Date();
+      thread.unreadForEnquirer = Number(thread.unreadForEnquirer || 0) + 1;
+      await thread.save();
+
+      const threadPayload = serializeEnquiryThread(thread);
+      const msgPayload = serializeEnquiryMessage(msg);
+      emitEnquiryRealtimeEvent(
+        {
+          userIds: [threadPayload.enquirerUserId, threadPayload.academyOwnerUserId],
+          threadId: threadPayload.id,
+        },
+        'enquiry:message',
+        {
+          threadId: threadPayload.id,
+          academyId: threadPayload.academyId,
+          thread: threadPayload,
+          message: msgPayload,
+        }
+      );
+
+      await notifyUser({
+        userId: threadPayload.enquirerUserId,
+        type: 'ACADEMY_ENQUIRY_NEW',
+        title: `Trial ${rawStatus === 'CONFIRMED' ? 'Confirmed' : 'Updated'} · ${thread.academyName}`,
+        message: statusText.slice(0, 120),
+        entityType: 'AcademyEnquiryThread',
+        entityId: threadPayload.id,
+        link: `/academies/${threadPayload.academyId}?enquiry=${threadPayload.id}`,
+        dedupeKey: `acad-trial-${msgPayload.id}`,
+      });
+
+      res.json({ thread: threadPayload, message: msgPayload });
+    } catch (err) {
+      console.error('[AcademyTrialStatus] Error:', err);
+      res.status(500).json({ message: 'Failed to update trial booking status.' });
     }
   }
 );

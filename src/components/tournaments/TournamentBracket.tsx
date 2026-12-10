@@ -4,9 +4,10 @@ import { FixtureData } from '../../types/index.ts';
 
 interface TournamentBracketProps {
   fixtures: FixtureData[];
+  highlightTeamName?: string;
 }
 
-export function TournamentBracket({ fixtures }: TournamentBracketProps) {
+export function TournamentBracket({ fixtures, highlightTeamName }: TournamentBracketProps) {
   if (fixtures.length === 0) {
     return (
       <div className="p-8 bg-white border border-slate-200 rounded-xl text-center text-sm text-slate-500">
@@ -14,6 +15,8 @@ export function TournamentBracket({ fixtures }: TournamentBracketProps) {
       </div>
     );
   }
+
+  const normalizedHighlight = (highlightTeamName || '').trim().toLowerCase();
 
   // Group fixtures by roundNumber (and sort ascending)
   const roundMap = new Map<number, { roundName: string; items: FixtureData[] }>();
@@ -44,7 +47,7 @@ export function TournamentBracket({ fixtures }: TournamentBracketProps) {
           <div key={round.roundNumber} className="w-72 shrink-0 space-y-3">
             <div className="px-3 py-2 rounded-lg bg-slate-900 text-white flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider">{round.roundName}</span>
-              <span className="font-mono text-[11px] text-slate-300">
+              <span className="font-mono text-[11px] text-slate-300 tabular-nums">
                 {round.items.length} match{round.items.length === 1 ? '' : 'es'}
               </span>
             </div>
@@ -56,16 +59,25 @@ export function TournamentBracket({ fixtures }: TournamentBracketProps) {
                 const streamId = streamObj ? streamObj.id || streamObj._id : (fx.liveStreamId as string | null);
                 const winnerA = fx.resultConfirmed && fx.winnerTeamId && fx.winnerTeamId === fx.teamAId;
                 const winnerB = fx.resultConfirmed && fx.winnerTeamId && fx.winnerTeamId === fx.teamBId;
+                const matchesA =
+                  Boolean(normalizedHighlight) &&
+                  (fx.teamAName || '').trim().toLowerCase() === normalizedHighlight;
+                const matchesB =
+                  Boolean(normalizedHighlight) &&
+                  (fx.teamBName || '').trim().toLowerCase() === normalizedHighlight;
+                const hasTrackedTeam = matchesA || matchesB;
 
                 return (
                   <div
                     key={fx.id}
                     className={`rounded-xl border p-3 space-y-2 transition-colors ${
-                      fx.status === 'LIVE'
-                        ? 'border-red-300 bg-red-50/40'
-                        : fx.isBye
-                          ? 'border-dashed border-slate-300 bg-slate-50/70'
-                          : 'border-slate-200 bg-white'
+                      hasTrackedTeam
+                        ? 'border-[#EA580C] bg-orange-50/40 ring-1 ring-[#EA580C]/25'
+                        : fx.status === 'LIVE'
+                          ? 'border-red-300 bg-red-50/40'
+                          : fx.isBye
+                            ? 'border-dashed border-slate-300 bg-slate-50/70'
+                            : 'border-slate-200 bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
@@ -91,9 +103,11 @@ export function TournamentBracket({ fixtures }: TournamentBracketProps) {
                     <div className="space-y-1.5">
                       <div
                         className={`px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs border ${
-                          winnerA
-                            ? 'bg-emerald-50 border-emerald-300 font-bold text-emerald-950'
-                            : 'bg-slate-50 border-slate-100 text-slate-800 font-medium'
+                          matchesA
+                            ? 'bg-orange-100/70 border-[#EA580C]/50 font-bold text-slate-900'
+                            : winnerA
+                              ? 'bg-emerald-50 border-emerald-300 font-bold text-emerald-950'
+                              : 'bg-slate-50 border-slate-100 text-slate-800 font-medium'
                         }`}
                       >
                         <span className="truncate">{fx.teamAName || 'TBD'}</span>
@@ -101,9 +115,11 @@ export function TournamentBracket({ fixtures }: TournamentBracketProps) {
                       </div>
                       <div
                         className={`px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs border ${
-                          winnerB
-                            ? 'bg-emerald-50 border-emerald-300 font-bold text-emerald-950'
-                            : 'bg-slate-50 border-slate-100 text-slate-800 font-medium'
+                          matchesB
+                            ? 'bg-orange-100/70 border-[#EA580C]/50 font-bold text-slate-900'
+                            : winnerB
+                              ? 'bg-emerald-50 border-emerald-300 font-bold text-emerald-950'
+                              : 'bg-slate-50 border-slate-100 text-slate-800 font-medium'
                         }`}
                       >
                         <span className="truncate">{fx.teamBName || (fx.isBye ? 'BYE' : 'TBD')}</span>

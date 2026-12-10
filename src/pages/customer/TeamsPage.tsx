@@ -44,6 +44,7 @@ export function TeamsPage() {
   const [activeTab, setActiveTab] = useState<'all' | 'my-teams'>(initialTab);
   const [search, setSearch] = useState('');
   const [sportFilter, setSportFilter] = useState('');
+  const [recruitingOnly, setRecruitingOnly] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -60,6 +61,7 @@ export function TeamsPage() {
   const teamParams = {
     ...(sportFilter ? { sportType: sportFilter } : {}),
     ...(search.trim() ? { search: search.trim() } : {}),
+    ...(recruitingOnly ? { recruiting: true } : {}),
   };
 
   const teamsQuery = useTeamsListQuery(teamParams);
@@ -265,7 +267,7 @@ export function TeamsPage() {
               <select
                 value={sportFilter}
                 onChange={(e) => setSportFilter(e.target.value)}
-                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                className="min-h-[44px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
               >
                 <option value="">All Sports</option>
                 {SPORT_OPTIONS.map((sp) => (
@@ -274,6 +276,18 @@ export function TeamsPage() {
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                aria-pressed={recruitingOnly}
+                onClick={() => setRecruitingOnly((prev) => !prev)}
+                className={`min-h-[44px] px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+                  recruitingOnly
+                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Open Trials Only
+              </button>
             </>
           )}
         </div>
@@ -517,14 +531,27 @@ export function TeamsPage() {
                       <p className="text-xs text-slate-600">Captain: {team.captainName}</p>
                     )}
                     {tourName && <p className="text-xs text-emerald-700 font-medium">{tourName}</p>}
-                    <p className="text-xs font-semibold text-[#EA580C] pt-1 inline-flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5" />
+                    {team.recruitingOpen && (
+                      <p className="text-xs font-semibold text-emerald-700 truncate">
+                        Open for Trials
+                        {team.recruitingRoles?.length
+                          ? ` · Needs ${team.recruitingRoles.slice(0, 2).join(', ')}`
+                          : team.recruitingNote
+                            ? ` · ${team.recruitingNote}`
+                            : ''}
+                      </p>
+                    )}
+                    <p className="text-xs font-semibold text-[#EA580C] pt-1 flex flex-wrap items-center gap-1.5 tabular-nums">
+                      <Users className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {followedCount}/{maxSquad} Squad ·{' '}
                         {slotsLeft > 0
                           ? `${slotsLeft} slot${slotsLeft === 1 ? '' : 's'} open`
                           : 'Squad Full'}
                       </span>
+                      {team.hasStartingLineup && (
+                        <span className="text-slate-500 font-medium">· Lineup Published</span>
+                      )}
                     </p>
                   </Link>
                 </div>

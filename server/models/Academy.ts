@@ -416,6 +416,17 @@ export const AcademyCoach = createDualModel<IAcademyCoach>(
   MongooseAcademyCoach
 );
 
+export interface IAcademyTrialBookingMeta {
+  sportProgramId?: string;
+  sportName: string;
+  preferredDate: string;
+  preferredSlot: string;
+  experienceLevel: string;
+  playerUniqueId: string;
+  status: 'REQUESTED' | 'CONFIRMED' | 'RESCHEDULED';
+  updatedAt?: Date | null;
+}
+
 export interface IAcademyEnquiryThread extends Document {
   academyId: mongoose.Types.ObjectId;
   academyName: string;
@@ -425,6 +436,8 @@ export interface IAcademyEnquiryThread extends Document {
   enquirerMobile: string;
   sportInterest: string;
   ageGroup: string;
+  enquiryKind: 'GENERAL' | 'TRIAL_BOOKING';
+  trialBooking?: IAcademyTrialBookingMeta | null;
   lastMessagePreview: string;
   lastMessageAt: Date;
   unreadForOwner: number;
@@ -444,6 +457,8 @@ const academyEnquiryThreadSchema = new Schema<IAcademyEnquiryThread>(
     enquirerMobile: { type: String, trim: true, default: '', maxlength: 24 },
     sportInterest: { type: String, trim: true, default: '', maxlength: 80 },
     ageGroup: { type: String, trim: true, default: '', maxlength: 60 },
+    enquiryKind: { type: String, enum: ['GENERAL', 'TRIAL_BOOKING'], default: 'GENERAL' },
+    trialBooking: { type: Schema.Types.Mixed, default: null },
     lastMessagePreview: { type: String, trim: true, default: '', maxlength: 240 },
     lastMessageAt: { type: Date, default: Date.now, index: true },
     unreadForOwner: { type: Number, default: 0, min: 0 },

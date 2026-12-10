@@ -7,6 +7,7 @@ import {
   BedDouble,
   Bookmark,
   Building2,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
@@ -60,6 +61,7 @@ import { Modal } from '../../components/common/Modal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { useUndoToast } from '../../context/UndoToastContext.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
+import { BookTrialModal } from '../../components/academies/BookTrialModal.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
 import {
@@ -144,6 +146,9 @@ export function AcademyDetailPage() {
   const [joinOpen, setJoinOpen] = useState(false);
   const [joinMessage, setJoinMessage] = useState('');
   const [joinBusy, setJoinBusy] = useState(false);
+  const [trialOpen, setTrialOpen] = useState(false);
+  const [trialDefaultSport, setTrialDefaultSport] = useState<string | undefined>(undefined);
+  const [bookedTrialThread, setBookedTrialThread] = useState<AcademyEnquiryThread | null>(null);
 
   const loadConnectionsState = useCallback(async () => {
     if (!id) return;
@@ -551,6 +556,25 @@ export function AcademyDetailPage() {
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
+      {bookedTrialThread && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-950">
+          <div className="flex items-center gap-2 font-medium">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>
+              {isHi
+                ? 'आपका ट्रायल अनुरोध अकादमी को भेज दिया गया है।'
+                : `Trial request submitted for ${bookedTrialThread.trialBooking?.sportName || 'Academy'} (${bookedTrialThread.trialBooking?.preferredDate || ''}).`}
+            </span>
+          </div>
+          <Link
+            to={`/my-academy?tab=enquiries&thread=${encodeURIComponent(bookedTrialThread.id)}`}
+            className="min-h-[36px] inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold shrink-0"
+          >
+            {isHi ? 'स्थिति देखें' : 'Track in Enquiry Inbox'}
+          </Link>
+        </div>
+      )}
+
       {/* Hero Gallery + Key Identity */}
       <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-6">
         <div
@@ -786,6 +810,20 @@ export function AcademyDetailPage() {
               </a>
 
               {academy.approvalStatus === 'APPROVED' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrialDefaultSport(academy.sports?.[0]?.sportName);
+                    setTrialOpen(true);
+                  }}
+                  className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+                >
+                  <Calendar className="w-4 h-4" />
+                  <span>{isHi ? 'ट्रायल बुक करें' : 'Book Trial'}</span>
+                </button>
+              )}
+
+              {academy.approvalStatus === 'APPROVED' && (
                 viewerConnStatus === 'ACTIVE' ? (
                   <span className="min-h-[44px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" />
@@ -975,6 +1013,23 @@ export function AcademyDetailPage() {
                           </div>
                         )}
                       </div>
+                      {academy.approvalStatus === 'APPROVED' && (
+                        <div className="pt-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTrialDefaultSport(sp.sportName);
+                              setTrialOpen(true);
+                            }}
+                            className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-white hover:bg-orange-50 border border-slate-300 hover:border-[#EA580C]/40 text-xs font-bold text-slate-800 hover:text-[#EA580C] transition-colors"
+                          >
+                            <Calendar className="w-3.5 h-3.5" />
+                            <span>
+                              {isHi ? `${sp.sportName} ट्रायल बुक करें` : `Book ${sp.sportName} Trial`}
+                            </span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1030,22 +1085,29 @@ export function AcademyDetailPage() {
             </section>
           )}
 
-          {/* Connected Players & Verified Roster */}
+          {/* Connected Players & Verified Athletes */}
           {publicMembers.length > 0 && (
             <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
                   <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                  {isHi
-                    ? `जुड़े खिलाड़ी व सदस्य (${publicMembers.length})`
-                    : `Connected Players & Roster (${publicMembers.length})`}
+                  <span>
+                    {isHi
+                      ? `सत्यापित खिलाड़ी व सदस्य (${publicMembers.length})`
+                      : `Verified Athletes & Roster (${publicMembers.length})`}
+                  </span>
                 </h2>
+                <span className="text-xs font-semibold text-emerald-700 tabular-nums">
+                  {publicMembers.filter((m) => m.isVerifiedPlayer).length}{' '}
+                  {isHi ? 'सत्यापित Player ID' : 'Verified Player IDs'}
+                </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {publicMembers.map((m) => {
-                  const playerHref =
-                    m.uniquePlayerId || m.playerProfileId
-                      ? `/players/${encodeURIComponent(m.uniquePlayerId || m.playerProfileId || '')}`
+                  const playerHref = m.uniquePlayerId
+                    ? `/players/id/${encodeURIComponent(m.uniquePlayerId)}`
+                    : m.playerProfileId
+                      ? `/players/id/${encodeURIComponent(m.playerProfileId)}`
                       : null;
                   const inner = (
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex items-center gap-3 hover:border-emerald-300 transition-colors">
@@ -1069,12 +1131,12 @@ export function AcademyDetailPage() {
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
-                          <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-800 font-semibold">
+                          <span className="font-semibold text-slate-700">
                             {m.roleInAcademy}
                           </span>
                           {m.uniquePlayerId && (
                             <span className="font-mono font-semibold text-emerald-700">
-                              {m.uniquePlayerId}
+                              · {m.uniquePlayerId}
                             </span>
                           )}
                           {m.joinedAt && (
@@ -1506,6 +1568,22 @@ export function AcademyDetailPage() {
           academyId: academy.id,
           name: academy.name,
           city: academy.city,
+        }}
+      />
+
+      <BookTrialModal
+        open={trialOpen}
+        academy={academy}
+        defaultSportName={trialDefaultSport}
+        onClose={() => setTrialOpen(false)}
+        onBooked={(thread) => {
+          setBookedTrialThread(thread);
+          setSuccess(
+            isHi
+              ? 'आपका ट्रायल अनुरोध सफलतापूर्वक भेजा गया!'
+              : 'Trial request sent! You can message the academy anytime from your inbox.'
+          );
+          void qc.invalidateQueries({ queryKey: queryKeys.myEnquiries(customerScope) });
         }}
       />
     </div>

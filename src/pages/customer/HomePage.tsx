@@ -287,7 +287,7 @@ export function HomePage() {
   const hasLiveNow = !loading && liveNow.length > 0;
   const playerSummary = playerSummaryQuery.data;
   const academySummary = academySummaryQuery.data;
-  const myTeams = myTeamsQuery.data || [];
+  const myTeams = myTeamsQuery.data?.teams || [];
 
   return (
     <div className="space-y-6 md:space-y-8 pb-10">
@@ -311,7 +311,7 @@ export function HomePage() {
               </div>
               <p className="font-display text-sm font-bold text-white truncate">
                 {liveNow[0]?.item.matchTitle ||
-                  liveNow[0]?.item.title ||
+                  liveNow[0]?.item.gameName ||
                   t('hero.title')}
               </p>
             </div>

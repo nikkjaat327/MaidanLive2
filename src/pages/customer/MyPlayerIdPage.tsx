@@ -499,8 +499,93 @@ export function MyPlayerIdPage() {
         </div>
       </section>
 
+      {/* Profile Completeness Meter for Scouting Readiness */}
+      {(() => {
+        const checklist = [
+          {
+            label: 'Profile photo added',
+            done: Boolean(profile.profilePhotoUrl),
+            to: '/players/register',
+          },
+          {
+            label: 'Identity verified',
+            done: profile.identityVerification?.status === 'VERIFIED',
+            to: '/players/register',
+          },
+          {
+            label: 'Primary sport & role set',
+            done: sports.some((s) => Boolean(s.playingRole || s.playingPosition)),
+            to: '/players/register',
+          },
+          {
+            label: 'Match / Trial availability set',
+            done: availabilityStatus !== 'NONE',
+            to: '#availability-toggle',
+          },
+          {
+            label: 'First Skill video uploaded',
+            done: false,
+            to: '/skills',
+            optional: true,
+          },
+        ];
+        const coreChecks = checklist.filter((c) => !c.optional);
+        const completedCore = coreChecks.filter((c) => c.done).length;
+        const pct = Math.round((completedCore / coreChecks.length) * 100);
+        if (pct >= 100) return null;
+        return (
+          <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  Scouting Profile Readiness
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Complete your profile so captains and academy coaches can discover and invite you faster.
+                </p>
+              </div>
+              <span className="font-mono text-sm font-extrabold text-[#EA580C] tabular-nums">
+                {pct}% Complete
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full bg-[#EA580C] transition-all duration-300"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+              {checklist.map((item) =>
+                item.to.startsWith('#') ? (
+                  <span
+                    key={item.label}
+                    className={`inline-flex items-center gap-1.5 ${
+                      item.done ? 'text-emerald-700 font-semibold' : 'text-slate-600'
+                    }`}
+                  >
+                    <Check className={`w-3.5 h-3.5 ${item.done ? 'text-emerald-600' : 'text-slate-300'}`} />
+                    <span>{item.label}</span>
+                  </span>
+                ) : (
+                  <Link
+                    key={item.label}
+                    to={item.to}
+                    className={`inline-flex items-center gap-1.5 hover:underline ${
+                      item.done ? 'text-emerald-700 font-semibold' : 'text-slate-700 font-medium'
+                    }`}
+                  >
+                    <Check className={`w-3.5 h-3.5 ${item.done ? 'text-emerald-600' : 'text-slate-300'}`} />
+                    <span>{item.label}</span>
+                  </Link>
+                )
+              )}
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Team & Trial Availability Toggle */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+      <section id="availability-toggle" className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CalendarCheck2 className="w-5 h-5 text-[#EA580C]" />

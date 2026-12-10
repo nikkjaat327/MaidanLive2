@@ -1591,6 +1591,9 @@ router.get('/teams', async (req: Request, res: Response) => {
     if (typeof req.query.sportType === 'string' && VALID_SPORTS.includes(req.query.sportType)) {
       query.sportType = req.query.sportType;
     }
+    if (req.query.recruiting === 'true' || req.query.recruiting === '1') {
+      query.recruitingOpen = true;
+    }
     if (
       typeof req.query.tournamentId === 'string' &&
       mongoose.Types.ObjectId.isValid(req.query.tournamentId)
@@ -1631,9 +1634,14 @@ router.get('/teams', async (req: Request, res: Response) => {
         const pCount = countByTeamId.get(t._id.toString()) || 0;
         const limits = getSportSquadLimits(t.sportType || 'Cricket');
         const slotsAvailable = Math.max(0, limits.maxSquadSize - pCount);
+        const lineupSlots = Array.isArray(t.startingLineup?.slots) ? t.startingLineup.slots : [];
         return {
           ...cleanTeam,
           id: t._id.toString(),
+          recruitingOpen: Boolean(t.recruitingOpen),
+          recruitingNote: t.recruitingNote || '',
+          recruitingRoles: Array.isArray(t.recruitingRoles) ? t.recruitingRoles : [],
+          hasStartingLineup: lineupSlots.some((s: any) => Boolean(s?.playerName)),
           playerCount: pCount,
           maxSquadSize: limits.maxSquadSize,
           slotsAvailable,

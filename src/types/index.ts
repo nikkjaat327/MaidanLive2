@@ -673,6 +673,26 @@ export interface TeamSquadLimits {
   unitLabel?: string;
 }
 
+export interface TeamLineupSlot {
+  slotKey: string;
+  positionLabel: string;
+  row: number;
+  col: number;
+  membershipId?: string;
+  playerId?: string;
+  playerName: string;
+  jerseyNumber?: number | null;
+  isCaptain?: boolean;
+  isKeeper?: boolean;
+}
+
+export interface TeamStartingLineup {
+  formationLabel: string;
+  updatedAt?: string | null;
+  updatedByName?: string;
+  slots: TeamLineupSlot[];
+}
+
 export interface TeamData {
   id: string;
   _id?: string;
@@ -683,6 +703,11 @@ export interface TeamData {
   city: string;
   captainName: string;
   bio?: string;
+  recruitingOpen?: boolean;
+  recruitingNote?: string;
+  recruitingRoles?: string[];
+  hasStartingLineup?: boolean;
+  startingLineup?: TeamStartingLineup | null;
   lastUpdatedFields?: FieldChangeDiff[];
   lastUpdatedAt?: string | null;
   followersCount?: number;
@@ -1698,6 +1723,17 @@ export interface AcademyData {
   }>;
 }
 
+export interface AcademyTrialBookingMeta {
+  sportProgramId?: string;
+  sportName: string;
+  preferredDate: string;
+  preferredSlot: string;
+  experienceLevel: string;
+  playerUniqueId?: string;
+  status: 'REQUESTED' | 'CONFIRMED' | 'RESCHEDULED';
+  updatedAt?: string | null;
+}
+
 export interface AcademyEnquiryThread {
   id: string;
   academyId: string;
@@ -1708,6 +1744,8 @@ export interface AcademyEnquiryThread {
   enquirerMobile: string;
   sportInterest?: string;
   ageGroup?: string;
+  enquiryKind?: 'GENERAL' | 'TRIAL_BOOKING';
+  trialBooking?: AcademyTrialBookingMeta | null;
   lastMessagePreview: string;
   lastMessageAt: string;
   unreadForOwner: number;

@@ -2173,7 +2173,7 @@ export function TournamentDetailPage() {
             </span>
           )}
           {tournament.startDate && (
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
               <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
               <span>
                 {new Date(tournament.startDate).toLocaleDateString()}
@@ -2182,17 +2182,169 @@ export function TournamentDetailPage() {
             </span>
           )}
           {activePaymentMode === 'ENTRY_FEE' && activePaymentAmount > 0 && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-900 font-mono font-semibold">
+            <span className="font-mono font-semibold text-orange-900 tabular-nums">
               {isHi ? 'प्रवेश शुल्क:' : 'Entry Fee:'} ₹{activePaymentAmount}
             </span>
           )}
           {activePaymentMode === 'SECURITY_DEPOSIT' && activePaymentAmount > 0 && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-900 font-mono font-semibold">
+            <span className="font-mono font-semibold text-blue-900 tabular-nums">
               {isHi ? 'वापसी योग्य सुरक्षा जमा:' : 'Refundable Security Deposit:'} ₹{activePaymentAmount}
             </span>
           )}
         </div>
       </div>
+
+      {/* Registration Readiness & Live Slot Bar + Ground Directions */}
+      {(() => {
+        const enrolledCount = Math.max(teams.length, publicRegistrations.length);
+        const startMs = tournament.startDate ? new Date(tournament.startDate).getTime() : NaN;
+        const daysToStart = Number.isFinite(startMs)
+          ? Math.ceil((startMs - Date.now()) / (1000 * 60 * 60 * 24))
+          : null;
+        const scheduleChip =
+          tournament.status === 'ONGOING'
+            ? isHi
+              ? 'टूर्नामेंट लाइव है'
+              : 'Matches Underway'
+            : tournament.status === 'COMPLETED'
+              ? isHi
+                ? 'टूर्नामेंट समाप्त'
+                : 'Tournament Completed'
+              : daysToStart !== null && daysToStart > 0
+                ? isHi
+                  ? `${daysToStart} दिन शेष`
+                  : `Starts in ${daysToStart}d`
+                : isHi
+                  ? 'जल्द शुरू'
+                  : 'Starting Soon';
+
+        return (
+          <section
+            aria-label="Tournament readiness and venue"
+            className="grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-3"
+          >
+            <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  {isHi ? 'पंजीकरण स्थिति व स्क्वाड नियम' : 'Squad Readiness & Entries'}
+                </p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-900 tabular-nums">
+                  <span>
+                    {enrolledCount} {isHi ? 'टीमें पंजीकृत' : `team${enrolledCount === 1 ? '' : 's'} enrolled`}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {squadLimits.playingOnField} {isHi ? 'प्लेइंग' : 'playing'} / {squadLimits.maxSquadSize}{' '}
+                    {isHi ? 'अधिकतम स्क्वाड' : 'max squad'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-emerald-700">{scheduleChip}</span>
+                </div>
+                <p className="text-xs text-slate-500">
+                  {myRegistration
+                    ? isHi
+                      ? `आपकी टीम "${myRegistration.teamName}" (${myRegistration.status.replace('_', ' ')})`
+                      : `Your team "${myRegistration.teamName}" is ${myRegistration.status.replace('_', ' ').toLowerCase()}.`
+                    : !customerUser
+                      ? isHi
+                        ? 'अपनी टीम पंजीकृत करने के लिए साइन इन करें।'
+                        : 'Sign in with a Verified Player ID to register your squad.'
+                      : !playerIdComplete && !playerSummaryQuery.isPending
+                        ? isHi
+                          ? 'पंजीकरण के लिए Verified Player ID आवश्यक है।'
+                          : 'Verified Player ID required before enrolling a squad.'
+                        : regOpen
+                          ? isHi
+                            ? 'आपका Player ID तैयार है — अपनी टीम तुरंत जोड़ें।'
+                            : 'Your Player ID is ready — enroll your squad in under a minute.'
+                          : isHi
+                            ? 'इस टूर्नामेंट के लिए टीम पंजीकरण बंद है।'
+                            : 'Team entries are closed for this tournament.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {myRegistration ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScheduleTeamFilter(myRegistration.teamName);
+                        handleSelectTab(fixtures.length > 0 ? 'bracket' : 'matches');
+                      }}
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>{isHi ? 'मेरी टीम ट्रैक करें' : 'Track My Team'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTab('register')}
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold"
+                    >
+                      <span>{isHi ? 'मेरा आवेदन' : 'Manage Entry'}</span>
+                    </button>
+                  </>
+                ) : !customerUser ? (
+                  <Link
+                    to="/login"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+                  >
+                    <span>{isHi ? 'साइन इन करें' : 'Sign In to Register'}</span>
+                  </Link>
+                ) : !playerIdComplete && !playerSummaryQuery.isPending ? (
+                  <Link
+                    to={buildPlayerRegistrationRedirectPath(
+                      `/tournaments/${id}?tab=register`,
+                      'tournament-join'
+                    )}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>{isHi ? 'Player ID पूरा करें' : 'Complete Player ID'}</span>
+                  </Link>
+                ) : regOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab('register')}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+                  >
+                    <ClipboardCheck className="w-4 h-4" />
+                    <span>{isHi ? 'टीम पंजीकृत करें' : 'Register Team'}</span>
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  {isHi ? 'मैदान व दिशा-निर्देश' : 'Ground & Directions'}
+                </p>
+                <p className="text-xs font-bold text-slate-900 truncate">
+                  {venue?.name || tournament.location || (isHi ? 'टूर्नामेंट मैदान' : 'Match Ground')}
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {venue
+                    ? [venue.address, venue.city, venue.state].filter(Boolean).join(', ')
+                    : tournament.location || (isHi ? 'आयोजक द्वारा घोषित' : 'Confirmed by organizer')}
+                </p>
+              </div>
+              {mapsUrl && (
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-bold shrink-0"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>{isHi ? 'दिशा देखें' : 'Directions'}</span>
+                </a>
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Public Tournament Prizes Card (Only shown if prize tiers or prizeMoney configured) */}
       {showTournamentPrizes && (
@@ -2750,44 +2902,73 @@ export function TournamentDetailPage() {
         })}
       </div>
 
-      {/* Schedule & Bracket Filter Chips */}
-      {(activeTab === 'matches' || activeTab === 'bracket') &&
-        (streams.length > 0 || fixtures.length > 0) && (
+      {/* Schedule, Bracket & Standings Spotlight Filter */}
+      {(activeTab === 'matches' ||
+        activeTab === 'bracket' ||
+        activeTab === 'standings' ||
+        activeTab === 'leaderboards') &&
+        (streams.length > 0 || fixtures.length > 0 || filterTeamOptions.length > 0) && (
           <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2.5">
-            {(
-              [
-                { id: 'ALL' as const, label: isHi ? 'सभी' : 'All' },
-                { id: 'TODAY' as const, label: isHi ? 'आज के मैच' : "Today's Matches" },
-                { id: 'KNOCKOUT' as const, label: isHi ? 'नॉकआउट ब्रैकेट' : 'Knockout Bracket' },
-              ] as const
-            ).map((chip) => (
+            {(activeTab === 'matches' || activeTab === 'bracket') &&
+              (
+                [
+                  { id: 'ALL' as const, label: isHi ? 'सभी' : 'All' },
+                  { id: 'TODAY' as const, label: isHi ? 'आज के मैच' : "Today's Matches" },
+                  { id: 'KNOCKOUT' as const, label: isHi ? 'नॉकआउट ब्रैकेट' : 'Knockout Bracket' },
+                ] as const
+              ).map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => {
+                    setScheduleFilter(chip.id);
+                    if (chip.id === 'KNOCKOUT' && activeTab === 'matches' && fixtures.length > 0) {
+                      handleSelectTab('bracket');
+                    }
+                  }}
+                  className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                    scheduleFilter === chip.id
+                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+
+            {myRegistration?.teamName && (
               <button
-                key={chip.id}
                 type="button"
-                onClick={() => {
-                  setScheduleFilter(chip.id);
-                  if (chip.id === 'KNOCKOUT' && activeTab === 'matches' && fixtures.length > 0) {
-                    handleSelectTab('bracket');
-                  }
-                }}
-                className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                  scheduleFilter === chip.id
-                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                onClick={() =>
+                  setScheduleTeamFilter((prev) =>
+                    prev === myRegistration.teamName ? '' : myRegistration.teamName
+                  )
+                }
+                aria-pressed={scheduleTeamFilter === myRegistration.teamName}
+                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  scheduleTeamFilter === myRegistration.teamName
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-orange-50 text-[#EA580C] border-orange-200 hover:bg-orange-100'
                 }`}
               >
-                {chip.label}
+                {scheduleTeamFilter === myRegistration.teamName
+                  ? isHi
+                    ? `ट्रैकिंग: ${myRegistration.teamName}`
+                    : `Tracking: ${myRegistration.teamName}`
+                  : isHi
+                    ? `मेरी टीम: ${myRegistration.teamName}`
+                    : `Track My Team (${myRegistration.teamName})`}
               </button>
-            ))}
+            )}
 
             {filterTeamOptions.length > 0 && (
               <select
                 value={scheduleTeamFilter}
                 onChange={(e) => setScheduleTeamFilter(e.target.value)}
-                aria-label={isHi ? 'टीम द्वारा फ़िल्टर करें' : 'Filter by Team'}
-                className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800 ml-auto"
+                aria-label={isHi ? 'टीम स्पॉटलाइट' : 'Spotlight Team'}
+                className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800 ml-auto"
               >
-                <option value="">{isHi ? 'सभी टीमें (टीम फ़िल्टर)' : 'Filter by Team (All)'}</option>
+                <option value="">{isHi ? 'सभी टीमें (टीम स्पॉटलाइट)' : 'Spotlight Any Team (All)'}</option>
                 {filterTeamOptions.map((tmName) => (
                   <option key={tmName} value={tmName}>
                     {tmName}
@@ -2803,7 +2984,7 @@ export function TournamentDetailPage() {
                   setScheduleFilter('ALL');
                   setScheduleTeamFilter('');
                 }}
-                className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100"
               >
                 {isHi ? 'रीसेट' : 'Reset'}
               </button>
@@ -2844,7 +3025,9 @@ export function TournamentDetailPage() {
         </section>
       )}
 
-      {activeTab === 'bracket' && <TournamentBracket fixtures={filteredFixtures} />}
+      {activeTab === 'bracket' && (
+        <TournamentBracket fixtures={filteredFixtures} highlightTeamName={scheduleTeamFilter} />
+      )}
 
       {activeTab === 'standings' && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -2872,36 +3055,49 @@ export function TournamentDetailPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
-                  {pointsTable.map((row, idx) => (
-                    <tr key={row.teamId} className="hover:bg-slate-50">
-                      <td className="px-4 py-3 text-slate-500 font-bold">{idx + 1}</td>
-                      <td className="px-4 py-3 font-sans">
-                        <Link
-                          to={`/teams/${row.teamId}`}
-                          className="inline-flex items-center gap-2.5 font-semibold text-slate-900 hover:text-[#EA580C]"
-                        >
-                          <TeamAvatar name={row.teamName} logoUrl={row.logoUrl} size="sm" />
-                          <span>{row.teamName}</span>
-                        </Link>
-                      </td>
-                      <td className="px-3 py-3 text-slate-500">{row.groupName || '—'}</td>
-                      <td className="px-3 py-3 text-right">{row.played}</td>
-                      <td className="px-3 py-3 text-right text-emerald-700 font-semibold">{row.won}</td>
-                      <td className="px-3 py-3 text-right text-red-600">{row.lost}</td>
-                      <td className="px-3 py-3 text-right">{row.drawn + row.tied}</td>
-                      <td className="px-3 py-3 text-right">{row.noResult}</td>
-                      <td className="px-3 py-3 text-right font-bold text-slate-900">{row.points}</td>
-                      <td className="px-4 py-3 text-right">
-                        {isCricket
-                          ? row.netRunRate !== null
-                            ? row.netRunRate.toFixed(3)
-                            : '0.000'
-                          : row.scoreDiff >= 0
-                            ? `+${row.scoreDiff}`
-                            : row.scoreDiff}
-                      </td>
-                    </tr>
-                  ))}
+                  {pointsTable.map((row, idx) => {
+                    const isSpotlighted =
+                      Boolean(scheduleTeamFilter) &&
+                      row.teamName.trim().toLowerCase() === scheduleTeamFilter.trim().toLowerCase();
+                    return (
+                      <tr
+                        key={row.teamId}
+                        className={isSpotlighted ? 'bg-orange-50/80 hover:bg-orange-50' : 'hover:bg-slate-50'}
+                      >
+                        <td className="px-4 py-3 text-slate-500 font-bold">{idx + 1}</td>
+                        <td className="px-4 py-3 font-sans">
+                          <Link
+                            to={`/teams/${row.teamId}`}
+                            className="inline-flex items-center gap-2.5 font-semibold text-slate-900 hover:text-[#EA580C]"
+                          >
+                            <TeamAvatar name={row.teamName} logoUrl={row.logoUrl} size="sm" />
+                            <span>{row.teamName}</span>
+                            {isSpotlighted && (
+                              <span className="text-[11px] font-bold text-[#EA580C]">
+                                · {isHi ? 'ट्रैक्ड' : 'Tracked'}
+                              </span>
+                            )}
+                          </Link>
+                        </td>
+                        <td className="px-3 py-3 text-slate-500">{row.groupName || '—'}</td>
+                        <td className="px-3 py-3 text-right">{row.played}</td>
+                        <td className="px-3 py-3 text-right text-emerald-700 font-semibold">{row.won}</td>
+                        <td className="px-3 py-3 text-right text-red-600">{row.lost}</td>
+                        <td className="px-3 py-3 text-right">{row.drawn + row.tied}</td>
+                        <td className="px-3 py-3 text-right">{row.noResult}</td>
+                        <td className="px-3 py-3 text-right font-bold text-slate-900">{row.points}</td>
+                        <td className="px-4 py-3 text-right">
+                          {isCricket
+                            ? row.netRunRate !== null
+                              ? row.netRunRate.toFixed(3)
+                              : '0.000'
+                            : row.scoreDiff >= 0
+                              ? `+${row.scoreDiff}`
+                              : row.scoreDiff}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

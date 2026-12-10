@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ClipboardCheck,
   CornerDownRight,
   Loader2,
   MessageCircle,
@@ -10,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { reelService, type ReelCommentItem } from '../../services/community/reelService.ts';
+import { COACH_FEEDBACK_FOCUS_OPTIONS } from '../../constants/skillsDrills.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -41,6 +43,8 @@ export function ReelCommentsDrawer({
   const { customerUser } = useAuth();
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
+  const [commentKind, setCommentKind] = useState<'COMMENT' | 'COACH_FEEDBACK'>('COMMENT');
+  const [feedbackFocus, setFeedbackFocus] = useState<string>(COACH_FEEDBACK_FOCUS_OPTIONS[0]);
   const [replyTo, setReplyTo] = useState<ReelCommentItem | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -55,6 +59,8 @@ export function ReelCommentsDrawer({
   useEffect(() => {
     if (!open) {
       setText('');
+      setCommentKind('COMMENT');
+      setFeedbackFocus(COACH_FEEDBACK_FOCUS_OPTIONS[0]);
       setReplyTo(null);
       setErrorMsg(null);
       return;
@@ -67,7 +73,12 @@ export function ReelCommentsDrawer({
   }, [open, onClose]);
 
   const addMutation = useMutation({
-    mutationFn: async (payload: { text: string; parentCommentId?: string | null }) => {
+    mutationFn: async (payload: {
+      text: string;
+      parentCommentId?: string | null;
+      commentKind?: 'COMMENT' | 'COACH_FEEDBACK';
+      feedbackFocus?: string;
+    }) => {
       if (!reelId) throw new Error('Missing reel');
       return reelService.addComment(reelId, payload);
     },
@@ -134,6 +145,8 @@ export function ReelCommentsDrawer({
     addMutation.mutate({
       text: trimmed,
       parentCommentId: replyTo ? replyTo.id : null,
+      commentKind: replyTo ? 'COMMENT' : commentKind,
+      feedbackFocus: !replyTo && commentKind === 'COACH_FEEDBACK' ? feedbackFocus : '',
     });
   };
 
@@ -154,8 +167,8 @@ export function ReelCommentsDrawer({
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <MessageCircle className="w-4 h-4 text-[#EA580C]" />
-            <span className="font-display font-bold text-sm">
-              Comments ({comments.length})
+            <span className="font-display font-bold text-sm tabular-nums">
+              Comments &amp; Feedback ({comments.length})
             </span>
           </div>
           <button
@@ -182,17 +195,27 @@ export function ReelCommentsDrawer({
           ) : grouped.roots.length === 0 ? (
             <div className="text-center py-10 space-y-1">
               <p className="text-sm font-semibold text-slate-700">No comments yet</p>
-              <p className="text-xs text-slate-500">Be the first to react to this Skill.</p>
+              <p className="text-xs text-slate-500">
+                Share encouragement or structured coach technique feedback.
+              </p>
             </div>
           ) : (
             grouped.roots.map((comment) => {
               const replies = grouped.repliesMap.get(comment.id) || [];
+              const isCoachNote = comment.commentKind === 'COACH_FEEDBACK';
               const canDeleteRoot =
                 Boolean(customerUser) &&
                 (customerUser?.id === comment.userId ||
                   customerUser?.id === reelAuthorUserId);
               return (
-                <div key={comment.id} className="space-y-2">
+                <div
+                  key={comment.id}
+                  className={
+                    isCoachNote
+                      ? 'space-y-2 p-3 rounded-xl bg-orange-50/75 border border-orange-200/80'
+                      : 'space-y-2'
+                  }
+                >
                   <div className="flex items-start gap-2.5">
                     <AppImage
                       src={comment.user?.avatarUrl}
@@ -205,7 +228,7 @@ export function ReelCommentsDrawer({
                       fallbackClassName="bg-slate-900 text-white"
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold text-slate-900 truncate">
                           {comment.user?.username
                             ? `@${comment.user.username}`
@@ -215,6 +238,15 @@ export function ReelCommentsDrawer({
                           {formatTimeAgo(comment.createdAt)}
                         </span>
                       </div>
+                      {isCoachNote && (
+                        <div className="flex items-center gap-1.5 mt-0.5 text-[11px] font-bold text-[#EA580C]">
+                          <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            Coach Feedback
+                            {comment.feedbackFocus ? ` · ${comment.feedbackFocus}` : ''}
+                          </span>
+                        </div>
+                      )}
                       <p className="text-xs text-slate-800 whitespace-pre-wrap break-words mt-0.5">
                         {comment.text}
                       </p>
@@ -314,7 +346,52 @@ export function ReelCommentsDrawer({
               </Link>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-1.5">
+            <form onSubmit={handleSubmit} className="space-y-2">
+              {!replyTo && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex rounded-lg bg-slate-200/80 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setCommentKind('COMMENT')}
+                      className={`min-h-[32px] px-2.5 rounded-md text-[11px] font-bold transition ${
+                        commentKind === 'COMMENT'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Comment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCommentKind('COACH_FEEDBACK')}
+                      className={`min-h-[32px] px-2.5 rounded-md text-[11px] font-bold inline-flex items-center gap-1 transition ${
+                        commentKind === 'COACH_FEEDBACK'
+                          ? 'bg-[#EA580C] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <ClipboardCheck className="w-3 h-3" />
+                      <span>Coach Feedback</span>
+                    </button>
+                  </div>
+
+                  {commentKind === 'COACH_FEEDBACK' && (
+                    <select
+                      aria-label="Feedback focus area"
+                      value={feedbackFocus}
+                      onChange={(e) => setFeedbackFocus(e.target.value)}
+                      className="min-h-[32px] px-2.5 rounded-lg border border-orange-200 bg-white text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                    >
+                      {COACH_FEEDBACK_FOCUS_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
               {replyTo && (
                 <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[11px] text-slate-700">
                   <span className="inline-flex items-center gap-1 truncate">
@@ -342,13 +419,21 @@ export function ReelCommentsDrawer({
                   maxLength={500}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  placeholder="Add a comment..."
+                  placeholder={
+                    !replyTo && commentKind === 'COACH_FEEDBACK'
+                      ? 'Share technique cues, stance tips, or release feedback...'
+                      : 'Add a comment...'
+                  }
                   className="flex-1 min-h-[44px] px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
                 />
                 <button
                   type="submit"
                   disabled={!text.trim() || addMutation.isPending}
-                  aria-label="Post comment"
+                  aria-label={
+                    !replyTo && commentKind === 'COACH_FEEDBACK'
+                      ? 'Post coach feedback'
+                      : 'Post comment'
+                  }
                   className="min-h-[44px] min-w-[44px] px-3.5 rounded-xl bg-[#EA580C] hover:bg-orange-700 disabled:opacity-50 text-white font-bold text-xs inline-flex items-center justify-center shrink-0"
                 >
                   {addMutation.isPending ? (

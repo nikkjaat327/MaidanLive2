@@ -23,6 +23,7 @@ import {
 import { communityService } from '../../services/community/communityService.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
+import { getSkillDrillTags } from '../../constants/skillsDrills.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
@@ -31,6 +32,12 @@ import { useLanguage } from '../../context/LanguageContext.tsx';
 import { ReelPlayerCard, type ReelLifecycleState } from '../../components/community/ReelPlayerCard.tsx';
 import { ReelCommentsDrawer } from '../../components/community/ReelCommentsDrawer.tsx';
 import { ShareContentModal, type ShareModalPayload } from '../../components/community/ShareContentModal.tsx';
+import {
+  InvitePlayerToTeamModal,
+  type InvitePlayerTarget,
+} from '../../components/players/InvitePlayerToTeamModal.tsx';
+
+type ReelsFeedMode = 'for-you' | 'following' | 'verified';
 
 export function ReelsPage() {
   const { reelId: routeReelId } = useParams<{ reelId?: string }>();
@@ -43,12 +50,15 @@ export function ReelsPage() {
   const { lowDataMode, toggleLowDataMode } = useLowDataMode();
   const { t } = useLanguage();
 
+  const [feedMode, setFeedMode] = useState<ReelsFeedMode>('for-you');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
+  const [skillFilter, setSkillFilter] = useState<string>('ALL');
   const [muted, setMuted] = useState<boolean>(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [followingOverrides, setFollowingOverrides] = useState<Record<string, boolean>>({});
   const [commentsReel, setCommentsReel] = useState<ReelItem | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareModalPayload | null>(null);
+  const [inviteTarget, setInviteTarget] = useState<InvitePlayerTarget | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
@@ -60,10 +70,19 @@ export function ReelsPage() {
   const dataSaverNoticeTimerRef = useRef<number | null>(null);
 
   const isFullscreen = nativeFullscreen || cssFullscreen;
+  const drillOptions = useMemo(
+    () => getSkillDrillTags(sportFilter === 'ALL' ? undefined : sportFilter),
+    [sportFilter]
+  );
 
   const filters = useMemo(
-    () => ({ sportType: sportFilter === 'ALL' ? '' : sportFilter, limit: 8 }),
-    [sportFilter]
+    () => ({
+      feedMode,
+      sportType: sportFilter === 'ALL' ? '' : sportFilter,
+      skillTag: skillFilter === 'ALL' ? '' : skillFilter,
+      limit: 8,
+    }),
+    [feedMode, sportFilter, skillFilter]
   );
 
   const feedQueryKey = queryKeys.reelsFeed(customerScope, filters);
@@ -71,12 +90,15 @@ export function ReelsPage() {
   const feedQuery = useInfiniteQuery({
     queryKey: feedQueryKey,
     initialPageParam: null as string | null,
+    enabled: !(feedMode === 'following' && !customerUser),
     queryFn: ({ pageParam }) =>
       reelService.listReels(
         {
           cursor: pageParam,
           limit: 8,
+          feedMode,
           sportType: sportFilter === 'ALL' ? undefined : sportFilter,
+          skillTag: skillFilter === 'ALL' ? undefined : skillFilter,
         },
         isCustomer
       ),
@@ -112,9 +134,9 @@ export function ReelsPage() {
       const matchIdx = merged.findIndex(
         (r) =>
           r.playbackUrl === videoUrlParam ||
-          r.rawUrl === videoUrlParam ||
+          r.dataSaverUrl === videoUrlParam ||
           resolveApiMediaUrl(r.playbackUrl) === targetResolved ||
-          resolveApiMediaUrl(r.rawUrl) === targetResolved
+          resolveApiMediaUrl(r.dataSaverUrl) === targetResolved
       );
       if (matchIdx > 0) {
         const [matched] = merged.splice(matchIdx, 1);
@@ -124,13 +146,13 @@ export function ReelsPage() {
     return merged;
   }, [feedQuery.data, deepLinkQuery.data, routeReelId, videoUrlParam]);
 
-  // Reset to top when sport filter or deep-link ID changes
+  // Reset to top when feed mode, sport, drill, or deep-link ID changes
   useEffect(() => {
     setActiveIndex(0);
     if (feedContainerRef.current) {
       feedContainerRef.current.scrollTop = 0;
     }
-  }, [sportFilter, routeReelId, videoUrlParam]);
+  }, [feedMode, sportFilter, skillFilter, routeReelId, videoUrlParam]);
 
   // IntersectionObserver for active Reel detection
   useEffect(() => {
@@ -363,12 +385,45 @@ export function ReelsPage() {
       }
     >
       {/* Floating Top Bar */}
-      <div className="absolute inset-x-0 top-0 z-40 px-3 sm:px-5 pt-3 pb-2 flex items-center justify-between gap-2 pointer-events-none">
-        <div className="flex items-center gap-2 pointer-events-auto">
+      <div className="absolute inset-x-0 top-0 z-40 px-3 sm:px-5 pt-3 pb-2 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="flex flex-wrap items-center gap-2 pointer-events-auto max-w-[calc(100%-3.5rem)] sm:max-w-none">
+          <div
+            role="tablist"
+            aria-label="Skills feed mode"
+            className="inline-flex items-center rounded-xl bg-black/55 backdrop-blur-xs border border-white/15 p-0.5"
+          >
+            {(
+              [
+                { id: 'for-you', label: 'For You' },
+                { id: 'following', label: 'Following' },
+                { id: 'verified', label: 'Verified Talent' },
+              ] as const
+            ).map((tab) => {
+              const active = feedMode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setFeedMode(tab.id)}
+                  className={`min-h-[40px] px-2.5 sm:px-3 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                    active ? 'bg-[#EA580C] text-white' : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
           <select
             aria-label="Filter skills by sport"
             value={sportFilter}
-            onChange={(e) => setSportFilter(e.target.value)}
+            onChange={(e) => {
+              setSportFilter(e.target.value);
+              setSkillFilter('ALL');
+            }}
             className="min-h-[44px] px-2.5 rounded-xl bg-black/55 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
           >
             <option value="ALL" className="bg-slate-900 text-white">
@@ -377,6 +432,22 @@ export function ReelsPage() {
             {SPORT_OPTIONS.map((sp) => (
               <option key={sp} value={sp} className="bg-slate-900 text-white">
                 {sp}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter skills by drill"
+            value={skillFilter}
+            onChange={(e) => setSkillFilter(e.target.value)}
+            className="min-h-[44px] px-2.5 rounded-xl bg-black/55 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+          >
+            <option value="ALL" className="bg-slate-900 text-white">
+              All Drills
+            </option>
+            {drillOptions.map((tag) => (
+              <option key={tag} value={tag} className="bg-slate-900 text-white">
+                {tag}
               </option>
             ))}
           </select>
@@ -409,7 +480,7 @@ export function ReelsPage() {
 
       {/* Data Saver Toggle Explanation Banner */}
       {dataSaverNotice && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,26rem)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 backdrop-blur-xs border border-white/20 text-xs font-medium text-white shadow-xl flex items-start justify-between gap-2">
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,26rem)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 backdrop-blur-xs border border-white/20 text-xs font-medium text-white shadow-xl flex items-start justify-between gap-2">
           <div className="flex items-start gap-2 min-w-0">
             <Wifi
               className={`w-4 h-4 shrink-0 mt-0.5 ${
@@ -454,7 +525,26 @@ export function ReelsPage() {
       )}
 
       {/* Vertical Snap Feed */}
-      {feedQuery.isLoading && reels.length === 0 ? (
+      {feedMode === 'following' && !customerUser ? (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center">
+            <Film className="w-8 h-8 text-[#EA580C]" />
+          </div>
+          <div className="space-y-1.5 max-w-xs">
+            <h1 className="font-display font-bold text-lg">Following Feed</h1>
+            <p className="text-xs text-slate-300">
+              Sign in to watch Skills from athletes, coaches, and teammates you follow.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/login?next=/skills')}
+            className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+          >
+            Sign In
+          </button>
+        </div>
+      ) : feedQuery.isLoading && reels.length === 0 ? (
         <div className="w-full h-full flex flex-col items-center justify-center gap-3">
           <Loader2 className="w-7 h-7 animate-spin text-[#EA580C]" />
           <p className="text-xs text-slate-300">Loading sports Skills...</p>
@@ -477,12 +567,16 @@ export function ReelsPage() {
             <Film className="w-8 h-8 text-[#EA580C]" />
           </div>
           <div className="space-y-1.5 max-w-xs">
-            <h1 className="font-display font-bold text-lg">No Skills yet</h1>
+            <h1 className="font-display font-bold text-lg">No Skills match yet</h1>
             <p className="text-xs text-slate-300">
-              {t(
-                'reels.uploadViaPlusHint',
-                'Tap the + button in the navigation bar to upload your first Skill.'
-              )}
+              {feedMode === 'following'
+                ? 'Follow athletes from the For You or Verified Talent tabs to build your feed.'
+                : feedMode === 'verified'
+                  ? 'No verified athlete Skills found for this filter yet.'
+                  : t(
+                      'reels.uploadViaPlusHint',
+                      'Tap the + button in the navigation bar to upload your first Skill.'
+                    )}
             </p>
           </div>
         </div>
@@ -530,6 +624,21 @@ export function ReelsPage() {
                   onOpenComments={(r) => setCommentsReel(r)}
                   onOpenShare={(r) => setSharePayload({ mode: 'reel', reel: r })}
                   onFollowAuthor={(authorId) => void handleFollowAuthor(authorId)}
+                  onInviteAuthor={
+                    !isOwner
+                      ? (r) =>
+                          setInviteTarget({
+                            userId: r.authorUserId,
+                            uniquePlayerId: r.author?.uniquePlayerId || null,
+                            name:
+                              r.author?.name ||
+                              (r.author?.username ? `@${r.author.username}` : 'Athlete'),
+                            avatarUrl: r.author?.avatarUrl,
+                            sportHint: r.sportType,
+                            city: r.author?.city,
+                          })
+                      : undefined
+                  }
                   onDeleteReel={(r) => void handleDeleteReel(r)}
                   onViewed={(id) => {
                     void reelService
@@ -568,6 +677,12 @@ export function ReelsPage() {
             }));
           }
         }}
+      />
+
+      <InvitePlayerToTeamModal
+        open={Boolean(inviteTarget)}
+        player={inviteTarget}
+        onClose={() => setInviteTarget(null)}
       />
     </div>
   );

@@ -238,13 +238,42 @@ export const academyService = {
     return data;
   },
 
-  // Real-Time Enquiries
+  // Real-Time Enquiries & Trial Bookings
   async startEnquiry(
     academyId: string,
-    payload: { message: string; sportInterest?: string; ageGroup?: string; mobile?: string }
+    payload: {
+      message: string;
+      sportInterest?: string;
+      ageGroup?: string;
+      mobile?: string;
+      enquiryKind?: 'GENERAL' | 'TRIAL_BOOKING';
+      trialBooking?: {
+        sportProgramId?: string;
+        sportName: string;
+        preferredDate: string;
+        preferredSlot: string;
+        experienceLevel?: string;
+      };
+    }
   ): Promise<{ thread: AcademyEnquiryThread; message: AcademyEnquiryMessage }> {
     const { data } = await customerApi.post(
       `/academies/${encodeURIComponent(academyId)}/enquiries`,
+      payload
+    );
+    return data;
+  },
+
+  async updateTrialBookingStatus(
+    threadId: string,
+    payload: {
+      status: 'CONFIRMED' | 'RESCHEDULED';
+      preferredDate?: string;
+      preferredSlot?: string;
+      note?: string;
+    }
+  ): Promise<{ thread: AcademyEnquiryThread; message: AcademyEnquiryMessage }> {
+    const { data } = await customerApi.patch(
+      `/enquiries/${encodeURIComponent(threadId)}/trial-status`,
       payload
     );
     return data;

@@ -563,14 +563,24 @@ export function buildCloudinaryReelPlaybackUrl(
   return replaceCloudinaryVideoTransform(httpsUrl, transform, 'mp4');
 }
 
-export function buildCloudinaryReelThumbnailUrl(rawUrl: string): string {
+export function buildCloudinaryReelThumbnailUrl(
+  rawUrl: string,
+  coverTimestampSeconds?: number | null
+): string {
   const httpsUrl = normalizeCloudinaryHttps(rawUrl);
   if (!httpsUrl || !httpsUrl.includes('res.cloudinary.com') || !httpsUrl.includes('/upload/')) {
     return '';
   }
+  const offset =
+    typeof coverTimestampSeconds === 'number' &&
+    Number.isFinite(coverTimestampSeconds) &&
+    coverTimestampSeconds >= 0 &&
+    coverTimestampSeconds <= 180
+      ? Number(coverTimestampSeconds.toFixed(2))
+      : 0.5;
   return replaceCloudinaryVideoTransform(
     httpsUrl,
-    'so_0.5,f_jpg,q_auto:good,w_720,c_limit',
+    `so_${offset},f_jpg,q_auto:good,w_720,c_limit`,
     'jpg'
   );
 }

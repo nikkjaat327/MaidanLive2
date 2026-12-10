@@ -17,6 +17,7 @@ import {
   type ReelsUploadConfig,
 } from '../../services/community/reelService.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
+import { getSkillDrillTags } from '../../constants/skillsDrills.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
@@ -44,6 +45,28 @@ const DEFAULT_CONFIG: ReelsUploadConfig = {
     checkedAt: null,
   },
 };
+
+function captureVideoFrameBlob(video: HTMLVideoElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 720 / video.videoWidth);
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.82);
+          return;
+        }
+      }
+    } catch {
+      // ignore canvas security/encoding errors
+    }
+    resolve(null);
+  });
+}
 
 function readVideoFileMetadataAndPoster(file: File): Promise<{
   durationSeconds: number;
@@ -91,23 +114,7 @@ function readVideoFileMetadataAndPoster(file: File): Promise<{
     };
 
     video.onseeked = () => {
-      try {
-        if (video.videoWidth > 0 && video.videoHeight > 0) {
-          const canvas = document.createElement('canvas');
-          const scale = Math.min(1, 720 / video.videoWidth);
-          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            canvas.toBlob((blob) => done(blob), 'image/jpeg', 0.8);
-            return;
-          }
-        }
-      } catch {
-        // ignore canvas errors
-      }
-      done(null);
+      void captureVideoFrameBlob(video).then((blob) => done(blob));
     };
 
     video.onerror = () => {
@@ -136,6 +143,7 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [posterBlob, setPosterBlob] = useState<Blob | null>(null);
+  const [coverTimestampSeconds, setCoverTimestampSeconds] = useState<number>(0.5);
   const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
   const [videoWidth, setVideoWidth] = useState<number | null>(null);
   const [videoHeight, setVideoHeight] = useState<number | null>(null);
@@ -145,12 +153,14 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
 
   const [caption, setCaption] = useState('');
   const [sportType, setSportType] = useState('Cricket');
+  const [skillTag, setSkillTag] = useState('');
 
   const [stage, setStage] = useState<'idle' | 'uploading' | 'processing' | 'done' | 'error'>('idle');
   const [uploadPct, setUploadPct] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const configQuery = useQuery({
@@ -164,6 +174,7 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
   const quotaBlocked =
     Boolean(config.usage?.limitReached) &&
     (config.cloudinaryConfigured || !config.allowLocalFallback);
+  const availableDrillTags = getSkillDrillTags(sportType);
 
   useEffect(() => {
     if (!open) {
@@ -172,12 +183,14 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
       setSelectedFile(null);
       setPreviewUrl('');
       setPosterBlob(null);
+      setCoverTimestampSeconds(0.5);
       setDurationSeconds(null);
       setVideoWidth(null);
       setVideoHeight(null);
       setPendingTrimFile(null);
       setTrimModalOpen(false);
       setCaption('');
+      setSkillTag('');
       setStage('idle');
       setUploadPct(0);
       setErrorMsg(null);
@@ -222,6 +235,9 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
       }
       setSelectedFile(file);
       setPosterBlob(meta.posterBlob);
+      const initialCover =
+        meta.durationSeconds > 0.6 ? 0.5 : Math.max(0, Number((meta.durationSeconds / 2).toFixed(1)));
+      setCoverTimestampSeconds(initialCover);
       setDurationSeconds(meta.durationSeconds > 0 ? Number(meta.durationSeconds.toFixed(1)) : 2);
       setVideoWidth(meta.width || null);
       setVideoHeight(meta.height || null);
@@ -229,8 +245,21 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
       // Allow fallback when synthetic stream duration is Infinity or unreadable metadata
       setSelectedFile(file);
       setPosterBlob(null);
+      setCoverTimestampSeconds(0);
       setDurationSeconds(2);
       setErrorMsg(null);
+    }
+  }
+
+  function handleScrubCoverFrame(nextSec: number) {
+    setCoverTimestampSeconds(nextSec);
+    const vid = previewVideoRef.current;
+    if (!vid) return;
+    try {
+      vid.pause();
+      vid.currentTime = nextSec;
+    } catch {
+      // ignore seek errors
     }
   }
 
@@ -286,6 +315,8 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
         mimeType: uploaded.mimeType || mimeType,
         caption: caption.trim(),
         sportType,
+        skillTag: skillTag.trim() || undefined,
+        coverTimestampSeconds: Number(coverTimestampSeconds.toFixed(1)),
       });
 
       setStage('done');
@@ -394,51 +425,89 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
                 </div>
               </button>
             ) : (
-              <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
-                <div className="w-36 aspect-[9/16] rounded-2xl bg-slate-950 overflow-hidden relative shrink-0 border border-slate-200">
-                  {previewUrl && (
-                    <video
-                      src={previewUrl}
-                      controls
-                      muted
-                      playsInline
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                </div>
-
-                <div className="flex-1 w-full space-y-2.5">
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                    <p className="font-bold text-slate-900 truncate">{selectedFile.name}</p>
-                    <p className="text-slate-500">
-                      {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
-                      {durationSeconds ? ` · ${durationSeconds}s` : ''}
-                      {videoWidth && videoHeight ? ` · ${videoWidth}×${videoHeight}` : ''}
-                    </p>
+              <div className="space-y-3">
+                <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+                  <div className="w-36 aspect-[9/16] rounded-2xl bg-slate-950 overflow-hidden relative shrink-0 border border-slate-200">
+                    {previewUrl && (
+                      <video
+                        ref={previewVideoRef}
+                        src={previewUrl}
+                        controls
+                        muted
+                        playsInline
+                        onSeeked={(e) => {
+                          const vid = e.currentTarget;
+                          void captureVideoFrameBlob(vid).then((blob) => {
+                            if (blob) setPosterBlob(blob);
+                          });
+                        }}
+                        className="w-full h-full object-cover"
+                      />
+                    )}
                   </div>
 
-                  {!busy && (
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
-                      >
-                        Change Video
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPendingTrimFile(selectedFile);
-                          setTrimModalOpen(true);
-                        }}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1"
-                      >
-                        <Scissors className="w-3.5 h-3.5 text-[#EA580C]" />
-                        <span>Trim</span>
-                      </button>
+                  <div className="flex-1 w-full space-y-2.5">
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                      <p className="font-bold text-slate-900 truncate">{selectedFile.name}</p>
+                      <p className="text-slate-500 tabular-nums">
+                        {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+                        {durationSeconds ? ` · ${durationSeconds}s` : ''}
+                        {videoWidth && videoHeight ? ` · ${videoWidth}×${videoHeight}` : ''}
+                      </p>
                     </div>
-                  )}
+
+                    {!busy && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+                        >
+                          Change Video
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPendingTrimFile(selectedFile);
+                            setTrimModalOpen(true);
+                          }}
+                          className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1"
+                        >
+                          <Scissors className="w-3.5 h-3.5 text-[#EA580C]" />
+                          <span>Trim</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {!busy && durationSeconds && durationSeconds > 0 && (
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <label
+                            htmlFor="reel-cover-scrubber"
+                            className="font-bold text-slate-700"
+                          >
+                            Cover Thumbnail Frame
+                          </label>
+                          <span className="font-mono font-semibold text-[#EA580C] tabular-nums">
+                            {coverTimestampSeconds.toFixed(1)}s
+                          </span>
+                        </div>
+                        <input
+                          id="reel-cover-scrubber"
+                          type="range"
+                          min={0}
+                          max={Math.max(0.5, Number(durationSeconds.toFixed(1)))}
+                          step={0.1}
+                          value={Math.min(coverTimestampSeconds, durationSeconds)}
+                          onChange={(e) => handleScrubCoverFrame(Number(e.target.value))}
+                          className="w-full accent-[#EA580C] cursor-pointer"
+                        />
+                        <p className="text-[11px] text-slate-500">
+                          Slide to pick the sharpest action frame for your feed cover.
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -456,7 +525,7 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
                       )}
                       <span>1. Video Upload</span>
                     </span>
-                    <span className="font-mono">{uploadPct}%</span>
+                    <span className="font-mono tabular-nums">{uploadPct}%</span>
                   </div>
                   <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
                     <div
@@ -502,20 +571,44 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Sport</label>
-                <select
-                  disabled={busy}
-                  value={sportType}
-                  onChange={(e) => setSportType(e.target.value)}
-                  className="w-full min-h-[42px] px-3 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-                >
-                  {SPORT_OPTIONS.map((sp) => (
-                    <option key={sp} value={sp}>
-                      {sp}
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Sport</label>
+                  <select
+                    disabled={busy}
+                    value={sportType}
+                    onChange={(e) => {
+                      setSportType(e.target.value);
+                      setSkillTag('');
+                    }}
+                    className="w-full min-h-[44px] px-3 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                  >
+                    {SPORT_OPTIONS.map((sp) => (
+                      <option key={sp} value={sp}>
+                        {sp}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Skill Drill Tag <span className="font-normal text-slate-400">(Optional)</span>
+                  </label>
+                  <select
+                    disabled={busy}
+                    value={skillTag}
+                    onChange={(e) => setSkillTag(e.target.value)}
+                    className="w-full min-h-[44px] px-3 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                  >
+                    <option value="">General Highlight</option>
+                    {availableDrillTags.map((tag) => (
+                      <option key={tag} value={tag}>
+                        {tag}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 

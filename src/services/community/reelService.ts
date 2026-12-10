@@ -14,6 +14,11 @@ export interface ReelAuthor {
   city?: string;
   isPrivateProfile?: boolean;
   isFollowedByMe?: boolean;
+  isVerifiedPlayer?: boolean;
+  uniquePlayerId?: string;
+  availabilityStatus?: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
+  availabilityNote?: string;
+  primaryRole?: string;
 }
 
 export interface ReelItem {
@@ -22,6 +27,8 @@ export interface ReelItem {
   author: ReelAuthor | null;
   caption: string;
   sportType: string;
+  skillTag?: string;
+  coverTimestampSeconds?: number | null;
   playbackUrl: string;
   dataSaverUrl: string;
   thumbnailUrl: string;
@@ -57,6 +64,8 @@ export interface ReelCommentItem {
   } | null;
   parentCommentId: string | null;
   text: string;
+  commentKind?: 'COMMENT' | 'COACH_FEEDBACK';
+  feedbackFocus?: string;
   createdAt: string;
 }
 
@@ -305,13 +314,22 @@ export const reelService = {
     mimeType?: string;
     caption?: string;
     sportType?: string;
+    skillTag?: string;
+    coverTimestampSeconds?: number | null;
   }): Promise<ReelItem> {
     const { data } = await customerApi.post<{ reel: ReelItem }>('/reels', payload);
     return data.reel;
   },
 
   async listReels(
-    params: { cursor?: string | null; limit?: number; sportType?: string; authorId?: string } = {},
+    params: {
+      cursor?: string | null;
+      limit?: number;
+      sportType?: string;
+      skillTag?: string;
+      feedMode?: 'for-you' | 'following' | 'verified';
+      authorId?: string;
+    } = {},
     isLoggedIn = false
   ): Promise<ReelsFeedPage> {
     const client = authClientOrPublic(isLoggedIn);
@@ -320,6 +338,12 @@ export const reelService = {
     if (params.limit) cleanParams.limit = params.limit;
     if (params.sportType && params.sportType !== 'ALL') {
       cleanParams.sportType = params.sportType;
+    }
+    if (params.skillTag && params.skillTag !== 'ALL') {
+      cleanParams.skillTag = params.skillTag;
+    }
+    if (params.feedMode && params.feedMode !== 'for-you') {
+      cleanParams.feedMode = params.feedMode;
     }
     if (params.authorId) cleanParams.authorId = params.authorId;
     const { data } = await client.get<ReelsFeedPage>('/reels', { params: cleanParams });
@@ -358,7 +382,12 @@ export const reelService = {
 
   async addComment(
     reelId: string,
-    payload: { text: string; parentCommentId?: string | null }
+    payload: {
+      text: string;
+      parentCommentId?: string | null;
+      commentKind?: 'COMMENT' | 'COACH_FEEDBACK';
+      feedbackFocus?: string;
+    }
   ): Promise<{ comment: ReelCommentItem; commentsCount: number }> {
     const { data } = await customerApi.post<{
       comment: ReelCommentItem;

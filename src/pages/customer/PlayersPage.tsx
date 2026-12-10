@@ -11,6 +11,10 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { NearMeControl } from '../../components/common/NearMeControl.tsx';
+import {
+  InvitePlayerToTeamModal,
+  type InvitePlayerTarget,
+} from '../../components/players/InvitePlayerToTeamModal.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import {
   useMyPlayerSummaryQuery,
@@ -39,6 +43,8 @@ export function PlayersPage() {
   const [search, setSearch] = useState('');
   const [sportFilter, setSportFilter] = useState('');
   const [dismissedError, setDismissedError] = useState(false);
+  const [inviteTarget, setInviteTarget] = useState<InvitePlayerTarget | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const nearMePref = useNearMePreference();
   const isNearMeActive = isNearMeActivePref(nearMePref);
 
@@ -243,6 +249,7 @@ export function PlayersPage() {
       </div>
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner type="success" message={inviteNotice} onDismiss={() => setInviteNotice(null)} />
 
       {activeTab === 'verified' ? (
         verifiedLoading ? (
@@ -278,13 +285,16 @@ export function PlayersPage() {
                   : nearMePref.city && matchesPreferredCity(locLabel, nearMePref.city)
                     ? 'Near You'
                     : '';
+              const primarySportHint = vp.sports[0]?.sportName || '';
               return (
-                <Link
+                <div
                   key={vp.id}
-                  to={`/players/id/${encodeURIComponent(playerTargetId)}`}
-                  className="group bg-white border border-slate-200 rounded-2xl p-5 flex flex-col gap-4 hover:border-emerald-500 hover:shadow-md transition-all"
+                  className="group bg-white border border-slate-200 rounded-2xl p-5 flex flex-col gap-3.5 hover:border-emerald-500 hover:shadow-sm transition-all"
                 >
-                  <div className="flex items-start gap-4">
+                  <Link
+                    to={`/players/id/${encodeURIComponent(playerTargetId)}`}
+                    className="flex items-start gap-4 min-w-0"
+                  >
                     <TeamAvatar
                       name={vp.fullName}
                       logoUrl={resolveApiMediaUrl(vp.profilePhotoUrl)}
@@ -293,29 +303,29 @@ export function PlayersPage() {
                       fallbackMode="initials"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
                         {vp.uniquePlayerId && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[11px] font-bold tabular-nums">
-                            {vp.isIdentityVerified && <ShieldCheck className="w-3 h-3" />}
-                            {vp.uniquePlayerId}
-                            {vp.isIdentityVerified && <span className="ml-0.5">✓</span>}
+                          <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700 tabular-nums">
+                            {vp.isIdentityVerified && <ShieldCheck className="w-3.5 h-3.5" />}
+                            <span>{vp.uniquePlayerId}</span>
                           </span>
                         )}
                         {vp.isMinor && (
-                          <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-semibold">
-                            {vp.ageGroupLabel}
+                          <span className="text-sky-700 font-semibold">
+                            · {vp.ageGroupLabel}
                           </span>
                         )}
                         {vp.availabilityStatus && vp.availabilityStatus !== 'NONE' && (
                           <span
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                            className={`font-bold ${
                               vp.availabilityStatus === 'OPEN_TO_JOIN'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                                ? 'text-emerald-700'
+                                : 'text-amber-700'
                             }`}
                           >
+                            ·{' '}
                             {vp.availabilityStatus === 'OPEN_TO_JOIN'
-                              ? 'Open to Join'
+                              ? 'Open to Join Team'
                               : 'Looking for Trials'}
                           </span>
                         )}
@@ -328,38 +338,68 @@ export function PlayersPage() {
                           <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                           <span className="truncate">{locLabel}</span>
                           {distanceBadge && (
-                            <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
-                              {distanceBadge}
+                            <span className="ml-1 font-mono font-bold text-emerald-700 tabular-nums shrink-0">
+                              · {distanceBadge}
                             </span>
                           )}
                         </p>
                       )}
                     </div>
+                  </Link>
+
+                  {/* Clean sport roles line + optional availability note */}
+                  <div className="space-y-1 text-xs text-slate-600">
+                    {vp.sports.length > 0 && (
+                      <p className="truncate font-medium text-slate-700">
+                        {vp.sports
+                          .slice(0, 3)
+                          .map((sp) => {
+                            const role = sp.playingRole || sp.playingPosition;
+                            return role ? `${sp.sportName} (${role})` : sp.sportName;
+                          })
+                          .join(' · ')}
+                      </p>
+                    )}
+                    {vp.availabilityNote && (
+                      <p className="text-xs text-slate-500 line-clamp-1">{vp.availabilityNote}</p>
+                    )}
                   </div>
 
-                  {/* Multi-sport tags */}
-                  <div className="flex flex-wrap gap-1.5">
-                    {vp.sports.slice(0, 4).map((sp, idx) => (
-                      <span
-                        key={`${vp.id}-sp-${idx}`}
-                        className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-medium"
-                      >
-                        {sp.sportName}
-                        {sp.playingRole ? ` · ${sp.playingRole}` : sp.playingPosition ? ` · ${sp.playingPosition}` : ''}
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
+                  <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 shrink-0">
                       <Award className="w-3.5 h-3.5" />
-                      <span className="tabular-nums">{vp.verifiedAchievements.length}</span> Verified Achievements
+                      <span className="tabular-nums">{vp.verifiedAchievements.length}</span>{' '}
+                      <span>Achievements</span>
                     </span>
-                    <span className="font-semibold text-emerald-700 group-hover:translate-x-0.5 transition-transform">
-                      View Player ID →
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {(vp.userId || vp.uniquePlayerId) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInviteTarget({
+                              userId: vp.userId,
+                              uniquePlayerId: vp.uniquePlayerId,
+                              name: vp.fullName,
+                              avatarUrl: resolveApiMediaUrl(vp.profilePhotoUrl),
+                              sportHint: primarySportHint,
+                              city: locLabel,
+                            })
+                          }
+                          className="min-h-[44px] inline-flex items-center gap-1 px-3 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-[#EA580C] font-semibold transition-colors"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>Invite</span>
+                        </button>
+                      )}
+                      <Link
+                        to={`/players/id/${encodeURIComponent(playerTargetId)}`}
+                        className="min-h-[44px] inline-flex items-center px-2 font-semibold text-emerald-700 hover:underline whitespace-nowrap"
+                      >
+                        View ID →
+                      </Link>
+                    </div>
                   </div>
-                </Link>
+                </div>
               );
             })}
           </div>
@@ -423,6 +463,15 @@ export function PlayersPage() {
           })}
         </div>
       )}
+
+      <InvitePlayerToTeamModal
+        open={Boolean(inviteTarget)}
+        player={inviteTarget}
+        onClose={() => setInviteTarget(null)}
+        onInvited={(teamName) => {
+          setInviteNotice(`Squad invitation sent for ${inviteTarget?.name || 'player'} to join ${teamName}.`);
+        }}
+      />
     </div>
   );
 }
