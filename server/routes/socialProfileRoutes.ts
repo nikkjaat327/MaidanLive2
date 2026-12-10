@@ -10,6 +10,7 @@ import {
 import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import { SocialPost } from '../models/SocialPost.ts';
+import { Reel } from '../models/Reel.ts';
 import { Player } from '../models/Player.ts';
 import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
 import { Team } from '../models/Team.ts';
@@ -91,6 +92,7 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
           followersCount: 0,
           followingCount: 0,
           postsCount: 0,
+          skillsCount: 0,
           isSelf,
           followStatus: 'NONE',
           followsMe: false,
@@ -125,7 +127,7 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
     const canViewContent =
       isSelf || !target.isPrivateProfile || followStatus === 'ACCEPTED';
 
-    const [followersCount, followingCount, postsCount, playerProfile, playerRow, createdTeams] =
+    const [followersCount, followingCount, postsCount, skillsCount, playerProfile, playerRow, createdTeams] =
       await Promise.all([
         UserFollow.countDocuments({ followingUserId: targetId, status: 'ACCEPTED' }),
         UserFollow.countDocuments({ followerUserId: targetId, status: 'ACCEPTED' }),
@@ -134,6 +136,11 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
           isDeleted: { $ne: true },
           isHidden: { $ne: true },
           approvalStatus: { $nin: ['PENDING', 'REJECTED'] },
+        }),
+        Reel.countDocuments({
+          authorUserId: targetId,
+          isDeleted: { $ne: true },
+          isHidden: { $ne: true },
         }),
         PlayerProfile.findOne({ userId: targetId, approvalStatus: 'APPROVED' })
           .select('uniquePlayerId fullName profilePhotoUrl city')
@@ -203,6 +210,7 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
         followersCount,
         followingCount,
         postsCount,
+        skillsCount,
         isSelf,
         followStatus,
         followsMe,

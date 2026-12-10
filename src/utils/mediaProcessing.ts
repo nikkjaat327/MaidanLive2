@@ -145,3 +145,78 @@ export function getVideoDurationSeconds(file: File): Promise<number> {
     video.src = url;
   });
 }
+
+export function extractVideoPosterBlob(file: File): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    if (!file || typeof document === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+
+    let done = false;
+    const cleanup = () => {
+      try {
+        video.removeAttribute('src');
+        video.load();
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
+    };
+    const finish = (blob: Blob | null) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      cleanup();
+      resolve(blob);
+    };
+
+    const timer = window.setTimeout(() => finish(null), 5000);
+    video.onloadedmetadata = () => {
+      const target = Number.isFinite(video.duration) && video.duration > 0.6 ? 0.5 : 0;
+      try {
+        video.currentTime = target;
+      } catch {
+        finish(null);
+      }
+    };
+    video.onseeked = () => {
+      try {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(1, 640 / video.videoWidth);
+          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob((blob) => finish(blob), 'image/jpeg', 0.8);
+            return;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      finish(null);
+    };
+    video.onerror = () => finish(null);
+    video.src = url;
+  });
+}
+
+export function deriveVideoPosterUrl(videoUrl?: string | null, explicitPoster?: string | null): string {
+  const cleanExplicit = String(explicitPoster || '').trim();
+  if (cleanExplicit) return cleanExplicit;
+  const cleanVideo = String(videoUrl || '').trim();
+  if (!cleanVideo) return '';
+  if (cleanVideo.includes('res.cloudinary.com/') && cleanVideo.includes('/video/upload/')) {
+    const withTransform = cleanVideo.replace('/video/upload/', '/video/upload/so_0.5,w_640,c_limit/');
+    return withTransform.replace(/\.(mp4|webm|mov|m4v)(\?.*)?$/i, '.jpg');
+  }
+  return '';
+}

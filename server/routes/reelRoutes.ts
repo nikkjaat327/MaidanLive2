@@ -1,3 +1,4 @@
+import fs from 'fs';
 import mongoose from 'mongoose';
 import { Router } from 'express';
 import type { Response } from 'express';
@@ -22,10 +23,16 @@ import {
 } from '../services/cloudinaryService.ts';
 import {
   deleteStoredCommunityMedia,
+  loadCommunityMediaFallbackFromDb,
+  resolveSafeCommunityMediaPath,
   storeCommunityMediaBuffer,
 } from '../services/communityMediaStorage.ts';
 import { isMediaUrlStillReferenced } from '../services/mediaReferenceService.ts';
 import { validateVideoDurationLimit } from '../utils/videoDuration.ts';
+import {
+  createWatermarkedVideoFile,
+  extractVideoThumbnailBuffer,
+} from '../utils/videoThumbnail.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { notifyUser } from '../utils/notifications.ts';
 import { emitCommunityEvent } from '../socket/index.ts';
@@ -415,6 +422,25 @@ router.post(
         }
       }
 
+      if (!thumbnailUrl) {
+        const extractedThumb = await extractVideoThumbnailBuffer(
+          videoFile.buffer,
+          videoFile.originalname || mime
+        );
+        if (extractedThumb && extractedThumb.length > 0) {
+          const storedThumb = await storeCommunityMediaBuffer({
+            buffer: extractedThumb,
+            fileName: 'reel-thumb.jpg',
+            mimeType: 'image/jpeg',
+            folder: 'maidanlive/reels/thumbs',
+            ownerUserId: String(req.user!._id),
+          }).catch(() => null);
+          if (storedThumb?.url) {
+            thumbnailUrl = storedThumb.url;
+          }
+        }
+      }
+
       const width = Number(req.body?.width) || storedVideo.width || null;
       const height = Number(req.body?.height) || storedVideo.height || null;
 
@@ -681,6 +707,147 @@ router.get('/reels/:id', optionalAuthenticate, async (req: AuthenticatedRequest,
     res.status(500).json({ message: 'Failed to load Reel.' });
   }
 });
+
+router.get(
+  '/reels/:id/download',
+  optionalAuthenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid Reel ID.' });
+        return;
+      }
+
+      const reel: any = await Reel.findById(id).lean();
+      if (!reel || reel.isDeleted || reel.isHidden) {
+        res.status(404).json({ message: 'Skill video not found.' });
+        return;
+      }
+
+      const viewerUserId = req.user?._id ? String(req.user._id) : '';
+      const authorId = String(reel.authorUserId);
+      const author: any = await User.findById(authorId)
+        .select('name username isActive isPrivateProfile blockedUserIds')
+        .lean();
+      if (!author || author.isActive === false) {
+        res.status(404).json({ message: 'Skill video unavailable.' });
+        return;
+      }
+
+      if (viewerUserId !== authorId && !isAdminViewer(req.user)) {
+        if (viewerUserId) {
+          const { blockedIds, followingIds } = await getViewerAccessContext(viewerUserId);
+          if (
+            blockedIds.has(authorId) ||
+            (author.blockedUserIds || []).some((bid: any) => String(bid) === viewerUserId)
+          ) {
+            res.status(403).json({ message: 'Skill video unavailable.' });
+            return;
+          }
+          if (author.isPrivateProfile && !followingIds.has(authorId)) {
+            res.status(403).json({ message: 'Follow this private account to download this Skill.' });
+            return;
+          }
+        } else if (author.isPrivateProfile) {
+          res.status(403).json({ message: 'Sign in and follow to download this Skill.' });
+          return;
+        }
+      }
+
+      const sourceUrl = String(reel.playbackUrl || reel.rawUrl || '').trim();
+      if (!sourceUrl) {
+        res.status(404).json({ message: 'Skill video file unavailable.' });
+        return;
+      }
+
+      let videoBuffer: Buffer | null = null;
+      if (isValidLocalMediaUrl(sourceUrl)) {
+        const cleanFileName = sourceUrl.split('/').pop()?.split('?')[0] || '';
+        const fullPath = resolveSafeCommunityMediaPath(cleanFileName);
+        if (fullPath && fs.existsSync(fullPath)) {
+          videoBuffer = fs.readFileSync(fullPath);
+        } else {
+          const dbFallback = await loadCommunityMediaFallbackFromDb(cleanFileName);
+          if (dbFallback?.buffer) {
+            videoBuffer = dbFallback.buffer;
+          }
+        }
+      } else if (isTrustedCloudinaryVideoUrl(sourceUrl)) {
+        const parsed = new URL(sourceUrl);
+        if (parsed.protocol === 'https:' && parsed.hostname.endsWith('cloudinary.com')) {
+          const upstream = await fetch(parsed.toString(), {
+            signal: AbortSignal.timeout(25_000),
+          });
+          if (upstream.ok) {
+            const arr = await upstream.arrayBuffer();
+            if (arr.byteLength > 0 && arr.byteLength <= 110 * 1024 * 1024) {
+              videoBuffer = Buffer.from(arr);
+            }
+          }
+        }
+      } else {
+        res.status(400).json({ message: 'Unsupported video storage source.' });
+        return;
+      }
+
+      if (!videoBuffer || videoBuffer.length === 0) {
+        res.status(404).json({ message: 'Video bytes could not be retrieved.' });
+        return;
+      }
+
+      const rawHandle = author.username
+        ? `@${String(author.username).trim()}`
+        : String(author.name || 'athlete').trim();
+      const safeFileStem = rawHandle
+        .replace(/^@/, '')
+        .replace(/[^a-zA-Z0-9._-]+/g, '_')
+        .slice(0, 32) || 'athlete';
+      const downloadName = `maidanlive-${safeFileStem}-${id.slice(-6)}.mp4`;
+
+      const watermarked = await createWatermarkedVideoFile({
+        inputBuffer: videoBuffer,
+        fileNameOrMime: reel.mimeType || sourceUrl,
+        usernameLabel: rawHandle,
+      });
+
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      res.setHeader('Cache-Control', 'no-store');
+
+      if (watermarked) {
+        const stat = fs.statSync(watermarked.outPath);
+        res.setHeader('Content-Length', stat.size);
+        let cleaned = false;
+        const doCleanup = () => {
+          if (cleaned) return;
+          cleaned = true;
+          watermarked.cleanup();
+        };
+        res.on('close', doCleanup);
+        res.on('finish', doCleanup);
+        const stream = fs.createReadStream(watermarked.outPath);
+        stream.on('error', () => {
+          doCleanup();
+          if (!res.headersSent) {
+            res.status(500).end();
+          }
+        });
+        stream.pipe(res);
+        return;
+      }
+
+      // Safe fallback if ffmpeg watermarking failed unexpectedly
+      res.setHeader('Content-Length', videoBuffer.length);
+      res.end(videoBuffer);
+    } catch (err) {
+      console.error('[Reels] Download error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ message: 'Failed to prepare Skill video download.' });
+      }
+    }
+  }
+);
 
 router.delete('/reels/:id', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {

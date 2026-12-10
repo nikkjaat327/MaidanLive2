@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Check,
   Copy,
+  Film,
   Loader2,
   MessageCircle,
   Search,
@@ -99,6 +101,7 @@ export function ShareContentModal({
   zIndexClass = 'z-[80]',
 }: ShareContentModalProps) {
   const { customerUser } = useAuth();
+  const queryClient = useQueryClient();
   const [chats, setChats] = useState<DirectConversationItem[]>([]);
   const [loadingChats, setLoadingChats] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -109,6 +112,8 @@ export function ShareContentModal({
   const [sendingTargets, setSendingTargets] = useState<Record<string, boolean>>({});
   const [sentTargets, setSentTargets] = useState<Record<string, boolean>>({});
   const [copiedLink, setCopiedLink] = useState(false);
+  const [addingToHuddle, setAddingToHuddle] = useState(false);
+  const [addedToHuddle, setAddedToHuddle] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -118,6 +123,8 @@ export function ShareContentModal({
     setSendingTargets({});
     setSentTargets({});
     setCopiedLink(false);
+    setAddingToHuddle(false);
+    setAddedToHuddle(false);
     setFeedbackError(null);
 
     if (!customerUser) {
@@ -430,6 +437,28 @@ export function ShareContentModal({
     }
   }
 
+  async function handleAddReelToHuddle() {
+    if (payload?.mode !== 'reel' || !customerUser || addingToHuddle || addedToHuddle) return;
+    setAddingToHuddle(true);
+    setFeedbackError(null);
+    try {
+      await communityService.createHuddle({
+        mediaType: 'video',
+        sharedReelId: payload.reel.id,
+        caption: noteText.trim() || payload.reel.caption || undefined,
+        sportType: payload.reel.sportType || undefined,
+        privacy: 'public',
+      });
+      setAddedToHuddle(true);
+      void queryClient.invalidateQueries({ queryKey: ['community', 'huddles'] });
+      await recordExternalPostShareIfNeeded();
+    } catch (err) {
+      setFeedbackError(extractApiError(err, 'Could not add this Skill to your Huddle.'));
+    } finally {
+      setAddingToHuddle(false);
+    }
+  }
+
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
@@ -509,6 +538,48 @@ export function ShareContentModal({
             </div>
           ) : (
             <>
+              {/* Add Skill to 24h Huddle */}
+              {payload.mode === 'reel' && (
+                <div className="p-2.5 rounded-xl bg-orange-50/80 border border-orange-200 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-[#EA580C] text-white flex items-center justify-center shrink-0">
+                      <Film className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">Add to Huddle</p>
+                      <p className="text-[11px] text-slate-600 truncate">
+                        Share{' '}
+                        {payload.reel.author?.username
+                          ? `@${payload.reel.author.username}`
+                          : payload.reel.author?.name || 'creator'}
+                        's Skill to your 24h Huddle
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={addingToHuddle || addedToHuddle}
+                    onClick={() => void handleAddReelToHuddle()}
+                    className={`min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 shrink-0 transition ${
+                      addedToHuddle
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-[#EA580C] text-white hover:bg-orange-700 disabled:opacity-60'
+                    }`}
+                  >
+                    {addingToHuddle ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : addedToHuddle ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Added</span>
+                      </>
+                    ) : (
+                      <span>Add</span>
+                    )}
+                  </button>
+                </div>
+              )}
+
               {/* Connected Chats First (DMs + Groups) */}
               {filteredChats.length > 0 && (
                 <div className="space-y-1">

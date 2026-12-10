@@ -1,7 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Crosshair, Loader2, MapPin, Navigation, X } from 'lucide-react';
-import { geocodePlaceAsync, requestCurrentBrowserLocation } from '../../utils/geoDistance.ts';
+import {
+  cacheResolvedPlaceCoords,
+  fetchPlaceAutocomplete,
+  geocodePlaceAsync,
+  requestCurrentBrowserLocation,
+  type LatLng,
+  type PlaceSuggestion,
+} from '../../utils/geoDistance.ts';
 import {
   clearNearMePreference,
   isNearMeActivePref,
@@ -45,13 +52,56 @@ export function NearMeControl({
   const [radiusInput, setRadiusInput] = useState(pref.radiusKm ? String(pref.radiusKm) : '');
   const [locating, setLocating] = useState(false);
   const [geocodingCity, setGeocodingCity] = useState(false);
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [feedbackAction, setFeedbackAction] = useState<'app_settings' | 'location_settings' | null>(null);
+  const selectedSuggestionCoordsRef = useRef<{ label: string; coords: LatLng } | null>(null);
 
   useEffect(() => {
     setCityInput(pref.city || '');
     setRadiusInput(pref.radiusKm ? String(pref.radiusKm) : '');
   }, [pref.city, pref.radiusKm]);
+
+  useEffect(() => {
+    if (!open) {
+      setSuggestions([]);
+      return;
+    }
+    const q = cityInput.trim();
+    if (
+      q.length < 2 ||
+      (pref.city && q.toLowerCase() === pref.city.toLowerCase()) ||
+      (selectedSuggestionCoordsRef.current &&
+        selectedSuggestionCoordsRef.current.label.toLowerCase() === q.toLowerCase())
+    ) {
+      setSuggestions([]);
+      setLoadingSuggestions(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setLoadingSuggestions(true);
+      const bias =
+        pref.lat != null && pref.lng != null ? { lat: pref.lat, lng: pref.lng } : null;
+      void fetchPlaceAutocomplete(q, bias)
+        .then((list) => {
+          if (!cancelled) setSuggestions(list);
+        })
+        .catch(() => {
+          if (!cancelled) setSuggestions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingSuggestions(false);
+        });
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, cityInput, pref.city, pref.lat, pref.lng]);
 
   useEffect(() => {
     if (!open) return;
@@ -65,16 +115,20 @@ export function NearMeControl({
   }, [open]);
 
   const isActive = isNearMeActivePref(pref);
+  const exactPlaceLabel = pref.city
+    ? pref.city
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 2)
+        .join(', ')
+    : '';
   const buttonLabel = (() => {
     const baseLabel = isHi ? 'मेरे पास' : 'Near Me';
     if (!isActive) return baseLabel;
     const placePart = pref.useCurrentLocation
-      ? pref.city
-        ? `${isHi ? 'वर्तमान' : 'Current'} (${pref.city.split(',')[0]})`
-        : isHi
-          ? 'वर्तमान स्थान'
-          : 'Current Location'
-      : pref.city || (isHi ? 'कस्टम क्षेत्र' : 'Custom Area');
+      ? exactPlaceLabel || (isHi ? 'वर्तमान स्थान' : 'Current Location')
+      : exactPlaceLabel || pref.city || (isHi ? 'कस्टम क्षेत्र' : 'Custom Area');
     return pref.radiusKm
       ? `${baseLabel}: ${placePart} · ${pref.radiusKm} km`
       : `${baseLabel}: ${placePart}`;
@@ -91,10 +145,12 @@ export function NearMeControl({
   async function handleUseCurrentLocation() {
     setFeedbackError(null);
     setFeedbackAction(null);
+    setSuggestions([]);
     setLocating(true);
     try {
       const { coords, cityLabel } = await requestCurrentBrowserLocation();
       const parsedRadius = parseRadiusValue(radiusInput);
+      selectedSuggestionCoordsRef.current = { label: cityLabel, coords };
       setNearMePreference({
         city: cityLabel,
         lat: coords.lat,
@@ -122,6 +178,25 @@ export function NearMeControl({
     } finally {
       setLocating(false);
     }
+  }
+
+  function handleSelectAutocomplete(item: PlaceSuggestion) {
+    const label = item.shortLabel || item.label;
+    const coords: LatLng = { lat: item.latitude, lng: item.longitude };
+    selectedSuggestionCoordsRef.current = { label, coords };
+    cacheResolvedPlaceCoords(label, coords, item.label);
+    setCityInput(label);
+    setSuggestions([]);
+    setFeedbackError(null);
+    const parsedRadius = parseRadiusValue(radiusInput);
+    setNearMePreference({
+      city: label,
+      lat: coords.lat,
+      lng: coords.lng,
+      radiusKm: parsedRadius,
+      useCurrentLocation: false,
+    });
+    onChange?.();
   }
 
   async function handleApplyLocationAndRadius(e?: React.FormEvent) {
@@ -167,11 +242,15 @@ export function NearMeControl({
 
     setGeocodingCity(true);
     try {
-      const coords = await geocodePlaceAsync(trimmedCity);
+      const picked =
+        selectedSuggestionCoordsRef.current &&
+        selectedSuggestionCoordsRef.current.label.toLowerCase() === trimmedCity.toLowerCase()
+          ? selectedSuggestionCoordsRef.current.coords
+          : await geocodePlaceAsync(trimmedCity);
       setNearMePreference({
         city: trimmedCity,
-        lat: coords?.lat ?? null,
-        lng: coords?.lng ?? null,
+        lat: picked?.lat ?? null,
+        lng: picked?.lng ?? null,
         radiusKm: parsedRadius,
         useCurrentLocation: false,
       });
@@ -193,9 +272,15 @@ export function NearMeControl({
         pref.lng != null &&
         trimmedCity.toLowerCase() === pref.city.toLowerCase();
       if (keepingGps || trimmedCity) {
+        const picked =
+          selectedSuggestionCoordsRef.current &&
+          selectedSuggestionCoordsRef.current.label.toLowerCase() === trimmedCity.toLowerCase()
+            ? selectedSuggestionCoordsRef.current.coords
+            : null;
         setNearMePreference({
           city: keepingGps ? pref.city : trimmedCity,
           radiusKm: presetVal,
+          ...(picked && !keepingGps ? { lat: picked.lat, lng: picked.lng } : {}),
           ...(keepingGps ? {} : { useCurrentLocation: false }),
         });
         onChange?.();
@@ -207,6 +292,8 @@ export function NearMeControl({
     setFeedbackError(null);
     setCityInput('');
     setRadiusInput('');
+    setSuggestions([]);
+    selectedSuggestionCoordsRef.current = null;
     clearNearMePreference();
     onChange?.();
     setOpen(false);
@@ -224,7 +311,7 @@ export function NearMeControl({
               aria-modal="true"
               aria-label={isHi ? 'मेरे पास स्थान और किमी सीमा फ़िल्टर' : 'Near Me location and km radius filter'}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-[380px] bg-white border border-slate-200 rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5 text-left max-h-[88dvh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom,0px))]"
+              className="w-full sm:max-w-[390px] bg-white border border-slate-200 rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5 text-left max-h-[88dvh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom,0px))]"
             >
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -233,8 +320,8 @@ export function NearMeControl({
                   </p>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {isHi
-                      ? 'GPS या शहर और किमी दूरी के आधार पर पास से दूर क्रम में देखें'
-                      : 'Sort nearest to farthest by GPS or location & km area'}
+                      ? 'सटीक GPS स्थान या क्षेत्र और किमी दूरी के आधार पर खोजें'
+                      : 'Filter by exact GPS location or area & km radius'}
                   </p>
                 </div>
                 <button
@@ -261,30 +348,68 @@ export function NearMeControl({
                 <span>
                   {locating
                     ? isHi
-                      ? 'GPS स्थान खोजा जा रहा है...'
-                      : 'Detecting GPS location...'
+                      ? 'सटीक GPS स्थान खोजा जा रहा है...'
+                      : 'Detecting exact GPS location...'
                     : isHi
-                      ? 'वर्तमान स्थान उपयोग करें (GPS)'
-                      : 'Use Current Location (GPS)'}
+                      ? 'वर्तमान स्थान उपयोग करें (सटीक GPS)'
+                      : 'Use Current Location (Exact GPS)'}
                 </span>
               </button>
 
+              {pref.useCurrentLocation && pref.city && (
+                <div className="px-2.5 py-2 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 flex items-start gap-1.5">
+                  <Navigation className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                  <span className="font-medium leading-snug">{pref.city}</span>
+                </div>
+              )}
+
               <form onSubmit={(e) => void handleApplyLocationAndRadius(e)} className="space-y-3">
-                <div>
+                <div className="relative">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isHi ? 'स्थान / शहर / क्षेत्र का नाम' : 'Location / City / Area Name'}
+                    {isHi ? 'स्थान / क्षेत्र / शहर खोजें' : 'Search Location / Area / City'}
                   </label>
-                  <input
-                    type="text"
-                    value={cityInput}
-                    onChange={(e) => setCityInput(e.target.value)}
-                    placeholder={
-                      isHi
-                        ? 'जैसे मेरठ, पुणे, मुजफ्फरनगर...'
-                        : 'e.g. Meerut, Pune, Muzaffarnagar...'
-                    }
-                    className="w-full min-h-[40px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40"
-                  />
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={cityInput}
+                      onChange={(e) => {
+                        selectedSuggestionCoordsRef.current = null;
+                        setCityInput(e.target.value);
+                      }}
+                      placeholder={
+                        isHi
+                          ? 'जैसे सेक्टर 62 नोएडा, मेरठ, पुणे...'
+                          : 'e.g. Sector 62 Noida, Meerut, Pune...'
+                      }
+                      className="w-full min-h-[40px] px-3 pr-8 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40"
+                    />
+                    {loadingSuggestions && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    )}
+                  </div>
+
+                  {suggestions.length > 0 && (
+                    <div className="mt-1.5 rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 shadow-lg max-h-44 overflow-y-auto">
+                      {suggestions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectAutocomplete(item)}
+                          className="w-full px-3 py-2 text-left hover:bg-orange-50 transition flex items-start gap-2 cursor-pointer"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-[#EA580C] shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-slate-900 truncate">
+                              {item.shortLabel}
+                            </p>
+                            {item.subtitle && (
+                              <p className="text-[10px] text-slate-500 truncate">{item.subtitle}</p>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div>

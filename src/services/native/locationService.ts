@@ -47,7 +47,7 @@ export async function requestDeviceLocationCoords(options?: {
       const pos = await Geolocation.getCurrentPosition({
         enableHighAccuracy: true,
         timeout: timeoutMs,
-        maximumAge: 60_000,
+        maximumAge: 0,
       });
       return {
         latitude: Number(pos.coords.latitude.toFixed(6)),
@@ -137,7 +137,7 @@ export async function requestDeviceLocationCoords(options?: {
           );
         }
       },
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60_000 }
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 }
     );
   });
 }

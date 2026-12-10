@@ -16,6 +16,7 @@ import {
   MAX_SHORT_VIDEO_TOLERANCE_SECONDS,
   validateShortVideoDuration,
 } from '../utils/videoDuration.ts';
+import { extractVideoThumbnailBuffer } from '../utils/videoThumbnail.ts';
 
 const router = Router();
 
@@ -250,6 +251,26 @@ router.post(
         return;
       }
 
+      let generatedThumbnailUrl = isAudio ? '' : stored.thumbnailUrl || '';
+      if (isVideo && !generatedThumbnailUrl) {
+        const thumbBuf = await extractVideoThumbnailBuffer(
+          file.buffer,
+          file.originalname || mime
+        );
+        if (thumbBuf && thumbBuf.length > 0) {
+          const storedThumb = await storeCommunityMediaBuffer({
+            buffer: thumbBuf,
+            fileName: 'video-thumb.jpg',
+            mimeType: 'image/jpeg',
+            folder: `${folder}/thumbs`,
+            ownerUserId: req.user?._id ? String(req.user._id) : null,
+          }).catch(() => null);
+          if (storedThumb?.url) {
+            generatedThumbnailUrl = storedThumb.url;
+          }
+        }
+      }
+
       const finalDuration =
         typeof stored.duration === 'number'
           ? Number(stored.duration.toFixed(2))
@@ -261,7 +282,7 @@ router.post(
           url: stored.url,
           publicId: stored.publicId,
           resourceType: isAudio ? 'audio' : stored.resourceType,
-          thumbnailUrl: isAudio ? '' : stored.thumbnailUrl || '',
+          thumbnailUrl: generatedThumbnailUrl,
           durationSeconds: isVideo || isAudio ? finalDuration : null,
           width: stored.width ?? null,
           height: stored.height ?? null,

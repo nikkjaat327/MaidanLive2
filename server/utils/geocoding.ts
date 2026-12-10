@@ -517,3 +517,334 @@ export async function resolveLocationCoordinates(params: {
 
   return { latitude: null, longitude: null };
 }
+
+export interface PlaceAutocompleteSuggestion {
+  id: string;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  city: string;
+  state: string;
+  latitude: number;
+  longitude: number;
+}
+
+const autocompleteCache = new Map<string, { expiresAt: number; items: PlaceAutocompleteSuggestion[] }>();
+const AUTOCOMPLETE_TTL_MS = 10 * 60 * 1000;
+
+function joinUniqueGeoParts(parts: Array<string | undefined | null>, maxParts = 4): string {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of parts) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= maxParts) break;
+  }
+  return out.join(', ');
+}
+
+function buildLocalCitySuggestions(query: string): PlaceAutocompleteSuggestion[] {
+  const clean = normalizeGeoPlaceKey(query).replace(/,/g, ' ').trim();
+  if (clean.length < 2) return [];
+  const canonical = resolveKnownCityToken(clean);
+  const matches: PlaceAutocompleteSuggestion[] = [];
+  for (const [cityKey, coords] of Object.entries(INDIA_CITY_COORDS)) {
+    if (cityKey.includes(clean) || (canonical && cityKey === canonical)) {
+      const title = cityKey
+        .split(' ')
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ');
+      matches.push({
+        id: `local:${cityKey}`,
+        label: `${title}, India`,
+        shortLabel: title,
+        subtitle: 'India',
+        city: title,
+        state: '',
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      });
+      if (matches.length >= 6) break;
+    }
+  }
+  return matches;
+}
+
+export async function autocompletePlaceServer(
+  rawQuery: string,
+  biasLat?: number | null,
+  biasLng?: number | null
+): Promise<PlaceAutocompleteSuggestion[]> {
+  const trimmed = rewriteKnownCityTypos(String(rawQuery || '').trim()).slice(0, 120);
+  if (trimmed.length < 2) return [];
+
+  const hasBias = isValidServerCoords(biasLat, biasLng);
+  const cacheKey = `${trimmed.toLowerCase()}::${hasBias ? `${Number(biasLat).toFixed(2)},${Number(biasLng).toFixed(2)}` : 'nb'}`;
+  const cached = autocompleteCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.items;
+  }
+
+  const localFallback = buildLocalCitySuggestions(trimmed);
+  if (process.env.NODE_ENV === 'test' || typeof fetch !== 'function') {
+    return localFallback;
+  }
+
+  const results: PlaceAutocompleteSuggestion[] = [];
+  const seenKeys = new Set<string>();
+  const pushSuggestion = (item: PlaceAutocompleteSuggestion) => {
+    if (!item.shortLabel || !isValidServerCoords(item.latitude, item.longitude)) return;
+    const dedupeKey = `${item.shortLabel.toLowerCase()}::${item.latitude.toFixed(3)},${item.longitude.toFixed(3)}`;
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
+    results.push(item);
+  };
+
+  try {
+    const photonParams = new URLSearchParams({
+      q: trimmed,
+      limit: '7',
+      lang: 'en',
+    });
+    if (hasBias) {
+      photonParams.set('lat', String(Number(biasLat)));
+      photonParams.set('lon', String(Number(biasLng)));
+    }
+
+    const nominatimParams = new URLSearchParams({
+      format: 'jsonv2',
+      addressdetails: '1',
+      limit: '6',
+      countrycodes: 'in',
+      'accept-language': 'en',
+      q: trimmed,
+    });
+
+    const [photonRes, nominatimRes] = await Promise.allSettled([
+      fetch(`https://photon.komoot.io/api/?${photonParams.toString()}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'MaidanLive/1.0 (+https://maidanlive.onrender.com)',
+        },
+        signal: AbortSignal.timeout(3500),
+      }),
+      fetch(`https://nominatim.openstreetmap.org/search?${nominatimParams.toString()}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'MaidanLive/1.0 (+https://maidanlive.onrender.com)',
+        },
+        signal: AbortSignal.timeout(4000),
+      }),
+    ]);
+
+    if (nominatimRes.status === 'fulfilled' && nominatimRes.value.ok) {
+      const rows = (await nominatimRes.value.json()) as Array<{
+        place_id?: number;
+        name?: string;
+        display_name?: string;
+        lat?: string;
+        lon?: string;
+        address?: Record<string, string>;
+      }>;
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          const lat = Number(row.lat);
+          const lng = Number(row.lon);
+          if (!isValidServerCoords(lat, lng)) continue;
+          const addr = row.address || {};
+          const roadPart = [addr.house_number, addr.road].filter(Boolean).join(' ').trim();
+          const areaPart =
+            addr.neighbourhood ||
+            addr.suburb ||
+            addr.quarter ||
+            addr.residential ||
+            addr.locality ||
+            addr.village ||
+            addr.hamlet ||
+            (row.name && !/^\d+$/.test(row.name.trim()) ? row.name.trim() : '') ||
+            '';
+          const cityPart =
+            addr.city || addr.town || addr.village || addr.state_district || addr.county || '';
+          const statePart = addr.state || '';
+          const shortLabel =
+            joinUniqueGeoParts([roadPart || areaPart, areaPart, cityPart, statePart], 3) ||
+            joinUniqueGeoParts((row.display_name || '').split(',').slice(0, 3), 3);
+          const subtitle =
+            joinUniqueGeoParts([cityPart, statePart, addr.country], 3) || row.display_name || '';
+          pushSuggestion({
+            id: `nom:${row.place_id || `${lat},${lng}`}`,
+            label: row.display_name || shortLabel,
+            shortLabel,
+            subtitle,
+            city: cityPart || areaPart,
+            state: statePart,
+            latitude: Number(lat.toFixed(6)),
+            longitude: Number(lng.toFixed(6)),
+          });
+        }
+      }
+    }
+
+    if (photonRes.status === 'fulfilled' && photonRes.value.ok) {
+      const payload = (await photonRes.value.json()) as {
+        features?: Array<{
+          geometry?: { coordinates?: [number, number] };
+          properties?: {
+            osm_id?: number;
+            name?: string;
+            street?: string;
+            housenumber?: string;
+            locality?: string;
+            district?: string;
+            city?: string;
+            county?: string;
+            state?: string;
+            country?: string;
+          };
+        }>;
+      };
+      for (const f of payload?.features || []) {
+        const coords = f.geometry?.coordinates;
+        if (!Array.isArray(coords) || coords.length < 2) continue;
+        const lng = Number(coords[0]);
+        const lat = Number(coords[1]);
+        if (!isValidServerCoords(lat, lng)) continue;
+        const p = f.properties || {};
+        const roadPart = [p.housenumber, p.street].filter(Boolean).join(' ').trim();
+        const primary = p.name || roadPart || p.locality || p.district || '';
+        const area = p.locality || p.district || '';
+        const city = p.city || p.county || '';
+        const state = p.state || '';
+        const shortLabel = joinUniqueGeoParts([primary, area, city, state], 3);
+        const subtitle = joinUniqueGeoParts([city, state, p.country], 3);
+        pushSuggestion({
+          id: `pho:${p.osm_id || `${lat},${lng}`}`,
+          label: joinUniqueGeoParts([primary, area, city, state, p.country], 4),
+          shortLabel,
+          subtitle,
+          city: city || area || primary,
+          state,
+          latitude: Number(lat.toFixed(6)),
+          longitude: Number(lng.toFixed(6)),
+        });
+      }
+    }
+  } catch {
+    // Fallback to local city matches below
+  }
+
+  for (const item of localFallback) {
+    if (results.length >= 8) break;
+    pushSuggestion(item);
+  }
+
+  const finalList = results.slice(0, 8);
+  if (autocompleteCache.size >= 400) {
+    const firstKey = autocompleteCache.keys().next().value;
+    if (firstKey) autocompleteCache.delete(firstKey);
+  }
+  autocompleteCache.set(cacheKey, { expiresAt: Date.now() + AUTOCOMPLETE_TTL_MS, items: finalList });
+  return finalList;
+}
+
+export async function reverseGeocodeServer(
+  lat: number,
+  lng: number
+): Promise<{ label: string; city: string; state: string } | null> {
+  if (!isValidServerCoords(lat, lng) || process.env.NODE_ENV === 'test' || typeof fetch !== 'function') {
+    return null;
+  }
+  try {
+    const params = new URLSearchParams({
+      format: 'jsonv2',
+      addressdetails: '1',
+      lat: String(lat),
+      lon: String(lng),
+      zoom: '18',
+      'accept-language': 'en',
+    });
+    const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'MaidanLive/1.0 (+https://maidanlive.onrender.com)',
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as {
+        name?: string;
+        display_name?: string;
+        address?: Record<string, string>;
+      };
+      const addr = data?.address || {};
+      const roadPart = [addr.house_number, addr.road].filter(Boolean).join(' ').trim();
+      const areaPart =
+        addr.neighbourhood ||
+        addr.suburb ||
+        addr.quarter ||
+        addr.residential ||
+        addr.locality ||
+        addr.village ||
+        addr.hamlet ||
+        addr.isolated_dwelling ||
+        (data?.name && !/^\d+$/.test(data.name.trim()) ? data.name.trim() : '') ||
+        '';
+      const cityPart =
+        addr.city || addr.town || addr.city_district || addr.state_district || addr.county || '';
+      const statePart = addr.state || '';
+      const label =
+        joinUniqueGeoParts([roadPart, areaPart, cityPart, statePart], 3) ||
+        joinUniqueGeoParts((data?.display_name || '').split(',').slice(0, 3), 3);
+      if (label) {
+        return { label, city: cityPart || areaPart, state: statePart };
+      }
+    }
+  } catch {
+    // Fallback below
+  }
+
+  try {
+    const bdcParams = new URLSearchParams({
+      latitude: String(lat),
+      longitude: String(lng),
+      localityLanguage: 'en',
+    });
+    const resp = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?${bdcParams.toString()}`,
+      {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4500),
+      }
+    );
+    if (resp.ok) {
+      const bdc = (await resp.json()) as {
+        locality?: string;
+        city?: string;
+        principalSubdivision?: string;
+        localityInfo?: { informative?: Array<{ name?: string; order?: number }> };
+      };
+      const extraArea = (bdc.localityInfo?.informative || [])
+        .map((it) => it?.name || '')
+        .find((n) => n && n.toLowerCase() !== String(bdc.city || '').toLowerCase());
+      const label = joinUniqueGeoParts(
+        [bdc.locality || extraArea, bdc.city, bdc.principalSubdivision],
+        3
+      );
+      if (label) {
+        return {
+          label,
+          city: bdc.city || bdc.locality || '',
+          state: bdc.principalSubdivision || '',
+        };
+      }
+    }
+  } catch {
+    // Ignore
+  }
+
+  return null;
+}

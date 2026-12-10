@@ -607,20 +607,154 @@ export function findNearestKnownCity(coords: LatLng): string {
     .join(' ');
 }
 
-export async function reverseGeocodeLabel(coords: LatLng): Promise<string> {
-  const formatParts = (parts: Array<string | undefined | null>): string => {
-    const out: string[] = [];
-    const seen = new Set<string>();
-    for (const raw of parts) {
-      const clean = String(raw || '').trim();
-      if (!clean) continue;
-      const key = clean.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(clean);
+export interface PlaceSuggestion {
+  id: string;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  city: string;
+  state: string;
+  latitude: number;
+  longitude: number;
+}
+
+export function cacheResolvedPlaceCoords(placeLabel: string, coords: LatLng, displayName?: string) {
+  const key = normalizeGeoKey(placeLabel);
+  if (!key || !isValidLatLng(coords.lat, coords.lng)) return;
+  writeCacheEntry(key, {
+    lat: Number(coords.lat.toFixed(6)),
+    lng: Number(coords.lng.toFixed(6)),
+    displayName: displayName || placeLabel,
+    ts: Date.now(),
+  });
+  notifyGeocodeListeners();
+}
+
+function joinUniqueAddressParts(parts: Array<string | undefined | null>, maxParts = 4): string {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of parts) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= maxParts) break;
+  }
+  return out.join(', ');
+}
+
+export async function fetchPlaceAutocomplete(
+  query: string,
+  biasCoords?: LatLng | null
+): Promise<PlaceSuggestion[]> {
+  const trimmed = String(query || '').trim();
+  if (trimmed.length < 2 || typeof fetch !== 'function') return [];
+
+  try {
+    const params = new URLSearchParams({ q: trimmed });
+    if (biasCoords && isValidLatLng(biasCoords.lat, biasCoords.lng)) {
+      params.set('lat', String(biasCoords.lat));
+      params.set('lng', String(biasCoords.lng));
     }
-    return out.join(', ');
-  };
+    const resp = await fetch(`${API_BASE_URL}/v1/geo/autocomplete?${params.toString()}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { suggestions?: PlaceSuggestion[] };
+      if (Array.isArray(data?.suggestions) && data.suggestions.length > 0) {
+        return data.suggestions;
+      }
+    }
+  } catch {
+    // Fallback to direct free Photon API below
+  }
+
+  try {
+    const photonParams = new URLSearchParams({ q: trimmed, limit: '6', lang: 'en' });
+    if (biasCoords && isValidLatLng(biasCoords.lat, biasCoords.lng)) {
+      photonParams.set('lat', String(biasCoords.lat));
+      photonParams.set('lon', String(biasCoords.lng));
+    }
+    const resp = await fetch(`https://photon.komoot.io/api/?${photonParams.toString()}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as {
+        features?: Array<{
+          geometry?: { coordinates?: [number, number] };
+          properties?: {
+            osm_id?: number;
+            name?: string;
+            street?: string;
+            housenumber?: string;
+            locality?: string;
+            district?: string;
+            city?: string;
+            county?: string;
+            state?: string;
+            country?: string;
+          };
+        }>;
+      };
+      const out: PlaceSuggestion[] = [];
+      for (const f of data?.features || []) {
+        const coords = f.geometry?.coordinates;
+        if (!Array.isArray(coords) || coords.length < 2) continue;
+        const lng = Number(coords[0]);
+        const lat = Number(coords[1]);
+        if (!isValidLatLng(lat, lng)) continue;
+        const p = f.properties || {};
+        const road = [p.housenumber, p.street].filter(Boolean).join(' ').trim();
+        const primary = p.name || road || p.locality || p.district || '';
+        const area = p.locality || p.district || '';
+        const city = p.city || p.county || '';
+        const state = p.state || '';
+        const shortLabel = joinUniqueAddressParts([primary, area, city, state], 3);
+        if (!shortLabel) continue;
+        out.push({
+          id: `pho:${p.osm_id || `${lat},${lng}`}`,
+          label: joinUniqueAddressParts([primary, area, city, state, p.country], 4),
+          shortLabel,
+          subtitle: joinUniqueAddressParts([city, state, p.country], 3),
+          city: city || area || primary,
+          state,
+          latitude: Number(lat.toFixed(6)),
+          longitude: Number(lng.toFixed(6)),
+        });
+      }
+      if (out.length > 0) return out;
+    }
+  } catch {
+    // Ignore fallback failure
+  }
+
+  return [];
+}
+
+export async function reverseGeocodeLabel(coords: LatLng): Promise<string> {
+  try {
+    const serverResp = await fetch(
+      `${API_BASE_URL}/v1/geo/reverse?lat=${encodeURIComponent(String(coords.lat))}&lng=${encodeURIComponent(String(coords.lng))}`,
+      {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (serverResp.ok) {
+      const payload = (await serverResp.json()) as {
+        result?: { label?: string; city?: string; state?: string } | null;
+      };
+      if (payload?.result?.label) {
+        return payload.result.label;
+      }
+    }
+  } catch {
+    // Fallback to direct client-side Nominatim/BigDataCloud lookup below
+  }
 
   try {
     const params = new URLSearchParams({
@@ -640,6 +774,10 @@ export async function reverseGeocodeLabel(coords: LatLng): Promise<string> {
         name?: string;
         display_name?: string;
         address?: {
+          house_number?: string;
+          road?: string;
+          amenity?: string;
+          building?: string;
           village?: string;
           hamlet?: string;
           isolated_dwelling?: string;
@@ -657,40 +795,42 @@ export async function reverseGeocodeLabel(coords: LatLng): Promise<string> {
         };
       };
       const addr = data?.address;
-      const primary =
-        addr?.village ||
-        addr?.hamlet ||
-        addr?.isolated_dwelling ||
-        addr?.locality ||
+      const streetPart =
+        [addr?.house_number, addr?.road].filter(Boolean).join(' ').trim() ||
+        addr?.amenity ||
+        addr?.building ||
+        (data?.name && !/^\d+$/.test(data.name.trim()) ? data.name.trim() : '') ||
+        '';
+      const localityPart =
         addr?.neighbourhood ||
         addr?.suburb ||
         addr?.quarter ||
         addr?.residential ||
-        addr?.town ||
+        addr?.locality ||
+        addr?.village ||
+        addr?.hamlet ||
+        addr?.isolated_dwelling ||
+        '';
+      const cityPart =
         addr?.city ||
+        addr?.town ||
         addr?.city_district ||
         addr?.state_district ||
         addr?.county ||
-        (data?.name && !/^\d+$/.test(data.name.trim()) ? data.name.trim() : '') ||
         '';
-      if (primary) {
-        const secondary =
-          addr?.city ||
-          addr?.town ||
-          addr?.state_district ||
-          addr?.county ||
-          '';
-        const formatted = formatParts([primary, secondary, addr?.state]);
-        if (formatted) return formatted;
-      }
+      const formatted = joinUniqueAddressParts(
+        [streetPart, localityPart, cityPart, addr?.state],
+        3
+      );
+      if (formatted) return formatted;
       if (data?.display_name) {
-        const firstSeg = data.display_name
+        const cleanParts = data.display_name
           .split(',')
           .map((s) => s.trim())
-          .find((s) => s && !/^\d+$/.test(s) && !/^\d{5,6}$/.test(s));
-        if (firstSeg) {
-          return formatParts([firstSeg, addr?.state]);
-        }
+          .filter((s) => s && !/^\d{5,6}$/.test(s))
+          .slice(0, 3);
+        const joined = joinUniqueAddressParts(cleanParts, 3);
+        if (joined) return joined;
       }
     }
   } catch {
@@ -715,8 +855,15 @@ export async function reverseGeocodeLabel(coords: LatLng): Promise<string> {
         locality?: string;
         city?: string;
         principalSubdivision?: string;
+        localityInfo?: { informative?: Array<{ name?: string }> };
       };
-      const formatted = formatParts([bdc.locality, bdc.city, bdc.principalSubdivision]);
+      const infoArea = (bdc.localityInfo?.informative || [])
+        .map((it) => it?.name || '')
+        .find((n) => n && n.toLowerCase() !== String(bdc.city || '').toLowerCase());
+      const formatted = joinUniqueAddressParts(
+        [bdc.locality || infoArea, bdc.city, bdc.principalSubdivision],
+        3
+      );
       if (formatted) return formatted;
     }
   } catch {
@@ -725,7 +872,7 @@ export async function reverseGeocodeLabel(coords: LatLng): Promise<string> {
 
   const nearest = findNearestKnownCity(coords);
   if (nearest) return nearest;
-  return `${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)}`;
+  return `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`;
 }
 
 export async function requestCurrentBrowserLocation(): Promise<{
@@ -736,5 +883,6 @@ export async function requestCurrentBrowserLocation(): Promise<{
   const rawCoords = await requestDeviceLocationCoords();
   const coords: LatLng = { lat: rawCoords.latitude, lng: rawCoords.longitude };
   const cityLabel = await reverseGeocodeLabel(coords);
+  cacheResolvedPlaceCoords(cityLabel, coords);
   return { coords, cityLabel };
 }

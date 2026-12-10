@@ -337,6 +337,7 @@ export const communityService = {
     teamId?: string | null;
     linkedTournamentId?: string | null;
     linkedAcademyId?: string | null;
+    sharedReelId?: string;
   }): Promise<HuddleItem> {
     const { data } = await customerApi.post<{ huddle: HuddleItem }>('/community/huddles', payload);
     return data.huddle;
@@ -1398,6 +1399,7 @@ export interface PublicUserProfile {
   followersCount: number;
   followingCount: number;
   postsCount: number;
+  skillsCount?: number;
   isSelf: boolean;
   followStatus: 'NONE' | 'PENDING' | 'ACCEPTED';
   followsMe: boolean;
@@ -1516,6 +1518,13 @@ export interface HuddleItem {
   linkedAcademyId?: string | null;
   viewsCount: number;
   viewedByMe?: boolean;
+  sharedFromReel?: {
+    reelId: string;
+    creatorUserId: string;
+    creatorName: string;
+    creatorUsername: string;
+    creatorAvatarUrl: string;
+  } | null;
   createdAt: string;
   expiresAt: string;
 }

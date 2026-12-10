@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
+  Download,
   Heart,
   Loader2,
   Maximize2,
@@ -18,7 +19,13 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { ReelItem } from '../../services/community/reelService.ts';
-import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import {
+  API_BASE_URL,
+  CUSTOMER_TOKEN_KEY,
+  resolveApiMediaUrl,
+} from '../../services/api/httpClient.ts';
+import { saveBlobDownload } from '../../services/native/fileAndShareService.ts';
+import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { AppImage } from '../common/AppImage.tsx';
 
 export type ReelLifecycleState = 'active' | 'preload' | 'idle';
@@ -65,6 +72,8 @@ interface ReelPlayerCardProps {
   dataSaverMode: boolean;
   canDelete?: boolean;
   isFollowingAuthor?: boolean;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onToggleMute: () => void;
   onLikeToggle: (reel: ReelItem) => void;
   onDoubleTapLike: (reel: ReelItem) => void;
@@ -82,6 +91,8 @@ export function ReelPlayerCard({
   dataSaverMode,
   canDelete = false,
   isFollowingAuthor = false,
+  isFullscreen: externalFullscreen,
+  onToggleFullscreen,
   onToggleMute,
   onLikeToggle,
   onDoubleTapLike,
@@ -103,10 +114,13 @@ export function ReelPlayerCard({
   const [retrySeed, setRetrySeed] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(reel.durationSeconds || 0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const [burstKey, setBurstKey] = useState<number | null>(null);
   const [tapFeedback, setTapFeedback] = useState<'play' | 'pause' | null>(null);
+  const [posterError, setPosterError] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
 
   const lastTapAtRef = useRef(0);
   const singleTapTimerRef = useRef<number | null>(null);
@@ -116,6 +130,8 @@ export function ReelPlayerCard({
   const prevSrcRef = useRef<string>('');
   const resumeTimeRef = useRef<number>(0);
 
+  const isFullscreen = externalFullscreen ?? internalFullscreen;
+
   const primaryRawUrl = dataSaverMode
     ? reel.dataSaverUrl || reel.playbackUrl
     : reel.playbackUrl;
@@ -124,7 +140,8 @@ export function ReelPlayerCard({
     retrySeed > 0
       ? `${resolvedVideoBase}${resolvedVideoBase.includes('?') ? '&' : '?'}r=${retrySeed}`
       : resolvedVideoBase;
-  const resolvedPoster = reel.thumbnailUrl ? resolveApiMediaUrl(reel.thumbnailUrl) : '';
+  const derivedPosterRaw = deriveVideoPosterUrl(primaryRawUrl, reel.thumbnailUrl);
+  const resolvedPoster = !posterError && derivedPosterRaw ? resolveApiMediaUrl(derivedPosterRaw) : '';
 
   const creatorProfilePath = reel.author?.username
     ? `/u/${encodeURIComponent(reel.author.username)}`
@@ -235,14 +252,19 @@ export function ReelPlayerCard({
     }
   }, [lifecycle, resolvedVideoSrc, reel.id]);
 
-  // Listen to fullscreen state changes
   useEffect(() => {
+    setPosterError(false);
+  }, [reel.id, reel.thumbnailUrl]);
+
+  // Listen to fullscreen state changes when managing local fullscreen fallback
+  useEffect(() => {
+    if (onToggleFullscreen) return;
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement === cardRef.current));
+      setInternalFullscreen(Boolean(document.fullscreenElement === cardRef.current));
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
+  }, [onToggleFullscreen]);
 
   // Cleanup timers on unmount
   useEffect(() => {
@@ -314,6 +336,10 @@ export function ReelPlayerCard({
   }
 
   async function handleToggleFullscreen() {
+    if (onToggleFullscreen) {
+      onToggleFullscreen();
+      return;
+    }
     const el = cardRef.current;
     if (!el) return;
     try {
@@ -327,6 +353,56 @@ export function ReelPlayerCard({
     }
   }
 
+  async function handleDownloadWatermarked() {
+    if (downloading) return;
+    setDownloading(true);
+    setDownloadNotice('Preparing watermarked video...');
+    try {
+      const headers: Record<string, string> = {};
+      try {
+        const token = window.localStorage.getItem(CUSTOMER_TOKEN_KEY);
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+      } catch {
+        // ignore storage errors
+      }
+      const res = await fetch(`${API_BASE_URL}/reels/${encodeURIComponent(reel.id)}/download`, {
+        method: 'GET',
+        headers,
+      });
+      if (!res.ok) {
+        let errMessage = 'Could not download Skill video.';
+        try {
+          const parsed = (await res.json()) as { message?: string };
+          if (parsed?.message) errMessage = parsed.message;
+        } catch {
+          // ignore
+        }
+        throw new Error(errMessage);
+      }
+      const blob = await res.blob();
+      const handleStem = (reel.author?.username || reel.author?.name || 'athlete')
+        .replace(/[^a-zA-Z0-9._-]+/g, '_')
+        .slice(0, 28);
+      await saveBlobDownload(blob, `maidanlive-${handleStem}-${reel.id.slice(-6)}.mp4`);
+      setDownloadNotice('Saved with MaidanLive watermark');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Download failed. Try again.';
+      setDownloadNotice(msg);
+    } finally {
+      setDownloading(false);
+      window.setTimeout(() => {
+        setDownloadNotice((curr) =>
+          curr === 'Preparing watermarked video...' ? null : curr
+        );
+      }, 200);
+      window.setTimeout(() => {
+        setDownloadNotice(null);
+      }, 3600);
+    }
+  }
+
   const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
 
   return (
@@ -337,14 +413,21 @@ export function ReelPlayerCard({
       className="relative w-full h-full flex items-center justify-center bg-black select-none overflow-hidden"
     >
       {/* 9:16 Stage Frame */}
-      <div className="relative w-full h-full md:h-[min(calc(100dvh-5rem),820px)] md:w-auto md:aspect-[9/16] md:max-w-full bg-slate-950 md:rounded-2xl overflow-hidden shadow-2xl">
-        {/* Immediate Thumbnail Poster Layer */}
+      <div
+        className={`relative w-full h-full bg-slate-950 overflow-hidden shadow-2xl ${
+          isFullscreen
+            ? ''
+            : 'md:h-[min(calc(100dvh-5rem),820px)] md:w-auto md:aspect-[9/16] md:max-w-full md:rounded-2xl'
+        }`}
+      >
+        {/* Immediate Thumbnail Poster Layer (stays visible until first video frame renders) */}
         {resolvedPoster && (
           <img
             src={resolvedPoster}
             alt={reel.caption || `${reel.sportType} skill`}
             loading="eager"
             decoding="async"
+            onError={() => setPosterError(true)}
             className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 pointer-events-none ${
               hasFirstFrame ? 'opacity-0' : 'opacity-100'
             }`}
@@ -444,8 +527,8 @@ export function ReelPlayerCard({
         <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/55 to-transparent z-10" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/85 via-black/40 to-transparent z-10" />
 
-        {/* Buffering Indicator (only when active & stalled) */}
-        {lifecycle === 'active' && buffering && !videoError && (
+        {/* Buffering / Slow-Network Indicator (shows over poster thumbnail until stream loads) */}
+        {lifecycle === 'active' && !videoError && (buffering || !hasFirstFrame) && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
             <div className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center">
               <Loader2 className="w-6 h-6 text-white animate-spin" />
@@ -593,6 +676,23 @@ export function ReelPlayerCard({
 
           <button
             type="button"
+            onClick={() => void handleDownloadWatermarked()}
+            disabled={downloading}
+            aria-label="Download skill video"
+            title="Download with MaidanLive watermark"
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow disabled:opacity-70"
+          >
+            <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center">
+              {downloading ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <Download className="w-5 h-5" />
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute skill' : 'Mute skill'}
             className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
@@ -630,6 +730,12 @@ export function ReelPlayerCard({
             </button>
           )}
         </div>
+
+        {downloadNotice && (
+          <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-30 max-w-[85%] px-3.5 py-2 rounded-xl bg-black/80 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white text-center shadow-lg">
+            {downloadNotice}
+          </div>
+        )}
 
         {/* Bottom-Left Creator & Caption Overlay */}
         <div

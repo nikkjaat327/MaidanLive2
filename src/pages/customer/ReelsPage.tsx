@@ -7,13 +7,13 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query';
 import {
-  ArrowLeft,
   ChevronDown,
   ChevronUp,
   Film,
   Loader2,
   RefreshCw,
   Wifi,
+  X,
 } from 'lucide-react';
 import {
   reelService,
@@ -50,9 +50,16 @@ export function ReelsPage() {
   const [commentsReel, setCommentsReel] = useState<ReelItem | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareModalPayload | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  const [cssFullscreen, setCssFullscreen] = useState(false);
+  const [dataSaverNotice, setDataSaverNotice] = useState<string | null>(null);
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const dataSaverNoticeTimerRef = useRef<number | null>(null);
+
+  const isFullscreen = nativeFullscreen || cssFullscreen;
 
   const filters = useMemo(
     () => ({ sportType: sportFilter === 'ALL' ? '' : sportFilter, limit: 8 }),
@@ -178,6 +185,64 @@ export function ReelsPage() {
     [reels.length]
   );
 
+  useEffect(() => {
+    const onFsChange = () => {
+      setNativeFullscreen(Boolean(document.fullscreenElement === stageRef.current));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      if (dataSaverNoticeTimerRef.current) {
+        window.clearTimeout(dataSaverNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    const el = stageRef.current;
+    if (!el) return;
+    if (nativeFullscreen) {
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        }
+      } catch {
+        setNativeFullscreen(false);
+      }
+      setCssFullscreen(false);
+      return;
+    }
+    if (cssFullscreen) {
+      setCssFullscreen(false);
+      return;
+    }
+    try {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen();
+        return;
+      }
+    } catch {
+      // Fallback to CSS fullscreen when native fullscreen is blocked (e.g., embedded iframe)
+    }
+    setCssFullscreen(true);
+  }, [nativeFullscreen, cssFullscreen]);
+
+  function handleToggleDataSaver() {
+    const nextEnabled = !lowDataMode;
+    toggleLowDataMode();
+    if (dataSaverNoticeTimerRef.current) {
+      window.clearTimeout(dataSaverNoticeTimerRef.current);
+    }
+    setDataSaverNotice(
+      nextEnabled
+        ? 'Data Saver ON — Switched to 480p eco streaming to save mobile data & load faster on slow internet.'
+        : 'Data Saver OFF — Switched to Standard HD quality for sharpest video playback.'
+    );
+    dataSaverNoticeTimerRef.current = window.setTimeout(() => {
+      setDataSaverNotice(null);
+    }, 4500);
+  }
+
   // Keyboard navigation on desktop
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -193,11 +258,13 @@ export function ReelsPage() {
         scrollToIndex(activeIndex - 1);
       } else if (e.key === 'm' || e.key === 'M') {
         setMuted((prev) => !prev);
+      } else if (e.key === 'Escape' && cssFullscreen) {
+        setCssFullscreen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, scrollToIndex, commentsReel, sharePayload]);
+  }, [activeIndex, scrollToIndex, commentsReel, sharePayload, cssFullscreen]);
 
   function patchReelInCaches(reelId: string, updater: (r: ReelItem) => ReelItem) {
     queryClient.setQueryData<InfiniteData<ReelsFeedPage>>(feedQueryKey, (prev) => {
@@ -287,22 +354,17 @@ export function ReelsPage() {
   }
 
   return (
-    <div className="relative w-full h-full bg-black text-white overflow-hidden">
+    <div
+      ref={stageRef}
+      className={
+        cssFullscreen
+          ? 'fixed inset-0 z-[95] bg-black text-white overflow-hidden'
+          : 'relative w-full h-full bg-black text-white overflow-hidden'
+      }
+    >
       {/* Floating Top Bar */}
       <div className="absolute inset-x-0 top-0 z-40 px-3 sm:px-5 pt-3 pb-2 flex items-center justify-between gap-2 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
-          <button
-            type="button"
-            onClick={() => navigate('/updates')}
-            aria-label="Back to Updates"
-            className="min-w-[44px] min-h-[44px] rounded-xl bg-black/55 hover:bg-black/75 backdrop-blur-xs border border-white/15 flex items-center justify-center text-white"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-xl bg-black/55 backdrop-blur-xs border border-white/15">
-            <Film className="w-4 h-4 text-[#EA580C]" />
-            <span className="font-display font-bold text-sm">{t('nav.skills', 'Skills')}</span>
-          </div>
           <select
             aria-label="Filter skills by sport"
             value={sportFilter}
@@ -323,7 +385,7 @@ export function ReelsPage() {
         <div className="flex items-center gap-2 pointer-events-auto">
           <button
             type="button"
-            onClick={toggleLowDataMode}
+            onClick={handleToggleDataSaver}
             aria-pressed={lowDataMode}
             aria-label="Toggle Data Saver"
             title={
@@ -345,9 +407,31 @@ export function ReelsPage() {
         </div>
       </div>
 
+      {/* Data Saver Toggle Explanation Banner */}
+      {dataSaverNotice && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,26rem)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 backdrop-blur-xs border border-white/20 text-xs font-medium text-white shadow-xl flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0">
+            <Wifi
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                lowDataMode ? 'text-emerald-400' : 'text-orange-400'
+              }`}
+            />
+            <span className="leading-snug">{dataSaverNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDataSaverNotice(null)}
+            aria-label="Dismiss Data Saver notice"
+            className="p-0.5 rounded text-white/70 hover:text-white shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Desktop Previous / Next Skill Controls */}
       {reels.length > 1 && (
-        <div className="hidden md:flex flex-col gap-2 fixed right-6 top-1/2 -translate-y-1/2 z-40">
+        <div className="hidden md:flex flex-col gap-2 absolute right-6 top-1/2 -translate-y-1/2 z-40">
           <button
             type="button"
             disabled={activeIndex <= 0}
@@ -438,6 +522,8 @@ export function ReelsPage() {
                   dataSaverMode={lowDataMode}
                   canDelete={isOwner}
                   isFollowingAuthor={isFollowing}
+                  isFullscreen={isFullscreen}
+                  onToggleFullscreen={() => void handleToggleFullscreen()}
                   onToggleMute={() => setMuted((m) => !m)}
                   onLikeToggle={(r) => void handleLike(r, false)}
                   onDoubleTapLike={(r) => void handleLike(r, true)}

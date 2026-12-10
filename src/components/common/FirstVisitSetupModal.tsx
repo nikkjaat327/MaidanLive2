@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2,
@@ -13,7 +13,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
-import { geocodePlaceAsync, requestCurrentBrowserLocation } from '../../utils/geoDistance.ts';
+import {
+  cacheResolvedPlaceCoords,
+  fetchPlaceAutocomplete,
+  geocodePlaceAsync,
+  requestCurrentBrowserLocation,
+  type LatLng,
+  type PlaceSuggestion,
+} from '../../utils/geoDistance.ts';
 import {
   isNearMeActivePref,
   setNearMePreference,
@@ -37,18 +44,48 @@ export function FirstVisitSetupModal() {
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const pickedSuggestionRef = useRef<{ label: string; coords: LatLng } | null>(null);
 
   useEffect(() => {
-    if (customerLoading || !customerUser?.id) return;
+    if (!customerLoading && !customerUser?.id) return;
     try {
-      const done = window.localStorage.getItem(getFirstVisitKey(customerUser.id)) === '1';
-      if (!done && !isNearMeActivePref(pref)) {
+      const done = window.localStorage.getItem(getFirstVisitKey(customerUser?.id || '')) === '1';
+      if (customerUser?.id && !done && !isNearMeActivePref(pref)) {
         setOpen(true);
       }
     } catch {
       // ignore storage errors
     }
   }, [customerUser?.id, customerLoading]);
+
+  useEffect(() => {
+    if (!open) {
+      setSuggestions([]);
+      return;
+    }
+    const q = cityInput.trim();
+    if (
+      q.length < 2 ||
+      (pickedSuggestionRef.current &&
+        pickedSuggestionRef.current.label.toLowerCase() === q.toLowerCase())
+    ) {
+      setSuggestions([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void fetchPlaceAutocomplete(q)
+        .then((list) => {
+          if (!cancelled) setSuggestions(list);
+        })
+        .catch(() => {});
+    }, 260);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, cityInput]);
 
   function markCompleted() {
     if (customerUser?.id) {
@@ -63,9 +100,11 @@ export function FirstVisitSetupModal() {
 
   async function handleDetectGps() {
     setGpsError(null);
+    setSuggestions([]);
     setLocating(true);
     try {
       const { coords, cityLabel } = await requestCurrentBrowserLocation();
+      pickedSuggestionRef.current = { label: cityLabel, coords };
       setNearMePreference({
         city: cityLabel,
         lat: coords.lat,
@@ -101,7 +140,11 @@ export function FirstVisitSetupModal() {
     }
     setSaving(true);
     try {
-      const coords = await geocodePlaceAsync(trimmed);
+      const coords =
+        pickedSuggestionRef.current &&
+        pickedSuggestionRef.current.label.toLowerCase() === trimmed.toLowerCase()
+          ? pickedSuggestionRef.current.coords
+          : await geocodePlaceAsync(trimmed);
       setNearMePreference({
         city: trimmed,
         lat: coords?.lat ?? null,
@@ -220,7 +263,10 @@ export function FirstVisitSetupModal() {
               <input
                 type="text"
                 value={cityInput}
-                onChange={(e) => setCityInput(e.target.value)}
+                onChange={(e) => {
+                  pickedSuggestionRef.current = null;
+                  setCityInput(e.target.value);
+                }}
                 placeholder={
                   isHi
                     ? 'जैसे मेरठ, चंडीगढ़, पुणे, ग्राम...'
@@ -240,6 +286,33 @@ export function FirstVisitSetupModal() {
                 <option value={100}>100 km</option>
               </select>
             </div>
+            {suggestions.length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 shadow-sm max-h-36 overflow-y-auto">
+                {suggestions.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      const label = item.shortLabel || item.label;
+                      const coords = { lat: item.latitude, lng: item.longitude };
+                      pickedSuggestionRef.current = { label, coords };
+                      cacheResolvedPlaceCoords(label, coords, item.label);
+                      setCityInput(label);
+                      setSuggestions([]);
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-orange-50 flex items-start gap-2 cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-[#EA580C] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 truncate">{item.shortLabel}</p>
+                      {item.subtitle && (
+                        <p className="text-[10px] text-slate-500 truncate">{item.subtitle}</p>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
             {gpsError && (
               <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
                 {gpsError}

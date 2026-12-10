@@ -80,7 +80,12 @@ import {
 } from '../utils/tournamentHelpers.ts';
 import { computeDateDrivenTournamentStatus } from '../../src/utils/tournamentStatus.ts';
 import { getSportSquadLimits } from '../../src/utils/sportPositions.ts';
-import { resolveLocationCoordinates } from '../utils/geocoding.ts';
+import {
+  autocompletePlaceServer,
+  isValidServerCoords,
+  resolveLocationCoordinates,
+  reverseGeocodeServer,
+} from '../utils/geocoding.ts';
 
 function dedupeRosterEntries(entries: IRosterPlayerEntry[] = []): IRosterPlayerEntry[] {
   const seen = new Set<string>();
@@ -4950,6 +4955,44 @@ router.post('/geo/resolve', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[Geo] Resolve error:', err);
     res.status(500).json({ message: 'Failed to resolve location coordinates.' });
+  }
+});
+
+router.get('/geo/autocomplete', async (req: Request, res: Response) => {
+  try {
+    const q = sanitizeText(String(req.query.q || ''), 120);
+    if (q.length < 2) {
+      res.json({ suggestions: [] });
+      return;
+    }
+    const rawLat = req.query.lat;
+    const rawLng = req.query.lng;
+    const hasBias = isValidServerCoords(rawLat, rawLng);
+    const suggestions = await autocompletePlaceServer(
+      q,
+      hasBias ? Number(rawLat) : null,
+      hasBias ? Number(rawLng) : null
+    );
+    res.json({ suggestions });
+  } catch (err) {
+    console.error('[Geo] Autocomplete error:', err);
+    res.json({ suggestions: [] });
+  }
+});
+
+router.get('/geo/reverse', async (req: Request, res: Response) => {
+  try {
+    const rawLat = req.query.lat;
+    const rawLng = req.query.lng;
+    if (!isValidServerCoords(rawLat, rawLng)) {
+      res.status(400).json({ message: 'Valid lat and lng query parameters are required.' });
+      return;
+    }
+    const result = await reverseGeocodeServer(Number(rawLat), Number(rawLng));
+    res.json({ result });
+  } catch (err) {
+    console.error('[Geo] Reverse error:', err);
+    res.status(500).json({ message: 'Failed to reverse geocode coordinates.' });
   }
 });
 

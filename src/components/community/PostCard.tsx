@@ -365,6 +365,7 @@ export function PostCard({
             setLightboxOpen(true);
           }}
           onImageDoubleTap={() => triggerHeartLike()}
+          onVideoDoubleTap={() => triggerHeartLike()}
           onVideoTap={(_idx, item) => {
             if (isPreview) return;
             if (item.skillId) {

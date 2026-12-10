@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Ban,
   Check,
   Clock,
+  Eye,
   Film,
   Flag,
   Grid,
@@ -18,6 +19,7 @@ import {
   MessageCircle,
   MoreHorizontal,
   Pencil,
+  Play,
   Plus,
   Share2,
   ShieldCheck,
@@ -35,9 +37,15 @@ import {
   type PublicUserProfile,
   type SocialPostData,
 } from '../../services/community/communityService.ts';
+import {
+  reelService,
+  type ReelItem,
+  type ReelsFeedPage,
+} from '../../services/community/reelService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
@@ -84,6 +92,27 @@ export function UserProfilePage() {
     Boolean(profile?.canViewContent && profile?.id)
   );
 
+  const userReelsFilters = useMemo(
+    () => ({ authorId: profile?.id || '', limit: 36 }),
+    [profile?.id]
+  );
+  const skillsQuery = useInfiniteQuery({
+    queryKey: queryKeys.reelsFeed(customerScope, userReelsFilters),
+    initialPageParam: null as string | null,
+    enabled: Boolean(profile?.canViewContent && profile?.id),
+    queryFn: ({ pageParam }) =>
+      reelService.listReels(
+        {
+          cursor: pageParam,
+          limit: 36,
+          authorId: profile!.id,
+        },
+        isLoggedIn
+      ),
+    getNextPageParam: (lastPage) => (lastPage?.hasMore ? lastPage.nextCursor : undefined),
+    staleTime: CACHE_POLICIES.communityFeed.staleTime,
+  });
+
   const posts = useMemo(() => {
     if (!profile?.canViewContent) return [];
     const pages = postsQuery.data?.pages ?? [];
@@ -98,6 +127,21 @@ export function UserProfilePage() {
     }
     return list;
   }, [profile?.canViewContent, postsQuery.data]);
+
+  const skills = useMemo(() => {
+    if (!profile?.canViewContent) return [];
+    const pages = skillsQuery.data?.pages ?? [];
+    const seen = new Set<string>();
+    const list: ReelItem[] = [];
+    for (const pg of pages) {
+      for (const r of pg.reels || []) {
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
+        list.push(r);
+      }
+    }
+    return list;
+  }, [profile?.canViewContent, skillsQuery.data]);
 
   const loading =
     (profileQuery.isLoading && !profile) ||
@@ -120,12 +164,15 @@ export function UserProfilePage() {
   const [loadingList, setLoadingList] = useState(false);
   const [listFollowBusyId, setListFollowBusyId] = useState<string | null>(null);
 
+  const [profileTab, setProfileTab] = useState<'posts' | 'skills'>('posts');
   const [viewMode, setViewMode] = useState<'grid' | 'feed'>('grid');
   const [creatingPostOpen, setCreatingPostOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<SocialPostData | null>(null);
   const [viewingPostId, setViewingPostId] = useState<string | null>(null);
   const [deleteConfirmPost, setDeleteConfirmPost] = useState<SocialPostData | null>(null);
   const [deletingPost, setDeletingPost] = useState(false);
+  const [deleteConfirmReel, setDeleteConfirmReel] = useState<ReelItem | null>(null);
+  const [deletingReel, setDeletingReel] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
 
@@ -134,7 +181,11 @@ export function UserProfilePage() {
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  useScrollRestoration(`user-profile-${identifier}-${viewMode}`, { ready: !loading });
+  useEffect(() => {
+    setProfileTab('posts');
+  }, [identifier]);
+
+  useScrollRestoration(`user-profile-${identifier}-${profileTab}-${viewMode}`, { ready: !loading });
 
   function showToast(msg: string) {
     setToastMsg(msg);
@@ -178,9 +229,14 @@ export function UserProfilePage() {
       queryKey: queryKeys.userProfile(identifier, customerScope),
     });
     if (profile?.id) {
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.postsFeed(customerScope, { authorId: profile.id, limit: 36 }),
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.postsFeed(customerScope, { authorId: profile.id, limit: 36 }),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.reelsFeed(customerScope, { authorId: profile.id, limit: 36 }),
+        }),
+      ]);
     }
   }, [identifier, customerScope, queryClient, profile?.id]);
 
@@ -460,6 +516,43 @@ export function UserProfilePage() {
       showToast(extractApiError(err, 'Unable to delete post.'));
     } finally {
       setDeletingPost(false);
+    }
+  }
+
+  async function handleConfirmDeleteReel() {
+    if (!deleteConfirmReel) return;
+    setDeletingReel(true);
+    try {
+      const deletedId = deleteConfirmReel.id;
+      await reelService.deleteReel(deletedId);
+      if (profile?.id) {
+        const key = queryKeys.reelsFeed(customerScope, userReelsFilters);
+        queryClient.setQueryData<InfiniteData<ReelsFeedPage>>(key, (curr) => {
+          if (!curr?.pages) return curr;
+          return {
+            ...curr,
+            pages: curr.pages.map((pg) => ({
+              ...pg,
+              reels: (pg.reels || []).filter((r) => r.id !== deletedId),
+            })),
+          };
+        });
+      }
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              skillsCount: Math.max(0, (prev.skillsCount ?? skills.length) - 1),
+            }
+          : prev
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.reelsRoot });
+      setDeleteConfirmReel(null);
+      showToast('Skill video deleted.');
+    } catch (err) {
+      showToast(extractApiError(err, 'Unable to delete Skill video.'));
+    } finally {
+      setDeletingReel(false);
     }
   }
 
@@ -756,11 +849,31 @@ export function UserProfilePage() {
 
         {/* Counters */}
         {!profile.hasBlockedMe && !profile.isBlockedByMe && (
-          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 text-center">
-            <div className="py-1.5 rounded-xl bg-slate-50">
+          <div className="grid grid-cols-4 gap-2 pt-3 border-t border-slate-100 text-center">
+            <button
+              type="button"
+              disabled={!profile.canViewContent}
+              onClick={() => setProfileTab('posts')}
+              className={`py-1.5 rounded-xl transition disabled:opacity-70 ${
+                profileTab === 'posts' ? 'bg-orange-50 ring-1 ring-[#EA580C]/40' : 'bg-slate-50 hover:bg-slate-100'
+              }`}
+            >
               <p className="font-mono text-base font-extrabold text-slate-900">{profile.postsCount}</p>
               <p className="text-[11px] font-medium text-slate-500">Posts</p>
-            </div>
+            </button>
+            <button
+              type="button"
+              disabled={!profile.canViewContent}
+              onClick={() => setProfileTab('skills')}
+              className={`py-1.5 rounded-xl transition disabled:opacity-70 ${
+                profileTab === 'skills' ? 'bg-orange-50 ring-1 ring-[#EA580C]/40' : 'bg-slate-50 hover:bg-slate-100'
+              }`}
+            >
+              <p className="font-mono text-base font-extrabold text-slate-900">
+                {profile.skillsCount ?? skills.length}
+              </p>
+              <p className="text-[11px] font-medium text-slate-500">Skills</p>
+            </button>
             <button
               type="button"
               disabled={!profile.canViewContent}
@@ -853,53 +966,203 @@ export function UserProfilePage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {/* Toolbar: Grid vs Feed view + New Post */}
-          <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl px-3 py-2">
-            <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                aria-label="Grid view"
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
-                  viewMode === 'grid'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Grid className="w-3.5 h-3.5" />
-                <span>Grid</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('feed')}
-                aria-label="Feed view"
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
-                  viewMode === 'feed'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <LayoutList className="w-3.5 h-3.5" />
-                <span>Feed</span>
-              </button>
+          {/* Toolbar: Posts vs Skills tabs + Grid/Feed switcher + New Post */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl px-3 py-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setProfileTab('posts')}
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                    profileTab === 'posts'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Grid className="w-3.5 h-3.5" />
+                  <span>Posts</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProfileTab('skills')}
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                    profileTab === 'skills'
+                      ? 'bg-white text-[#EA580C] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Film className="w-3.5 h-3.5" />
+                  <span>Skills ({profile.skillsCount ?? skills.length})</span>
+                </button>
+              </div>
+
+              {profileTab === 'posts' && (
+                <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    aria-label="Grid view"
+                    className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition ${
+                      viewMode === 'grid'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Grid className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Grid</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('feed')}
+                    aria-label="Feed view"
+                    className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition ${
+                      viewMode === 'feed'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <LayoutList className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Feed</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {profile.isSelf && (
               <button
                 type="button"
                 onClick={() => {
+                  if (profileTab === 'skills') {
+                    navigate('/skills');
+                    return;
+                  }
                   setEditingPost(null);
                   setCreatingPostOpen(true);
                 }}
                 className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1.5"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Post</span>
+                {profileTab === 'skills' ? (
+                  <>
+                    <Film className="w-3.5 h-3.5" />
+                    <span>Open Skills</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>New Post</span>
+                  </>
+                )}
               </button>
             )}
           </div>
 
-          {posts.length === 0 ? (
+          {profileTab === 'skills' ? (
+            skillsQuery.isLoading && skills.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-10 flex justify-center">
+                <Loader2 className="w-6 h-6 animate-spin text-[#EA580C]" />
+              </div>
+            ) : skills.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
+                <Film className="w-7 h-7 text-slate-400 mx-auto" />
+                <p className="text-xs text-slate-500">
+                  {profile.isSelf
+                    ? 'You have not uploaded any Skill videos yet. Tap the + button in the bottom bar to upload your first Skill.'
+                    : 'No Skill videos uploaded yet.'}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+                  {skills.map((reel) => {
+                    const posterUrl = deriveVideoPosterUrl(reel.playbackUrl, reel.thumbnailUrl);
+                    return (
+                      <div
+                        key={reel.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => navigate(`/skills/${encodeURIComponent(reel.id)}`)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            navigate(`/skills/${encodeURIComponent(reel.id)}`);
+                          }
+                        }}
+                        className="group relative aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                      >
+                        {posterUrl ? (
+                          <AppImage
+                            src={posterUrl}
+                            alt={reel.caption || `${reel.sportType} skill`}
+                            variant="post"
+                            maxWidth={480}
+                            className="w-full h-full"
+                            imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                            fallbackClassName="bg-slate-900 text-slate-400"
+                          />
+                        ) : (
+                          <video
+                            src={resolveApiMediaUrl(reel.playbackUrl)}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+
+                        <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white flex items-center gap-1 pointer-events-none">
+                          <Play className="w-3 h-3 fill-white" />
+                        </div>
+
+                        {profile.isSelf && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute top-1.5 left-1.5 flex items-center gap-1 z-10"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirmReel(reel)}
+                              aria-label="Delete skill video"
+                              title="Delete skill video"
+                              className="w-7 h-7 rounded-lg bg-black/70 hover:bg-red-600 text-white flex items-center justify-center backdrop-blur-xs"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 py-1.5 flex items-center justify-between gap-2 text-white text-[10px] font-bold">
+                          <span className="inline-flex items-center gap-1">
+                            <Eye className="w-3 h-3" />
+                            {reel.viewsCount}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Heart className="w-3 h-3 fill-white" />
+                            {reel.likesCount}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {skillsQuery.hasNextPage && (
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="button"
+                      disabled={skillsQuery.isFetchingNextPage}
+                      onClick={() => void skillsQuery.fetchNextPage()}
+                      className="min-h-[40px] px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 inline-flex items-center gap-2 disabled:opacity-60"
+                    >
+                      {skillsQuery.isFetchingNextPage && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />
+                      )}
+                      <span>Load More Skills</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          ) : posts.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
               <p className="text-xs text-slate-500">
                 {profile.isSelf
@@ -925,6 +1188,10 @@ export function UserProfilePage() {
               {posts.map((post) => {
                 const firstMedia = post.mediaItems?.[0];
                 const hasMultiple = (post.mediaItems?.length || 0) > 1;
+                const videoPoster =
+                  firstMedia?.type === 'video'
+                    ? deriveVideoPosterUrl(firstMedia.url, firstMedia.thumbnailUrl)
+                    : '';
                 return (
                   <div
                     key={post.id}
@@ -941,13 +1208,23 @@ export function UserProfilePage() {
                   >
                     {firstMedia ? (
                       firstMedia.type === 'video' ? (
-                        <video
-                          src={resolveApiMediaUrl(firstMedia.url)}
-                          muted
-                          playsInline
-                          preload="metadata"
-                          className="w-full h-full object-cover"
-                        />
+                        videoPoster ? (
+                          <img
+                            src={resolveApiMediaUrl(videoPoster)}
+                            alt={post.caption || 'Video update thumbnail'}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                          />
+                        ) : (
+                          <video
+                            src={resolveApiMediaUrl(firstMedia.url)}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover"
+                          />
+                        )
                       ) : (
                         <AppImage
                           src={firstMedia.url}
@@ -1227,6 +1504,46 @@ export function UserProfilePage() {
                 className="min-h-[38px] px-4 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-50 inline-flex items-center gap-1.5"
               >
                 {deletingPost && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Skill Confirmation Modal */}
+      {deleteConfirmReel && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingReel) setDeleteConfirmReel(null);
+          }}
+          className="fixed inset-0 z-[95] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4">
+            <div>
+              <h3 className="font-display font-bold text-base text-slate-900">Delete Skill Video?</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                This will permanently remove the Skill video from your profile and feed.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingReel}
+                onClick={() => setDeleteConfirmReel(null)}
+                className="min-h-[38px] px-4 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingReel}
+                onClick={() => void handleConfirmDeleteReel()}
+                className="min-h-[38px] px-4 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {deletingReel && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Delete</span>
               </button>
             </div>

@@ -27,6 +27,13 @@ export interface IHuddle extends Document {
   teamId?: mongoose.Types.ObjectId | null;
   linkedTournamentId?: mongoose.Types.ObjectId | null;
   linkedAcademyId?: mongoose.Types.ObjectId | null;
+  sharedFromReel?: {
+    reelId?: mongoose.Types.ObjectId | null;
+    creatorUserId?: mongoose.Types.ObjectId | null;
+    creatorName?: string;
+    creatorUsername?: string;
+    creatorAvatarUrl?: string;
+  } | null;
   expiresAt: Date;
   cleanupStatus: HuddleCleanupStatus;
   cleanupAttempts: number;
@@ -73,6 +80,13 @@ const huddleSchema = new Schema<IHuddle>(
     teamId: { type: Schema.Types.ObjectId, ref: 'Team', default: null },
     linkedTournamentId: { type: Schema.Types.ObjectId, ref: 'Tournament', default: null },
     linkedAcademyId: { type: Schema.Types.ObjectId, ref: 'Academy', default: null },
+    sharedFromReel: {
+      reelId: { type: Schema.Types.ObjectId, ref: 'Reel', default: null },
+      creatorUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+      creatorName: { type: String, trim: true, default: '', maxlength: 120 },
+      creatorUsername: { type: String, trim: true, default: '', maxlength: 60 },
+      creatorAvatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+    },
     expiresAt: {
       type: Date,
       required: true,

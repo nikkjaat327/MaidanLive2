@@ -2,7 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
-import { requestCurrentBrowserLocation } from '../../utils/geoDistance.ts';
+import {
+  fetchPlaceAutocomplete,
+  requestCurrentBrowserLocation,
+  reverseGeocodeLabel,
+  type PlaceSuggestion,
+} from '../../utils/geoDistance.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export interface MapPinResult {
@@ -71,8 +76,9 @@ export function MapPinPicker({
   const [query, setQuery] = useState(locationLabel || '');
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
-  const [suggestions, setSuggestions] = useState<NominatimSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const skipNextAutocompleteRef = useRef(false);
 
   const hasValidCoords =
     typeof latitude === 'number' &&
@@ -86,19 +92,41 @@ export function MapPinPicker({
 
   const customIcon = useMemo(() => createCustomPinIcon(), []);
 
+  useEffect(() => {
+    if (skipNextAutocompleteRef.current) {
+      skipNextAutocompleteRef.current = false;
+      return;
+    }
+    const q = query.trim();
+    if (q.length < 2 || (locationLabel && q.toLowerCase() === locationLabel.trim().toLowerCase())) {
+      setSuggestions([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const bias = hasValidCoords ? { lat: latitude as number, lng: longitude as number } : null;
+      void fetchPlaceAutocomplete(q, bias)
+        .then((list) => {
+          if (!cancelled) setSuggestions(list);
+        })
+        .catch(() => {});
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [query, locationLabel, hasValidCoords, latitude, longitude]);
+
   async function reverseLookupLabel(lat: number, lng: number) {
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
-        { headers: { Accept: 'application/json' } }
-      );
-      if (!res.ok) return null;
-      const data = await res.json();
-      const addr = data?.address || {};
-      const city = addr.city || addr.town || addr.village || addr.county || addr.state_district || '';
-      const state = addr.state || '';
-      const addressLabel = [city, state].filter(Boolean).join(', ') || data?.display_name || '';
-      return { addressLabel, city, state };
+      const exactLabel = await reverseGeocodeLabel({ lat, lng });
+      const parts = exactLabel
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const city = parts.length >= 2 ? parts[parts.length - 2] : parts[0] || '';
+      const state = parts.length >= 3 ? parts[parts.length - 1] : '';
+      return { addressLabel: exactLabel, city, state };
     } catch {
       return null;
     }
@@ -225,14 +253,10 @@ export function MapPinPicker({
     setErrorMsg(null);
     setSearching(true);
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=in&q=${encodeURIComponent(trimmed)}`,
-        { headers: { Accept: 'application/json' } }
-      );
-      if (!res.ok) throw new Error('Search failed');
-      const list = (await res.json()) as NominatimSuggestion[];
-      setSuggestions(Array.isArray(list) ? list : []);
-      if (!Array.isArray(list) || list.length === 0) {
+      const bias = hasValidCoords ? { lat: latitude as number, lng: longitude as number } : null;
+      const list = await fetchPlaceAutocomplete(trimmed, bias);
+      setSuggestions(list);
+      if (list.length === 0) {
         setErrorMsg(
           isHi
             ? 'कोई स्थान नहीं मिला। मानचित्र पर सीधे टैप करके पिन लगाएं।'
@@ -246,22 +270,19 @@ export function MapPinPicker({
     }
   }
 
-  function handleSelectSuggestion(item: NominatimSuggestion) {
-    const lat = Number(item.lat);
-    const lng = Number(item.lon);
+  function handleSelectSuggestion(item: PlaceSuggestion) {
+    const lat = item.latitude;
+    const lng = item.longitude;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    skipNextAutocompleteRef.current = true;
     setSuggestions([]);
-    const city =
-      item.address?.city ||
-      item.address?.town ||
-      item.address?.village ||
-      item.address?.county ||
-      item.address?.state_district ||
-      '';
-    const state = item.address?.state || '';
-    const shortLabel = [city, state].filter(Boolean).join(', ') || item.display_name;
-    setQuery(shortLabel);
-    void commitPin(lat, lng, { addressLabel: shortLabel, city, state });
+    const exactLabel = item.shortLabel || item.label;
+    setQuery(exactLabel);
+    void commitPin(lat, lng, {
+      addressLabel: exactLabel,
+      city: item.city,
+      state: item.state,
+    });
   }
 
   async function handleUseGps() {
@@ -269,6 +290,7 @@ export function MapPinPicker({
     setLocating(true);
     try {
       const { coords, cityLabel } = await requestCurrentBrowserLocation();
+      skipNextAutocompleteRef.current = true;
       setSuggestions([]);
       void commitPin(coords.lat, coords.lng, { addressLabel: cityLabel });
     } catch (err) {
@@ -333,13 +355,18 @@ export function MapPinPicker({
         <div className="rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 shadow-sm max-h-40 overflow-y-auto">
           {suggestions.map((item) => (
             <button
-              key={item.place_id}
+              key={item.id}
               type="button"
               onClick={() => handleSelectSuggestion(item)}
               className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-orange-50 hover:text-slate-900 transition flex items-start gap-2 cursor-pointer"
             >
               <MapPin className="w-3.5 h-3.5 text-[#EA580C] shrink-0 mt-0.5" />
-              <span className="line-clamp-2">{item.display_name}</span>
+              <div className="min-w-0">
+                <p className="font-semibold text-slate-900 truncate">{item.shortLabel}</p>
+                {item.subtitle && (
+                  <p className="text-[10px] text-slate-500 truncate">{item.subtitle}</p>
+                )}
+              </div>
             </button>
           ))}
         </div>

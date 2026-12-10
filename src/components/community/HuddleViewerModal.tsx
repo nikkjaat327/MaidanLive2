@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  Film,
   Loader2,
   Send,
   Trash2,
@@ -18,6 +19,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { hapticLight } from '../../utils/haptics.ts';
 import { prefetchImage } from '../../utils/imageCache.ts';
 import { AppImage } from '../common/AppImage.tsx';
@@ -669,19 +671,27 @@ export function HuddleViewerModal({
               </p>
             </div>
           ) : currentItem.mediaType === 'video' ? (
-            <video
-              ref={videoRef}
-              src={resolveApiMediaUrl(currentItem.mediaUrl)}
-              poster={currentItem.thumbnailUrl ? resolveApiMediaUrl(currentItem.thumbnailUrl) : undefined}
-              autoPlay
-              playsInline
-              onTimeUpdate={(e) => {
-                const v = e.currentTarget;
-                if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100);
-              }}
-              onEnded={() => goNext(false)}
-              className="w-full h-full object-contain bg-black"
-            />
+            (() => {
+              const huddlePoster = deriveVideoPosterUrl(
+                currentItem.mediaUrl,
+                currentItem.thumbnailUrl
+              );
+              return (
+                <video
+                  ref={videoRef}
+                  src={resolveApiMediaUrl(currentItem.mediaUrl)}
+                  poster={huddlePoster ? resolveApiMediaUrl(huddlePoster) : undefined}
+                  autoPlay
+                  playsInline
+                  onTimeUpdate={(e) => {
+                    const v = e.currentTarget;
+                    if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100);
+                  }}
+                  onEnded={() => goNext(false)}
+                  className="w-full h-full object-contain bg-black"
+                />
+              );
+            })()
           ) : (
             <AppImage
               src={currentItem.mediaUrl}
@@ -739,8 +749,41 @@ export function HuddleViewerModal({
           </button>
         </div>
 
-        {/* Bottom Caption, Viewer Count & Instagram-style Share Button */}
+        {/* Bottom Caption, Shared Skill Creator Attribution, Viewer Count & Instagram-style Share Button */}
         <div className="absolute bottom-0 left-0 right-0 z-20 p-4 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] bg-gradient-to-t from-black/85 via-black/45 to-transparent text-white space-y-2.5">
+          {currentItem.sharedFromReel && (
+            <div className="flex items-center flex-wrap gap-2">
+              <Link
+                to={
+                  currentItem.sharedFromReel.creatorUsername
+                    ? `/u/${encodeURIComponent(currentItem.sharedFromReel.creatorUsername)}`
+                    : `/users/${encodeURIComponent(currentItem.sharedFromReel.creatorUserId)}`
+                }
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 hover:bg-black/75 border border-white/25 text-xs text-white backdrop-blur-xs"
+              >
+                <Film className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                <span className="font-mono font-bold">
+                  {currentItem.sharedFromReel.creatorUsername
+                    ? `@${currentItem.sharedFromReel.creatorUsername}`
+                    : currentItem.sharedFromReel.creatorName}
+                </span>
+              </Link>
+              <Link
+                to={`/skills/${encodeURIComponent(currentItem.sharedFromReel.reelId)}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-semibold text-white"
+              >
+                <span>Watch Skill</span>
+              </Link>
+            </div>
+          )}
           {currentItem.caption && currentItem.mediaType !== 'text' && (
             <p className="text-sm text-white/95 leading-snug">{currentItem.caption}</p>
           )}

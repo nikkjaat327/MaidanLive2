@@ -343,9 +343,7 @@ export function rankAndFilterNearMe<T>(
       distanceKm = calculateDistanceKm(originCoords, coords);
     }
     const textMatch = Boolean(
-      !pref.useCurrentLocation &&
-        cityQuery &&
-        matchesPreferredCity(target.locationText, cityQuery)
+      cityQuery && matchesPreferredCity(target.locationText, cityQuery)
     );
     return { item, distanceKm, textMatch, idx };
   });

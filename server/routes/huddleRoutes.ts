@@ -7,6 +7,7 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/auth.ts';
 import { Huddle, HuddleView, type HuddlePrivacy } from '../models/Huddle.ts';
+import { Reel } from '../models/Reel.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import { User } from '../models/User.ts';
 import { Team } from '../models/Team.ts';
@@ -65,6 +66,21 @@ function serializeHuddleItem(h: any, viewedByMe: boolean) {
     teamId: h.teamId ? String(h.teamId) : null,
     linkedTournamentId: h.linkedTournamentId ? String(h.linkedTournamentId) : null,
     linkedAcademyId: h.linkedAcademyId ? String(h.linkedAcademyId) : null,
+    sharedFromReel:
+      h.sharedFromReel &&
+      (h.sharedFromReel.reelId ||
+        h.sharedFromReel.creatorUsername ||
+        h.sharedFromReel.creatorName)
+        ? {
+            reelId: h.sharedFromReel.reelId ? String(h.sharedFromReel.reelId) : null,
+            creatorUserId: h.sharedFromReel.creatorUserId
+              ? String(h.sharedFromReel.creatorUserId)
+              : null,
+            creatorName: h.sharedFromReel.creatorName || '',
+            creatorUsername: h.sharedFromReel.creatorUsername || '',
+            creatorAvatarUrl: h.sharedFromReel.creatorAvatarUrl || '',
+          }
+        : null,
     viewsCount: Number(h.viewsCount || 0),
     viewedByMe,
     createdAt: h.createdAt,
@@ -373,6 +389,15 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
     );
     let textCard: { text: string; bgStyle: string } | undefined;
 
+    const rawSharedReelId = String(req.body.sharedReelId || '').trim();
+    let sharedFromReel: {
+      reelId: any;
+      creatorUserId: any;
+      creatorName: string;
+      creatorUsername: string;
+      creatorAvatarUrl: string;
+    } | null = null;
+
     if (mediaType === 'text') {
       const cardText = sanitizeText(req.body.textCard?.text || caption, 260);
       if (!cardText) {
@@ -382,6 +407,43 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       textCard = {
         text: cardText,
         bgStyle: sanitizeText(req.body.textCard?.bgStyle || 'ember', 40) || 'ember',
+      };
+    } else if (rawSharedReelId) {
+      if (!mongoose.Types.ObjectId.isValid(rawSharedReelId)) {
+        res.status(400).json({ message: 'Invalid Skill ID for Huddle share.' });
+        return;
+      }
+      const sourceReel: any = await Reel.findById(rawSharedReelId).lean();
+      if (!sourceReel || sourceReel.isDeleted || sourceReel.isHidden) {
+        res.status(404).json({ message: 'This Skill video is no longer available.' });
+        return;
+      }
+      const creator: any = await User.findById(sourceReel.authorUserId)
+        .select('name username avatarUrl isActive')
+        .lean();
+      if (!creator || creator.isActive === false) {
+        res.status(404).json({ message: 'Original creator is unavailable.' });
+        return;
+      }
+      mediaUrl = sanitizeImageUrl(sourceReel.playbackUrl || sourceReel.rawUrl);
+      if (!mediaUrl) {
+        res.status(400).json({ message: 'Skill video URL is unavailable.' });
+        return;
+      }
+      // Keep mediaPublicId empty on reshared Skill Huddles so 24h cleanup never deletes the source Skill media
+      mediaPublicId = '';
+      mediaResourceType = 'video';
+      thumbnailUrl = sourceReel.thumbnailUrl ? sanitizeImageUrl(sourceReel.thumbnailUrl) : '';
+      durationSeconds =
+        typeof sourceReel.durationSeconds === 'number' && Number.isFinite(sourceReel.durationSeconds)
+          ? Number(sourceReel.durationSeconds)
+          : null;
+      sharedFromReel = {
+        reelId: sourceReel._id,
+        creatorUserId: creator._id,
+        creatorName: sanitizeText(creator.name || 'Athlete', 120),
+        creatorUsername: sanitizeText(creator.username || '', 60),
+        creatorAvatarUrl: creator.avatarUrl ? sanitizeImageUrl(creator.avatarUrl) : '',
       };
     } else {
       mediaUrl = sanitizeImageUrl(req.body.mediaUrl);
@@ -435,6 +497,7 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
         mongoose.Types.ObjectId.isValid(String(req.body.linkedAcademyId))
           ? String(req.body.linkedAcademyId)
           : null,
+      ...(sharedFromReel ? { sharedFromReel } : {}),
       expiresAt,
       cleanupStatus: 'active',
     });
