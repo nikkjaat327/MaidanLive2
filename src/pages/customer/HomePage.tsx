@@ -7,22 +7,30 @@ import {
   BadgeCheck,
   Building2,
   Calendar,
+  ChevronRight,
   Eye,
   EyeOff,
+  Film,
   Heart,
   History,
   Lock,
+  MapPin,
+  MoreHorizontal,
+  Play,
   PlaySquare,
   Radio,
   ShieldCheck,
+  SlidersHorizontal,
   Trophy,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { HERO_BANNER_IMAGE, SPORT_OPTIONS } from '../../constants/sports.ts';
 import { LiveStreamData } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { academyService } from '../../services/academies/academyService.ts';
+import { reelService, type ReelItem } from '../../services/community/reelService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
@@ -31,12 +39,15 @@ import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
+import { formatCricketOvers } from '../../utils/cricketScoring.ts';
+import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { ErrorState } from '../../components/common/ErrorState.tsx';
 import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
+import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { PWAInstallButton } from '../../components/common/PWAInstallButton.tsx';
 import { NearMeControl } from '../../components/common/NearMeControl.tsx';
@@ -58,6 +69,96 @@ import {
   useNearMeRanked,
 } from '../../utils/locationPref.ts';
 
+function formatCompactCount(n: number | null | undefined): string {
+  const num = Number(n ?? 0);
+  if (!Number.isFinite(num) || num <= 0) return '0';
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (num >= 1_000) return `${(num / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(num);
+}
+
+function formatTournamentDateRange(startIso?: string | null, endIso?: string | null): string {
+  if (!startIso && !endIso) return 'Schedule TBA';
+  const start = startIso ? new Date(startIso) : null;
+  const end = endIso ? new Date(endIso) : null;
+  if (start && Number.isNaN(start.getTime())) return 'Schedule TBA';
+  if (start && end && !Number.isNaN(end.getTime())) {
+    const sameMonth =
+      start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear();
+    if (sameMonth) {
+      return `${start.getDate()} - ${end.getDate()} ${end.toLocaleDateString(undefined, {
+        month: 'short',
+        year: 'numeric',
+      })}`;
+    }
+    return `${start.toLocaleDateString(undefined, {
+      day: 'numeric',
+      month: 'short',
+    })} - ${end.toLocaleDateString(undefined, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })}`;
+  }
+  return start
+    ? start.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+    : 'Schedule TBA';
+}
+
+function SportGlyph({ sport }: { sport: 'Cricket' | 'Kabaddi' | 'Volleyball' | 'Football' }) {
+  if (sport === 'Cricket') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-6 h-6" aria-hidden="true">
+        <path
+          d="M15.8 3.6l4.6 4.6-8.7 8.7-4.6-4.6 8.7-8.7z"
+          fill="#22C55E"
+          stroke="#15803D"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+        <path d="M7.8 16.2l-3.9 3.9" stroke="#F59E0B" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="17.5" cy="17.5" r="2.7" fill="#EF4444" stroke="#B91C1C" strokeWidth="1.1" />
+      </svg>
+    );
+  }
+  if (sport === 'Kabaddi') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-6 h-6" aria-hidden="true">
+        <circle cx="8.5" cy="6" r="2.3" fill="#EF4444" />
+        <circle cx="15.5" cy="6.5" r="2.1" fill="#F97316" />
+        <path
+          d="M5 18l2.6-6.2 3.4 2.1L14.5 11l4.5 6.8"
+          fill="none"
+          stroke="#EF4444"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (sport === 'Volleyball') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-6 h-6" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" fill="#F97316" stroke="#EA580C" strokeWidth="1.4" />
+        <path
+          d="M4.2 10.5c3.8-.5 7.5 1 9.8 4.4M10 3.8c-.3 3.7 1.3 7.4 4.8 9.7M19.5 13.5c-3.4.5-7-1-9.3-4.3"
+          fill="none"
+          stroke="#FFF7ED"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" className="w-6 h-6" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.5" fill="#22C55E" stroke="#16A34A" strokeWidth="1.4" />
+      <polygon points="12,7.5 15.6,10.2 14.2,14.5 9.8,14.5 8.4,10.2" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
 export function HomePage() {
   const { t } = useLanguage();
   const isOnline = useOnlineStatus();
@@ -67,6 +168,7 @@ export function HomePage() {
   useEffect(() => {
     setHeroImgFailed(false);
   }, [backdrops.heroBanner]);
+
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const { customerScope, isCustomer } = useViewerScope();
   const isAuthenticated = Boolean(customerUser || adminUser);
@@ -78,6 +180,10 @@ export function HomePage() {
 
   const [selectedSport, setSelectedSport] = useState<string>('ALL');
   const [locationFilter, setLocationFilter] = useState<string>('ALL');
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+  const [forYouTab, setForYouTab] = useState<'reels' | 'highlights' | 'skills'>('reels');
+  const [heroIndex, setHeroIndex] = useState(0);
+  const heroScrollRef = useRef<HTMLDivElement | null>(null);
   const nearMePref = useNearMePreference();
   const [recentMatches, setRecentMatches] = useState<RecentMatchEntry[]>(() =>
     recentlyWatchedStore.getMatches()
@@ -100,11 +206,31 @@ export function HomePage() {
     gcTime: CACHE_POLICIES.userProfile.gcTime,
   });
   const myTeamsQuery = useMyTeamsQuery(Boolean(customerUser));
+  const reelsQuery = useQuery({
+    queryKey: queryKeys.reelsFeed(customerScope, {
+      feedMode: 'for-you',
+      sportType: selectedSport,
+      limit: 12,
+    }),
+    queryFn: () =>
+      reelService.listReels(
+        {
+          limit: 12,
+          sportType: selectedSport !== 'ALL' ? selectedSport : undefined,
+          feedMode: 'for-you',
+        },
+        Boolean(customerUser)
+      ),
+    staleTime: CACHE_POLICIES.communityFeed.staleTime,
+    gcTime: CACHE_POLICIES.communityFeed.gcTime,
+  });
 
   const streams = streamsQuery.data || initialStreams || [];
   const replays = isAuthenticated ? replaysQuery.data || [] : [];
   const tournaments = tournamentsQuery.data || initialTournaments;
   const homeSponsors = sponsorsQuery.data || initialSponsors;
+  const reelsList: ReelItem[] = reelsQuery.data?.reels || [];
+
   const followedMatches = useMemo(() => {
     if (!customerUser || !followingQuery.data) return [];
     return [
@@ -149,6 +275,7 @@ export function HomePage() {
     tournaments: tournamentsQuery.refetch,
     sponsors: sponsorsQuery.refetch,
     following: followingQuery.refetch,
+    reels: reelsQuery.refetch,
   });
   refetchRef.current = {
     streams: streamsQuery.refetch,
@@ -156,6 +283,7 @@ export function HomePage() {
     tournaments: tournamentsQuery.refetch,
     sponsors: sponsorsQuery.refetch,
     following: followingQuery.refetch,
+    reels: reelsQuery.refetch,
   };
 
   const loadData = useCallback(async () => {
@@ -165,6 +293,7 @@ export function HomePage() {
       isAuthenticated ? refetchRef.current.replays() : Promise.resolve(),
       refetchRef.current.tournaments(),
       refetchRef.current.sponsors(),
+      refetchRef.current.reels(),
       customerUser ? refetchRef.current.following() : Promise.resolve(),
     ]);
   }, [isAuthenticated, customerUser]);
@@ -253,10 +382,12 @@ export function HomePage() {
       return d ? new Date(d).toDateString() === todayStr : s.status === 'LIVE';
     });
   }, [streams, filterItem]);
-  const featuredTournamentsBase = useMemo(
+
+  const upcomingTournamentsBase = useMemo(
     () =>
       tournaments.filter(
         (tour) =>
+          tour.status !== 'COMPLETED' &&
           (selectedSport === 'ALL' || tour.sportType === selectedSport) &&
           (locationFilter === 'ALL' ||
             (tour.location || '').toLowerCase().includes(locationFilter.toLowerCase()))
@@ -269,11 +400,22 @@ export function HomePage() {
   const completed = useNearMeRanked(completedBase, nearMePref, getStreamGeoTarget).ranked.slice(0, 6);
   const filteredReplays = useNearMeRanked(replaysBase, nearMePref, getStreamGeoTarget).ranked.slice(0, 6);
   const todaysMatches = useNearMeRanked(todaysBase, nearMePref, getStreamGeoTarget).ranked.slice(0, 4);
-  const featuredTournaments = useNearMeRanked(
-    featuredTournamentsBase,
+  const upcomingTournaments = useNearMeRanked(
+    upcomingTournamentsBase,
     nearMePref,
     getTournamentGeoTarget
-  ).ranked.slice(0, 3);
+  ).ranked.slice(0, 6);
+
+  const featuredHeroStreams = useMemo(() => {
+    if (liveNow.length > 0) return liveNow.slice(0, 4).map((r) => r.item);
+    return upcoming.slice(0, 4).map((r) => r.item);
+  }, [liveNow, upcoming]);
+
+  useEffect(() => {
+    if (heroIndex >= featuredHeroStreams.length) {
+      setHeroIndex(0);
+    }
+  }, [heroIndex, featuredHeroStreams.length]);
 
   const streamByIdMap = new Map(streams.map((s) => [s.id || s._id, s]));
   const visibleFollowedTicker = followedMatches
@@ -289,149 +431,835 @@ export function HomePage() {
   const academySummary = academySummaryQuery.data;
   const myTeams = myTeamsQuery.data?.teams || [];
 
+  const highlightStreams = useMemo(() => {
+    const merged = new Map<string, LiveStreamData>();
+    for (const r of filteredReplays) {
+      merged.set(r.item.id, r.item);
+    }
+    for (const c of completed) {
+      if (!merged.has(c.item.id) && (c.item.replayVideoId || c.item.youtubeVideoId)) {
+        merged.set(c.item.id, c.item);
+      }
+    }
+    return Array.from(merged.values()).slice(0, 10);
+  }, [filteredReplays, completed]);
+
+  const skillReels = useMemo(() => {
+    return [...reelsList]
+      .sort((a, b) => {
+        const aTagged = a.skillTag ? 1 : 0;
+        const bTagged = b.skillTag ? 1 : 0;
+        if (bTagged !== aTagged) return bTagged - aTagged;
+        return (b.likesCount || 0) + (b.viewsCount || 0) - ((a.likesCount || 0) + (a.viewsCount || 0));
+      })
+      .slice(0, 10);
+  }, [reelsList]);
+
+  // Top Home route strip: For You, Live Now, Tournaments, Teams, Players + remaining sidebar items NOT in the mobile bottom navbar
+  const topQuickNavLinks = useMemo(
+    () => [
+      { to: '/tournaments', label: t('nav.tournaments', 'Tournaments') },
+      { to: '/teams', label: t('nav.teams', 'Teams') },
+      { to: '/players', label: t('nav.players', 'Players') },
+      { to: '/calendar', label: 'Schedule' },
+      { to: '/academies', label: 'Academy' },
+      { to: '/leaderboards', label: t('nav.leaderboards', 'Leaderboards') },
+      { to: '/replays', label: t('nav.replays', 'Replays') },
+      ...(customerUser ? [{ to: '/following', label: t('nav.following', 'Following') }] : []),
+    ],
+    [t, customerUser]
+  );
+
+  function renderHeroScoreParts(stream: LiveStreamData) {
+    const score = stream.score;
+    const isCricket = score?.sportType === 'Cricket' || stream.gameName === 'Cricket';
+    const cd = isCricket ? score?.sportSpecificDetails : null;
+    if (!score) {
+      return {
+        teamAText: stream.status === 'UPCOMING' ? 'Ready' : '--',
+        teamASub: '',
+        teamBText: stream.status === 'UPCOMING' ? 'Upcoming' : '--',
+        teamBSub: '',
+      };
+    }
+    if (isCricket && cd) {
+      const aRuns = cd.teamARuns ?? score.teamAScore ?? 0;
+      const aWkts = cd.teamAWickets ?? 0;
+      const aBalls = cd.teamABalls ?? 0;
+      const bRuns = cd.teamBRuns ?? score.teamBScore ?? 0;
+      const bWkts = cd.teamBWickets ?? 0;
+      const bBalls = cd.teamBBalls ?? 0;
+      const bYetToBat = stream.status === 'LIVE' && bRuns === 0 && bWkts === 0 && bBalls === 0 && cd.battingTeam === 'A';
+      return {
+        teamAText: `${aRuns}/${aWkts}`,
+        teamASub: aBalls > 0 ? `(${formatCricketOvers(aBalls)} Ov)` : '',
+        teamBText: bYetToBat ? 'Yet to bat' : `${bRuns}/${bWkts}`,
+        teamBSub: bBalls > 0 ? `(${formatCricketOvers(bBalls)} Ov)` : '',
+      };
+    }
+    return {
+      teamAText: String(score.teamAScore ?? 0),
+      teamASub: '',
+      teamBText: String(score.teamBScore ?? 0),
+      teamBSub: '',
+    };
+  }
+
   return (
-    <div className="space-y-6 md:space-y-8 pb-10">
-      {/* Compact Live-First Mobile Banner when Live Matches Exist */}
-      {hasLiveNow && (
-        <section className="md:hidden relative bg-slate-950 text-white overflow-hidden border-b border-slate-800">
-          <img
-            src={!heroImgFailed ? backdrops.heroBanner : HERO_BANNER_IMAGE}
-            alt="Live sports broadcast arena"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-35"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/85 to-slate-950/70" />
-          <div className="relative px-4 py-3.5 flex items-center justify-between gap-3">
-            <div className="min-w-0 space-y-0.5">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-red-400">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                <span>
-                  {t('home.liveNowBar', 'Live Now')} · {liveNow.length}
-                </span>
-              </div>
-              <p className="font-display text-sm font-bold text-white truncate">
-                {liveNow[0]?.item.matchTitle ||
-                  liveNow[0]?.item.gameName ||
-                  t('hero.title')}
-              </p>
-            </div>
+    <div className="space-y-5 md:space-y-7 pb-10">
+      {/* Top Horizontal Route Strip: For You, Live Now, Tournaments, Teams, Players + Non-Bottom-Nav Sidebar Links */}
+      <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em] pt-3">
+        <nav
+          aria-label="Home quick navigation"
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedSport('ALL');
+              document.getElementById('for-you-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="min-h-[36px] px-4 py-1.5 rounded-full bg-[#EA580C] text-white border border-[#EA580C] text-xs font-bold whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
+          >
+            For You
+          </button>
+
+          <Link
+            to="/live"
+            className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:border-slate-300 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
+          >
+            <span>Live Now</span>
+            {hasLiveNow && (
+              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-label="Live matches active" />
+            )}
+          </Link>
+
+          {topQuickNavLinks.map((item) => (
             <Link
-              to={liveNow[0]?.item.id ? `/live/${liveNow[0].item.id}` : '/live'}
-              className="min-h-[44px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 shadow-sm"
+              key={item.to}
+              to={item.to}
+              className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:border-slate-300 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center transition-colors"
             >
-              <Radio className="w-3.5 h-3.5" />
-              <span>{t('hero.watchLive')}</span>
+              {item.label}
             </Link>
-          </div>
-        </section>
-      )}
+          ))}
+        </nav>
+      </div>
 
-      {/* Hero Banner (always visible on desktop, and on mobile when no live matches are active) */}
-      <section
-        className={`relative bg-slate-950 text-white overflow-hidden ${
-          hasLiveNow ? 'hidden md:block' : 'block'
-        }`}
-      >
-        <img
-          src={!heroImgFailed ? backdrops.heroBanner : HERO_BANNER_IMAGE}
-          alt="Community sports ground under evening floodlights"
-          referrerPolicy="no-referrer"
-          onError={() => {
-            if (!heroImgFailed && backdrops.heroBanner !== HERO_BANNER_IMAGE) {
-              setHeroImgFailed(true);
-            }
-          }}
-          className="absolute inset-0 w-full h-full object-cover opacity-55"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-slate-950/35" />
-
-        <div className="relative w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-10 sm:py-16 lg:py-20">
-          <div className="max-w-2xl space-y-4">
-            <p className="text-xs sm:text-sm font-bold text-[#EA580C] tracking-wide uppercase">
-              {t('hero.badge')}
-            </p>
-            <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-balance">
-              {t('hero.title')}
-            </h1>
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
-              {t('hero.subtitle')}
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <Link
-                to="/live"
-                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors"
-              >
-                <Radio className="w-4 h-4" />
-                <span>{t('hero.watchLive')}</span>
-              </Link>
-              <Link
-                to="/tournaments"
-                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-white/10 border border-white/20 rounded-lg hover:bg-white/20 transition-colors"
-              >
-                <Trophy className="w-4 h-4" />
-                <span>{t('hero.browseTournaments')}</span>
-              </Link>
-              <PWAInstallButton />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] space-y-8 md:space-y-10">
-        <FeedbackBanner type="error" message={error} onDismiss={() => setErrorDismissed(true)} />
-
-        {/* Sport + Optional Location Filter Strip */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            <button
-              type="button"
-              aria-pressed={selectedSport === 'ALL'}
-              onClick={() => setSelectedSport('ALL')}
-              className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap border transition-colors ${
-                selectedSport === 'ALL'
-                  ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
+      {/* Featured Match Hero Carousel (100% Real Streams, Fallback to Clean Welcome Banner when 0 active/upcoming) */}
+      <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em]">
+        {loading ? (
+          <div className="h-[205px] sm:h-[260px] rounded-2xl bg-slate-900 animate-pulse border border-slate-800" />
+        ) : featuredHeroStreams.length > 0 ? (
+          <section aria-label="Featured Broadcasts" className="space-y-2.5">
+            <div
+              ref={heroScrollRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                const width = el.clientWidth || 1;
+                const nextIdx = Math.round(el.scrollLeft / width);
+                if (nextIdx !== heroIndex && nextIdx >= 0 && nextIdx < featuredHeroStreams.length) {
+                  setHeroIndex(nextIdx);
+                }
+              }}
+              className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar scroll-smooth rounded-2xl"
             >
-              {t('common.allSports')}
-            </button>
-            {SPORT_OPTIONS.map((sp) => (
+              {featuredHeroStreams.map((stream) => {
+                const thumbUrl = stream.youtubeVideoId
+                  ? `https://i.ytimg.com/vi/${stream.youtubeVideoId}/hqdefault.jpg`
+                  : !heroImgFailed
+                    ? backdrops.heroBanner
+                    : HERO_BANNER_IMAGE;
+                const displayTitle =
+                  stream.matchTitle ||
+                  `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
+                const scoreParts = renderHeroScoreParts(stream);
+                const showViewers =
+                  typeof stream.activeViewers === 'number' && stream.viewerCountVisibility === 'public';
+
+                return (
+                  <Link
+                    key={stream.id}
+                    to={`/live/${stream.id}`}
+                    className="w-full shrink-0 snap-center relative min-h-[196px] sm:min-h-[250px] lg:min-h-[290px] bg-slate-950 text-white rounded-2xl overflow-hidden border border-slate-800/90 flex flex-col justify-between p-3.5 sm:p-5 group"
+                  >
+                    <img
+                      src={thumbUrl}
+                      alt={displayTitle}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        if (e.currentTarget.src !== HERO_BANNER_IMAGE) {
+                          e.currentTarget.src = HERO_BANNER_IMAGE;
+                        }
+                      }}
+                      className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:scale-[1.02] transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-slate-950/35" />
+
+                    {/* Top Row: Status + Real Viewer Count */}
+                    <div className="relative flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <MatchStatusBadge stream={stream} score={stream.score} dark compact />
+                        {showViewers && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950/80 border border-white/15 text-white font-mono text-[11px] font-semibold tabular-nums">
+                            <Eye className="w-3 h-3 text-slate-300" />
+                            <span>{formatCompactCount(stream.activeViewers)}</span>
+                          </span>
+                        )}
+                      </div>
+                      {stream.gameName && (
+                        <span className="text-[11px] font-semibold text-slate-200/90 bg-slate-950/60 px-2 py-0.5 rounded">
+                          {stream.gameName}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Middle Row: Tournament + Match Title + Play Trigger */}
+                    <div className="relative flex items-center justify-between gap-3 my-2.5 sm:my-4">
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-display text-sm sm:text-xl font-bold text-white truncate">
+                          {stream.tournamentName || stream.gameName || 'MaidanLive Broadcast'}
+                        </p>
+                        <p className="text-xs sm:text-sm text-slate-200 truncate">{displayTitle}</p>
+                      </div>
+                      <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-950/65 border border-white/60 text-white flex items-center justify-center shrink-0 group-hover:bg-[#EA580C] group-hover:border-[#EA580C] transition-colors shadow-lg">
+                        <Play className="w-5 h-5 fill-white ml-0.5" />
+                      </span>
+                    </div>
+
+                    {/* Bottom Translucent Scoreboard Strip */}
+                    <div className="relative bg-slate-900/80 backdrop-blur-md border border-white/10 rounded-xl px-3 py-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <TeamAvatar
+                          name={stream.teamAName || 'Team A'}
+                          logoUrl={stream.teamALogo}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold text-slate-200 truncate">
+                            {stream.teamAName || 'Team A'}
+                          </p>
+                          <p className="font-mono tabular-nums text-xs sm:text-sm font-extrabold text-white truncate">
+                            {scoreParts.teamAText}
+                            {scoreParts.teamASub && (
+                              <span className="ml-1 font-normal text-[10px] text-slate-300">
+                                {scoreParts.teamASub}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="h-7 w-px bg-white/15 shrink-0" aria-hidden="true" />
+
+                      <div className="flex items-center justify-end gap-2.5 min-w-0 text-right">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold text-slate-200 truncate">
+                            {stream.teamBName || 'Team B'}
+                          </p>
+                          <p className="font-mono tabular-nums text-xs sm:text-sm font-extrabold text-white truncate">
+                            {scoreParts.teamBText}
+                            {scoreParts.teamBSub && (
+                              <span className="ml-1 font-normal text-[10px] text-slate-300">
+                                {scoreParts.teamBSub}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <TeamAvatar
+                          name={stream.teamBName || 'Team B'}
+                          logoUrl={stream.teamBLogo}
+                          size="sm"
+                        />
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+
+            {featuredHeroStreams.length > 1 && (
+              <div className="flex items-center justify-center gap-1.5" role="tablist" aria-label="Featured matches">
+                {featuredHeroStreams.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-label={`Featured match ${idx + 1}`}
+                    aria-selected={heroIndex === idx}
+                    onClick={() => {
+                      setHeroIndex(idx);
+                      heroScrollRef.current?.scrollTo({
+                        left: idx * (heroScrollRef.current.clientWidth || 0),
+                        behavior: 'smooth',
+                      });
+                    }}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      heroIndex === idx ? 'w-4 bg-[#EA580C]' : 'w-1.5 bg-slate-400/50 hover:bg-slate-400'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          <section className="relative bg-slate-950 text-white rounded-2xl overflow-hidden border border-slate-800">
+            <img
+              src={!heroImgFailed ? backdrops.heroBanner : HERO_BANNER_IMAGE}
+              alt="Community sports ground under evening floodlights"
+              referrerPolicy="no-referrer"
+              onError={() => {
+                if (!heroImgFailed && backdrops.heroBanner !== HERO_BANNER_IMAGE) {
+                  setHeroImgFailed(true);
+                }
+              }}
+              className="absolute inset-0 w-full h-full object-cover opacity-50"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-slate-950/35" />
+
+            <div className="relative px-4 py-7 sm:px-6 sm:py-12">
+              <div className="max-w-2xl space-y-3">
+                <p className="text-[11px] sm:text-xs font-bold text-[#EA580C] tracking-wide uppercase">
+                  {t('hero.badge')}
+                </p>
+                <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight leading-[1.1] text-balance">
+                  {t('hero.title')}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
+                  {t('hero.subtitle')}
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <Link
+                    to="/live"
+                    className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 transition-colors"
+                  >
+                    <Radio className="w-4 h-4" />
+                    <span>{t('hero.watchLive')}</span>
+                  </Link>
+                  <Link
+                    to="/tournaments"
+                    className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-white/10 border border-white/20 rounded-xl hover:bg-white/20 transition-colors"
+                  >
+                    <Trophy className="w-4 h-4" />
+                    <span>{t('hero.browseTournaments')}</span>
+                  </Link>
+                  <PWAInstallButton />
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* Sport & Quick Category Icon Row + Expandable Location / Filter Drawer */}
+      <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em] space-y-3">
+        <div className="grid grid-cols-6 gap-2 sm:gap-3">
+          {(['Cricket', 'Kabaddi', 'Volleyball', 'Football'] as const).map((sp) => {
+            const active = selectedSport === sp;
+            return (
               <button
                 key={sp}
                 type="button"
-                aria-pressed={selectedSport === sp}
-                onClick={() => setSelectedSport(sp)}
-                className={`min-h-[44px] px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap border transition-colors ${
-                  selectedSport === sp
+                aria-pressed={active}
+                onClick={() => setSelectedSport(active ? 'ALL' : sp)}
+                className="flex flex-col items-center gap-1.5 group cursor-pointer focus:outline-none"
+              >
+                <span
+                  className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border flex items-center justify-center transition-all ${
+                    active
+                      ? 'bg-orange-50 border-[#EA580C] ring-2 ring-[#EA580C]/40'
+                      : 'bg-white border-slate-200 group-hover:border-slate-300 shadow-xs'
+                  }`}
+                >
+                  <SportGlyph sport={sp} />
+                </span>
+                <span
+                  className={`text-[11px] font-medium truncate max-w-full ${
+                    active ? 'text-[#EA580C] font-bold' : 'text-slate-600'
+                  }`}
+                >
+                  {sp}
+                </span>
+              </button>
+            );
+          })}
+
+          <Link
+            to="/tournaments"
+            className="flex flex-col items-center gap-1.5 group focus:outline-none"
+          >
+            <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white border border-slate-200 group-hover:border-slate-300 shadow-xs flex items-center justify-center transition-all">
+              <Trophy className="w-6 h-6 text-amber-500" />
+            </span>
+            <span className="text-[11px] font-medium text-slate-600 truncate max-w-full">
+              Tournaments
+            </span>
+          </Link>
+
+          <button
+            type="button"
+            aria-expanded={moreFiltersOpen}
+            onClick={() => setMoreFiltersOpen((prev) => !prev)}
+            className="flex flex-col items-center gap-1.5 group cursor-pointer focus:outline-none"
+          >
+            <span
+              className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border flex items-center justify-center transition-all ${
+                moreFiltersOpen || selectedSport === 'Other' || locationFilter !== 'ALL'
+                  ? 'bg-orange-50 border-[#EA580C]'
+                  : 'bg-white border-slate-200 group-hover:border-slate-300 shadow-xs'
+              }`}
+            >
+              <MoreHorizontal className="w-6 h-6 text-slate-600" />
+            </span>
+            <span className="text-[11px] font-medium text-slate-600 truncate max-w-full">
+              More
+            </span>
+          </button>
+        </div>
+
+        {moreFiltersOpen && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-3 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#EA580C]" />
+                <span>Sports &amp; Ground Filters</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setMoreFiltersOpen(false)}
+                aria-label="Close filters"
+                className="min-h-[32px] min-w-[32px] rounded-lg text-slate-500 hover:bg-slate-100 inline-flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedSport('ALL')}
+                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold border ${
+                  selectedSport === 'ALL'
                     ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
                 }`}
               >
-                {sp}
+                {t('common.allSports')}
               </button>
-            ))}
+              {SPORT_OPTIONS.map((sp) => (
+                <button
+                  key={sp}
+                  type="button"
+                  onClick={() => setSelectedSport(sp)}
+                  className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold border ${
+                    selectedSport === sp
+                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {sp}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <NearMeControl defaultCityHint={customerUser?.city || ''} />
+              {availableLocations.length > 0 && (
+                <select
+                  value={locationFilter}
+                  onChange={(e) => setLocationFilter(e.target.value)}
+                  aria-label="Filter by city or ground"
+                  className="min-h-[38px] px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg text-slate-700"
+                >
+                  <option value="ALL">All Locations</option>
+                  {availableLocations.map((loc) => (
+                    <option key={loc} value={loc}>
+                      {loc}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em] space-y-6 md:space-y-8">
+        <FeedbackBanner type="error" message={error} onDismiss={() => setErrorDismissed(true)} />
+
+        {/* Live Now Horizontal Strip */}
+        <section aria-labelledby="live-now-heading" className="space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <h2
+              id="live-now-heading"
+              className="font-display text-base sm:text-xl font-bold text-slate-900 inline-flex items-center gap-2"
+            >
+              <Radio className="w-4 h-4 text-red-500 shrink-0" />
+              <span>Live Now</span>
+            </h2>
+            <Link
+              to="/live"
+              className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#EA580C] hover:underline whitespace-nowrap"
+            >
+              <span>See All</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <NearMeControl defaultCityHint={customerUser?.city || ''} />
+          {loading ? (
+            <div className="flex gap-3 overflow-x-auto no-scrollbar">
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="w-[48vw] min-w-[168px] max-w-[230px] md:w-full md:max-w-none shrink-0 aspect-video rounded-xl bg-slate-900 animate-pulse"
+                />
+              ))}
+            </div>
+          ) : !isOnline && streams.length === 0 ? (
+            <OfflineState onRetry={() => void loadData()} />
+          ) : error && streams.length === 0 ? (
+            <ErrorState message={error} onRetry={() => void loadData()} />
+          ) : liveNow.length === 0 ? (
+            <EmptyState
+              variant="matches"
+              icon={<Radio className="w-6 h-6" />}
+              title={t('common.noMatches')}
+              description="When an organizer starts a live match stream, it will appear here immediately with real-time scoreboards."
+              action={
+                <Link
+                  to="/replays"
+                  className="min-h-[40px] inline-flex items-center px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+                >
+                  Browse Published Replays
+                </Link>
+              }
+            />
+          ) : (
+            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-3 lg:grid-cols-4 md:gap-4 md:overflow-visible">
+              {liveNow.map(({ item: stream }) => {
+                const thumbUrl = stream.youtubeVideoId
+                  ? `https://i.ytimg.com/vi/${stream.youtubeVideoId}/hqdefault.jpg`
+                  : '';
+                const cardTitle =
+                  stream.tournamentName ||
+                  stream.matchTitle ||
+                  `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
+                const showViewers =
+                  typeof stream.activeViewers === 'number' && stream.viewerCountVisibility === 'public';
 
-            {availableLocations.length > 0 && (
-              <select
-                value={locationFilter}
-                onChange={(e) => setLocationFilter(e.target.value)}
-                aria-label="Filter by city or ground"
-                className="min-h-[44px] px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg text-slate-700"
+                return (
+                  <Link
+                    key={stream.id}
+                    to={`/live/${stream.id}`}
+                    className="w-[46vw] min-w-[166px] max-w-[228px] md:w-auto md:max-w-none shrink-0 rounded-xl overflow-hidden bg-slate-950 border border-slate-800/80 relative aspect-[16/10] group block"
+                  >
+                    <ImagePlaceholder
+                      src={thumbUrl}
+                      alt={cardTitle}
+                      variant="video"
+                      className="w-full h-full"
+                      imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/35 to-slate-950/20" />
+
+                    {/* Top badges: LIVE + Viewer Count */}
+                    <div className="absolute top-2 left-2 right-2 flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider">
+                        LIVE
+                      </span>
+                      {showViewers && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-white font-mono text-[10px] font-semibold tabular-nums">
+                          <Eye className="w-2.5 h-2.5 text-slate-300" />
+                          <span>{formatCompactCount(stream.activeViewers)}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Bottom Title + Sport + Play Button */}
+                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-end justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate leading-tight">
+                          {cardTitle}
+                        </p>
+                        <p className="text-[10px] text-slate-300 truncate mt-0.5">
+                          {stream.gameName || 'Live Match'}
+                        </p>
+                      </div>
+                      <span className="w-7 h-7 rounded-full bg-slate-950/75 border border-white/50 text-white flex items-center justify-center shrink-0 group-hover:bg-[#EA580C] group-hover:border-[#EA580C] transition-colors">
+                        <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Upcoming Tournaments Section */}
+        {!loading && upcomingTournaments.length > 0 && (
+          <section aria-labelledby="upcoming-tournaments-heading" className="space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <h2
+                id="upcoming-tournaments-heading"
+                className="font-display text-base sm:text-xl font-bold text-slate-900 inline-flex items-center gap-2"
               >
-                <option value="ALL">All Locations</option>
-                {availableLocations.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-              </select>
-            )}
+                <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
+                <span>Upcoming Tournaments</span>
+              </h2>
+              <Link
+                to="/tournaments"
+                className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#EA580C] hover:underline whitespace-nowrap"
+              >
+                <span>See All</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {upcomingTournaments.slice(0, 3).map(({ item: tour, distanceKm }) => {
+                const badgeText =
+                  distanceKm !== null
+                    ? `${formatDistanceKm(distanceKm)}`
+                    : nearMePref.city && matchesPreferredCity(tour.location, nearMePref.city)
+                      ? 'Near You'
+                      : '';
+                const coverSrc =
+                  (tour.galleryImages && tour.galleryImages.length > 0 && tour.galleryImages[0]) ||
+                  tour.logoUrl;
+                const regOpen = Boolean(tour.registrationOpen && tour.status !== 'COMPLETED');
+
+                return (
+                  <Link
+                    key={tour.id}
+                    to={`/tournaments/${tour.id}`}
+                    className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-2.5 sm:p-3 flex items-center gap-3 transition-colors group"
+                  >
+                    <div className="w-24 h-18 sm:w-28 sm:h-20 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 shrink-0">
+                      <ImagePlaceholder
+                        src={coverSrc}
+                        alt={tour.name}
+                        variant="tournament"
+                        className="w-full h-full"
+                        imgClassName="w-full h-full object-cover"
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {regOpen ? (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                            Registrations Open
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold uppercase text-[#EA580C]">
+                            {tour.sportType} · {tour.status}
+                          </span>
+                        )}
+                        {badgeText && (
+                          <span className="text-[10px] font-mono text-slate-500">{badgeText}</span>
+                        )}
+                      </div>
+
+                      <h3 className="font-display text-sm font-bold text-slate-900 truncate group-hover:text-[#EA580C] transition-colors">
+                        {tour.name}
+                      </h3>
+
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <Calendar className="w-3 h-3 shrink-0" />
+                          <span>{formatTournamentDateRange(tour.startDate, tour.endDate)}</span>
+                        </span>
+                        {tour.location && (
+                          <span className="inline-flex items-center gap-1 truncate max-w-[140px]">
+                            <MapPin className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{tour.location}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <span
+                      className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 inline-flex items-center justify-center transition-colors ${
+                        regOpen
+                          ? 'bg-[#EA580C] text-white group-hover:bg-orange-700'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {regOpen ? 'Register' : 'View'}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* For You Section (Reels | Highlights | Skills) */}
+        <section id="for-you-section" aria-labelledby="for-you-heading" className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2
+              id="for-you-heading"
+              className="font-display text-base sm:text-xl font-bold text-slate-900 inline-flex items-center gap-2"
+            >
+              <Film className="w-4 h-4 text-[#EA580C] shrink-0" />
+              <span>For You</span>
+            </h2>
+
+            <div className="flex items-center gap-4 text-xs sm:text-sm font-semibold">
+              {(['reels', 'highlights', 'skills'] as const).map((sub) => {
+                const active = forYouTab === sub;
+                const label = sub === 'reels' ? 'Reels' : sub === 'highlights' ? 'Highlights' : 'Skills';
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setForYouTab(sub)}
+                    className={`pb-1 border-b-2 transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[#EA580C] text-slate-900 font-bold'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+
+          {forYouTab === 'highlights' ? (
+            highlightStreams.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">No match highlights yet</p>
+                  <p className="text-xs text-slate-500">
+                    Published match replays and highlights will appear here automatically.
+                  </p>
+                </div>
+                <Link
+                  to="/replays"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                >
+                  <span>Replays</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            ) : (
+              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                {highlightStreams.map((stream) => {
+                  const activeVid = stream.replayVideoId || stream.youtubeVideoId;
+                  const thumb = activeVid ? `https://i.ytimg.com/vi/${activeVid}/hqdefault.jpg` : '';
+                  const countVal = stream.replayViewsCount ?? stream.totalViewsCount ?? 0;
+                  return (
+                    <Link
+                      key={`hl-${stream.id}`}
+                      to={`/live/${stream.id}?mode=replay`}
+                      className="w-[31vw] min-w-[110px] max-w-[152px] sm:w-[154px] shrink-0 aspect-[9/14] rounded-xl overflow-hidden bg-slate-950 border border-slate-800 relative group"
+                    >
+                      <ImagePlaceholder
+                        src={thumb}
+                        alt={stream.matchTitle || 'Match Highlight'}
+                        variant="video"
+                        className="w-full h-full"
+                        imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent" />
+                      <div className="absolute bottom-2 left-2 right-2 space-y-0.5">
+                        <p className="text-[11px] font-bold text-white line-clamp-1">
+                          {stream.matchTitle || `${stream.teamAName} vs ${stream.teamBName}`}
+                        </p>
+                        <div className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-white/95">
+                          <Play className="w-3 h-3 fill-white" />
+                          <span>{countVal > 0 ? formatCompactCount(countVal) : stream.gameName || 'Replay'}</span>
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )
+          ) : (
+            (() => {
+              const items = forYouTab === 'skills' ? skillReels : reelsList;
+              if (reelsQuery.isPending && items.length === 0) {
+                return (
+                  <div className="flex gap-2.5 overflow-x-auto no-scrollbar">
+                    {[1, 2, 3, 4].map((n) => (
+                      <div
+                        key={n}
+                        className="w-[31vw] min-w-[110px] max-w-[152px] sm:w-[154px] shrink-0 aspect-[9/14] rounded-xl bg-slate-900 animate-pulse"
+                      />
+                    ))}
+                  </div>
+                );
+              }
+              if (items.length === 0) {
+                return (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">
+                        {forYouTab === 'skills' ? 'No skills clips yet' : 'No reels uploaded yet'}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Short vertical sports clips uploaded by athletes appear here.
+                      </p>
+                    </div>
+                    <Link
+                      to="/skills"
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                    >
+                      <span>Open Skills</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
+                );
+              }
+              return (
+                <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                  {items.map((reel) => {
+                    const poster = deriveVideoPosterUrl(reel.playbackUrl, reel.thumbnailUrl);
+                    const metric = reel.viewsCount > 0 ? reel.viewsCount : reel.likesCount;
+                    return (
+                      <Link
+                        key={reel.id}
+                        to={`/skills/${encodeURIComponent(reel.id)}`}
+                        className="w-[31vw] min-w-[110px] max-w-[152px] sm:w-[154px] shrink-0 aspect-[9/14] rounded-xl overflow-hidden bg-slate-950 border border-slate-800 relative group"
+                      >
+                        {poster ? (
+                          <img
+                            src={poster}
+                            alt={reel.caption || `${reel.sportType || 'Sports'} skill clip`}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-slate-900 flex items-center justify-center">
+                            <Film className="w-6 h-6 text-slate-500" />
+                          </div>
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent" />
+                        {reel.skillTag && (
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-semibold truncate max-w-[85%]">
+                            {reel.skillTag}
+                          </span>
+                        )}
+                        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1 text-white">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold tabular-nums">
+                            <Play className="w-3 h-3 fill-white" />
+                            <span>{formatCompactCount(metric)}</span>
+                          </span>
+                          {reel.sportType && (
+                            <span className="text-[10px] text-slate-200 truncate">{reel.sportType}</span>
+                          )}
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              );
+            })()
+          )}
+        </section>
 
         {/* Personalized Role Quick-Actions Strip */}
         {(customerUser || adminUser) && (
@@ -543,39 +1371,6 @@ export function HomePage() {
           </section>
         )}
 
-        {/* Compact Mobile Live Matches Strip right at top when live matches are streaming */}
-        {hasLiveNow && (
-          <section aria-labelledby="live-now-heading" className="space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2.5">
-                <h2 id="live-now-heading" className="font-display text-2xl font-bold text-slate-900">
-                  Live Now
-                </h2>
-                <span className="text-xs font-mono tabular-nums font-semibold text-red-600">
-                  {liveNow.length} active
-                </span>
-              </div>
-              <Link
-                to="/live"
-                className="inline-flex items-center gap-1 text-sm font-medium text-[#EA580C] hover:underline whitespace-nowrap"
-              >
-                <span>All live</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {liveNow.map(({ item: stream, distanceKm }) => (
-                <StreamCard
-                  key={stream.id}
-                  stream={stream}
-                  to={`/live/${stream.id}`}
-                  distanceKm={distanceKm}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* Followed Teams Live & Next Up Ticker */}
         {visibleFollowedTicker.length > 0 ? (
           <section aria-label="Followed Teams Ticker" className="space-y-2.5">
@@ -591,7 +1386,7 @@ export function HomePage() {
                 Manage Following
               </Link>
             </div>
-            <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+            <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
               {visibleFollowedTicker.map((fm) => (
                 <Link
                   key={`fol-${fm.id}`}
@@ -686,7 +1481,9 @@ export function HomePage() {
         {!loading && todaysMatches.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-4">
-              <h2 className="font-display text-xl font-bold text-slate-900">Today&apos;s Matches</h2>
+              <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">
+                Today&apos;s Matches
+              </h2>
               <Link
                 to="/calendar"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#EA580C] hover:underline"
@@ -748,122 +1545,6 @@ export function HomePage() {
           </section>
         )}
 
-        {/* Featured Tournaments */}
-        {!loading && featuredTournaments.length > 0 && (
-          <section className="space-y-3">
-            <div className="flex items-center justify-between gap-4">
-              <h2 className="font-display text-xl font-bold text-slate-900">Featured Tournaments</h2>
-              <Link
-                to="/tournaments"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#EA580C] hover:underline"
-              >
-                <span>Explore all</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {featuredTournaments.map(({ item: tour, distanceKm }) => {
-                const badgeText =
-                  distanceKm !== null
-                    ? `${formatDistanceKm(distanceKm)} away`
-                    : nearMePref.city && matchesPreferredCity(tour.location, nearMePref.city)
-                      ? 'Near You'
-                      : '';
-                return (
-                  <Link
-                    key={tour.id}
-                    to={`/tournaments/${tour.id}`}
-                    className="bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-slate-300 transition-colors flex flex-col"
-                  >
-                    {tour.galleryImages && tour.galleryImages.length > 0 && tour.galleryImages[0] && (
-                      <div className="aspect-video w-full bg-slate-900 border-b border-slate-100 overflow-hidden">
-                        <ImagePlaceholder
-                          src={tour.galleryImages[0]}
-                          alt={`${tour.name} banner`}
-                          variant="tournament"
-                          className="w-full h-full"
-                          imgClassName="w-full h-full object-cover"
-                        />
-                      </div>
-                    )}
-                    <div className="p-4 flex items-center gap-3.5">
-                      <ImagePlaceholder
-                        src={tour.logoUrl}
-                        alt={tour.name}
-                        variant="tournament"
-                        className="w-12 h-12 rounded-xl border border-slate-200 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-bold text-[#EA580C] uppercase">{tour.sportType}</span>
-                          <span className="font-semibold text-slate-600">{tour.status}</span>
-                        </div>
-                        <h3 className="font-display text-base font-bold text-slate-900 line-clamp-1">
-                          {tour.name}
-                        </h3>
-                        <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
-                          <span className="truncate">
-                            {tour.location || 'Local Ground'}
-                            {tour.prizeMoney ? ` · Prize: ${tour.prizeMoney}` : ''}
-                          </span>
-                          {badgeText && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
-                              {badgeText}
-                            </span>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {/* Live Now Section (when loading or zero live matches, shown in standard slot; when liveNow > 0, already promoted above) */}
-        {!hasLiveNow && (
-          <section aria-labelledby="live-now-heading" className="space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2.5">
-                <h2 id="live-now-heading" className="font-display text-2xl font-bold text-slate-900">
-                  Live Now
-                </h2>
-              </div>
-              <Link
-                to="/live"
-                className="inline-flex items-center gap-1 text-sm font-medium text-[#EA580C] hover:underline whitespace-nowrap"
-              >
-                <span>All live</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
-
-            {loading ? (
-              <CardGridSkeleton count={3} />
-            ) : !isOnline && streams.length === 0 ? (
-              <OfflineState onRetry={() => void loadData()} />
-            ) : error && streams.length === 0 ? (
-              <ErrorState message={error} onRetry={() => void loadData()} />
-            ) : (
-              <EmptyState
-                variant="matches"
-                icon={<Radio className="w-6 h-6" />}
-                title={t('common.noMatches')}
-                description="When an organizer starts a live match stream, it will appear here immediately with real-time scoreboards."
-                action={
-                  <Link
-                    to="/replays"
-                    className="min-h-[44px] inline-flex items-center px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
-                  >
-                    Browse Published Replays
-                  </Link>
-                }
-              />
-            )}
-          </section>
-        )}
-
         {/* Home Feed Sponsors (if configured by organizers) */}
         {homeSponsors.length > 0 && (
           <section className="space-y-3">
@@ -910,7 +1591,7 @@ export function HomePage() {
         {/* Upcoming Streams Section */}
         <section aria-labelledby="upcoming-heading" className="space-y-4">
           <div className="flex items-center justify-between gap-4">
-            <h2 id="upcoming-heading" className="font-display text-2xl font-bold text-slate-900">
+            <h2 id="upcoming-heading" className="font-display text-lg sm:text-2xl font-bold text-slate-900">
               Upcoming Streams
             </h2>
           </div>
@@ -940,7 +1621,7 @@ export function HomePage() {
         {/* Recently Completed */}
         <section aria-labelledby="completed-heading" className="space-y-4">
           <div className="flex items-center justify-between gap-4">
-            <h2 id="completed-heading" className="font-display text-2xl font-bold text-slate-900">
+            <h2 id="completed-heading" className="font-display text-lg sm:text-2xl font-bold text-slate-900">
               Recently Completed
             </h2>
           </div>
@@ -969,7 +1650,7 @@ export function HomePage() {
         {/* Available Replays */}
         <section aria-labelledby="replays-heading" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="replays-heading" className="font-display text-2xl font-bold text-slate-900">
+            <h2 id="replays-heading" className="font-display text-lg sm:text-2xl font-bold text-slate-900">
               Available Replays
             </h2>
             <div className="flex items-center gap-3">

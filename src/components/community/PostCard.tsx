@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  BadgeCheck,
   Bookmark,
   Calendar,
   Clock,
   ExternalLink,
   EyeOff,
   Flag,
+  Globe,
   Heart,
   MapPin,
   MessageCircle,
@@ -79,7 +81,7 @@ function renderCaptionWithMentions(caption: string) {
     }
     if (token.startsWith('#') && token.length > 2) {
       return (
-        <span key={idx} className="text-sky-700 font-medium">
+        <span key={idx} className="text-sky-500 font-medium">
           {token}
         </span>
       );
@@ -108,6 +110,7 @@ export function PostCard({
   const [unfollowConfirmOpen, setUnfollowConfirmOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
+  const [captionExpanded, setCaptionExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useOutsideClick(menuRef, menuOpen, () => setMenuOpen(false));
@@ -174,7 +177,7 @@ export function PostCard({
             />
           </Link>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <Link
                 to={isPreview ? '#' : profileHref}
                 onClick={(e) => {
@@ -184,8 +187,8 @@ export function PostCard({
               >
                 {post.author?.name || 'Athlete'}
               </Link>
-              {authorHandle && (
-                <span className="text-xs font-mono text-slate-500 truncate">{authorHandle}</span>
+              {post.linkedPlayer?.isVerified && (
+                <BadgeCheck className="w-4 h-4 text-[#EA580C] shrink-0" aria-label="Verified" />
               )}
               {post.approvalStatus === 'PENDING' && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
@@ -199,12 +202,19 @@ export function PostCard({
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
-              <span>{CATEGORY_LABELS[post.category] || 'Sports Update'}</span>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 flex-wrap">
+              <span>{formatPostTime(post.createdAt)}</span>
+              <Globe className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
               {post.sportType && (
                 <>
                   <span>·</span>
-                  <span className="font-semibold text-slate-700">{post.sportType}</span>
+                  <span className="font-semibold text-slate-600">{post.sportType}</span>
+                </>
+              )}
+              {post.category !== 'SPORTS_POST' && post.category !== 'GENERAL' && (
+                <>
+                  <span>·</span>
+                  <span>{CATEGORY_LABELS[post.category] || 'Update'}</span>
                 </>
               )}
               {post.location && (
@@ -216,8 +226,6 @@ export function PostCard({
                   </span>
                 </>
               )}
-              <span>·</span>
-              <span>{formatPostTime(post.createdAt)}</span>
             </div>
           </div>
         </div>
@@ -337,44 +345,72 @@ export function PostCard({
         )}
       </div>
 
+      {/* Caption above media with expandable ...more & highlighted #hashtags */}
+      {post.caption && (
+        <div className="px-4 pb-2.5 text-sm text-slate-800 whitespace-pre-line break-words leading-relaxed">
+          {(() => {
+            const shouldTruncate = !captionExpanded && post.caption.length > 140;
+            const visibleText = shouldTruncate
+              ? `${post.caption.slice(0, 138).trimEnd()} `
+              : post.caption;
+            return (
+              <>
+                <span>{renderCaptionWithMentions(visibleText)}</span>
+                {shouldTruncate && (
+                  <button
+                    type="button"
+                    onClick={() => setCaptionExpanded(true)}
+                    className="text-slate-500 hover:text-slate-900 font-medium cursor-pointer"
+                  >
+                    ...more
+                  </button>
+                )}
+              </>
+            );
+          })()}
+        </div>
+      )}
+
       {/* Swipeable Media Carousel (Images + <=15s Short Videos) */}
       {mediaList.length > 0 && (
-        <MediaGalleryCarousel
-          items={mediaList.map((m) => ({
-            type: m.type,
-            url: m.url,
-            thumbnailUrl: m.thumbnailUrl,
-            durationSeconds: m.durationSeconds,
-            caption: post.caption,
-            skillId: m.skillId,
-          }))}
-          activeIndex={mediaIdx}
-          onIndexChange={setMediaIdx}
-          title={post.author?.name || 'Sports Update'}
-          isPreview={isPreview}
-          variant="post"
-          imageVariant="post"
-          containerClassName="bg-slate-950 border-y border-slate-100"
-          slideClassName="max-h-[540px] bg-slate-950"
-          imageClassName="w-full max-h-[540px] object-contain"
-          imageMaxWidth={960}
-          autoPlayVideoWhenVisible={!isPreview}
-          showHeartBurst={showHeartBurst}
-          onImageTap={(idx) => {
-            setMediaIdx(idx);
-            setLightboxOpen(true);
-          }}
-          onImageDoubleTap={() => triggerHeartLike()}
-          onVideoDoubleTap={() => triggerHeartLike()}
-          onVideoTap={(_idx, item) => {
-            if (isPreview) return;
-            if (item.skillId) {
-              navigate(`/skills/${encodeURIComponent(item.skillId)}`);
-            } else {
-              navigate(`/skills?videoUrl=${encodeURIComponent(item.url)}`);
-            }
-          }}
-        />
+        <div className="px-3 sm:px-4">
+          <MediaGalleryCarousel
+            items={mediaList.map((m) => ({
+              type: m.type,
+              url: m.url,
+              thumbnailUrl: m.thumbnailUrl,
+              durationSeconds: m.durationSeconds,
+              caption: post.caption,
+              skillId: m.skillId,
+            }))}
+            activeIndex={mediaIdx}
+            onIndexChange={setMediaIdx}
+            title={post.author?.name || 'Sports Update'}
+            isPreview={isPreview}
+            variant="post"
+            imageVariant="post"
+            containerClassName="bg-slate-950 rounded-xl overflow-hidden border border-slate-200"
+            slideClassName="max-h-[540px] bg-slate-950"
+            imageClassName="w-full max-h-[540px] object-contain"
+            imageMaxWidth={960}
+            autoPlayVideoWhenVisible={!isPreview}
+            showHeartBurst={showHeartBurst}
+            onImageTap={(idx) => {
+              setMediaIdx(idx);
+              setLightboxOpen(true);
+            }}
+            onImageDoubleTap={() => triggerHeartLike()}
+            onVideoDoubleTap={() => triggerHeartLike()}
+            onVideoTap={(_idx, item) => {
+              if (isPreview) return;
+              if (item.skillId) {
+                navigate(`/skills/${encodeURIComponent(item.skillId)}`);
+              } else {
+                navigate(`/skills?videoUrl=${encodeURIComponent(item.url)}`);
+              }
+            }}
+          />
+        </div>
       )}
 
       {/* Linked Entity Cards (Direct Navigation to Tournament, Academy, Team, Player) */}
@@ -567,8 +603,8 @@ export function PostCard({
       )}
 
       {/* Engagement Actions */}
-      <div className="px-4 pt-3 pb-2 flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="px-4 pt-2.5 pb-2 flex items-center justify-between">
+        <div className="flex items-center gap-5">
           <button
             type="button"
             disabled={isPreview}
@@ -576,7 +612,7 @@ export function PostCard({
               hapticLight();
               onToggleLike(post.id);
             }}
-            className={`min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold transition ${
+            className={`min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums transition ${
               post.likedByMe ? 'text-red-600' : 'text-slate-700 hover:text-red-600'
             }`}
           >
@@ -588,7 +624,7 @@ export function PostCard({
             type="button"
             disabled={isPreview}
             onClick={() => onOpenComments(post)}
-            className="min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-slate-900 transition"
+            className="min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums text-slate-700 hover:text-slate-900 transition"
           >
             <MessageCircle className="w-5 h-5" />
             <span>{post.commentsCount}</span>
@@ -598,10 +634,10 @@ export function PostCard({
             type="button"
             disabled={isPreview}
             onClick={() => onShare(post)}
-            className="min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-[#EA580C] transition"
+            className="min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums text-slate-700 hover:text-[#EA580C] transition"
           >
             <Share2 className="w-5 h-5" />
-            {post.sharesCount > 0 && <span>{post.sharesCount}</span>}
+            <span>{post.sharesCount}</span>
           </button>
         </div>
 
@@ -621,26 +657,18 @@ export function PostCard({
         </button>
       </div>
 
-      {/* Caption & Comment Link */}
-      <div className="px-4 pb-4 space-y-1.5">
-        {post.caption && (
-          <p className="text-sm text-slate-800 whitespace-pre-line break-words">
-            <span className="font-bold text-slate-900 mr-1.5">
-              {post.author?.username || post.author?.name}
-            </span>
-            {renderCaptionWithMentions(post.caption)}
-          </p>
-        )}
-        {post.commentsCount > 0 && !isPreview && (
+      {post.commentsCount > 0 && !isPreview && (
+        <div className="px-4 pb-3.5">
           <button
             type="button"
             onClick={() => onOpenComments(post)}
-            className="text-xs font-medium text-slate-500 hover:text-slate-800"
+            className="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
           >
             View all {post.commentsCount} comments
           </button>
-        )}
-      </div>
+        </div>
+      )}
+      {(post.commentsCount === 0 || isPreview) && <div className="pb-1.5" />}
 
       {!isPreview && (
         <MediaLightboxModal

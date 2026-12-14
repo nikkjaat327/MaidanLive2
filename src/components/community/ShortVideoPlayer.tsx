@@ -84,7 +84,10 @@ export function ShortVideoPlayer({
     setMuted(video.muted);
   }
 
-  const displaySec = Math.min(15, Math.round(duration || durationSeconds || 0));
+  const totalSeconds = Math.max(0, Math.round(duration || durationSeconds || 0));
+  const durMin = Math.floor(totalSeconds / 60);
+  const durRemSec = totalSeconds % 60;
+  const formattedDuration = `${durMin.toString().padStart(2, '0')}:${durRemSec.toString().padStart(2, '0')}`;
   const showSpinner = inView && (buffering || (!videoReady && autoPlayWhenVisible));
 
   return (
@@ -155,13 +158,8 @@ export function ShortVideoPlayer({
         }`}
       />
 
-      {/* Top right duration indicator & audio toggle */}
+      {/* Top right audio toggle */}
       <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
-        {displaySec > 0 && (
-          <span className="px-2 py-0.5 rounded bg-black/65 text-white font-mono text-[11px] font-semibold">
-            0:{displaySec.toString().padStart(2, '0')}
-          </span>
-        )}
         <button
           type="button"
           onClick={toggleMute}
@@ -171,6 +169,13 @@ export function ShortVideoPlayer({
           {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </button>
       </div>
+
+      {/* Bottom right duration badge */}
+      {totalSeconds > 0 && (
+        <span className="pointer-events-none absolute bottom-3 right-3 z-10 px-2 py-0.5 rounded bg-black/75 text-white font-mono text-[11px] font-semibold tabular-nums">
+          {formattedDuration}
+        </span>
+      )}
 
       {/* Subtle buffering spinner when video stalls or loads on slow internet */}
       {showSpinner && (

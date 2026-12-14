@@ -1,0 +1,725 @@
+MAIDANLIVE – COMPLETE MASTER DEVELOPMENT PROMPT
+Feature Enhancement, Bug Fixes, Team Management, Player Identity, Academy Network & Tournament Ecosystem
+You are working on the existing MaidanLive project, a production-oriented sports tournament management, live scoring, live streaming and sports community platform.
+Your task is to implement all the requirements below in the existing codebase without breaking, removing or unnecessarily changing any existing functionality.
+The goal is to evolve MaidanLive into a complete sports ecosystem where users can create player identities, manage teams, connect with academies, participate in tournaments, track performances and watch live matches.
+PART 1: CRITICAL DEVELOPMENT RULES
+First inspect the complete existing project architecture, database models, APIs, authentication, authorization, frontend routes, notification system, video player, tournament registration and deployment configuration.
+Reuse existing components, APIs, services and design patterns wherever possible.
+Do not create duplicate models, endpoints or notification systems if equivalent functionality already exists.
+Do not replace existing business logic with simplified implementations.
+Do not remove or break existing features, especially:
+Live scoring.
+Socket.IO real-time updates.
+YouTube streaming.
+MediaMTX and OBS integration.
+Tournament management.
+Authentication and authorization.
+Admin and broadcaster functionality.
+Existing video and replay functionality.
+Maintain backward compatibility with existing MongoDB records and APIs.
+Implement frontend, backend, database and notification changes together. Do not create UI-only features with non-functional buttons.
+Do not use hardcoded localhost URLs, dummy data or mock success responses.
+All sensitive operations must be validated on the backend.
+Maintain responsive mobile-first UX.
+Do not unnecessarily redesign unrelated screens.
+Before making major database changes, understand existing relationships and provide a safe migration/backward compatibility strategy.
+Do not claim a feature is complete unless it has actually been implemented and tested.
+PART 2: PROFILE EDIT PAGE UX
+When a user edits their profile:
+Save Changes and Cancel buttons must always remain visible.
+The user should never need to scroll to the bottom to save changes.
+Implement a sticky bottom action bar or appropriate fixed action bar.
+Respect mobile safe-area insets so buttons do not overlap Android navigation areas.
+Ensure the action bar does not cover form fields, dropdowns or other controls.
+On desktop, use an appropriate sticky action area.
+Show a loading state while saving.
+Prevent duplicate submissions.
+If Cancel is clicked with unsaved changes, show a confirmation dialog.
+If validation fails, scroll to the first invalid field while keeping the action bar accessible.
+PART 3: VIDEO PLAYER IMPROVEMENTS
+A. Fix player controls overlapping the navbar
+Currently, video player controls appear above or overlap the top navigation bar in some situations.
+Investigate and fix:
+Incorrect z-index stacking.
+Positioning and overflow issues.
+Fullscreen stacking contexts.
+Fixed and absolute positioning conflicts.
+Mobile portrait and landscape layouts.
+Browser and Capacitor Android fullscreen behavior.
+Requirements:
+Navbar must remain visually correct when the player is not fullscreen.
+Player controls must stay within the player container.
+Controls must not unexpectedly appear above the navbar.
+In fullscreen mode, the player should occupy the appropriate fullscreen layer.
+Preserve existing fullscreen, landscape orientation and scoreboard functionality.
+Do not blindly change z-index values without identifying the actual stacking-context issue.
+B. Double-tap seeking for recorded videos
+Implement:
+Double tap on the left side of the video: seek backward 10 seconds.
+Double tap on the right side: seek forward 10 seconds.
+Display visual feedback animation indicating -10 or +10 seconds.
+Prevent double-tap handling from interfering with normal play/pause and player controls.
+Handle rapid repeated double taps correctly.
+Clamp seeking within available video duration.
+Important: Disable double-tap seeking for LIVE streams.
+C. LIVE synchronization like JioHotstar
+When a viewer falls behind the live stream because of internet interruptions, buffering or playback delay:
+Show a LIVE indicator with a clear delayed/off-live state.
+Show a LIVE button when the viewer is behind the live edge.
+Clicking LIVE must take the viewer to the latest available live position.
+Display buffering feedback while reconnecting or catching up.
+Update live status after synchronization.
+Prevent accidental backward seeking in live streams using recorded-video controls.
+For HLS and other supported live protocols:
+Use the actual live seekable range or live-edge information.
+Account for configured live latency target and player buffer.
+Do not blindly seek to total duration of an infinite live stream.
+Handle expired segments, network reconnection and stream discontinuities.
+If the live stream has ended, follow existing replay/VOD behavior.
+Preserve YouTube, MediaMTX and all existing supported streaming integrations. Use protocol-specific synchronization where necessary.
+PART 4: TOURNAMENT CARD IMAGES
+Tournament cards should display their uploaded tournament image whenever an image is available.
+Requirements:
+If a tournament has a valid image, show it on its card.
+If no image exists, preserve the existing card design.
+Do not show broken image icons or empty image containers.
+Implement image loading and fallback behavior.
+Preserve image aspect ratio using appropriate object-fit.
+Avoid unnecessary image downloads and layout shifts.
+Ensure cards remain responsive on mobile and desktop.
+PART 5: COMPLETE TEAM MANAGEMENT SYSTEM
+Every eligible authenticated user should be able to create and manage teams.
+A. Team creation
+Allow every eligible registered user to create a team.
+Support team name, logo/image, sport, location, description and other relevant existing fields.
+The user who creates the team automatically becomes its Captain.
+Support team creation with zero or more players.
+Allow searching existing players by Player ID, player name or supported unique identifier.
+Show useful player information in search results without exposing private documents or sensitive data.
+Allow the creator to add existing registered players to the team.
+One player can belong to multiple teams.
+Do not impose a global one-player-one-team restriction.
+C. Team roles and permissions
+Support these roles:
+Captain
+Vice Captain
+Player
+Coach
+Manager
+Other Management
+Implement a proper role-based permission system.
+Suggested permissions:
+Captain: Full team management, member management, invitations, role assignments, team settings and captaincy transfer.
+Vice Captain: Authorized team activities, invitations and membership management as configured by the captain.
+Coach: Coaching-related information, player performance and authorized roster activities.
+Manager: Team administration, tournament coordination and authorized invitations.
+Player: View team information, participate in team activities and leave the team. Invitation permissions can be configurable.
+Other Management: Permissions explicitly assigned by the captain.
+Requirements:
+Captain can appoint any existing team member as Vice Captain.
+Captain can transfer captaincy to another existing team member.
+After transfer, update permissions immediately.
+Notify relevant members about captaincy transfer.
+Maintain a complete captaincy transfer history.
+Prevent unauthorized role changes.
+Validate permissions on the backend, not only in frontend UI.
+D. Team invitations
+A team creator, captain and appropriately authorized members should be able to invite players according to role permissions.
+Invitation workflow:
+Search a player using Player ID or supported search fields.
+Send an invitation.
+Invited player receives an in-app notification and push notification if enabled.
+Player can accept or reject.
+On acceptance, validate the invitation and add the player to the team.
+On rejection, mark the request rejected.
+Prevent duplicate pending invitations.
+Provide cancellation and resend options.
+Record invitation status and timestamps.
+Invitation expiry:
+Every invitation must expire automatically after exactly 7 days if not accepted or rejected.
+Show remaining invitation validity where appropriate.
+Provide a resend option.
+Resending must not create duplicate pending invitations.
+Track creation, expiry, resend, acceptance and rejection timestamps.
+Notify sender and recipient about relevant status changes.
+If an invited user does not have a Player ID:
+Allow the team to send an invitation to the registered user.
+Clearly inform the user that Player ID creation is required before joining.
+Keep the invitation pending while the user completes Player ID creation.
+After Player ID creation, allow the user to return to the invitation and accept it.
+Do not automatically add the player without acceptance.
+If the person is not registered, use the existing registration/authentication system. Never create a fake player account automatically.
+E. Remove or block team members
+Captain or authorized management can remove a team member.
+A mandatory reason must be provided.
+Notify the removed player.
+Notify relevant team management and members according to notification settings.
+Record the action in team history.
+Implement blocking/restriction separately from removal where required.
+A blocked user must not bypass restrictions by repeatedly accepting new invitations.
+Provide a controlled unblock process.
+F. Leaving a team
+A player must be able to leave a team.
+Requirements:
+Leaving requires a mandatory reason.
+Show a confirmation dialog.
+Record reason and timestamp.
+Notify all remaining team members.
+Also notify coach, manager and other management members associated with the team.
+Save the event in team activity history.
+Prevent leaving if it violates an active tournament roster lock or another protected business rule, unless an authorized exception is provided.
+Show a clear explanation when leaving is restricted.
+G. Team deletion
+Restrict team deletion if there is active tournament participation, pending registration, unresolved obligations or other protected records.
+Explain why deletion is blocked.
+Allow authorized resolution or completion of outstanding obligations.
+Use safe archival/deactivation when permanent deletion is inappropriate.
+Preserve historical tournament and match records.
+Prevent accidental deletion.
+H. Complete team history
+Maintain an auditable activity timeline containing:
+Team created.
+Player invited.
+Invitation accepted or rejected.
+Invitation expired or resent.
+Player joined.
+Player left.
+Player removed.
+Player blocked or unblocked.
+Captain appointed or transferred.
+Vice Captain appointed or changed.
+Coach or manager added or removed.
+Team details updated.
+Team archived or deleted.
+Each history entry should include:
+Action type.
+Actor/user ID.
+Affected user ID, if applicable.
+Timestamp.
+Reason, if applicable.
+Relevant team and tournament references.
+History must not be editable by ordinary team members.
+PART 6: PLAYER PROFILE AND PERMANENT PLAYER ID SYSTEM
+Every user should be able to create a Player Profile.
+A. Player profile creation
+Support:
+Profile photograph.
+Full name.
+Date of birth or age, subject to privacy rules.
+Gender, if required and voluntarily supplied.
+Location.
+Sport.
+Playing role or position.
+Experience.
+Achievements.
+Contact/privacy settings.
+Optional supporting documents.
+Do not expose private mobile numbers, identity documents or sensitive personal information publicly.
+B. Unique permanent Player ID
+Generate a globally unique Player ID for every player profile.
+Player ID must never be assigned to another person, even if the original player deletes or deactivates their profile.
+Use a unique database index and backend validation.
+Player ID must remain unchanged when the player edits their profile.
+Never generate a new Player ID merely because profile information changes.
+Allow searching by Player ID.
+Provide a permanent shareable public profile link.
+Generate a QR code for the public profile.
+QR code should remain valid when profile details change.
+Never encode private documents, mobile numbers or sensitive personal information in the QR code.
+C. Instant public profile
+For the current release:
+Player profiles become publicly visible immediately after successful creation and validation.
+No admin approval is required at this stage.
+Keep the architecture ready for a future configurable mandatory admin approval system.
+Do not hardcode approval as permanently disabled.
+Add a future-compatible setting or status mechanism without activating mandatory approval now.
+D. Player match history and career statistics
+Show:
+Historical match participation.
+Tournament participation.
+Historical team associations.
+Achievements.
+Performance statistics wherever available.
+Sport-specific statistics:
+Cricket: Runs, wickets, batting average, strike rate and other available statistics.
+Football: Goals, assists, appearances and other available statistics.
+Kabaddi: Raids, raid points, tackle points and other available statistics.
+Volleyball: Points, attacks, blocks, serves and other available statistics.
+Rules:
+Do not show irrelevant statistics for a sport.
+Calculate official statistics from verified match/scoring records wherever possible.
+Do not allow users to manually manipulate official career statistics.
+Clearly distinguish manually entered achievements from verified match statistics.
+Preserve historical records when a player changes teams or academies.
+E. Player ID deletion
+Allow users to request deletion of their Player ID/profile through a clear confirmation flow.
+Before deletion:
+Explain the consequences.
+Check active team memberships, pending invitations, academy connections and tournament obligations.
+Prevent deletion where it would break an active tournament obligation, or require an authorized resolution.
+Handle associated relationships safely.
+Preserve historical tournament and match records.
+Do not delete historical scoring statistics.
+Never recycle a deleted Player ID for another person.
+Use safe deactivation, anonymization or deletion consistent with privacy and retention requirements.
+PART 7: ACADEMY NETWORK AND CONNECTION MANAGEMENT
+A. Academy discovery during player profile creation
+When a user creates a Player Profile:
+Display all available academies.
+Include a search field.
+Support search by academy name, location and other useful public fields.
+Show academy profile details.
+Allow the player to select an academy and submit a connection request.
+Do not connect immediately.
+Send the request to the academy owner's account.
+Academy owner can accept or reject.
+After acceptance, establish the player-academy relationship.
+Notify the player about acceptance or rejection.
+Allow the player to skip academy selection.
+B. Academy profile
+Every academy should support:
+Academy name and logo.
+Academy description.
+Verified/Unverified status.
+Academy owner.
+Coaches.
+Managers.
+Sports offered.
+Location and address.
+Facilities.
+Contact information with privacy controls.
+Available training programs.
+Player directory.
+Academy joining date for each connected player.
+C. Academy roles
+Support:
+Academy Owner.
+Coach.
+Manager.
+Each role must have separate permissions.
+The owner should be able to assign or remove authorized academy management members.
+D. Academy verification
+Show whether an academy is Verified or Unverified.
+Never display a verified badge without successful verification.
+Keep verification process configurable for future expansion.
+Only authorized administrators can grant verified status.
+E. Two-way academy connections
+Player requests academy connection:
+Player searches and selects an academy.
+Player submits a connection request.
+Academy owner receives in-app and push notification.
+Owner accepts or rejects.
+If accepted, establish the connection.
+Notify player.
+Store connection history and timestamps.
+Academy invites player:
+Academy owner searches for a player.
+Owner selects the player and sends an invitation.
+Player receives notification.
+Player accepts or rejects.
+Establish the connection only after acceptance.
+Additional requirements:
+Academy owner can view connected players.
+Owner can view pending requests and sent invitations.
+Owner can remove a player with a mandatory reason.
+Notify the player and relevant academy management after removal.
+Record removal in academy activity history.
+Player can leave an academy.
+Record leaving date and relevant history.
+Notify academy owner and relevant management.
+Player can see current academy connection status.
+Prevent duplicate active relationships and duplicate pending requests.
+Preserve historical achievements and match records.
+Support configurable rules for whether a player can belong to one or multiple academies.
+Do not impose an unnecessary global one-academy-only restriction.
+PART 8: IDENTITY DOCUMENTS AND AADHAAR
+Aadhaar must be optional for player verification.
+Do not force Aadhaar upload to create a Player ID.
+Allow supported alternative verification methods if available.
+Never expose Aadhaar numbers or document images publicly.
+Store documents using secure private storage and access controls.
+Do not allow users to delete documents when they are subject to an active legal/security retention requirement or verification hold.
+Explain any deletion restriction clearly.
+Where deletion is permitted, provide a secure deletion workflow.
+Do not describe documents as permanently undeletable without a legitimate retention reason.
+PART 9: TOURNAMENT REGISTRATION – MY TEAM FIRST
+Update tournament participation and team registration.
+The registration screen must show options in this exact priority order:
+Priority 1: My Teams
+Show teams associated with the logged-in user.
+Show only teams for which the user has registration permission.
+Allow selection of an eligible saved team.
+Show team name, logo, sport, captain and relevant roster details.
+Validate tournament eligibility before submission.
+Only authorized captain/manager or permitted role can register the team.
+Ordinary members must not bypass registration permissions.
+Priority 2: Create New Team
+Allow users to create a new team directly during tournament registration.
+Reuse the existing team creation system.
+Creator automatically becomes Captain.
+Avoid accidental duplicate team creation.
+Allow player invitations through the existing invitation workflow.
+Keep the registration process connected to the newly created team.
+Priority 3: Invite Players
+Allow authorized users to invite players during registration.
+Invitations require acceptance.
+Players without Player IDs must create their Player ID before joining.
+Do not automatically add invited players without consent.
+Validate roster requirements before final registration.
+Priority 4: Manual Entry
+Keep existing manual player-entry functionality.
+It must remain fully functional.
+Do not remove existing manual registration logic or data.
+Clearly identify manually entered players versus registered Player ID users.
+Tournament roster submission
+Save a tournament-specific roster when a team is registered.
+The roster must be a snapshot of selected team members at registration time.
+Later changes to regular team membership must not silently modify tournament roster.
+Keep historical rosters accessible to authorized users.
+Validate required player count and tournament eligibility.
+Notify relevant team members and organizers about registration status and roster changes.
+Organizer roster approval
+Provide tournament-level settings to enable or disable roster approval.
+If approval is enabled:
+Organizer can approve or reject submitted rosters.
+Rejection must include a reason.
+Notify captain/authorized submitter.
+If approval is disabled, follow configured automatic registration workflow.
+Do not require organizer approval when the setting is disabled.
+Roster locking
+Allow roster locking when tournament registration closes or according to tournament rules.
+Prevent unauthorized roster modifications after locking.
+Display clear locked status.
+Allow controlled exceptions through organizer permissions.
+Player replacement
+Support player replacement when permitted by tournament rules.
+Require organizer authorization if configured.
+Record original player, replacement player, reason, approving organizer and timestamp.
+Preserve previous roster history.
+Notify relevant captain and players.
+Duplicate registration detection
+Detect duplicate player registrations.
+Use permanent Player ID as primary identity reference for registered players.
+Apply tournament-specific eligibility rules.
+Do not globally block players from belonging to or participating with multiple teams.
+Apply restrictions only where tournament configuration requires them.
+Detect possible duplicate manual entries where reliable identifiers are available.
+Provide clear validation messages instead of silently rejecting registrations.
+Historical tournament integrity
+Every tournament must maintain its own roster snapshot and registration history.
+Changes in regular team membership must not rewrite past tournament records.
+Player statistics must remain linked to correct historical participation.
+Preserve match and tournament history even if a team or player profile is later archived.
+PART 10: SHARING URL – REMOVE LOCALHOST LINKS EVERYWHERE
+There is an existing issue where shared links in several parts of the app contain localhost URLs.
+This is a high-priority bug.
+Audit all URL generation in:
+Share tournament.
+Share team.
+Share player profile.
+Share academy.
+Share live match.
+Share replay/video.
+Invitation links.
+Password reset and email verification links.
+Notification deep links.
+QR code destinations.
+WhatsApp sharing.
+Native Android share sheet.
+Social sharing and copy-link buttons.
+Any generated public URLs.
+Requirements:
+Never generate production share links using localhost, 127.0.0.1 or local development IP addresses.
+Use the correct public frontend base URL.
+Inspect existing environment variables before adding new ones.
+Reuse existing production URL configuration if available.
+Keep frontend URL, backend API URL and Socket.IO URL separate where required.
+Validate URL construction centrally instead of manually concatenating strings across components.
+Ensure URLs work when opened outside the app.
+Ensure Capacitor Android deep links route to the correct internal screen where supported.
+Never replace backend API URLs with frontend URLs or vice versa.
+Add validation/tests that fail if production-generated share links contain localhost or development IP addresses.
+Preserve correct local development URLs for local development only.
+Update .env.example with documented placeholders for required public URLs. Never commit actual secrets.
+Audit all frontend and backend URL generation, not just the share button.
+PART 11: CENTRALIZED NOTIFICATION CENTER
+Use the existing notification infrastructure wherever possible.
+Implement notifications for:
+Team invitations.
+Invitation acceptance/rejection/expiry.
+Player joining or leaving a team.
+Member removal or blocking.
+Captaincy and role changes.
+Academy connection requests.
+Academy invitations and acceptance/rejection.
+Player academy departure/removal.
+Tournament registration.
+Tournament roster changes.
+Player replacement.
+Team activity.
+Other relevant platform events.
+Requirements:
+In-app notifications.
+Push notifications for supported Android/web clients.
+Read/unread status.
+Notification timestamps.
+Notification history.
+Relevant deep links.
+Mark one notification as read.
+Mark all notifications as read.
+Prevent duplicate notifications caused by repeated API requests or retries.
+Respect user notification preferences.
+Never expose sensitive documents or private data in push notification payloads.
+Push notifications must continue to work with the existing Firebase setup.
+Verify actual FCM token registration and backend notification delivery instead of assuming Firebase configuration alone is sufficient.
+PART 12: ADDITIONAL PRODUCT IMPROVEMENTS
+Implement these after the core requirements work correctly.
+A. Free Agent / Looking for Team
+Players can enable a public availability status.
+Teams can discover and invite available players.
+Players can disable availability at any time.
+Respect player privacy settings.
+B. Digital Player Card
+Player ID.
+Profile photo.
+Sport.
+QR code.
+Shareable public profile.
+C. Player Performance
+Match history.
+Tournament participation.
+Sport-specific statistics.
+Career achievements.
+D. Team Activity
+Member joined/left.
+Captaincy transfer.
+Invitations accepted/rejected.
+Team profile changes.
+Member removals and role updates.
+E. Search and Discovery
+Search players, teams and academies.
+Filter by sport and location.
+Pagination.
+Appropriate database indexes.
+Avoid exposing private user information in search results.
+PART 13: DATABASE, SECURITY AND PERFORMANCE
+Inspect and implement appropriate MongoDB schemas and relationships.
+Suggested logical entities, to be adapted to existing models:
+PlayerProfile
+Team
+TeamMembership
+TeamInvitation
+TeamActivity
+Academy
+AcademyMembership
+AcademyInvitation
+TournamentRegistration
+TournamentRoster
+Notification
+Do not create duplicate models if the project already has equivalent entities.
+Important database rules:
+Use unique indexes where appropriate.
+Add indexes for Player ID, team search, academy search and pending requests.
+Prevent duplicate active memberships.
+Prevent duplicate pending invitations.
+Use atomic updates or transactions where necessary.
+Handle concurrent invitation acceptance safely.
+Validate all ownership and role permissions on the backend.
+Prevent IDOR and unauthorized record access.
+Apply pagination to large search results.
+Avoid N+1 database queries.
+Preserve historical data.
+Validate user inputs and sanitize output.
+Implement rate limiting for OTP and invitation endpoints.
+Never expose private documents or secrets.
+Maintain audit history for sensitive team and academy operations.
+Make all state transitions safe against duplicate submissions and concurrent requests.
+PART 14: ENVIRONMENT CONFIGURATION AND DEPLOYMENT
+Inspect existing .env files, environment variable names, GitHub Actions configuration, Vercel configuration and Render deployment configuration.
+Requirements:
+Do not hardcode localhost in production.
+Do not assume frontend and backend use the same base URL.
+Use existing VITE_API_URL and VITE_SOCKET_URL configuration where appropriate.
+Keep public frontend URL separate from API and Socket.IO URLs.
+Ensure Capacitor Android builds receive correct production variables at build time.
+Do not commit secrets.
+Document every newly required environment variable in .env.example.
+Preserve compatibility with existing GitHub Actions APK builds.
+Verify Firebase configuration remains available to Android builds through the existing secure workflow.
+Do not break local development URLs when fixing production URLs.
+Do not modify existing environment configuration blindly.
+Report which settings are required on Vercel, Render, GitHub Secrets and GitHub Variables.
+PART 15: TESTING AND ACCEPTANCE CRITERIA
+Do not declare completion merely because the application compiles.
+Profile
+Save and Cancel remain visible while scrolling.
+Mobile safe-area behavior works.
+Unsaved changes confirmation works.
+Form validation works.
+Video
+Player controls do not overlap navbar.
+Fullscreen works.
+Double-tap backward and forward works for VOD.
+Double-tap seeking does not work for LIVE.
+LIVE button catches up to actual live edge.
+Network interruption and reconnection are handled.
+Existing YouTube and MediaMTX playback remain functional.
+Tournament cards
+Existing image appears when available.
+Existing design remains when no image exists.
+Broken images have proper fallback.
+Teams
+Multiple users can create teams.
+Creator automatically becomes Captain.
+Captain can appoint Vice Captain.
+Captain can transfer captaincy.
+All roles have correctly enforced permissions.
+One player can belong to multiple teams.
+Invitations require acceptance.
+Invitations expire after 7 days and can be resent.
+Player ID creation is required before joining if invited user does not have one.
+Team members can leave with mandatory reason.
+Member removal requires mandatory reason.
+Relevant members and management receive notifications.
+Team deletion is restricted when protected obligations exist.
+Team history records important membership and role changes.
+Player
+Player profile is immediately public in the current release.
+Player ID is unique and never recycled.
+Editing profile does not change Player ID.
+QR code opens the correct public profile.
+Player match and tournament history survives profile deletion/deactivation.
+Aadhaar remains optional.
+Private documents remain protected.
+Academy
+Academy verification status is correctly displayed.
+Academy owner, coach and manager permissions work.
+Player can request academy connection.
+Academy can invite players.
+Both sides must accept before connection.
+Multiple academy membership follows configured rules.
+Player can leave an academy.
+Academy removal requires a reason and sends notifications.
+Tournament registration
+My Teams appears first.
+Create New Team appears after My Teams.
+Invite Players works.
+Existing manual entry remains available as the final option.
+Saved teams can be selected.
+Tournament-specific roster snapshots remain historically consistent.
+Organizer approval works only when enabled.
+Roster locking and authorized replacements work.
+Duplicate registration is checked according to tournament rules.
+Sharing
+All production-generated links use correct public URLs.
+No production share link contains localhost, 127.0.0.1 or local development IP.
+QR codes use correct public URLs.
+Deep links open the correct screen where supported.
+WhatsApp, copy-link and native sharing work.
+Notifications
+Relevant notifications are created exactly once.
+In-app notifications work.
+Push notifications work on configured devices.
+Notification actions open the relevant screen.
+Team and academy events notify the correct recipients.
+Regression testing
+Verify all existing functionality:
+Login and authentication.
+User profile.
+Live scoring and real-time Socket.IO updates.
+Tournament management.
+YouTube streaming.
+MediaMTX and OBS integration.
+Replay/video functionality.
+Admin and broadcaster functionality.
+Existing manual player entry.
+Capacitor Android build.
+Existing push notifications.
+PART 16: IMPLEMENTATION STRATEGY
+Do not attempt a risky full-project rewrite.
+First inspect the project and prepare an implementation plan.
+Then implement in phases:
+Phase 1 – Immediate UI and bug fixes
+Profile edit sticky Save/Cancel.
+Video player navbar overlap.
+VOD double-tap seeking.
+LIVE edge synchronization.
+Tournament card images.
+Complete localhost URL audit and fix.
+Phase 2 – Player Identity
+Player profile creation.
+Permanent unique Player ID.
+Public profile.
+Player QR code.
+Match history and career statistics.
+Safe Player ID deletion.
+Optional Aadhaar and document security.
+Phase 3 – Team Management
+Team creation.
+Captain and Vice Captain.
+Role-based permissions.
+Captaincy transfer.
+Player search and invitations.
+7-day invitation expiry and resend.
+Member removal and leaving with reasons.
+Team activity history.
+Safe team deletion/archive.
+OTP verification when existing 2FA setting is enabled.
+Phase 4 – Tournament Registration
+My Teams first.
+Create New Team.
+Invite Players.
+Existing Manual Entry.
+Tournament-specific roster snapshots.
+Organizer approval setting.
+Roster locking.
+Player replacement.
+Duplicate registration validation.
+Phase 5 – Academy Network
+Academy discovery and search.
+Academy profiles and verification status.
+Owner, Coach and Manager roles.
+Player-to-academy requests.
+Academy-to-player invitations.
+Acceptance/rejection.
+Leaving and removal with reasons.
+Configurable multiple-academy membership.
+Phase 6 – Notifications and Additional Features
+Central notification center.
+Push and in-app notifications.
+Free Agent discovery.
+Digital Player Card.
+Player performance analytics.
+Advanced search and discovery.
+After every phase:
+Run relevant tests.
+Run TypeScript checks.
+Run frontend build.
+Run backend tests.
+Check database compatibility.
+Check mobile responsiveness.
+Verify existing features.
+Fix regressions before moving to the next phase.
+PART 17: FINAL DELIVERY REQUIREMENTS
+After implementation, provide:
+A list of files changed.
+Explanation of database schema changes.
+Migration and backward compatibility details.
+New API endpoints and their authorization rules.
+Newly required environment variables, if any.
+Settings required in Vercel, Render, GitHub Secrets and GitHub Variables.
+Features fully implemented.
+Features blocked by external configuration.
+Actual test results.
+Known limitations.
+Confirmation of production URL handling and localhost audit.
+Confirmation that Android APK build remains successful.
+Confirmation that existing push notification functionality has not regressed.
+Any manual deployment or configuration steps still required.
+Do not claim push notifications, live synchronization or other integrations work unless they have actually been tested.
+FINAL NON-NEGOTIABLE INSTRUCTION
+Preserve the existing MaidanLive application, database and business logic.
+Implement all requirements incrementally and safely. Prioritize correctness, security, mobile UX, performance, backward compatibility and reliable real-time behavior over unnecessary redesign or code replacement.
+First inspect and report the existing architecture and implementation plan. Then start Phase 1. Do not silently skip requirements, remove existing features or report unfinished work as complete.
+Player card as per attached image hona chaiye or card design according to screen size hona chaiye jo easy to readable ho

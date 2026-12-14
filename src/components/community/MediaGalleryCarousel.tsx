@@ -391,9 +391,9 @@ export function MediaGalleryCarousel({
       {items.length > 1 && showCounterBadge && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute ${counterBadgePositionClassName} z-10 px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-xs text-white text-[11px] font-bold tabular-nums shadow-sm`}
+          className={`pointer-events-none absolute ${counterBadgePositionClassName} z-10 px-2.5 py-0.5 rounded-full bg-black/70 backdrop-blur-xs text-white text-[11px] font-bold tabular-nums shadow-sm`}
         >
-          {currentIdx + 1} / {items.length}
+          {currentIdx + 1}/{items.length}
         </div>
       )}
 
@@ -431,7 +431,7 @@ export function MediaGalleryCarousel({
                   commitIndex(idx);
                 }}
                 className={`h-1.5 rounded-full transition-all ${
-                  idx === currentIdx ? 'bg-white w-3.5' : 'bg-white/50 w-1.5 hover:bg-white/80'
+                  idx === currentIdx ? 'bg-[#EA580C] w-3.5' : 'bg-white/50 w-1.5 hover:bg-white/80'
                 }`}
               />
             ))}

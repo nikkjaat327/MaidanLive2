@@ -5,7 +5,6 @@ import {
   ArrowUp,
   Check,
   Film,
-  LayoutGrid,
   Loader2,
   SlidersHorizontal,
   Trash2,
@@ -53,6 +52,7 @@ import { useUndoToast } from '../../context/UndoToastContext.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 
 type FeedTab = 'all' | 'following' | 'tournaments' | 'academies' | 'teams' | 'saved';
+type MediaFilter = 'all' | 'posts' | 'videos' | 'photos';
 type PostsFeedPage = Awaited<ReturnType<typeof communityService.listPosts>>;
 type HuddlesResponse = Awaited<ReturnType<typeof communityService.listHuddles>>;
 
@@ -93,6 +93,7 @@ export function UpdatesPage() {
   }, [searchParams, navigate]);
 
   const [tab, setTab] = useState<FeedTab>('all');
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all');
   const [sportFilter, setSportFilter] = useState('');
   const [sort, setSort] = useState<'recent' | 'popular'>('recent');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -140,6 +141,17 @@ export function UpdatesPage() {
     }
     return list;
   }, [postsQuery.data, hiddenPostIds]);
+
+  const filteredPosts = useMemo(() => {
+    if (mediaFilter === 'all') return posts;
+    if (mediaFilter === 'videos') {
+      return posts.filter((p) => (p.mediaItems || []).some((m) => m.type === 'video'));
+    }
+    if (mediaFilter === 'photos') {
+      return posts.filter((p) => (p.mediaItems || []).some((m) => m.type === 'image'));
+    }
+    return posts.filter((p) => !(p.mediaItems || []).some((m) => m.type === 'video'));
+  }, [posts, mediaFilter]);
 
   const loadingPosts = postsQuery.isLoading && !postsQuery.data;
   const loadingMore = postsQuery.isFetchingNextPage;
@@ -788,7 +800,7 @@ export function UpdatesPage() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3.5">
+    <div className="max-w-2xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3.5">
       {pendingNewPosts.length > 0 && (
         <div className="fixed top-16 md:top-20 left-1/2 -translate-x-1/2 z-30">
           <button
@@ -806,6 +818,58 @@ export function UpdatesPage() {
         </div>
       )}
 
+      {/* Header Row: Updates title on left + All / Posts / Videos / Photos + Filter on right */}
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 shrink-0">
+          {t('nav.updates', 'Updates')}
+        </h1>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+          {(
+            [
+              { id: 'all', label: t('updates.all', 'All') },
+              { id: 'posts', label: 'Posts' },
+              { id: 'videos', label: 'Videos' },
+              { id: 'photos', label: 'Photos' },
+            ] as const
+          ).map((item) => {
+            const active = mediaFilter === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setMediaFilter(item.id)}
+                className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            aria-label={t('updates.filter', 'Filter updates')}
+            aria-pressed={activeFilterCount > 0}
+            onClick={() => setFilterOpen(true)}
+            className={`relative min-h-[32px] min-w-[32px] px-2 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+              activeFilterCount > 0
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            {activeFilterCount > 0 && (
+              <span className="ml-1 text-[10px] font-bold leading-none">{activeFilterCount}</span>
+            )}
+          </button>
+        </div>
+      </div>
+
       {/* 24h Huddles Strip */}
       <HuddleStrip
         groups={huddleGroups}
@@ -819,55 +883,6 @@ export function UpdatesPage() {
           setCreateHuddleOpen(true);
         }}
       />
-
-      {/* Simplified 3-Button Controls: All | Skills (opens /skills vertical player) | Filter */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-2 shadow-xs">
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            aria-pressed
-            onClick={() => {
-              if (typeof window !== 'undefined') {
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }
-            }}
-            className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition bg-slate-900 text-white shadow-xs"
-          >
-            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-            <span>{t('updates.all', 'All')}</span>
-          </button>
-
-          <button
-            type="button"
-            onPointerEnter={() => prefetchRouteChunks('/skills', { isCustomer, customerScope, scope })}
-            onTouchStart={() => prefetchRouteChunks('/skills', { isCustomer, customerScope, scope })}
-            onClick={handleOpenSkillsPage}
-            className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition bg-slate-100 text-slate-700 hover:bg-slate-200"
-          >
-            <Film className="w-3.5 h-3.5 shrink-0 text-[#EA580C]" />
-            <span>{t('updates.skills', 'Skills')}</span>
-          </button>
-
-          <button
-            type="button"
-            aria-pressed={activeFilterCount > 0}
-            onClick={() => setFilterOpen(true)}
-            className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition ${
-              activeFilterCount > 0
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-            <span>{t('updates.filter', 'Filter')}</span>
-            {activeFilterCount > 0 && (
-              <span className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#EA580C] text-white text-[10px] font-bold inline-flex items-center justify-center leading-none">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
 
         <>
           {/* Feed Error */}
@@ -886,42 +901,60 @@ export function UpdatesPage() {
           {/* Posts Feed */}
           {loadingPosts ? (
             <ListSkeleton count={4} />
-          ) : error && posts.length === 0 ? null : posts.length === 0 ? (
+          ) : error && posts.length === 0 ? null : filteredPosts.length === 0 ? (
             <EmptyState
               variant="matches"
               title={
-                tab === 'following'
-                  ? 'No updates from people you follow yet'
-                  : tab === 'saved'
-                    ? 'No saved updates yet'
-                    : 'No sports updates yet'
+                mediaFilter !== 'all'
+                  ? `No ${mediaFilter} found in current updates`
+                  : tab === 'following'
+                    ? 'No updates from people you follow yet'
+                    : tab === 'saved'
+                      ? 'No saved updates yet'
+                      : 'No sports updates yet'
               }
               description={
-                tab === 'following'
-                  ? 'Follow players, teams, academies, and organizers to see their latest posts here.'
-                  : activeFilterCount > 0
-                    ? 'Try resetting your active filters to see more updates.'
-                    : 'Tap the + button in the navigation bar to share match highlights or updates.'
+                mediaFilter !== 'all'
+                  ? 'Try switching back to All or loading older updates.'
+                  : tab === 'following'
+                    ? 'Follow players, teams, academies, and organizers to see their latest posts here.'
+                    : activeFilterCount > 0
+                      ? 'Try resetting your active filters to see more updates.'
+                      : 'Tap the + button in the navigation bar to share match highlights or updates.'
               }
               action={
-                activeFilterCount > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('all');
-                      setSportFilter('');
-                      setSort('recent');
-                    }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 inline-flex items-center gap-1.5"
-                  >
-                    <span>{t('updates.reset', 'Reset Filters')}</span>
-                  </button>
+                mediaFilter !== 'all' || activeFilterCount > 0 ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {mediaFilter !== 'all' && hasMore && (
+                      <button
+                        type="button"
+                        disabled={loadingMore}
+                        onClick={() => void postsQuery.fetchNextPage()}
+                        className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
+                      >
+                        {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />}
+                        <span>Load More</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMediaFilter('all');
+                        setTab('all');
+                        setSportFilter('');
+                        setSort('recent');
+                      }}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1.5"
+                    >
+                      <span>{t('updates.reset', 'Show All Updates')}</span>
+                    </button>
+                  </div>
                 ) : undefined
               }
             />
           ) : (
             <div className="space-y-4">
-              {posts.map((post) => (
+              {filteredPosts.map((post) => (
                 <PostCard
                   key={post.id}
                   post={post}
@@ -1069,6 +1102,21 @@ export function UpdatesPage() {
                     {t('updates.mostPopular', 'Most Popular')}
                   </button>
                 </div>
+              </div>
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onPointerEnter={() => prefetchRouteChunks('/skills', { isCustomer, customerScope, scope })}
+                  onClick={() => {
+                    setFilterOpen(false);
+                    handleOpenSkillsPage();
+                  }}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-2 transition"
+                >
+                  <Film className="w-4 h-4 text-[#EA580C]" />
+                  <span>Open Fullscreen Skills Feed</span>
+                </button>
               </div>
 
             <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
