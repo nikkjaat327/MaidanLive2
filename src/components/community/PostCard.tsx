@@ -403,10 +403,34 @@ export function PostCard({
             onVideoDoubleTap={() => triggerHeartLike()}
             onVideoTap={(_idx, item) => {
               if (isPreview) return;
+              const postVideoState = {
+                fromPostVideo: {
+                  postId: post.id,
+                  videoUrl: item.url,
+                  thumbnailUrl: item.thumbnailUrl || '',
+                  durationSeconds: item.durationSeconds ?? 0,
+                  caption: post.caption || '',
+                  sportType: post.sportType || 'Sports',
+                  authorUserId: post.authorUserId,
+                  author: post.author || null,
+                  likesCount: post.likesCount,
+                  commentsCount: post.commentsCount,
+                  sharesCount: post.sharesCount,
+                  likedByMe: post.likedByMe,
+                  createdAt: post.createdAt,
+                  skillId: item.skillId || undefined,
+                },
+              };
               if (item.skillId) {
-                navigate(`/skills/${encodeURIComponent(item.skillId)}`);
+                navigate(
+                  `/skills/${encodeURIComponent(item.skillId)}?videoUrl=${encodeURIComponent(item.url)}&postId=${encodeURIComponent(post.id)}`,
+                  { state: postVideoState }
+                );
               } else {
-                navigate(`/skills?videoUrl=${encodeURIComponent(item.url)}`);
+                navigate(
+                  `/skills?videoUrl=${encodeURIComponent(item.url)}&postId=${encodeURIComponent(post.id)}`,
+                  { state: postVideoState }
+                );
               }
             }}
           />

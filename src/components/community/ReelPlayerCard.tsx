@@ -31,6 +31,7 @@ import {
 } from '../../services/api/httpClient.ts';
 import { saveBlobDownload } from '../../services/native/fileAndShareService.ts';
 import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { AppImage } from '../common/AppImage.tsx';
 
 export type ReelLifecycleState = 'active' | 'preload' | 'idle';
@@ -112,6 +113,7 @@ export function ReelPlayerCard({
   onViewed,
 }: ReelPlayerCardProps) {
   const navigate = useNavigate();
+  const { isDarkArena } = useCustomerTheme();
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -141,6 +143,7 @@ export function ReelPlayerCard({
   const resumeTimeRef = useRef<number>(0);
 
   const isFullscreen = externalFullscreen ?? internalFullscreen;
+  const isPostVideoProxy = reel.id.startsWith('post-video:');
 
   const primaryRawUrl = dataSaverMode
     ? reel.dataSaverUrl || reel.playbackUrl
@@ -427,14 +430,24 @@ export function ReelPlayerCard({
       ref={cardRef}
       data-reel-id={reel.id}
       data-reel-lifecycle={lifecycle}
-      className="relative w-full h-full flex items-center justify-center bg-black select-none overflow-hidden"
+      className={`relative w-full h-full flex items-center justify-center select-none overflow-hidden transition-colors ${
+        isFullscreen
+          ? 'bg-black'
+          : isDarkArena
+            ? 'bg-[#080C16]'
+            : 'bg-slate-50'
+      }`}
     >
       {/* 9:16 Stage Frame */}
       <div
-        className={`relative w-full h-full bg-black overflow-hidden shadow-2xl ${
+        className={`relative w-full h-full bg-slate-950 overflow-hidden ${
           isFullscreen
             ? ''
-            : 'md:h-[min(calc(100dvh-4.25rem),860px)] md:w-auto md:aspect-[9/16] md:max-w-full md:rounded-2xl'
+            : `md:h-[min(calc(100%-1rem),820px)] md:w-auto md:aspect-[9/16] md:max-w-full md:rounded-2xl ${
+                isDarkArena
+                  ? 'shadow-2xl md:border md:border-white/10'
+                  : 'shadow-xl md:border md:border-slate-200'
+              }`
         }`}
       >
         {/* Immediate Thumbnail Poster Layer (stays visible until first video frame renders) */}
@@ -773,22 +786,24 @@ export function ReelPlayerCard({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => void handleDownloadWatermarked()}
-            disabled={downloading}
-            aria-label="Download skill video"
-            title="Download with MaidanLive watermark"
-            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow disabled:opacity-70"
-          >
-            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
-              {downloading ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : (
-                <Download className="w-5 h-5" />
-              )}
-            </span>
-          </button>
+          {!isPostVideoProxy && (
+            <button
+              type="button"
+              onClick={() => void handleDownloadWatermarked()}
+              disabled={downloading}
+              aria-label="Download skill video"
+              title="Download with MaidanLive watermark"
+              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow disabled:opacity-70"
+            >
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
+                {downloading ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Download className="w-5 h-5" />
+                )}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"

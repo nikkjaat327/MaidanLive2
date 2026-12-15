@@ -92,11 +92,11 @@ export function ChatQuickStrip({
 
   return (
     <div
-      aria-label={isHi ? 'त्वरित नोट्स और ऑनलाइन खिलाड़ी' : 'Active athletes and notes'}
+      aria-label={isHi ? 'स्टोरीज़ और ऑनलाइन खिलाड़ी' : 'Active athletes and stories'}
       className="flex items-start gap-2 md:gap-1 overflow-x-auto no-scrollbar px-3.5 md:px-3 py-2"
     >
-      {/* Your Note */}
-      <div className="flex flex-col items-center shrink-0 w-[52px]">
+      {/* Your Story */}
+      <div className="flex flex-col items-center shrink-0 w-[56px]">
         <div className="relative">
           <button
             type="button"
@@ -104,11 +104,11 @@ export function ChatQuickStrip({
             aria-label={
               ownHuddle
                 ? isHi
-                  ? 'अपना नोट देखें'
-                  : 'View your note'
+                  ? 'अपनी स्टोरी देखें'
+                  : 'View your story'
                 : isHi
-                  ? 'नया नोट जोड़ें'
-                  : 'Add your note'
+                  ? 'अपनी स्टोरी जोड़ें'
+                  : 'Add your story'
             }
             className={`w-[48px] h-[48px] md:w-[46px] md:h-[46px] rounded-full p-[2px] transition active:scale-95 cursor-pointer ${
               ownHuddle
@@ -126,7 +126,7 @@ export function ChatQuickStrip({
               <AppImage
                 src={currentUser.avatarUrl}
                 name={currentUser.name || 'You'}
-                alt={currentUser.name || 'Your Note'}
+                alt={currentUser.name || 'Your Story'}
                 variant="avatar"
                 maxWidth={128}
                 showSkeleton={false}
@@ -141,7 +141,7 @@ export function ChatQuickStrip({
               e.stopPropagation();
               onAddNote();
             }}
-            aria-label={isHi ? 'नया नोट या हडल जोड़ें' : 'Create new note or Huddle'}
+            aria-label={isHi ? 'नई स्टोरी जोड़ें' : 'Add to Your Story'}
             className={`absolute -bottom-0.5 -right-0.5 w-[18px] h-[18px] rounded-full bg-[#FF6B00] text-white border-2 ${borderBgClass} flex items-center justify-center shadow-sm hover:bg-[#EA580C] cursor-pointer`}
           >
             <Plus className="w-2.5 h-2.5 stroke-[3]" />
@@ -152,7 +152,7 @@ export function ChatQuickStrip({
             isDarkArena ? 'text-slate-300' : 'text-slate-600'
           }`}
         >
-          {isHi ? 'आपका नोट' : 'Your Note'}
+          {isHi ? 'आपकी स्टोरी' : 'Your Story'}
         </span>
       </div>
 

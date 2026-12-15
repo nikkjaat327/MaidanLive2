@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   useInfiniteQuery,
   useQuery,
@@ -23,7 +23,11 @@ import {
   type ReelItem,
   type ReelsFeedPage,
 } from '../../services/community/reelService.ts';
-import { communityService } from '../../services/community/communityService.ts';
+import {
+  communityService,
+  type SocialAuthorSummary,
+  type SocialPostData,
+} from '../../services/community/communityService.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { getSkillDrillTags } from '../../constants/skillsDrills.ts';
@@ -32,8 +36,10 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useLowDataMode } from '../../utils/viewerPreferences.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { ReelPlayerCard, type ReelLifecycleState } from '../../components/community/ReelPlayerCard.tsx';
 import { ReelCommentsDrawer } from '../../components/community/ReelCommentsDrawer.tsx';
+import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import { ShareContentModal, type ShareModalPayload } from '../../components/community/ShareContentModal.tsx';
 import {
   InvitePlayerToTeamModal,
@@ -42,16 +48,38 @@ import {
 
 type ReelsFeedMode = 'for-you' | 'following' | 'verified';
 
+interface FromPostVideoState {
+  postId: string;
+  videoUrl: string;
+  thumbnailUrl?: string;
+  durationSeconds?: number;
+  caption?: string;
+  sportType?: string;
+  authorUserId?: string;
+  author?: SocialAuthorSummary | null;
+  likesCount?: number;
+  commentsCount?: number;
+  sharesCount?: number;
+  likedByMe?: boolean;
+  createdAt?: string;
+  skillId?: string;
+}
+
 export function ReelsPage() {
   const { reelId: routeReelId } = useParams<{ reelId?: string }>();
   const [searchParams] = useSearchParams();
-  const videoUrlParam = searchParams.get('videoUrl') || '';
+  const location = useLocation();
+  const fromPostVideo =
+    (location.state as { fromPostVideo?: FromPostVideoState } | null)?.fromPostVideo || null;
+  const postIdParam = searchParams.get('postId') || fromPostVideo?.postId || '';
+  const videoUrlParam = searchParams.get('videoUrl') || fromPostVideo?.videoUrl || '';
   const navigate = useNavigate();
   const { customerUser } = useAuth();
   const { customerScope, isCustomer } = useViewerScope();
   const queryClient = useQueryClient();
   const { lowDataMode, toggleLowDataMode } = useLowDataMode();
   const { t } = useLanguage();
+  const { isDarkArena } = useCustomerTheme();
 
   const [feedMode, setFeedMode] = useState<ReelsFeedMode>('for-you');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
@@ -59,7 +87,17 @@ export function ReelsPage() {
   const [muted, setMuted] = useState<boolean>(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [followingOverrides, setFollowingOverrides] = useState<Record<string, boolean>>({});
+  const [postVideoOverride, setPostVideoOverride] = useState<{
+    likedByMe?: boolean;
+    likesCount?: number;
+    commentsCount?: number;
+    sharesCount?: number;
+  }>({});
   const [commentsReel, setCommentsReel] = useState<ReelItem | null>(null);
+  const [commentsPostTarget, setCommentsPostTarget] = useState<{
+    postId: string;
+    authorId: string;
+  } | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareModalPayload | null>(null);
   const [inviteTarget, setInviteTarget] = useState<InvitePlayerTarget | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -116,6 +154,17 @@ export function ReelsPage() {
     staleTime: CACHE_POLICIES.communityFeed.staleTime,
   });
 
+  const postVideoQuery = useQuery({
+    queryKey: ['post-video-detail', postIdParam, customerScope],
+    queryFn: () => communityService.getPost(postIdParam, isCustomer),
+    enabled: Boolean(postIdParam && !fromPostVideo),
+    staleTime: CACHE_POLICIES.communityFeed.staleTime,
+  });
+
+  useEffect(() => {
+    setPostVideoOverride({});
+  }, [postIdParam, videoUrlParam]);
+
   const reels = useMemo(() => {
     const pages = feedQuery.data?.pages || [];
     const merged: ReelItem[] = [];
@@ -132,22 +181,102 @@ export function ReelsPage() {
         }
       }
     }
-    if (!routeReelId && videoUrlParam && merged.length > 1) {
-      const targetResolved = resolveApiMediaUrl(videoUrlParam);
+
+    const postRecord = postVideoQuery.data || null;
+    const postMediaVideo = postRecord?.mediaItems?.find((m) => m.type === 'video');
+    const resolvedTargetVideoUrl = videoUrlParam || postMediaVideo?.url || '';
+
+    if (resolvedTargetVideoUrl) {
+      const targetResolved = resolveApiMediaUrl(resolvedTargetVideoUrl);
       const matchIdx = merged.findIndex(
         (r) =>
-          r.playbackUrl === videoUrlParam ||
-          r.dataSaverUrl === videoUrlParam ||
+          r.playbackUrl === resolvedTargetVideoUrl ||
+          r.dataSaverUrl === resolvedTargetVideoUrl ||
           resolveApiMediaUrl(r.playbackUrl) === targetResolved ||
           resolveApiMediaUrl(r.dataSaverUrl) === targetResolved
       );
       if (matchIdx > 0) {
         const [matched] = merged.splice(matchIdx, 1);
         merged.unshift(matched);
+      } else if (
+        matchIdx === -1 &&
+        !deepLinkQuery.data &&
+        feedMode === 'for-you' &&
+        sportFilter === 'ALL' &&
+        skillFilter === 'ALL'
+      ) {
+        const authorSummary = fromPostVideo?.author || postRecord?.author || null;
+        const syntheticId = postIdParam ? `post-video:${postIdParam}` : 'post-video:clip';
+        const syntheticReel: ReelItem = {
+          id: syntheticId,
+          authorUserId: fromPostVideo?.authorUserId || postRecord?.authorUserId || '',
+          author: authorSummary
+            ? {
+                id: authorSummary.id,
+                name: authorSummary.name,
+                username: authorSummary.username,
+                avatarUrl: authorSummary.avatarUrl,
+                favoriteSport: authorSummary.favoriteSport,
+                city: authorSummary.city,
+                isFollowedByMe: authorSummary.isFollowedByMe,
+              }
+            : null,
+          caption: fromPostVideo?.caption ?? postRecord?.caption ?? '',
+          sportType: fromPostVideo?.sportType || postRecord?.sportType || 'Sports',
+          skillTag: 'Highlight',
+          playbackUrl: resolvedTargetVideoUrl,
+          dataSaverUrl: resolvedTargetVideoUrl,
+          thumbnailUrl: fromPostVideo?.thumbnailUrl || postMediaVideo?.thumbnailUrl || '',
+          cloudinaryPublicId: '',
+          storageProvider: 'local',
+          mimeType: 'video/mp4',
+          bytes: 0,
+          durationSeconds:
+            fromPostVideo?.durationSeconds ?? postMediaVideo?.durationSeconds ?? 0,
+          width: null,
+          height: null,
+          aspectRatio: '9:16',
+          uploadStatus: 'READY',
+          processingStatus: 'READY',
+          likesCount:
+            postVideoOverride.likesCount ??
+            fromPostVideo?.likesCount ??
+            postRecord?.likesCount ??
+            0,
+          commentsCount:
+            postVideoOverride.commentsCount ??
+            fromPostVideo?.commentsCount ??
+            postRecord?.commentsCount ??
+            0,
+          sharesCount:
+            postVideoOverride.sharesCount ??
+            fromPostVideo?.sharesCount ??
+            postRecord?.sharesCount ??
+            0,
+          viewsCount: 0,
+          likedByMe:
+            postVideoOverride.likedByMe ??
+            fromPostVideo?.likedByMe ??
+            postRecord?.likedByMe ??
+            false,
+          createdAt: fromPostVideo?.createdAt || postRecord?.createdAt || new Date().toISOString(),
+        };
+        merged.unshift(syntheticReel);
       }
     }
     return merged;
-  }, [feedQuery.data, deepLinkQuery.data, routeReelId, videoUrlParam]);
+  }, [
+    feedQuery.data,
+    deepLinkQuery.data,
+    postVideoQuery.data,
+    fromPostVideo,
+    postIdParam,
+    videoUrlParam,
+    postVideoOverride,
+    feedMode,
+    sportFilter,
+    skillFilter,
+  ]);
 
   // Reset to top when feed mode, sport, drill, or deep-link ID changes
   useEffect(() => {
@@ -155,7 +284,7 @@ export function ReelsPage() {
     if (feedContainerRef.current) {
       feedContainerRef.current.scrollTop = 0;
     }
-  }, [feedMode, sportFilter, skillFilter, routeReelId, videoUrlParam]);
+  }, [feedMode, sportFilter, skillFilter, routeReelId, videoUrlParam, postIdParam]);
 
   // IntersectionObserver for active Reel detection
   useEffect(() => {
@@ -283,7 +412,7 @@ export function ReelsPage() {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (commentsReel || sharePayload) return;
+      if (commentsReel || commentsPostTarget || sharePayload) return;
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -299,7 +428,7 @@ export function ReelsPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, scrollToIndex, commentsReel, sharePayload, cssFullscreen]);
+  }, [activeIndex, scrollToIndex, commentsReel, commentsPostTarget, sharePayload, cssFullscreen]);
 
   function patchReelInCaches(reelId: string, updater: (r: ReelItem) => ReelItem) {
     queryClient.setQueryData<InfiniteData<ReelsFeedPage>>(feedQueryKey, (prev) => {
@@ -322,10 +451,41 @@ export function ReelsPage() {
 
   async function handleLike(reel: ReelItem, onlyIfNotLiked = false) {
     if (!customerUser) {
-      navigate(`/login?next=${encodeURIComponent(routeReelId ? `/skills/${routeReelId}` : '/skills')}`);
+      navigate(
+        `/login?next=${encodeURIComponent(
+          routeReelId ? `/skills/${routeReelId}` : '/skills'
+        )}`
+      );
       return;
     }
     if (onlyIfNotLiked && reel.likedByMe) return;
+
+    if (reel.id.startsWith('post-video:')) {
+      if (!postIdParam) return;
+      const prevLiked = reel.likedByMe;
+      const prevCount = reel.likesCount;
+      const nextLiked = !prevLiked;
+      setPostVideoOverride((prev) => ({
+        ...prev,
+        likedByMe: nextLiked,
+        likesCount: Math.max(0, prevCount + (nextLiked ? 1 : -1)),
+      }));
+      try {
+        const res = await communityService.toggleLike(postIdParam);
+        setPostVideoOverride((prev) => ({
+          ...prev,
+          likedByMe: res.liked,
+          likesCount: res.likesCount,
+        }));
+      } catch {
+        setPostVideoOverride((prev) => ({
+          ...prev,
+          likedByMe: prevLiked,
+          likesCount: prevCount,
+        }));
+      }
+      return;
+    }
 
     const prevLiked = reel.likedByMe;
     const prevCount = reel.likesCount;
@@ -388,31 +548,48 @@ export function ReelsPage() {
     }
   }
 
+  const useDarkControls = isDarkArena || isFullscreen;
+  const selectOptionClass = useDarkControls ? 'bg-slate-900 text-white' : 'bg-white text-slate-900';
+
   return (
     <div
       ref={stageRef}
       className={
         cssFullscreen
-          ? 'fixed inset-0 z-[95] bg-black text-white overflow-hidden'
-          : 'relative w-full h-full bg-black text-white overflow-hidden'
+          ? 'fixed inset-0 z-[95] flex flex-col bg-black text-white overflow-hidden'
+          : `relative flex flex-col w-full h-full overflow-hidden transition-colors ${
+              isDarkArena ? 'bg-[#080C16] text-white' : 'bg-slate-50 text-slate-900'
+            }`
       }
     >
-      {/* Compact Single-Row Floating Top Navigation & Filter Pills */}
-      <div className="absolute inset-x-0 top-0 z-40 px-1 sm:px-5 pt-2 pb-4 bg-gradient-to-b from-black/75 via-black/30 to-transparent pointer-events-none">
+      {/* Compact Single-Row Top Navigation & Filter Pills */}
+      <div
+        className={
+          isFullscreen
+            ? 'absolute inset-x-0 top-0 z-40 px-1 sm:px-5 pt-2 pb-4 bg-gradient-to-b from-black/75 via-black/30 to-transparent pointer-events-none'
+            : `shrink-0 z-40 px-2 sm:px-5 py-2 border-b backdrop-blur-xs transition-colors ${
+                isDarkArena
+                  ? 'bg-[#0B101B]/95 border-white/10 text-white'
+                  : 'bg-white/95 border-slate-200 text-slate-900'
+              }`
+        }
+      >
         <div
           role="tablist"
           aria-label="Skills feed mode"
-          className="pointer-events-auto w-full flex flex-nowrap items-center justify-between sm:justify-center gap-0.5 sm:gap-2 overflow-x-auto no-scrollbar"
+          className="pointer-events-auto w-full flex flex-nowrap items-center justify-between sm:justify-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar"
         >
           <button
             type="button"
             role="tab"
             aria-selected={feedMode === 'for-you'}
             onClick={() => setFeedMode('for-you')}
-            className={`shrink-0 h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-full text-[10px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center ${
+            className={`shrink-0 h-8 sm:h-9 px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center ${
               feedMode === 'for-you'
                 ? 'bg-[#EA580C] text-white shadow-sm'
-                : 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90 backdrop-blur-xs'
+                : useDarkControls
+                  ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90'
+                  : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700'
             }`}
           >
             For You
@@ -423,16 +600,23 @@ export function ReelsPage() {
             role="tab"
             aria-selected={feedMode === 'following'}
             onClick={() => setFeedMode('following')}
-            className={`shrink-0 h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-full text-[10px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center ${
+            className={`shrink-0 h-8 sm:h-9 px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center ${
               feedMode === 'following'
                 ? 'bg-[#EA580C] text-white shadow-sm'
-                : 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90 backdrop-blur-xs'
+                : useDarkControls
+                  ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90'
+                  : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700'
             }`}
           >
             Following
           </button>
 
-          <span aria-hidden="true" className="hidden sm:block h-4 w-px bg-white/15 shrink-0" />
+          <span
+            aria-hidden="true"
+            className={`hidden sm:block h-4 w-px shrink-0 ${
+              useDarkControls ? 'bg-white/15' : 'bg-slate-200'
+            }`}
+          />
 
           <button
             type="button"
@@ -440,14 +624,16 @@ export function ReelsPage() {
             aria-selected={feedMode === 'verified'}
             aria-label="Verified Talent"
             onClick={() => setFeedMode('verified')}
-            className={`shrink-0 h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-full text-[10px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center gap-1 ${
+            className={`shrink-0 h-8 sm:h-9 px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center gap-1 ${
               feedMode === 'verified'
                 ? 'bg-[#EA580C] text-white shadow-sm'
-                : 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90 backdrop-blur-xs'
+                : useDarkControls
+                  ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90'
+                  : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700'
             }`}
           >
             <ShieldCheck
-              className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
+              className={`w-3.5 h-3.5 shrink-0 ${
                 feedMode === 'verified' ? 'text-white' : 'text-[#EA580C]'
               }`}
             />
@@ -455,25 +641,38 @@ export function ReelsPage() {
             <span className="hidden sm:inline">Verified Talent</span>
           </button>
 
-          <span aria-hidden="true" className="hidden sm:block h-4 w-px bg-white/15 shrink-0" />
+          <span
+            aria-hidden="true"
+            className={`hidden sm:block h-4 w-px shrink-0 ${
+              useDarkControls ? 'bg-white/15' : 'bg-slate-200'
+            }`}
+          />
 
           <div
-            className={`relative shrink-0 h-8 sm:h-9 rounded-full overflow-hidden border backdrop-blur-xs transition ${
+            className={`relative shrink-0 h-8 sm:h-9 rounded-full overflow-hidden border transition ${
               sportFilter !== 'ALL'
-                ? 'bg-[#EA580C]/25 border-[#EA580C]/70 text-orange-200'
-                : 'bg-white/10 hover:bg-white/15 border-white/15 text-white/90'
+                ? useDarkControls
+                  ? 'bg-[#EA580C]/25 border-[#EA580C]/70 text-orange-200'
+                  : 'bg-orange-50 border-orange-300 text-[#EA580C]'
+                : useDarkControls
+                  ? 'bg-white/10 hover:bg-white/15 border-white/15 text-white/90'
+                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
             }`}
           >
-            <div className="pointer-events-none h-full px-1.5 sm:px-3 flex items-center gap-0.5 sm:gap-1 text-[10px] sm:text-xs font-semibold whitespace-nowrap">
+            <div className="pointer-events-none h-full px-2 sm:px-3 flex items-center gap-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap">
               <Activity
-                className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
-                  sportFilter !== 'ALL' ? 'text-orange-300' : 'text-[#EA580C]'
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  sportFilter !== 'ALL'
+                    ? useDarkControls
+                      ? 'text-orange-300'
+                      : 'text-[#EA580C]'
+                    : 'text-[#EA580C]'
                 }`}
               />
-              <span className="max-w-[48px] sm:max-w-[110px] truncate">
+              <span className="max-w-[56px] sm:max-w-[110px] truncate">
                 {sportFilter === 'ALL' ? 'Sports' : sportFilter}
               </span>
-              <ChevronDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 opacity-80" />
+              <ChevronDown className="w-3 h-3 shrink-0 opacity-80" />
             </div>
             <select
               aria-label="Filter skills by sport"
@@ -484,11 +683,11 @@ export function ReelsPage() {
               }}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             >
-              <option value="ALL" className="bg-slate-900 text-white">
+              <option value="ALL" className={selectOptionClass}>
                 {t('common.allSports', 'All Sports')}
               </option>
               {SPORT_OPTIONS.map((sp) => (
-                <option key={sp} value={sp} className="bg-slate-900 text-white">
+                <option key={sp} value={sp} className={selectOptionClass}>
                   {sp}
                 </option>
               ))}
@@ -496,22 +695,30 @@ export function ReelsPage() {
           </div>
 
           <div
-            className={`relative shrink-0 h-8 sm:h-9 rounded-full overflow-hidden border backdrop-blur-xs transition ${
+            className={`relative shrink-0 h-8 sm:h-9 rounded-full overflow-hidden border transition ${
               skillFilter !== 'ALL'
-                ? 'bg-[#EA580C]/25 border-[#EA580C]/70 text-orange-200'
-                : 'bg-white/10 hover:bg-white/15 border-white/15 text-white/90'
+                ? useDarkControls
+                  ? 'bg-[#EA580C]/25 border-[#EA580C]/70 text-orange-200'
+                  : 'bg-orange-50 border-orange-300 text-[#EA580C]'
+                : useDarkControls
+                  ? 'bg-white/10 hover:bg-white/15 border-white/15 text-white/90'
+                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
             }`}
           >
-            <div className="pointer-events-none h-full px-1.5 sm:px-3 flex items-center gap-0.5 sm:gap-1 text-[10px] sm:text-xs font-semibold whitespace-nowrap">
+            <div className="pointer-events-none h-full px-2 sm:px-3 flex items-center gap-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap">
               <Target
-                className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
-                  skillFilter !== 'ALL' ? 'text-orange-300' : 'text-[#EA580C]'
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  skillFilter !== 'ALL'
+                    ? useDarkControls
+                      ? 'text-orange-300'
+                      : 'text-[#EA580C]'
+                    : 'text-[#EA580C]'
                 }`}
               />
-              <span className="max-w-[48px] sm:max-w-[120px] truncate">
+              <span className="max-w-[56px] sm:max-w-[120px] truncate">
                 {skillFilter === 'ALL' ? 'Drills' : skillFilter}
               </span>
-              <ChevronDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 opacity-80" />
+              <ChevronDown className="w-3 h-3 shrink-0 opacity-80" />
             </div>
             <select
               aria-label="Filter skills by drill"
@@ -519,11 +726,11 @@ export function ReelsPage() {
               onChange={(e) => setSkillFilter(e.target.value)}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             >
-              <option value="ALL" className="bg-slate-900 text-white">
+              <option value="ALL" className={selectOptionClass}>
                 All Drills
               </option>
               {drillOptions.map((tag) => (
-                <option key={tag} value={tag} className="bg-slate-900 text-white">
+                <option key={tag} value={tag} className={selectOptionClass}>
                   {tag}
                 </option>
               ))}
@@ -532,182 +739,272 @@ export function ReelsPage() {
         </div>
       </div>
 
-      {/* Data Saver Toggle Explanation Banner */}
-      {dataSaverNotice && (
-        <div className="absolute top-12 sm:top-14 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,26rem)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 backdrop-blur-xs border border-white/20 text-xs font-medium text-white shadow-xl flex items-start justify-between gap-2">
-          <div className="flex items-start gap-2 min-w-0">
-            <Wifi
-              className={`w-4 h-4 shrink-0 mt-0.5 ${
-                lowDataMode ? 'text-emerald-400' : 'text-orange-400'
+      {/* Main Feed Stage Area */}
+      <div className="relative flex-1 min-h-0 w-full">
+        {/* Data Saver Toggle Explanation Banner */}
+        {dataSaverNotice && (
+          <div
+            className={`absolute top-3 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,26rem)] px-3.5 py-2.5 rounded-xl backdrop-blur-xs border text-xs font-medium shadow-xl flex items-start justify-between gap-2 ${
+              useDarkControls
+                ? 'bg-slate-900/95 border-white/20 text-white'
+                : 'bg-white/95 border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <Wifi
+                className={`w-4 h-4 shrink-0 mt-0.5 ${
+                  lowDataMode ? 'text-emerald-500' : 'text-orange-500'
+                }`}
+              />
+              <span className="leading-snug">{dataSaverNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDataSaverNotice(null)}
+              aria-label="Dismiss Data Saver notice"
+              className={`p-0.5 rounded shrink-0 ${
+                useDarkControls
+                  ? 'text-white/70 hover:text-white'
+                  : 'text-slate-500 hover:text-slate-900'
               }`}
-            />
-            <span className="leading-snug">{dataSaverNotice}</span>
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setDataSaverNotice(null)}
-            aria-label="Dismiss Data Saver notice"
-            className="p-0.5 rounded text-white/70 hover:text-white shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+        )}
 
-      {/* Desktop Previous / Next Skill Controls */}
-      {reels.length > 1 && (
-        <div className="hidden md:flex flex-col gap-2 absolute right-6 top-1/2 -translate-y-1/2 z-40">
-          <button
-            type="button"
-            disabled={activeIndex <= 0}
-            onClick={() => scrollToIndex(activeIndex - 1)}
-            aria-label="Previous skill"
-            className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-30 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs"
-          >
-            <ChevronUp className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            disabled={activeIndex >= reels.length - 1}
-            onClick={() => scrollToIndex(activeIndex + 1)}
-            aria-label="Next skill"
-            className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-30 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs"
-          >
-            <ChevronDown className="w-5 h-5" />
-          </button>
-        </div>
-      )}
-
-      {/* Vertical Snap Feed */}
-      {feedMode === 'following' && !customerUser ? (
-        <div className="w-full h-full flex flex-col items-center justify-center gap-4 p-6 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center">
-            <Film className="w-8 h-8 text-[#EA580C]" />
+        {/* Desktop Previous / Next Skill Controls */}
+        {reels.length > 1 && (
+          <div className="hidden md:flex flex-col gap-2 absolute right-6 top-1/2 -translate-y-1/2 z-40">
+            <button
+              type="button"
+              disabled={activeIndex <= 0}
+              onClick={() => scrollToIndex(activeIndex - 1)}
+              aria-label="Previous skill"
+              className={`w-11 h-11 rounded-full disabled:opacity-30 border flex items-center justify-center backdrop-blur-xs transition ${
+                useDarkControls
+                  ? 'bg-white/10 hover:bg-white/20 border-white/20 text-white'
+                  : 'bg-white/95 hover:bg-white border-slate-200 text-slate-800 shadow-md'
+              }`}
+            >
+              <ChevronUp className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              disabled={activeIndex >= reels.length - 1}
+              onClick={() => scrollToIndex(activeIndex + 1)}
+              aria-label="Next skill"
+              className={`w-11 h-11 rounded-full disabled:opacity-30 border flex items-center justify-center backdrop-blur-xs transition ${
+                useDarkControls
+                  ? 'bg-white/10 hover:bg-white/20 border-white/20 text-white'
+                  : 'bg-white/95 hover:bg-white border-slate-200 text-slate-800 shadow-md'
+              }`}
+            >
+              <ChevronDown className="w-5 h-5" />
+            </button>
           </div>
-          <div className="space-y-1.5 max-w-xs">
-            <h1 className="font-display font-bold text-lg">Following Feed</h1>
-            <p className="text-xs text-slate-300">
-              Sign in to watch Skills from athletes, coaches, and teammates you follow.
+        )}
+
+        {/* Vertical Snap Feed */}
+        {feedMode === 'following' && !customerUser ? (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-4 p-6 text-center">
+            <div
+              className={`w-16 h-16 rounded-2xl flex items-center justify-center ${
+                useDarkControls ? 'bg-white/10' : 'bg-orange-50 border border-orange-200'
+              }`}
+            >
+              <Film className="w-8 h-8 text-[#EA580C]" />
+            </div>
+            <div className="space-y-1.5 max-w-xs">
+              <h1 className="font-display font-bold text-lg">Following Feed</h1>
+              <p className={`text-xs ${useDarkControls ? 'text-slate-300' : 'text-slate-600'}`}>
+                Sign in to watch Skills from athletes, coaches, and teammates you follow.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/login?next=/skills')}
+              className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+            >
+              Sign In
+            </button>
+          </div>
+        ) : (feedQuery.isLoading || (Boolean(postIdParam) && !videoUrlParam && postVideoQuery.isLoading)) &&
+          reels.length === 0 ? (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-3">
+            <Loader2 className="w-7 h-7 animate-spin text-[#EA580C]" />
+            <p className={`text-xs ${useDarkControls ? 'text-slate-300' : 'text-slate-600'}`}>
+              Loading sports Skills...
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate('/login?next=/skills')}
-            className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
-          >
-            Sign In
-          </button>
-        </div>
-      ) : feedQuery.isLoading && reels.length === 0 ? (
-        <div className="w-full h-full flex flex-col items-center justify-center gap-3">
-          <Loader2 className="w-7 h-7 animate-spin text-[#EA580C]" />
-          <p className="text-xs text-slate-300">Loading sports Skills...</p>
-        </div>
-      ) : feedQuery.isError && reels.length === 0 ? (
-        <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center">
-          <p className="text-sm font-semibold text-white">Could not load Skills right now.</p>
-          <button
-            type="button"
-            onClick={() => void feedQuery.refetch()}
-            className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-2"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>Retry</span>
-          </button>
-        </div>
-      ) : reels.length === 0 ? (
-        <div className="w-full h-full flex flex-col items-center justify-center gap-4 p-6 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center">
-            <Film className="w-8 h-8 text-[#EA580C]" />
+        ) : feedQuery.isError && reels.length === 0 ? (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center">
+            <p className="text-sm font-semibold">Could not load Skills right now.</p>
+            <button
+              type="button"
+              onClick={() => void feedQuery.refetch()}
+              className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Retry</span>
+            </button>
           </div>
-          <div className="space-y-1.5 max-w-xs">
-            <h1 className="font-display font-bold text-lg">No Skills match yet</h1>
-            <p className="text-xs text-slate-300">
-              {feedMode === 'following'
-                ? 'Follow athletes from the For You or Verified Talent tabs to build your feed.'
-                : feedMode === 'verified'
-                  ? 'No verified athlete Skills found for this filter yet.'
-                  : t(
-                      'reels.uploadViaPlusHint',
-                      'Tap the + button in the navigation bar to upload your first Skill.'
-                    )}
-            </p>
+        ) : reels.length === 0 ? (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-4 p-6 text-center">
+            <div
+              className={`w-16 h-16 rounded-2xl flex items-center justify-center ${
+                useDarkControls ? 'bg-white/10' : 'bg-orange-50 border border-orange-200'
+              }`}
+            >
+              <Film className="w-8 h-8 text-[#EA580C]" />
+            </div>
+            <div className="space-y-1.5 max-w-xs">
+              <h1 className="font-display font-bold text-lg">No Skills match yet</h1>
+              <p className={`text-xs ${useDarkControls ? 'text-slate-300' : 'text-slate-600'}`}>
+                {feedMode === 'following'
+                  ? 'Follow athletes from the For You or Verified Talent tabs to build your feed.'
+                  : feedMode === 'verified'
+                    ? 'No verified athlete Skills found for this filter yet.'
+                    : t(
+                        'reels.uploadViaPlusHint',
+                        'Tap the + button in the navigation bar to upload your first Skill.'
+                      )}
+              </p>
+            </div>
           </div>
-        </div>
-      ) : (
-        <div
-          ref={feedContainerRef}
-          className="w-full h-full overflow-y-scroll snap-y snap-mandatory scroll-smooth no-scrollbar"
-        >
-          {reels.map((reel, idx) => {
-            const lifecycle: ReelLifecycleState =
-              idx === activeIndex
-                ? 'active'
-                : idx === activeIndex + 1
-                  ? 'preload'
-                  : 'idle';
-            const isOwner = Boolean(
-              customerUser && String(customerUser.id) === String(reel.authorUserId)
-            );
-            const isFollowing = Boolean(
-              followingOverrides[reel.authorUserId] ?? reel.author?.isFollowedByMe ?? isOwner
-            );
+        ) : (
+          <div
+            ref={feedContainerRef}
+            className="w-full h-full overflow-y-scroll snap-y snap-mandatory scroll-smooth no-scrollbar"
+          >
+            {reels.map((reel, idx) => {
+              const isPostProxy = reel.id.startsWith('post-video:');
+              const lifecycle: ReelLifecycleState =
+                idx === activeIndex
+                  ? 'active'
+                  : idx === activeIndex + 1
+                    ? 'preload'
+                    : 'idle';
+              const isOwner = Boolean(
+                customerUser && String(customerUser.id) === String(reel.authorUserId)
+              );
+              const isFollowing = Boolean(
+                followingOverrides[reel.authorUserId] ?? reel.author?.isFollowedByMe ?? isOwner
+              );
 
-            return (
-              <div
-                key={reel.id}
-                data-reel-index={idx}
-                ref={(el) => {
-                  if (el) itemRefs.current.set(idx, el);
-                  else itemRefs.current.delete(idx);
-                }}
-                className="w-full h-full shrink-0 snap-start snap-always"
-              >
-                <ReelPlayerCard
-                  reel={reel}
-                  lifecycle={lifecycle}
-                  muted={muted}
-                  dataSaverMode={lowDataMode}
-                  canDelete={isOwner}
-                  isFollowingAuthor={isFollowing}
-                  isFullscreen={isFullscreen}
-                  onToggleFullscreen={() => void handleToggleFullscreen()}
-                  onToggleMute={() => setMuted((m) => !m)}
-                  onLikeToggle={(r) => void handleLike(r, false)}
-                  onDoubleTapLike={(r) => void handleLike(r, true)}
-                  onOpenComments={(r) => setCommentsReel(r)}
-                  onOpenShare={(r) => setSharePayload({ mode: 'reel', reel: r })}
-                  onFollowAuthor={(authorId) => void handleFollowAuthor(authorId)}
-                  onInviteAuthor={
-                    !isOwner
-                      ? (r) =>
-                          setInviteTarget({
-                            userId: r.authorUserId,
-                            uniquePlayerId: r.author?.uniquePlayerId || null,
-                            name:
-                              r.author?.name ||
-                              (r.author?.username ? `@${r.author.username}` : 'Athlete'),
-                            avatarUrl: r.author?.avatarUrl,
-                            sportHint: r.sportType,
-                            city: r.author?.city,
-                          })
-                      : undefined
-                  }
-                  onDeleteReel={(r) => void handleDeleteReel(r)}
-                  onViewed={(id) => {
-                    void reelService
-                      .recordView(id, isCustomer)
-                      .then((res) => {
-                        patchReelInCaches(id, (r) => ({ ...r, viewsCount: res.viewsCount }));
-                      })
-                      .catch(() => {});
+              return (
+                <div
+                  key={reel.id}
+                  data-reel-index={idx}
+                  ref={(el) => {
+                    if (el) itemRefs.current.set(idx, el);
+                    else itemRefs.current.delete(idx);
                   }}
-                />
-              </div>
-            );
-          })}
-        </div>
-      )}
+                  className="w-full h-full shrink-0 snap-start snap-always"
+                >
+                  <ReelPlayerCard
+                    reel={reel}
+                    lifecycle={lifecycle}
+                    muted={muted}
+                    dataSaverMode={lowDataMode}
+                    canDelete={!isPostProxy && isOwner}
+                    isFollowingAuthor={isFollowing}
+                    isFullscreen={isFullscreen}
+                    onToggleFullscreen={() => void handleToggleFullscreen()}
+                    onToggleMute={() => setMuted((m) => !m)}
+                    onLikeToggle={(r) => void handleLike(r, false)}
+                    onDoubleTapLike={(r) => void handleLike(r, true)}
+                    onOpenComments={(r) => {
+                      if (r.id.startsWith('post-video:')) {
+                        if (postIdParam) {
+                          setCommentsPostTarget({
+                            postId: postIdParam,
+                            authorId: r.authorUserId,
+                          });
+                        }
+                        return;
+                      }
+                      setCommentsReel(r);
+                    }}
+                    onOpenShare={(r) => {
+                      if (r.id.startsWith('post-video:')) {
+                        if (postIdParam) {
+                          const syntheticPost: SocialPostData = postVideoQuery.data || {
+                            id: postIdParam,
+                            authorUserId: r.authorUserId,
+                            author: r.author
+                              ? {
+                                  id: r.author.id,
+                                  name: r.author.name,
+                                  username: r.author.username,
+                                  avatarUrl: r.author.avatarUrl,
+                                  city: r.author.city,
+                                  favoriteSport: r.author.favoriteSport,
+                                  isFollowedByMe: r.author.isFollowedByMe,
+                                }
+                              : null,
+                            category: 'SPORTS_POST',
+                            sportType: r.sportType,
+                            caption: r.caption,
+                            location: '',
+                            mediaItems: [
+                              {
+                                type: 'video',
+                                url: r.playbackUrl,
+                                thumbnailUrl: r.thumbnailUrl,
+                                durationSeconds: r.durationSeconds,
+                              },
+                            ],
+                            targetRoute: `/updates/${postIdParam}`,
+                            hashtags: [],
+                            likesCount: r.likesCount,
+                            commentsCount: r.commentsCount,
+                            sharesCount: r.sharesCount,
+                            bookmarksCount: 0,
+                            likedByMe: r.likedByMe,
+                            bookmarkedByMe: false,
+                            createdAt: r.createdAt,
+                            updatedAt: r.createdAt,
+                          };
+                          setSharePayload({ mode: 'post', post: syntheticPost });
+                        }
+                        return;
+                      }
+                      setSharePayload({ mode: 'reel', reel: r });
+                    }}
+                    onFollowAuthor={(authorId) => void handleFollowAuthor(authorId)}
+                    onInviteAuthor={
+                      !isOwner
+                        ? (r) =>
+                            setInviteTarget({
+                              userId: r.authorUserId,
+                              uniquePlayerId: r.author?.uniquePlayerId || null,
+                              name:
+                                r.author?.name ||
+                                (r.author?.username ? `@${r.author.username}` : 'Athlete'),
+                              avatarUrl: r.author?.avatarUrl,
+                              sportHint: r.sportType,
+                              city: r.author?.city,
+                            })
+                        : undefined
+                    }
+                    onDeleteReel={(r) => void handleDeleteReel(r)}
+                    onViewed={(id) => {
+                      if (id.startsWith('post-video:')) return;
+                      void reelService
+                        .recordView(id, isCustomer)
+                        .then((res) => {
+                          patchReelInCaches(id, (r) => ({ ...r, viewsCount: res.viewsCount }));
+                        })
+                        .catch(() => {});
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <ReelCommentsDrawer
         open={Boolean(commentsReel)}
@@ -719,6 +1016,18 @@ export function ReelsPage() {
         }}
       />
 
+      {commentsPostTarget && (
+        <CommentsSheetModal
+          open={Boolean(commentsPostTarget)}
+          postId={commentsPostTarget.postId}
+          postAuthorId={commentsPostTarget.authorId}
+          onClose={() => setCommentsPostTarget(null)}
+          onCommentsCountChange={(newCount) => {
+            setPostVideoOverride((prev) => ({ ...prev, commentsCount: newCount }));
+          }}
+        />
+      )}
+
       <ShareContentModal
         open={Boolean(sharePayload)}
         payload={sharePayload}
@@ -727,6 +1036,11 @@ export function ReelsPage() {
           if (sharePayload?.mode === 'reel' && typeof info?.sharesCount === 'number') {
             patchReelInCaches(sharePayload.reel.id, (r) => ({
               ...r,
+              sharesCount: info.sharesCount!,
+            }));
+          } else if (sharePayload?.mode === 'post' && typeof info?.sharesCount === 'number') {
+            setPostVideoOverride((prev) => ({
+              ...prev,
               sharesCount: info.sharesCount!,
             }));
           }

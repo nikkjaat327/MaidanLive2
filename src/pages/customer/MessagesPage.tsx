@@ -7088,7 +7088,7 @@ export function MessagesPage() {
           void queryClient.invalidateQueries({
             queryKey: queryKeys.huddles(customerScope),
           });
-          showToast(isHi ? "आपका नोट साझा किया गया!" : "Your note is live!");
+          showToast(isHi ? "आपकी स्टोरी साझा की गई!" : "Your story is live!");
         }}
       />
 

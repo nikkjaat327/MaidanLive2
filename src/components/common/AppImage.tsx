@@ -175,12 +175,15 @@ export function AppImage({
   const [manualNonce, setManualNonce] = useState(0);
   const [envFallbackFailed, setEnvFallbackFailed] = useState(false);
   const retryTimerRef = useRef<number | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const reportedLoadSrcRef = useRef<string>('');
 
   useEffect(() => {
     if (retryTimerRef.current) {
       window.clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
     }
+    reportedLoadSrcRef.current = '';
     setRetryCount(0);
     setYtFallbackUrl('');
     setExhausted(Boolean(optimizedUrl && isImageKnownFailed(optimizedUrl)));
@@ -220,10 +223,25 @@ export function AppImage({
     if (optimizedUrl) {
       markImageLoaded(optimizedUrl, { width: img.naturalWidth, height: img.naturalHeight });
     }
+    reportedLoadSrcRef.current = activeSrc;
     setLoaded(true);
     setExhausted(false);
     onLoadSuccess?.({ width: img.naturalWidth, height: img.naturalHeight });
   }
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (!activeSrc || !img || reportedLoadSrcRef.current === activeSrc) return;
+    if (img.complete && img.naturalWidth > 0) {
+      if (optimizedUrl) {
+        markImageLoaded(optimizedUrl, { width: img.naturalWidth, height: img.naturalHeight });
+      }
+      reportedLoadSrcRef.current = activeSrc;
+      setLoaded(true);
+      setExhausted(false);
+      onLoadSuccess?.({ width: img.naturalWidth, height: img.naturalHeight });
+    }
+  }, [activeSrc, optimizedUrl]);
 
   function handleImgError() {
     const nextYt = getNextYouTubeThumbnailFallback(baseActiveUrl);
@@ -368,6 +386,7 @@ export function AppImage({
         />
       )}
       <img
+        ref={imgRef}
         src={activeSrc}
         srcSet={attemptNumber === 0 ? srcSet : undefined}
         alt={alt}

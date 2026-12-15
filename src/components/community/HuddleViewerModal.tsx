@@ -7,9 +7,13 @@ import {
   Eye,
   Film,
   Loader2,
+  Pause,
+  Play,
   Send,
   Trash2,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -64,6 +68,10 @@ export function HuddleViewerModal({
   const [itemIdx, setItemIdx] = useState(0);
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [timerStoppedByButton, setTimerStoppedByButton] = useState(false);
+  const [mediaReady, setMediaReady] = useState(false);
+  const [videoBuffering, setVideoBuffering] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
   const [viewers, setViewers] = useState<HuddleViewer[]>([]);
   const [loadingViewers, setLoadingViewers] = useState(false);
@@ -113,6 +121,9 @@ export function HuddleViewerModal({
       setIsDismissing(false);
       setShareOpen(false);
       setViewersOpen(false);
+      setTimerStoppedByButton(false);
+      setMediaReady(false);
+      setVideoBuffering(false);
       gestureRef.current = null;
       suppressClickRef.current = false;
       return;
@@ -132,6 +143,9 @@ export function HuddleViewerModal({
       setItemIdx(resolvedItemIdx);
       setProgress(0);
       setPaused(false);
+      setTimerStoppedByButton(false);
+      setMediaReady(snapshot[safeGroupIdx]?.items?.[resolvedItemIdx]?.mediaType === 'text');
+      setVideoBuffering(false);
       setViewersOpen(false);
       setShareOpen(false);
       setDragOffsetY(0);
@@ -255,6 +269,19 @@ export function HuddleViewerModal({
     : 0;
   const currentItem = currentGroup?.items[safeItemIndex] || null;
 
+  // Reset mediaReady & per-story button pause whenever the active story item changes
+  useEffect(() => {
+    if (!open || !currentItem) return;
+    setProgress(0);
+    setTimerStoppedByButton(false);
+    setVideoBuffering(false);
+    if (currentItem.mediaType === 'text' || !currentItem.mediaUrl) {
+      setMediaReady(true);
+    } else {
+      setMediaReady(false);
+    }
+  }, [open, currentItem?.id, currentItem?.mediaType, currentItem?.mediaUrl]);
+
   let nextPreloadItem =
     currentGroup && safeItemIndex + 1 < currentGroup.items.length
       ? currentGroup.items[safeItemIndex + 1]
@@ -334,9 +361,12 @@ export function HuddleViewerModal({
     }
   }
 
-  // Auto-advance timer for image & text Huddles
+  const isTimerStopped =
+    paused || timerStoppedByButton || anySheetOpen || isDraggingY || isDismissing;
+
+  // Auto-advance timer for image & text Huddles ONLY AFTER media finishes loading
   useEffect(() => {
-    if (!open || !currentItem || paused || anySheetOpen || isDraggingY || isDismissing) return;
+    if (!open || !currentItem || isTimerStopped || !mediaReady) return;
     if (currentItem.mediaType === 'video') return;
 
     const totalMs = 5500;
@@ -346,25 +376,44 @@ export function HuddleViewerModal({
     }, stepMs);
 
     return () => window.clearInterval(timer);
-  }, [open, currentItem?.id, paused, anySheetOpen, isDraggingY, isDismissing, safeGroupIndex, safeItemIndex]);
+  }, [
+    open,
+    currentItem?.id,
+    currentItem?.mediaType,
+    isTimerStopped,
+    mediaReady,
+    safeGroupIndex,
+    safeItemIndex,
+  ]);
 
   useEffect(() => {
     if (!open || !currentItem || currentItem.mediaType === 'video' || isDismissing) return;
+    if (!mediaReady || isTimerStopped) return;
     if (progress >= 100) {
       goNext();
     }
-  }, [progress, open, currentItem?.id, isDismissing]);
+  }, [progress, open, currentItem?.id, currentItem?.mediaType, isDismissing, mediaReady, isTimerStopped]);
 
-  // Pause/resume video cleanly
+  // Pause/resume video cleanly; if unmuted autoplay is blocked, fall back to muted play
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !currentItem || currentItem.mediaType !== 'video') return;
-    if (paused || anySheetOpen || isDraggingY || isDismissing) {
+    v.muted = videoMuted;
+    if (isTimerStopped) {
       v.pause();
     } else {
-      v.play().catch(() => {});
+      const playPromise = v.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err) => {
+          if (err?.name === 'NotAllowedError' && !v.muted) {
+            v.muted = true;
+            setVideoMuted(true);
+            v.play().catch(() => {});
+          }
+        });
+      }
     }
-  }, [paused, anySheetOpen, isDraggingY, isDismissing, currentItem?.id]);
+  }, [isTimerStopped, videoMuted, currentItem?.id, currentItem?.mediaType]);
 
   if (!open || !currentGroup || !currentItem) return null;
 
@@ -382,6 +431,11 @@ export function HuddleViewerModal({
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (anySheetOpen || isDismissing) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest('button, a, input, textarea')) {
+      return;
+    }
 
     setPaused(true);
     suppressClickRef.current = false;
@@ -486,6 +540,7 @@ export function HuddleViewerModal({
 
   async function openViewersDrawer() {
     if (!currentItem) return;
+    setTimerStoppedByButton(true);
     setShareOpen(false);
     setViewersOpen(true);
     setLoadingViewers(true);
@@ -500,12 +555,14 @@ export function HuddleViewerModal({
   }
 
   function openShareSheet() {
+    setTimerStoppedByButton(true);
     setViewersOpen(false);
     setShareOpen(true);
   }
 
   async function handleDeleteCurrent() {
     if (!currentItem || deleting) return;
+    setTimerStoppedByButton(true);
     setDeleting(true);
     try {
       await communityService.deleteHuddle(currentItem.id);
@@ -528,6 +585,9 @@ export function HuddleViewerModal({
   const dragProgress = Math.min(1, dragOffsetY / 360);
   const backdropOpacity = isDismissing ? 0 : Math.max(0.1, 0.95 - dragProgress * 0.85);
   const cardScale = Math.max(0.88, 1 - dragProgress * 0.12);
+  const showLoadingMediaSpinner =
+    currentItem.mediaType !== 'text' &&
+    (!mediaReady || (currentItem.mediaType === 'video' && videoBuffering && !isTimerStopped));
 
   return (
     <div
@@ -557,6 +617,17 @@ export function HuddleViewerModal({
             e.preventDefault();
             e.stopPropagation();
             suppressClickRef.current = false;
+            return;
+          }
+          const targetEl = e.target as HTMLElement | null;
+          const clickedButton = targetEl?.closest('button, a');
+          if (
+            clickedButton &&
+            !clickedButton.hasAttribute('data-story-nav') &&
+            !clickedButton.hasAttribute('data-story-close') &&
+            !clickedButton.hasAttribute('data-story-resume')
+          ) {
+            setTimerStoppedByButton(true);
           }
         }}
         style={{
@@ -600,6 +671,7 @@ export function HuddleViewerModal({
               draggable={false}
               onClick={(e) => {
                 e.stopPropagation();
+                setTimerStoppedByButton(true);
                 onClose();
               }}
               className="flex items-center gap-2.5 min-w-0"
@@ -624,11 +696,42 @@ export function HuddleViewerModal({
                 <p className="text-[11px] text-white/70">
                   {formatHuddleTime(currentItem.createdAt)}
                   {currentItem.sportType ? ` · ${currentItem.sportType}` : ''}
+                  {timerStoppedByButton ? ' · Paused' : ''}
                 </p>
               </div>
             </Link>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {currentItem.mediaType === 'video' && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTimerStoppedByButton(true);
+                    setVideoMuted((m) => !m);
+                  }}
+                  aria-label={videoMuted ? 'Unmute story video' : 'Mute story video'}
+                  className="min-h-[36px] min-w-[36px] rounded-full bg-black/50 text-white hover:bg-white/20 flex items-center justify-center"
+                >
+                  {videoMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+              )}
+              <button
+                type="button"
+                data-story-resume={timerStoppedByButton ? 'true' : undefined}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setTimerStoppedByButton((prev) => !prev);
+                }}
+                aria-label={timerStoppedByButton ? 'Resume story timer' : 'Pause story timer'}
+                className="min-h-[36px] min-w-[36px] rounded-full bg-black/50 text-white hover:bg-white/20 flex items-center justify-center"
+              >
+                {timerStoppedByButton ? (
+                  <Play className="w-4 h-4 fill-white ml-0.5" />
+                ) : (
+                  <Pause className="w-4 h-4" />
+                )}
+              </button>
               {currentGroup.isOwn && (
                 <button
                   type="button"
@@ -645,6 +748,7 @@ export function HuddleViewerModal({
               )}
               <button
                 type="button"
+                data-story-close="true"
                 onClick={(e) => {
                   e.stopPropagation();
                   onClose();
@@ -678,22 +782,45 @@ export function HuddleViewerModal({
               );
               return (
                 <video
+                  key={currentItem.id}
                   ref={videoRef}
                   src={resolveApiMediaUrl(currentItem.mediaUrl)}
                   poster={huddlePoster ? resolveApiMediaUrl(huddlePoster) : undefined}
-                  autoPlay
+                  preload="auto"
+                  muted={videoMuted}
                   playsInline
+                  onLoadedData={() => {
+                    setMediaReady(true);
+                    setVideoBuffering(false);
+                  }}
+                  onCanPlay={() => {
+                    setMediaReady(true);
+                    setVideoBuffering(false);
+                  }}
+                  onPlaying={() => {
+                    setMediaReady(true);
+                    setVideoBuffering(false);
+                  }}
+                  onWaiting={() => setVideoBuffering(true)}
+                  onError={() => {
+                    setVideoBuffering(false);
+                  }}
                   onTimeUpdate={(e) => {
                     const v = e.currentTarget;
-                    if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100);
+                    if (mediaReady && !isTimerStopped && v.duration > 0) {
+                      setProgress((v.currentTime / v.duration) * 100);
+                    }
                   }}
-                  onEnded={() => goNext(false)}
+                  onEnded={() => {
+                    if (!isTimerStopped) goNext(false);
+                  }}
                   className="w-full h-full object-contain bg-black"
                 />
               );
             })()
           ) : (
             <AppImage
+              key={currentItem.id}
               src={currentItem.mediaUrl}
               alt={currentItem.caption || 'Huddle update'}
               variant="post"
@@ -701,11 +828,22 @@ export function HuddleViewerModal({
               loading="eager"
               fetchPriority="high"
               showRetryButton
+              showSkeleton={false}
               draggable={false}
+              onLoadSuccess={() => setMediaReady(true)}
+              onLoadError={() => setMediaReady(false)}
               className="w-full h-full bg-black"
               imgClassName="w-full h-full object-contain bg-black"
               fallbackClassName="bg-black text-white/70"
             />
+          )}
+
+          {showLoadingMediaSpinner && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+              <div className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center">
+                <Loader2 className="w-5 h-5 animate-spin text-white" />
+              </div>
+            </div>
           )}
 
           {nextPreloadItem?.mediaType === 'video' && nextPreloadItem.mediaUrl && (
@@ -723,6 +861,7 @@ export function HuddleViewerModal({
           {/* Tap Navigation Hotspots */}
           <button
             type="button"
+            data-story-nav="prev"
             aria-label="Previous Huddle"
             onClick={(e) => {
               e.stopPropagation();
@@ -736,6 +875,7 @@ export function HuddleViewerModal({
           </button>
           <button
             type="button"
+            data-story-nav="next"
             aria-label="Next Huddle"
             onClick={(e) => {
               e.stopPropagation();
@@ -761,6 +901,7 @@ export function HuddleViewerModal({
                 }
                 onClick={(e) => {
                   e.stopPropagation();
+                  setTimerStoppedByButton(true);
                   onClose();
                 }}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 hover:bg-black/75 border border-white/25 text-xs text-white backdrop-blur-xs"
@@ -776,6 +917,7 @@ export function HuddleViewerModal({
                 to={`/skills/${encodeURIComponent(currentItem.sharedFromReel.reelId)}`}
                 onClick={(e) => {
                   e.stopPropagation();
+                  setTimerStoppedByButton(true);
                   onClose();
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-semibold text-white"

@@ -969,8 +969,15 @@ export function UpdatesPage() {
       <HuddleStrip
         groups={huddleGroups}
         loading={loadingHuddles}
-        showAddControl={false}
+        showAddControl
         onOpenGroup={(idx) => setViewerGroupIdx(idx)}
+        onAddHuddle={() => {
+          if (!customerUser) {
+            navigate('/login?next=/updates');
+            return;
+          }
+          setCreateHuddleOpen(true);
+        }}
       />
 
       <>

@@ -473,11 +473,9 @@ export function CustomerLayout() {
                 : 'pb-[calc(54px+env(safe-area-inset-bottom,0px))] md:pb-0'
             }`
       } transition-colors ${
-        isReelsRoute
-          ? 'bg-black text-white'
-          : isDarkArena
-            ? 'bg-[#080C16] text-slate-100'
-            : 'bg-slate-50 text-slate-900'
+        isDarkArena
+          ? 'bg-[#080C16] text-slate-100'
+          : 'bg-slate-50 text-slate-900'
       }`}
     >
       <OfflineIndicator />
@@ -502,10 +500,12 @@ export function CustomerLayout() {
         data-app-nav="true"
         className={`shrink-0 sticky top-0 z-40 backdrop-blur-md border-b safe-pt transition-colors ${
           isReelsRoute
-            ? 'h-[calc(2.85rem+env(safe-area-inset-top,0px))] md:h-[calc(3.25rem+env(safe-area-inset-top,0px))] bg-black/95 border-white/10 text-white'
-            : isDarkArena
-              ? 'h-[calc(3rem+env(safe-area-inset-top,0px))] md:h-[calc(3.5rem+env(safe-area-inset-top,0px))] bg-[#0B101B]/95 border-white/10 text-white'
-              : 'h-[calc(3rem+env(safe-area-inset-top,0px))] md:h-[calc(3.5rem+env(safe-area-inset-top,0px))] bg-white/95 border-slate-200 text-slate-900'
+            ? 'h-[calc(2.85rem+env(safe-area-inset-top,0px))] md:h-[calc(3.25rem+env(safe-area-inset-top,0px))]'
+            : 'h-[calc(3rem+env(safe-area-inset-top,0px))] md:h-[calc(3.5rem+env(safe-area-inset-top,0px))]'
+        } ${
+          isDarkArena
+            ? 'bg-[#0B101B]/95 border-white/10 text-white'
+            : 'bg-white/95 border-slate-200 text-slate-900'
         }`}
       >
         <div
@@ -523,10 +523,10 @@ export function CustomerLayout() {
               className="whitespace-nowrap flex items-center shrink-0"
             >
               <BrandLogo
-                themeTone={isReelsRoute || isDarkArena ? 'dark' : theme}
+                themeTone={theme}
                 size="xs"
                 wordmarkClassName={`!text-[12.5px] sm:!text-[14px] ${
-                  isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-900'
+                  isDarkArena ? 'text-white' : 'text-slate-900'
                 }`}
                 imgClassName="!h-5 !w-5 sm:!h-6 sm:!w-6"
               />
@@ -537,7 +537,7 @@ export function CustomerLayout() {
           <nav
             aria-label="Primary Navigation"
             className={`hidden lg:flex items-center gap-3.5 xl:gap-5 text-xs xl:text-[13px] font-medium overflow-x-auto no-scrollbar min-w-0 ${
-              isReelsRoute || isDarkArena ? 'text-slate-300' : 'text-slate-600'
+              isDarkArena ? 'text-slate-300' : 'text-slate-600'
             }`}
           >
             {desktopLinks.slice(1).map((item) => {
@@ -563,10 +563,10 @@ export function CustomerLayout() {
                   onTouchStart={() => canPrefetch && prefetchRoute(item.route)}
                   className={() =>
                     `relative whitespace-nowrap shrink-0 py-1 transition-colors ${
-                      isReelsRoute || isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'
+                      isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'
                     } ${
                       isItemActive
-                        ? `${isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-900'} font-semibold border-b-2 border-[#FF6B00]`
+                        ? `${isDarkArena ? 'text-white' : 'text-slate-900'} font-semibold border-b-2 border-[#FF6B00]`
                         : ''
                     }`
                   }
@@ -595,14 +595,12 @@ export function CustomerLayout() {
               iconOnly
               defaultCityHint={customerUser?.city || ''}
               buttonClassName={`min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-[34px] border ${
-                isReelsRoute
-                  ? 'border-white/15 bg-white/10 text-white hover:bg-white/15'
-                  : isDarkArena
-                    ? 'border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                isDarkArena
+                  ? 'border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
               iconClassName={`w-4 h-4 sm:w-[15px] sm:h-[15px] ${
-                isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-600'
+                isDarkArena ? 'text-white' : 'text-slate-600'
               }`}
             />
 
@@ -613,15 +611,17 @@ export function CustomerLayout() {
               title="Search (Ctrl+K)"
               className={`inline-flex items-center justify-center gap-1 rounded-lg border text-[11px] font-semibold transition-colors ${
                 isReelsRoute
-                  ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-0 sm:px-2 border-white/15 bg-white/10 text-white hover:bg-white/15'
-                  : isDarkArena
-                    ? 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-0 sm:px-2 border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
-                    : 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-0 sm:px-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-0 sm:px-2'
+                  : 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-0 sm:px-2'
+              } ${
+                isDarkArena
+                  ? 'border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
               <Search
                 className={`w-4 h-4 sm:w-[15px] sm:h-[15px] ${
-                  isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-600'
+                  isDarkArena ? 'text-white' : 'text-slate-600'
                 }`}
               />
               <span className="hidden lg:inline">{t('nav.search', 'Search')}</span>
@@ -635,7 +635,11 @@ export function CustomerLayout() {
                   title="Live Matches"
                   onPointerEnter={() => prefetchRoute('/live')}
                   onTouchStart={() => prefetchRoute('/live')}
-                  className="min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-[34px] inline-flex items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white hover:bg-white/15 transition-colors"
+                  className={`min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-[34px] inline-flex items-center justify-center rounded-lg border transition-colors ${
+                    isDarkArena
+                      ? 'border-white/15 bg-white/10 text-white hover:bg-white/15'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
                   <Radio className="w-3.5 h-3.5" />
                 </Link>
@@ -653,8 +657,10 @@ export function CustomerLayout() {
                   }
                   className={`min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-0 inline-flex items-center justify-center gap-1 sm:px-2 rounded-lg border text-[11px] font-bold transition-colors ${
                     lowDataMode
-                      ? 'bg-emerald-600/90 border-emerald-400 text-white'
-                      : 'border-white/15 bg-white/10 text-white/90 hover:bg-white/15'
+                      ? 'bg-emerald-600/90 border-emerald-500 text-white'
+                      : isDarkArena
+                        ? 'border-white/15 bg-white/10 text-white/90 hover:bg-white/15'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
                   <Wifi className="w-3.5 h-3.5" />
@@ -687,10 +693,12 @@ export function CustomerLayout() {
                 onTouchStart={() => prefetchRoute('/notifications')}
                 className={`relative inline-flex items-center justify-center rounded-lg border transition-colors ${
                   isReelsRoute
-                    ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-[34px] border-white/15 bg-white/10 text-white hover:bg-white/15'
-                    : isDarkArena
-                      ? 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-[34px] border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
-                      : 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-[34px] border-slate-200 text-slate-700 hover:bg-slate-50'
+                    ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-[34px]'
+                    : 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-[34px]'
+                } ${
+                  isDarkArena
+                    ? 'border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
+                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 <Bell className="w-4 h-4 sm:w-[15px] sm:h-[15px]" />
@@ -710,11 +718,9 @@ export function CustomerLayout() {
                 onPointerEnter={() => prefetchRoute('/profile')}
                 onTouchStart={() => prefetchRoute('/profile')}
                 className={`${
-                  isReelsRoute
+                  isDarkArena
                     ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] bg-white/10 border border-white/15 hover:bg-white/15'
-                    : isDarkArena
-                      ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] bg-white/10 border border-white/15 hover:bg-white/15'
-                      : 'min-h-[30px] min-w-[30px] sm:min-h-[34px] bg-slate-900 hover:bg-slate-800'
+                    : 'min-h-[30px] min-w-[30px] sm:min-h-[34px] bg-slate-900 hover:bg-slate-800'
                 } sm:min-w-0 inline-flex items-center justify-center gap-1.5 p-0.5 sm:pl-1 sm:pr-2.5 sm:py-1 text-[11px] font-semibold text-white rounded-full sm:rounded-lg transition-colors whitespace-nowrap shrink-0 overflow-hidden`}
               >
                 <AppImage
@@ -734,11 +740,9 @@ export function CustomerLayout() {
                 to="/login"
                 aria-label={t('nav.signIn')}
                 className={`${
-                  isReelsRoute
-                    ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-0 sm:px-2.5 bg-white/10 border border-white/15 hover:bg-white/15'
-                    : isDarkArena
-                      ? 'min-h-[30px] sm:min-h-[34px] px-2.5 py-1 bg-[#FF6B00] hover:bg-[#EA580C]'
-                      : 'min-h-[30px] sm:min-h-[34px] px-2.5 py-1 bg-slate-900 hover:bg-slate-800'
+                  isDarkArena
+                    ? 'min-h-[30px] sm:min-h-[34px] px-2.5 py-1 bg-[#FF6B00] hover:bg-[#EA580C]'
+                    : 'min-h-[30px] sm:min-h-[34px] px-2.5 py-1 bg-slate-900 hover:bg-slate-800'
                 } inline-flex items-center justify-center text-[11px] font-semibold text-white rounded-lg transition-colors whitespace-nowrap shrink-0`}
               >
                 {isReelsRoute ? (
@@ -826,11 +830,9 @@ export function CustomerLayout() {
           data-app-nav="true"
           aria-label="Mobile Navigation"
           className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-[calc(3.4rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md border-t grid grid-cols-5 items-center safe-pb transition-colors ${
-            isReelsRoute
-              ? 'bg-black/95 border-white/10'
-              : isDarkArena
-                ? 'bg-[#0B101B]/95 border-white/10'
-                : 'bg-white/95 border-slate-200'
+            isDarkArena
+              ? 'bg-[#0B101B]/95 border-white/10'
+              : 'bg-white/95 border-slate-200'
           }`}
         >
           <NavLink
@@ -847,7 +849,7 @@ export function CustomerLayout() {
               `relative flex flex-col items-center justify-center h-full px-1 pb-1 text-[10px] leading-none font-medium transition-colors ${
                 isActive
                   ? 'text-[#FF6B00] font-semibold'
-                  : isReelsRoute || isDarkArena
+                  : isDarkArena
                     ? 'text-slate-200 hover:text-white'
                     : 'text-slate-600 hover:text-slate-900'
               }`
@@ -883,7 +885,7 @@ export function CustomerLayout() {
               `relative flex flex-col items-center justify-center h-full px-1 pb-1 text-[10px] leading-none font-medium transition-colors ${
                 isActive
                   ? 'text-[#FF6B00] font-semibold'
-                  : isReelsRoute || isDarkArena
+                  : isDarkArena
                     ? 'text-slate-200 hover:text-white'
                     : 'text-slate-600 hover:text-slate-900'
               }`
@@ -897,7 +899,7 @@ export function CustomerLayout() {
                     <span
                       aria-label="New updates available"
                       className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#FF6B00] ring-2 ${
-                        isReelsRoute ? 'ring-black' : isDarkArena ? 'ring-[#0B101B]' : 'ring-white'
+                        isDarkArena ? 'ring-[#0B101B]' : 'ring-white'
                       }`}
                     />
                   )}
@@ -932,7 +934,7 @@ export function CustomerLayout() {
               `relative flex flex-col items-center justify-center h-full px-1 pb-1 text-[10px] leading-none font-medium transition-colors ${
                 isActive
                   ? 'text-[#FF6B00] font-semibold'
-                  : isReelsRoute || isDarkArena
+                  : isDarkArena
                     ? 'text-slate-200 hover:text-white'
                     : 'text-slate-600 hover:text-slate-900'
               }`
@@ -947,7 +949,7 @@ export function CustomerLayout() {
                   {unreadDmCount > 0 && (
                     <span
                       className={`absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#EF4444] text-white font-mono text-[9px] font-bold flex items-center justify-center tabular-nums ring-2 ${
-                        isReelsRoute ? 'ring-black' : isDarkArena ? 'ring-[#0B101B]' : 'ring-white'
+                        isDarkArena ? 'ring-[#0B101B]' : 'ring-white'
                       }`}
                     >
                       {unreadDmCount > 99 ? '99+' : unreadDmCount}

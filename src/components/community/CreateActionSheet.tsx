@@ -51,7 +51,24 @@ export function CreateActionSheet({
     badgeClass: string;
     cardClass: string;
     chevronClass: string;
+    fullWidth?: boolean;
   }> = [
+    {
+      id: 'quick_story',
+      title: isHi ? 'हडल / स्टोरी जोड़ें' : 'Add Huddle (Story)',
+      subtitle: isHi
+        ? '24 घंटे की फोटो, वीडियो या टेक्स्ट स्टोरी साझा करें'
+        : 'Share a 24h photo, short video or text story',
+      icon: CirclePlus,
+      badgeClass: isDarkArena
+        ? 'bg-[#EA580C]/25 text-orange-300'
+        : 'bg-orange-100 text-[#EA580C]',
+      cardClass: isDarkArena
+        ? 'bg-gradient-to-r from-[#2D1A12]/95 via-[#22192A]/95 to-[#171B26]/95 border-orange-400/30 hover:border-orange-400/55'
+        : 'bg-gradient-to-r from-orange-50 via-amber-50/60 to-rose-50/70 border-orange-200 hover:border-orange-300',
+      chevronClass: isDarkArena ? 'text-orange-300' : 'text-[#EA580C]',
+      fullWidth: true,
+    },
     {
       id: 'upload_video',
       title: isHi ? 'वीडियो अपलोड करें' : 'Upload Video',
@@ -250,7 +267,7 @@ export function CreateActionSheet({
                 </button>
               </div>
 
-              {/* 2-Column 6-Option Action Grid */}
+              {/* Action Grid */}
               <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 {mainCards.map((card) => {
                   const Icon = card.icon;
@@ -259,7 +276,11 @@ export function CreateActionSheet({
                       key={card.id}
                       type="button"
                       onClick={() => onSelect(card.id)}
-                      className={`group min-h-[82px] sm:min-h-[92px] p-2.5 sm:p-3.5 rounded-2xl border text-left flex items-center gap-2 sm:gap-3 transition-all active:scale-[0.98] cursor-pointer ${card.cardClass}`}
+                      className={`group ${
+                        card.fullWidth
+                          ? 'col-span-2 min-h-[72px] sm:min-h-[76px]'
+                          : 'min-h-[82px] sm:min-h-[92px]'
+                      } p-2.5 sm:p-3.5 rounded-2xl border text-left flex items-center gap-2 sm:gap-3 transition-all active:scale-[0.98] cursor-pointer ${card.cardClass}`}
                     >
                       <span
                         className={`w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 ${card.badgeClass}`}
