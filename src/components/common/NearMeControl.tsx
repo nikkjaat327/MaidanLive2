@@ -16,6 +16,7 @@ import {
   useNearMePreference,
 } from '../../utils/locationPref.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { LocationAccessError } from '../../services/native/locationService.ts';
 import {
   isNativeAndroid,
@@ -26,6 +27,9 @@ import {
 interface NearMeControlProps {
   defaultCityHint?: string;
   compact?: boolean;
+  iconOnly?: boolean;
+  buttonClassName?: string;
+  iconClassName?: string;
   className?: string;
   onChange?: () => void;
 }
@@ -41,10 +45,14 @@ const RADIUS_PRESETS: Array<{ label: string; labelHi: string; value: number | nu
 export function NearMeControl({
   defaultCityHint = '',
   compact = false,
+  iconOnly = false,
+  buttonClassName = '',
+  iconClassName = '',
   className = '',
   onChange,
 }: NearMeControlProps) {
   const { language } = useLanguage();
+  const { isDarkArena } = useCustomerTheme();
   const isHi = language === 'hi';
   const pref = useNearMePreference();
   const [open, setOpen] = useState(false);
@@ -304,21 +312,25 @@ export function NearMeControl({
       ? createPortal(
           <div
             onClick={() => setOpen(false)}
-            className="fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-[95] bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           >
             <div
               role="dialog"
               aria-modal="true"
               aria-label={isHi ? 'मेरे पास स्थान और किमी सीमा फ़िल्टर' : 'Near Me location and km radius filter'}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-[390px] bg-white border border-slate-200 rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5 text-left max-h-[88dvh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom,0px))]"
+              className={`w-full sm:max-w-[390px] border rounded-t-2xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5 text-left max-h-[88dvh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom,0px))] ${
+                isDarkArena
+                  ? 'bg-[#121927] border-white/10 text-slate-100'
+                  : 'bg-white border-slate-200 text-slate-900'
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-bold text-slate-900">
+                  <p className={`text-sm font-bold ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
                     {isHi ? 'अपने आस-पास के खेल खोजें' : 'Find Sports Near You'}
                   </p>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className={`text-xs mt-0.5 ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                     {isHi
                       ? 'सटीक GPS स्थान या क्षेत्र और किमी दूरी के आधार पर खोजें'
                       : 'Filter by exact GPS location or area & km radius'}
@@ -328,7 +340,11 @@ export function NearMeControl({
                   type="button"
                   aria-label={isHi ? 'बंद करें' : 'Close Near Me options'}
                   onClick={() => setOpen(false)}
-                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg ${
+                    isDarkArena
+                      ? 'text-slate-400 hover:text-white hover:bg-white/10'
+                      : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                  }`}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -338,7 +354,11 @@ export function NearMeControl({
                 type="button"
                 disabled={locating}
                 onClick={() => void handleUseCurrentLocation()}
-                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold transition-colors disabled:opacity-60"
+                className={`w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-colors disabled:opacity-60 ${
+                  isDarkArena
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300'
+                    : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'
+                }`}
               >
                 {locating ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -357,15 +377,29 @@ export function NearMeControl({
               </button>
 
               {pref.useCurrentLocation && pref.city && (
-                <div className="px-2.5 py-2 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 flex items-start gap-1.5">
-                  <Navigation className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                <div
+                  className={`px-2.5 py-2 rounded-lg border text-[11px] flex items-start gap-1.5 ${
+                    isDarkArena
+                      ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+                      : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                  }`}
+                >
+                  <Navigation
+                    className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                      isDarkArena ? 'text-emerald-400' : 'text-emerald-700'
+                    }`}
+                  />
                   <span className="font-medium leading-snug">{pref.city}</span>
                 </div>
               )}
 
               <form onSubmit={(e) => void handleApplyLocationAndRadius(e)} className="space-y-3">
                 <div className="relative">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label
+                    className={`block text-xs font-semibold mb-1 ${
+                      isDarkArena ? 'text-slate-200' : 'text-slate-700'
+                    }`}
+                  >
                     {isHi ? 'स्थान / क्षेत्र / शहर खोजें' : 'Search Location / Area / City'}
                   </label>
                   <div className="relative">
@@ -381,7 +415,11 @@ export function NearMeControl({
                           ? 'जैसे सेक्टर 62 नोएडा, मेरठ, पुणे...'
                           : 'e.g. Sector 62 Noida, Meerut, Pune...'
                       }
-                      className="w-full min-h-[40px] px-3 pr-8 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40"
+                      className={`w-full min-h-[40px] px-3 pr-8 py-1.5 text-xs border rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/40 ${
+                        isDarkArena
+                          ? 'bg-[#080C16] border-white/15 text-slate-100 placeholder:text-slate-500'
+                          : 'bg-white border-slate-300 text-slate-900'
+                      }`}
                     />
                     {loadingSuggestions && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -389,21 +427,39 @@ export function NearMeControl({
                   </div>
 
                   {suggestions.length > 0 && (
-                    <div className="mt-1.5 rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 shadow-lg max-h-44 overflow-y-auto">
+                    <div
+                      className={`mt-1.5 rounded-xl border divide-y shadow-lg max-h-44 overflow-y-auto ${
+                        isDarkArena
+                          ? 'border-white/10 bg-[#0B101B] divide-white/10'
+                          : 'border-slate-200 bg-white divide-slate-100'
+                      }`}
+                    >
                       {suggestions.map((item) => (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => handleSelectAutocomplete(item)}
-                          className="w-full px-3 py-2 text-left hover:bg-orange-50 transition flex items-start gap-2 cursor-pointer"
+                          className={`w-full px-3 py-2 text-left transition flex items-start gap-2 cursor-pointer ${
+                            isDarkArena ? 'hover:bg-white/[0.06]' : 'hover:bg-orange-50'
+                          }`}
                         >
-                          <MapPin className="w-3.5 h-3.5 text-[#EA580C] shrink-0 mt-0.5" />
+                          <MapPin className="w-3.5 h-3.5 text-[#FF6B00] shrink-0 mt-0.5" />
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-slate-900 truncate">
+                            <p
+                              className={`text-xs font-semibold truncate ${
+                                isDarkArena ? 'text-slate-100' : 'text-slate-900'
+                              }`}
+                            >
                               {item.shortLabel}
                             </p>
                             {item.subtitle && (
-                              <p className="text-[10px] text-slate-500 truncate">{item.subtitle}</p>
+                              <p
+                                className={`text-[10px] truncate ${
+                                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
+                                {item.subtitle}
+                              </p>
                             )}
                           </div>
                         </button>
@@ -413,7 +469,11 @@ export function NearMeControl({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label
+                    className={`block text-xs font-semibold mb-1 ${
+                      isDarkArena ? 'text-slate-200' : 'text-slate-700'
+                    }`}
+                  >
                     {isHi
                       ? 'दूरी सीमा (किमी) — कोई भी दूरी दर्ज करें'
                       : 'Radius Area (km) — Enter Any Distance'}
@@ -428,9 +488,15 @@ export function NearMeControl({
                       placeholder={
                         isHi ? 'कोई भी किमी (जैसे 15, 45, 120)' : 'Any km (e.g. 15, 45, 120)'
                       }
-                      className="flex-1 min-h-[40px] px-3 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40"
+                      className={`flex-1 min-h-[40px] px-3 py-1.5 text-xs font-mono border rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/40 ${
+                        isDarkArena
+                          ? 'bg-[#080C16] border-white/15 text-slate-100 placeholder:text-slate-500'
+                          : 'bg-white border-slate-300 text-slate-900'
+                      }`}
                     />
-                    <span className="text-xs font-semibold text-slate-500">km</span>
+                    <span className={`text-xs font-semibold ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                      km
+                    </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {RADIUS_PRESETS.map((preset) => {
@@ -445,8 +511,12 @@ export function NearMeControl({
                           onClick={() => handlePresetRadius(preset.value)}
                           className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
                             selected
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                              ? isDarkArena
+                                ? 'bg-[#FF6B00] text-white border-[#FF6B00]'
+                                : 'bg-slate-900 text-white border-slate-900'
+                              : isDarkArena
+                                ? 'bg-white/[0.05] text-slate-300 border-white/10 hover:bg-white/10'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                           }`}
                         >
                           {isHi ? preset.labelHi : preset.label}
@@ -457,7 +527,13 @@ export function NearMeControl({
                 </div>
 
                 {feedbackError && (
-                  <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2 space-y-1.5">
+                  <div
+                    className={`text-[11px] border rounded-lg px-2.5 py-2 space-y-1.5 ${
+                      isDarkArena
+                        ? 'text-red-300 bg-red-500/15 border-red-500/30'
+                        : 'text-red-700 bg-red-50 border-red-200'
+                    }`}
+                  >
                     <p>{feedbackError}</p>
                     {feedbackAction === 'app_settings' && (
                       <button
@@ -480,12 +556,20 @@ export function NearMeControl({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div
+                  className={`flex items-center justify-between gap-2 pt-2 border-t ${
+                    isDarkArena ? 'border-white/10' : 'border-slate-100'
+                  }`}
+                >
                   {isActive ? (
                     <button
                       type="button"
                       onClick={handleClear}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+                      className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
+                        isDarkArena
+                          ? 'bg-white/10 hover:bg-white/15 text-slate-200'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      }`}
                     >
                       {isHi ? 'हटाएं' : 'Clear'}
                     </button>
@@ -495,7 +579,7 @@ export function NearMeControl({
                   <button
                     type="submit"
                     disabled={geocodingCity}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold disabled:opacity-60"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-bold disabled:opacity-60"
                   >
                     {geocodingCity && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <span>{isHi ? 'मेरे पास लागू करें' : 'Apply Near Me'}</span>
@@ -510,25 +594,59 @@ export function NearMeControl({
 
   return (
     <div className={`relative inline-block ${className}`}>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className={`${
-          compact ? 'min-h-[38px] px-3 py-1.5 text-xs' : 'min-h-[42px] px-3.5 py-2 text-xs sm:text-sm'
-        } inline-flex items-center gap-1.5 rounded-lg border font-semibold transition-colors whitespace-nowrap ${
-          isActive
-            ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
-            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-        }`}
-      >
-        {pref.useCurrentLocation ? (
-          <Navigation className="w-3.5 h-3.5 shrink-0" />
-        ) : (
-          <MapPin className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : 'text-[#EA580C]'}`} />
-        )}
-        <span className="max-w-[210px] truncate">{buttonLabel}</span>
-      </button>
+      {iconOnly ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={buttonLabel}
+          title={buttonLabel}
+          onClick={() => setOpen((v) => !v)}
+          className={`relative inline-flex items-center justify-center rounded-lg border transition-colors ${
+            buttonClassName ||
+            (isDarkArena
+              ? 'min-h-[32px] min-w-[32px] border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
+              : 'min-h-[32px] min-w-[32px] border-slate-200 bg-white text-slate-700 hover:bg-slate-50')
+          }`}
+        >
+          {pref.useCurrentLocation && isActive ? (
+            <Navigation className={`${iconClassName || 'w-4 h-4'} text-emerald-500`} />
+          ) : (
+            <MapPin
+              className={`${iconClassName || 'w-4 h-4'} ${
+                isActive ? 'text-emerald-500' : ''
+              }`}
+            />
+          )}
+          {isActive && (
+            <span
+              aria-hidden="true"
+              className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ${
+                isDarkArena ? 'ring-[#0B101B]' : 'ring-white'
+              }`}
+            />
+          )}
+        </button>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className={`${
+            compact ? 'min-h-[38px] px-3 py-1.5 text-xs' : 'min-h-[42px] px-3.5 py-2 text-xs sm:text-sm'
+          } inline-flex items-center gap-1.5 rounded-lg border font-semibold transition-colors whitespace-nowrap ${
+            isActive
+              ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+          }`}
+        >
+          {pref.useCurrentLocation ? (
+            <Navigation className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <MapPin className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : 'text-[#EA580C]'}`} />
+          )}
+          <span className="max-w-[210px] truncate">{buttonLabel}</span>
+        </button>
+      )}
 
       {portalOverlay}
     </div>

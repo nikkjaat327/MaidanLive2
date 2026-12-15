@@ -813,49 +813,49 @@ html[data-obs-overlay-view="true"] #root {
 /* Customer-Facing Dark Arena Theme (Isolated via data-customer-theme="dark", never touches Admin or OBS) */
 html[data-customer-theme="dark"],
 html[data-customer-theme="dark"] body {
-  background-color: #060a14;
+  background-color: #080c16;
   color: #f1f5f9;
 }
 
 html[data-customer-theme="dark"] header[data-app-nav="true"],
 html[data-customer-theme="dark"] nav[data-app-nav="true"] {
-  background-color: rgba(6, 10, 20, 0.94);
-  border-color: #1e293b;
+  background-color: rgba(11, 16, 27, 0.95);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 html[data-customer-theme="dark"] .bg-white {
-  background-color: #0b1220;
+  background-color: #121927;
 }
 
 html[data-customer-theme="dark"] .bg-slate-50,
 html[data-customer-theme="dark"] .bg-slate-50\/80,
 html[data-customer-theme="dark"] .bg-slate-50\/95 {
-  background-color: #111827;
+  background-color: #0e1421;
 }
 
 html[data-customer-theme="dark"] .bg-slate-100 {
-  background-color: #1e293b;
+  background-color: #1a2234;
 }
 
 html[data-customer-theme="dark"] .bg-orange-50,
 html[data-customer-theme="dark"] .bg-orange-50\/90 {
-  background-color: rgba(234, 88, 12, 0.14);
+  background-color: rgba(255, 107, 0, 0.15);
 }
 
 html[data-customer-theme="dark"] .border-slate-200,
 html[data-customer-theme="dark"] .border-slate-300,
 html[data-customer-theme="dark"] .border-slate-100 {
-  border-color: #1e293b;
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 html[data-customer-theme="dark"] .border-orange-200,
 html[data-customer-theme="dark"] .border-orange-300 {
-  border-color: rgba(234, 88, 12, 0.35);
+  border-color: rgba(255, 107, 0, 0.35);
 }
 
 html[data-customer-theme="dark"] .divide-slate-100 > :not(:last-child),
 html[data-customer-theme="dark"] .divide-slate-200 > :not(:last-child) {
-  border-color: #1e293b;
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 html[data-customer-theme="dark"] .text-slate-900,

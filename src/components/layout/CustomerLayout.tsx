@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
@@ -14,21 +14,15 @@ import {
   Heart,
   Home,
   Languages,
-  Menu,
   MessageCircle,
-  Moon,
   PlaySquare,
   Plus,
   PlusSquare,
   Radio,
   RefreshCw,
   Search,
-  Shield,
-  ShieldCheck,
-  Sun,
   Trophy,
   User,
-  UserCheck,
   Users,
   Wifi,
   X,
@@ -43,11 +37,10 @@ import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
 import { retainFeedRoom, getSocketClient } from '../../services/socket/socketClient.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
-import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
-import { useMyAcademySummaryQuery } from '../../hooks/queries/useEngagementQueries.ts';
 import { useUnreadDmCountQuery } from '../../hooks/queries/useCommunityQueries.ts';
 import { prefetchRouteChunks, scheduleIdleRoutePrefetch } from '../../utils/routePrefetch.ts';
 import { PWAInstallButton } from '../common/PWAInstallButton.tsx';
+import { NearMeControl } from '../common/NearMeControl.tsx';
 import { OfflineIndicator } from '../common/OfflineIndicator.tsx';
 import { ServerWakeupBanner } from '../common/ServerWakeupBanner.tsx';
 import { MatchStartAlertManager } from '../common/MatchStartAlertManager.tsx';
@@ -72,13 +65,12 @@ const LazyCreateReelModal = lazy(() =>
 export function CustomerLayout() {
   const {
     customerUser,
-    adminUser,
     unreadNotifications,
     hasUnseenUpdates,
     clearUnseenUpdates,
   } = useAuth();
   const { language, toggleLanguage, t } = useLanguage();
-  const { theme, toggleTheme } = useCustomerTheme();
+  const { theme } = useCustomerTheme();
   const { lowDataMode } = useLowDataMode();
   const location = useLocation();
   const navigate = useNavigate();
@@ -92,10 +84,7 @@ export function CustomerLayout() {
     location.pathname.startsWith('/reels/');
   const isMessagesRoute = location.pathname.startsWith('/messages');
   const isFullscreenCanvasRoute = isMessagesRoute || isReelsRoute;
-  const isMessagesListRoute = location.pathname === '/messages';
   const isMessageThreadRoute = /^\/messages\/[^/]+/.test(location.pathname);
-  const isUpdatesOrReelsTab = isUpdatesRoute || isReelsRoute;
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [composerChooserOpen, setComposerChooserOpen] = useState(false);
   const [globalCreatePostOpen, setGlobalCreatePostOpen] = useState(false);
@@ -107,7 +96,6 @@ export function CustomerLayout() {
     actionLabel: string;
   } | null>(null);
   const uploadToastTimerRef = useRef<number | null>(null);
-  const [navCollapsed, setNavCollapsed] = useState(false);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
   const [messagesViewportHeight, setMessagesViewportHeight] = useState<number | null>(null);
   const queryClient = useQueryClient();
@@ -128,21 +116,8 @@ export function CustomerLayout() {
     void import('../community/CreatePostModal.tsx');
     void import('../community/CreateHuddleModal.tsx');
   }, [composerChooserOpen]);
-  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
-  const academySummaryQuery = useMyAcademySummaryQuery(Boolean(customerUser));
   const unreadDmQuery = useUnreadDmCountQuery(Boolean(customerUser));
-  const playerSummary = customerUser ? playerSummaryQuery.data ?? null : null;
-  const academySummary =
-    customerUser && academySummaryQuery.data
-      ? {
-          ownedCount: academySummaryQuery.data.ownedCount,
-          unreadEnquiries: academySummaryQuery.data.unreadEnquiries,
-        }
-      : null;
   const unreadDmCount = customerUser ? unreadDmQuery.data ?? 0 : 0;
-  const headerInnerRef = useRef<HTMLDivElement>(null);
-  const navRef = useRef<HTMLElement>(null);
-  const requiredWidthRef = useRef<number>(0);
   const routeRefreshKey = usePullToRefreshRouteKey();
 
   useEffect(() => {
@@ -288,7 +263,6 @@ export function CustomerLayout() {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const anyOverlay =
-      mobileMenuOpen ||
       composerChooserOpen ||
       globalCreatePostOpen ||
       globalCreateHuddleOpen ||
@@ -303,7 +277,6 @@ export function CustomerLayout() {
       delete document.documentElement.dataset.layoutOverlayOpen;
     };
   }, [
-    mobileMenuOpen,
     composerChooserOpen,
     globalCreatePostOpen,
     globalCreateHuddleOpen,
@@ -323,14 +296,11 @@ export function CustomerLayout() {
         setComposerChooserOpen(false);
       } else if (searchOpen) {
         setSearchOpen(false);
-      } else if (mobileMenuOpen) {
-        setMobileMenuOpen(false);
       }
     };
     window.addEventListener('maidanlive:close-layout-overlay', handleCloseOverlay);
     return () => window.removeEventListener('maidanlive:close-layout-overlay', handleCloseOverlay);
   }, [
-    mobileMenuOpen,
     composerChooserOpen,
     globalCreatePostOpen,
     globalCreateHuddleOpen,
@@ -360,8 +330,7 @@ export function CustomerLayout() {
   );
 
   const anyLayoutOverlayOpen = Boolean(
-    mobileMenuOpen ||
-      composerChooserOpen ||
+    composerChooserOpen ||
       globalCreatePostOpen ||
       globalCreateHuddleOpen ||
       globalCreateReelOpen ||
@@ -373,7 +342,7 @@ export function CustomerLayout() {
     (location.pathname === '/' ||
       location.pathname === '/updates' ||
       location.pathname === '/messages' ||
-      location.pathname === '/live');
+      location.pathname === '/skills');
 
   const primarySwipeHandlers = useHorizontalSwipe({
     enabled: isTopLevelSwipeRoute,
@@ -382,9 +351,9 @@ export function CustomerLayout() {
       if (location.pathname === '/') {
         navigate('/updates');
       } else if (location.pathname === '/updates') {
-        navigate(customerUser ? '/messages' : '/live');
+        navigate(customerUser ? '/messages' : '/skills');
       } else if (location.pathname === '/messages') {
-        navigate('/live');
+        navigate('/skills');
       }
     },
     onSwipeRight: () => {
@@ -393,7 +362,7 @@ export function CustomerLayout() {
         navigate('/');
       } else if (location.pathname === '/messages') {
         navigate('/updates');
-      } else if (location.pathname === '/live') {
+      } else if (location.pathname === '/skills') {
         navigate(customerUser ? '/messages' : '/updates');
       }
     },
@@ -431,56 +400,13 @@ export function CustomerLayout() {
     { to: '/calendar', label: 'Schedule', icon: Calendar },
     { to: '/tournaments', label: t('nav.tournaments'), icon: Trophy },
     { to: '/teams', label: t('nav.teams'), icon: Users },
-    { to: '/players', label: t('nav.players'), icon: UserCheck },
+    { to: '/players', label: t('nav.players'), icon: Users },
     { to: '/academies', label: 'Academy', icon: Building2 },
     { to: '/leaderboards', label: t('nav.leaderboards'), icon: Award },
     { to: '/replays', label: t('nav.replays'), icon: PlaySquare },
     ...(customerUser ? [{ to: '/messages', label: t('nav.messages'), icon: MessageCircle }] : []),
     ...(customerUser ? [{ to: '/following', label: t('nav.following'), icon: Heart }] : []),
   ];
-
-  // Re-evaluate inline nav fit when language, auth user, or link count changes
-  useEffect(() => {
-    requiredWidthRef.current = 0;
-    setNavCollapsed(false);
-  }, [language, customerUser?.name, desktopLinks.length]);
-
-  useLayoutEffect(() => {
-    const checkNavFit = () => {
-      if (typeof window === 'undefined') return;
-      const headerEl = headerInnerRef.current;
-      const navEl = navRef.current;
-
-      if (navCollapsed) {
-        if (requiredWidthRef.current > 0 && window.innerWidth >= requiredWidthRef.current) {
-          setNavCollapsed(false);
-        }
-        return;
-      }
-
-      if (!headerEl || !navEl) return;
-      const navVisible = window.getComputedStyle(navEl).display !== 'none';
-      if (!navVisible) return;
-
-      const overflowPx = Math.max(
-        navEl.scrollWidth - navEl.clientWidth,
-        headerEl.scrollWidth - headerEl.clientWidth
-      );
-      if (overflowPx > 2) {
-        requiredWidthRef.current = window.innerWidth + overflowPx + 24;
-        setNavCollapsed(true);
-      }
-    };
-
-    checkNavFit();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(checkNavFit) : null;
-    if (ro && headerInnerRef.current) ro.observe(headerInnerRef.current);
-    window.addEventListener('resize', checkNavFit);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', checkNavFit);
-    };
-  }, [navCollapsed, language, customerUser?.name, desktopLinks.length]);
 
   return (
     <div
@@ -494,14 +420,18 @@ export function CustomerLayout() {
           ? `h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col ${
               isMessageThreadRoute
                 ? 'pb-0'
-                : 'pb-[calc(60px+env(safe-area-inset-bottom,0px))] md:pb-0'
+                : 'pb-[calc(54px+env(safe-area-inset-bottom,0px))] md:pb-0'
             }`
-          : `min-h-screen flex flex-col ${isMessageThreadRoute ? 'pb-0' : 'pb-16 md:pb-0'}`
+          : `min-h-screen flex flex-col ${
+              isMessageThreadRoute
+                ? 'pb-0'
+                : 'pb-[calc(54px+env(safe-area-inset-bottom,0px))] md:pb-0'
+            }`
       } transition-colors ${
         isReelsRoute
           ? 'bg-black text-white'
           : isDarkArena
-            ? 'bg-[#060A14] text-slate-100'
+            ? 'bg-[#080C16] text-slate-100'
             : 'bg-slate-50 text-slate-900'
       }`}
     >
@@ -527,57 +457,42 @@ export function CustomerLayout() {
         data-app-nav="true"
         className={`shrink-0 sticky top-0 z-40 backdrop-blur-md border-b safe-pt transition-colors ${
           isReelsRoute
-            ? 'h-[calc(3rem+env(safe-area-inset-top,0px))] md:h-[calc(3.5rem+env(safe-area-inset-top,0px))] bg-black/95 border-white/10 text-white'
-            : 'h-[calc(3.5rem+env(safe-area-inset-top,0px))] md:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 border-slate-200'
+            ? 'h-[calc(2.85rem+env(safe-area-inset-top,0px))] md:h-[calc(3.25rem+env(safe-area-inset-top,0px))] bg-black/95 border-white/10 text-white'
+            : isDarkArena
+              ? 'h-[calc(3rem+env(safe-area-inset-top,0px))] md:h-[calc(3.5rem+env(safe-area-inset-top,0px))] bg-[#0B101B]/95 border-white/10 text-white'
+              : 'h-[calc(3rem+env(safe-area-inset-top,0px))] md:h-[calc(3.5rem+env(safe-area-inset-top,0px))] bg-white/95 border-slate-200 text-slate-900'
         }`}
       >
         <div
-          ref={headerInnerRef}
           className={`w-full mx-auto h-full flex items-center justify-between overflow-hidden ${
             isReelsRoute
               ? 'px-2.5 sm:px-5 lg:px-[2em] gap-1.5 sm:gap-4'
-              : 'px-3 sm:px-6 lg:px-[2em] gap-2 lg:gap-5'
+              : 'px-3 sm:px-6 lg:px-[2em] gap-2 lg:gap-4'
           }`}
         >
-          {/* Left Zone: Menu Trigger (Mobile/Tablet or when PC nav has insufficient space) + Brand Wordmark */}
-          <div className={`flex items-center shrink-0 ${isReelsRoute ? 'gap-1.5 sm:gap-2' : 'gap-2'}`}>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation menu"
-              className={`${
-                navCollapsed ? 'inline-flex' : 'inline-flex xl:hidden'
-              } items-center justify-center rounded-xl border active:scale-95 transition shrink-0 ${
-                isReelsRoute
-                  ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] border-white/15 bg-white/10 text-white hover:bg-white/15'
-                  : 'min-h-[36px] min-w-[36px] border-slate-200 bg-white text-slate-800 hover:bg-slate-100'
-              }`}
-            >
-              <Menu className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
-            </button>
-
+          {/* Left Zone: Brand Wordmark */}
+          <div className="flex items-center shrink-0">
             <Link
               to="/"
               aria-label="MaidanLive Home"
               className="whitespace-nowrap flex items-center shrink-0"
             >
               <BrandLogo
-                themeTone={isReelsRoute ? 'dark' : theme}
-                size={isReelsRoute ? 'xs' : 'sm'}
-                wordmarkClassName={isReelsRoute ? '!text-[13px] sm:!text-[16px] text-white' : undefined}
-                imgClassName={isReelsRoute ? '!h-6 !w-6 sm:!h-7 sm:!w-7' : undefined}
+                themeTone={isReelsRoute || isDarkArena ? 'dark' : theme}
+                size="xs"
+                wordmarkClassName={`!text-[12.5px] sm:!text-[14px] ${
+                  isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-900'
+                }`}
+                imgClassName="!h-5 !w-5 sm:!h-6 sm:!w-6"
               />
             </Link>
           </div>
 
-          {/* Center Zone: PC Navigation Links (hidden cleanly into Menu drawer whenever constrained — never shows a scrollbar) */}
+          {/* Center Zone: PC Navigation Links */}
           <nav
-            ref={navRef}
             aria-label="Primary Navigation"
-            className={`${
-              navCollapsed ? 'hidden' : 'hidden xl:flex'
-            } items-center gap-4 2xl:gap-6 text-sm font-medium overflow-hidden min-w-0 ${
-              isReelsRoute ? 'text-slate-300' : 'text-slate-600'
+            className={`hidden lg:flex items-center gap-3.5 xl:gap-5 text-xs xl:text-[13px] font-medium overflow-x-auto no-scrollbar min-w-0 ${
+              isReelsRoute || isDarkArena ? 'text-slate-300' : 'text-slate-600'
             }`}
           >
             {desktopLinks.slice(1).map((item) => (
@@ -588,10 +503,10 @@ export function CustomerLayout() {
                 onTouchStart={() => prefetchRoute(item.to)}
                 className={({ isActive }) =>
                   `relative whitespace-nowrap shrink-0 py-1 transition-colors ${
-                    isReelsRoute ? 'hover:text-white' : 'hover:text-slate-900'
+                    isReelsRoute || isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'
                   } ${
                     isActive
-                      ? `${isReelsRoute ? 'text-white' : 'text-slate-900'} font-semibold border-b-2 border-[#EA580C]`
+                      ? `${isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-900'} font-semibold border-b-2 border-[#FF6B00]`
                       : ''
                   }`
                 }
@@ -600,27 +515,48 @@ export function CustomerLayout() {
                 {item.to === '/updates' && hasUnseenUpdates && !isUpdatesRoute && (
                   <span
                     aria-label="New updates available"
-                    className="ml-1 inline-block w-2 h-2 rounded-full bg-[#EA580C] align-middle"
+                    className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#FF6B00] align-middle"
                   />
                 )}
               </NavLink>
             ))}
           </nav>
 
-          {/* Right Zone: Search (Always), Live/Data Saver on Skills, Create +, Language Toggle, PWA Install, Notifications & Account */}
-          <div className={`flex items-center shrink-0 ${isReelsRoute ? 'gap-1 sm:gap-2' : 'gap-1.5 sm:gap-2'}`}>
+          {/* Right Zone: Location, Search, Live/Data Saver on Skills, Create +, Language Toggle, PWA Install, Notifications & Account */}
+          <div className="flex items-center shrink-0 gap-1 sm:gap-1.5">
+            <NearMeControl
+              iconOnly
+              defaultCityHint={customerUser?.city || ''}
+              buttonClassName={`min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-[34px] border ${
+                isReelsRoute
+                  ? 'border-white/15 bg-white/10 text-white hover:bg-white/15'
+                  : isDarkArena
+                    ? 'border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+              iconClassName={`w-4 h-4 sm:w-[15px] sm:h-[15px] ${
+                isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-600'
+              }`}
+            />
+
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Search MaidanLive"
               title="Search (Ctrl+K)"
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center justify-center gap-1 rounded-lg border text-[11px] font-semibold transition-colors ${
                 isReelsRoute
-                  ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-0 sm:px-2.5 border-white/15 bg-white/10 text-white hover:bg-white/15'
-                  : 'min-h-[38px] min-w-[38px] sm:min-w-0 sm:px-2.5 border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-0 sm:px-2 border-white/15 bg-white/10 text-white hover:bg-white/15'
+                  : isDarkArena
+                    ? 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-0 sm:px-2 border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
+                    : 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-0 sm:px-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              <Search className={`w-4 h-4 ${isReelsRoute ? 'text-white' : 'text-slate-600'}`} />
+              <Search
+                className={`w-4 h-4 sm:w-[15px] sm:h-[15px] ${
+                  isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-600'
+                }`}
+              />
               <span className="hidden lg:inline">{t('nav.search', 'Search')}</span>
             </button>
 
@@ -632,9 +568,9 @@ export function CustomerLayout() {
                   title="Live Matches"
                   onPointerEnter={() => prefetchRoute('/live')}
                   onTouchStart={() => prefetchRoute('/live')}
-                  className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white hover:bg-white/15 transition-colors"
+                  className="min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-[34px] inline-flex items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white hover:bg-white/15 transition-colors"
                 >
-                  <Radio className="w-4 h-4" />
+                  <Radio className="w-3.5 h-3.5" />
                 </Link>
                 <button
                   type="button"
@@ -648,13 +584,13 @@ export function CustomerLayout() {
                       ? 'Data Saver ON (480p eco delivery)'
                       : 'Standard HD delivery (tap for Data Saver 480p)'
                   }
-                  className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 sm:px-2.5 rounded-lg border text-xs font-bold transition-colors ${
+                  className={`min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-0 inline-flex items-center justify-center gap-1 sm:px-2 rounded-lg border text-[11px] font-bold transition-colors ${
                     lowDataMode
                       ? 'bg-emerald-600/90 border-emerald-400 text-white'
                       : 'border-white/15 bg-white/10 text-white/90 hover:bg-white/15'
                   }`}
                 >
-                  <Wifi className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <Wifi className="w-3.5 h-3.5" />
                   <span className="hidden lg:inline">
                     {lowDataMode ? 'Data Saver On' : 'Data Saver'}
                   </span>
@@ -673,11 +609,9 @@ export function CustomerLayout() {
               }}
               aria-label="Create post, Huddle, or Skill"
               title="Create"
-              className={`hidden md:inline-flex items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs ${
-                isReelsRoute ? 'min-h-[36px] min-w-[36px]' : 'min-h-[38px] min-w-[38px]'
-              }`}
+              className="hidden md:inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             </button>
 
             <button
@@ -685,10 +619,14 @@ export function CustomerLayout() {
               onClick={toggleLanguage}
               title="Switch English / Hindi"
               className={`${
-                isReelsRoute ? 'hidden md:inline-flex min-h-[36px] border-white/15 bg-white/10 text-white hover:bg-white/15' : 'hidden sm:inline-flex min-h-[38px] border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              } items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors`}
+                isReelsRoute
+                  ? 'hidden md:inline-flex min-h-[34px] border-white/15 bg-white/10 text-white hover:bg-white/15'
+                  : isDarkArena
+                    ? 'hidden sm:inline-flex min-h-[34px] border-white/10 bg-white/[0.06] text-slate-100 hover:bg-white/10'
+                    : 'hidden sm:inline-flex min-h-[34px] border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              } items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold transition-colors`}
             >
-              <Languages className="w-3.5 h-3.5 text-[#EA580C]" />
+              <Languages className="w-3.5 h-3.5 text-[#FF6B00]" />
               <span>{language === 'en' ? 'EN' : 'हिन्दी'}</span>
             </button>
 
@@ -704,13 +642,15 @@ export function CustomerLayout() {
                 onTouchStart={() => prefetchRoute('/notifications')}
                 className={`relative inline-flex items-center justify-center rounded-lg border transition-colors ${
                   isReelsRoute
-                    ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] border-white/15 bg-white/10 text-white hover:bg-white/15'
-                    : 'min-h-[38px] min-w-[38px] border-slate-200 text-slate-700 hover:bg-slate-50'
+                    ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-[34px] border-white/15 bg-white/10 text-white hover:bg-white/15'
+                    : isDarkArena
+                      ? 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-[34px] border-transparent sm:border-white/10 bg-transparent sm:bg-white/[0.06] text-slate-100 hover:bg-white/10'
+                      : 'min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-[34px] border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="w-4 h-4 sm:w-[15px] sm:h-[15px]" />
                 {unreadNotifications > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white font-mono text-[10px] font-bold flex items-center justify-center">
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#EF4444] text-white font-mono text-[9px] font-bold flex items-center justify-center">
                     {unreadNotifications > 99 ? '99+' : unreadNotifications}
                   </span>
                 )}
@@ -726,9 +666,11 @@ export function CustomerLayout() {
                 onTouchStart={() => prefetchRoute('/profile')}
                 className={`${
                   isReelsRoute
-                    ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] bg-white/10 border border-white/15 hover:bg-white/15'
-                    : 'min-h-[36px] min-w-[36px] sm:min-h-[38px] bg-slate-900 hover:bg-slate-800'
-                } sm:min-w-0 inline-flex items-center justify-center gap-2 p-0.5 sm:pl-1.5 sm:pr-3 sm:py-1 text-xs font-semibold text-white rounded-full sm:rounded-lg transition-colors whitespace-nowrap shrink-0 overflow-hidden`}
+                    ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] bg-white/10 border border-white/15 hover:bg-white/15'
+                    : isDarkArena
+                      ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] bg-white/10 border border-white/15 hover:bg-white/15'
+                      : 'min-h-[30px] min-w-[30px] sm:min-h-[34px] bg-slate-900 hover:bg-slate-800'
+                } sm:min-w-0 inline-flex items-center justify-center gap-1.5 p-0.5 sm:pl-1 sm:pr-2.5 sm:py-1 text-[11px] font-semibold text-white rounded-full sm:rounded-lg transition-colors whitespace-nowrap shrink-0 overflow-hidden`}
               >
                 <AppImage
                   src={customerUser.avatarUrl}
@@ -737,10 +679,10 @@ export function CustomerLayout() {
                   variant="avatar"
                   maxWidth={96}
                   showSkeleton={false}
-                  className={`${isReelsRoute ? 'w-7 h-7 sm:w-6 sm:h-6' : 'w-8 h-8 sm:w-6 sm:h-6'} rounded-full shrink-0 text-xs font-bold`}
+                  className="w-6 h-6 sm:w-5.5 sm:h-5.5 rounded-full shrink-0 text-[10px] font-bold"
                   fallbackClassName="bg-slate-800 text-white"
                 />
-                <span className="hidden sm:inline max-w-[120px] truncate">{customerUser.name}</span>
+                <span className="hidden sm:inline max-w-[110px] truncate">{customerUser.name}</span>
               </Link>
             ) : (
               <Link
@@ -748,13 +690,15 @@ export function CustomerLayout() {
                 aria-label={t('nav.signIn')}
                 className={`${
                   isReelsRoute
-                    ? 'min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-0 sm:px-3 bg-white/10 border border-white/15 hover:bg-white/15'
-                    : 'min-h-[36px] sm:min-h-[38px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800'
-                } inline-flex items-center justify-center text-xs font-semibold text-white rounded-lg transition-colors whitespace-nowrap shrink-0`}
+                    ? 'min-h-[30px] min-w-[30px] sm:min-h-[34px] sm:min-w-0 sm:px-2.5 bg-white/10 border border-white/15 hover:bg-white/15'
+                    : isDarkArena
+                      ? 'min-h-[30px] sm:min-h-[34px] px-2.5 py-1 bg-[#FF6B00] hover:bg-[#EA580C]'
+                      : 'min-h-[30px] sm:min-h-[34px] px-2.5 py-1 bg-slate-900 hover:bg-slate-800'
+                } inline-flex items-center justify-center text-[11px] font-semibold text-white rounded-lg transition-colors whitespace-nowrap shrink-0`}
               >
                 {isReelsRoute ? (
                   <>
-                    <User className="w-4 h-4 sm:hidden" />
+                    <User className="w-3.5 h-3.5 sm:hidden" />
                     <span className="hidden sm:inline">{t('nav.signIn')}</span>
                   </>
                 ) : (
@@ -765,276 +709,6 @@ export function CustomerLayout() {
           </div>
         </div>
       </header>
-
-      {/* Mobile Top-Left Animated Sidebar Drawer (contains ALL PC navigation items + utilities) */}
-      <AnimatePresence>
-        {mobileMenuOpen && (
-          <motion.div
-            key="mobile-drawer-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setMobileMenuOpen(false);
-            }}
-            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex"
-          >
-            <motion.aside
-              key="mobile-drawer-panel"
-              initial={{ x: '-100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '-100%' }}
-              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-              className="w-76 max-w-[85vw] h-full bg-white text-slate-900 shadow-2xl flex flex-col safe-pt safe-pb"
-            >
-              <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
-                <Link
-                  to="/"
-                  aria-label="MaidanLive Home"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center shrink-0"
-                >
-                  <BrandLogo themeTone={theme} size="sm" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  aria-label="Close navigation menu"
-                  className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <nav aria-label="Mobile Full Navigation" className="flex-1 overflow-y-auto p-3 space-y-1">
-                {desktopLinks.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.end}
-                      onPointerEnter={() => prefetchRoute(item.to)}
-                      onTouchStart={() => prefetchRoute(item.to)}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={({ isActive }) =>
-                        `min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                          isActive
-                            ? 'bg-orange-50 text-[#EA580C]'
-                            : 'text-slate-700 hover:bg-slate-100'
-                        }`
-                      }
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="flex-1">{item.label}</span>
-                      {item.to === '/updates' && hasUnseenUpdates && !isUpdatesRoute && (
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#EA580C]" />
-                      )}
-                      {item.to === '/messages' && unreadDmCount > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#EA580C] text-white font-mono text-[11px] font-bold">
-                          {unreadDmCount > 99 ? '99+' : unreadDmCount}
-                        </span>
-                      )}
-                    </NavLink>
-                  );
-                })}
-
-                <NavLink
-                  to="/search"
-                  onPointerEnter={() => prefetchRoute('/search')}
-                  onTouchStart={() => prefetchRoute('/search')}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={({ isActive }) =>
-                    `min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                      isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-slate-700 hover:bg-slate-100'
-                    }`
-                  }
-                >
-                  <Search className="w-4 h-4 shrink-0" />
-                  <span>Search</span>
-                </NavLink>
-
-                {customerUser && (
-                  <div className="pt-2 mt-2 border-t border-slate-200 space-y-1">
-                    <p className="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Athlete &amp; Academy Portal
-                    </p>
-                    <NavLink
-                      to="/players/register"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={({ isActive }) =>
-                        `min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                          isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-slate-700 hover:bg-slate-100'
-                        }`
-                      }
-                    >
-                      <UserCheck className="w-4 h-4 shrink-0" />
-                      <span>Register as a Player</span>
-                    </NavLink>
-
-                    {playerSummary?.isApproved && (
-                      <NavLink
-                        to="/my-player-id"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className={({ isActive }) =>
-                          `min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                            isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100/70'
-                          }`
-                        }
-                      >
-                        <span className="flex items-center gap-3">
-                          <ShieldCheck className="w-4 h-4 shrink-0" />
-                          <span>My Player ID</span>
-                        </span>
-                        {playerSummary.uniquePlayerId && (
-                          <span className="font-mono text-[10px] font-bold text-emerald-800">
-                            {playerSummary.uniquePlayerId}
-                          </span>
-                        )}
-                      </NavLink>
-                    )}
-
-                    {(academySummary?.ownedCount || 0) > 0 && (
-                      <NavLink
-                        to="/my-academy"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className={({ isActive }) =>
-                          `min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                            isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-slate-700 hover:bg-slate-100'
-                          }`
-                        }
-                      >
-                        <span className="flex items-center gap-3">
-                          <Building2 className="w-4 h-4 shrink-0 text-[#EA580C]" />
-                          <span>My Academy</span>
-                        </span>
-                        {(academySummary?.unreadEnquiries || 0) > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#EA580C] text-white font-mono text-[11px] font-bold">
-                            {academySummary?.unreadEnquiries}
-                          </span>
-                        )}
-                      </NavLink>
-                    )}
-
-                    <NavLink
-                      to="/notifications"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={({ isActive }) =>
-                        `min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                          isActive ? 'bg-orange-50 text-[#EA580C]' : 'text-slate-700 hover:bg-slate-100'
-                        }`
-                      }
-                    >
-                      <span className="flex items-center gap-3">
-                        <Bell className="w-4 h-4 shrink-0" />
-                        <span>{t('nav.notifications')}</span>
-                      </span>
-                      {unreadNotifications > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-red-600 text-white font-mono text-[11px] font-bold">
-                          {unreadNotifications}
-                        </span>
-                      )}
-                    </NavLink>
-                  </div>
-                )}
-
-                <div className="pt-3 mt-3 border-t border-slate-200 space-y-1">
-                  {customerUser ? (
-                    <NavLink
-                      to="/profile"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={({ isActive }) =>
-                        `min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold ${
-                          isActive
-                            ? 'bg-orange-50 text-[#EA580C]'
-                            : 'text-slate-700 hover:bg-slate-100'
-                        }`
-                      }
-                    >
-                      <AppImage
-                        src={customerUser.avatarUrl}
-                        name={customerUser.name}
-                        alt={customerUser.name}
-                        variant="avatar"
-                        maxWidth={96}
-                        showSkeleton={false}
-                        className="w-6 h-6 rounded-full shrink-0 text-[11px] font-bold"
-                        fallbackClassName="bg-slate-900 text-white"
-                      />
-                      <span className="truncate">{customerUser.name}</span>
-                    </NavLink>
-                  ) : (
-                    <>
-                      <NavLink
-                        to="/login"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-100"
-                      >
-                        <User className="w-4 h-4 shrink-0" />
-                        <span>{t('nav.signIn')}</span>
-                      </NavLink>
-                      <NavLink
-                        to="/register"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#EA580C] hover:bg-orange-50"
-                      >
-                        <UserCheck className="w-4 h-4 shrink-0" />
-                        <span>{t('nav.register')}</span>
-                      </NavLink>
-                    </>
-                  )}
-
-                  {adminUser && (
-                    <NavLink
-                      to="/admin/dashboard"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200"
-                    >
-                      <Shield className="w-4 h-4 shrink-0 text-[#EA580C]" />
-                      <span>{t('nav.admin')}</span>
-                    </NavLink>
-                  )}
-                </div>
-              </nav>
-
-              <div className="p-4 border-t border-slate-200 space-y-2.5 bg-slate-50">
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  className="w-full min-h-[42px] flex items-center justify-between px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    {isDarkArena ? (
-                      <Sun className="w-4 h-4 text-amber-400" />
-                    ) : (
-                      <Moon className="w-4 h-4 text-[#EA580C]" />
-                    )}
-                    <span>Appearance</span>
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-900">
-                    {isDarkArena ? 'Dark Arena' : 'Light Mode'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleLanguage}
-                  className="w-full min-h-[42px] flex items-center justify-between px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Languages className="w-4 h-4 text-[#EA580C]" />
-                    <span>Language / भाषा</span>
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-900">
-                    {language === 'en' ? 'English -> हिन्दी' : 'हिन्दी -> English'}
-                  </span>
-                </button>
-                <PWAInstallButton className="w-full" />
-              </div>
-            </motion.aside>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Main Content */}
       <main
@@ -1053,49 +727,65 @@ export function CustomerLayout() {
       <footer
         className={`${
           isFullscreenCanvasRoute ? 'hidden' : 'hidden md:block'
-        } border-t border-slate-200 bg-white mt-12`}
+        } border-t mt-12 ${
+          isDarkArena
+            ? 'border-white/10 bg-[#0B101B] text-slate-400'
+            : 'border-slate-200 bg-white text-slate-500'
+        }`}
       >
-        <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="flex items-center gap-2.5 font-medium text-slate-700">
+        <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div
+            className={`flex items-center gap-2.5 font-medium ${
+              isDarkArena ? 'text-slate-200' : 'text-slate-700'
+            }`}
+          >
             <BrandLogo themeTone={theme} size="xs" />
             <span className="text-slate-400">·</span>
             <span>Grassroots &amp; Tournament Sports Network</span>
           </div>
           <div className="flex items-center gap-5">
-            <Link to="/updates" className="hover:text-slate-900">
+            <Link to="/updates" className={isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'}>
               {t('nav.updates')}
             </Link>
-            <Link to="/skills" className="hover:text-slate-900">
+            <Link to="/skills" className={isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'}>
               {t('nav.skills', 'Skills')}
             </Link>
-            <Link to="/live" className="hover:text-slate-900">
+            <Link to="/live" className={isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'}>
               {t('nav.live')}
             </Link>
-            <Link to="/tournaments" className="hover:text-slate-900">
+            <Link
+              to="/tournaments"
+              className={isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'}
+            >
               {t('nav.tournaments')}
             </Link>
-            <Link to="/leaderboards" className="hover:text-slate-900">
+            <Link
+              to="/leaderboards"
+              className={isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'}
+            >
               {t('nav.leaderboards')}
             </Link>
-            <Link to="/replays" className="hover:text-slate-900">
+            <Link to="/replays" className={isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'}>
               {t('nav.replays')}
             </Link>
-            <Link to="/teams" className="hover:text-slate-900">
+            <Link to="/teams" className={isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'}>
               {t('nav.teams')}
             </Link>
           </div>
         </div>
       </footer>
 
-      {/* Mobile Fixed Bottom Navigation: Home · Updates · + · Chat (always) · Live (or Feed/Reels on Updates) */}
+      {/* Mobile Fixed Bottom Navigation: Home · Updates · + · Chat · Skills */}
       {!isMessageThreadRoute && (
         <nav
           data-app-nav="true"
           aria-label="Mobile Navigation"
-          className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-15 backdrop-blur-md border-t grid grid-cols-5 items-center safe-pb transition-colors ${
+          className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-[calc(3.4rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md border-t grid grid-cols-5 items-center safe-pb transition-colors ${
             isReelsRoute
               ? 'bg-black/95 border-white/10'
-              : 'bg-white/95 border-slate-200'
+              : isDarkArena
+                ? 'bg-[#0B101B]/95 border-white/10'
+                : 'bg-white/95 border-slate-200'
           }`}
         >
           <NavLink
@@ -1109,17 +799,27 @@ export function CustomerLayout() {
               }
             }}
             className={({ isActive }) =>
-              `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+              `relative flex flex-col items-center justify-center h-full px-1 pb-1 text-[10px] leading-none font-medium transition-colors ${
                 isActive
-                  ? 'text-[#EA580C] font-semibold'
-                  : isReelsRoute
-                    ? 'text-slate-400 hover:text-white'
-                    : 'text-slate-500'
+                  ? 'text-[#FF6B00] font-semibold'
+                  : isReelsRoute || isDarkArena
+                    ? 'text-slate-200 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
               }`
             }
           >
-            <Home className="w-5 h-5" />
-            <span className="mt-0.5 truncate max-w-full">{t('nav.home')}</span>
+            {({ isActive }) => (
+              <>
+                <Home className={`w-[18px] h-[18px] ${isActive ? 'fill-[#FF6B00]' : ''}`} />
+                <span className="mt-1 truncate max-w-full tracking-tight">{t('nav.home')}</span>
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full bg-[#FF6B00]"
+                  />
+                )}
+              </>
+            )}
           </NavLink>
 
           <NavLink
@@ -1135,27 +835,37 @@ export function CustomerLayout() {
               }
             }}
             className={({ isActive }) =>
-              `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+              `relative flex flex-col items-center justify-center h-full px-1 pb-1 text-[10px] leading-none font-medium transition-colors ${
                 isActive
-                  ? 'text-[#EA580C] font-semibold'
-                  : isReelsRoute
-                    ? 'text-slate-400 hover:text-white'
-                    : 'text-slate-500'
+                  ? 'text-[#FF6B00] font-semibold'
+                  : isReelsRoute || isDarkArena
+                    ? 'text-slate-200 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
               }`
             }
           >
-            <span className="relative inline-flex">
-              <Flame className="w-5 h-5" />
-              {hasUnseenUpdates && !isUpdatesRoute && (
-                <span
-                  aria-label="New updates available"
-                  className={`absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-[#EA580C] ring-2 ${
-                    isReelsRoute ? 'ring-black' : 'ring-white'
-                  }`}
-                />
-              )}
-            </span>
-            <span className="mt-0.5 truncate max-w-full">{t('nav.updates')}</span>
+            {({ isActive }) => (
+              <>
+                <span className="relative inline-flex">
+                  <Bell className={`w-[18px] h-[18px] ${isActive ? 'fill-[#FF6B00]/20' : ''}`} />
+                  {hasUnseenUpdates && !isUpdatesRoute && (
+                    <span
+                      aria-label="New updates available"
+                      className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#FF6B00] ring-2 ${
+                        isReelsRoute ? 'ring-black' : isDarkArena ? 'ring-[#0B101B]' : 'ring-white'
+                      }`}
+                    />
+                  )}
+                </span>
+                <span className="mt-1 truncate max-w-full tracking-tight">{t('nav.updates')}</span>
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full bg-[#FF6B00]"
+                  />
+                )}
+              </>
+            )}
           </NavLink>
 
           <button
@@ -1168,9 +878,9 @@ export function CustomerLayout() {
               setComposerChooserOpen(true);
             }}
             aria-label="Create post, Huddle, or Skill"
-            className="flex items-center justify-center h-full px-1"
+            className="flex items-center justify-center h-full px-1 cursor-pointer"
           >
-            <span className="w-10 h-10 rounded-xl bg-[#EA580C] text-white shadow-sm flex items-center justify-center active:scale-95 transition">
+            <span className="w-[40px] h-[40px] rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white shadow-[0_4px_14px_rgba(255,107,0,0.42)] flex items-center justify-center active:scale-95 transition">
               <Plus className="w-5 h-5 stroke-[2.5]" />
             </span>
           </button>
@@ -1180,61 +890,76 @@ export function CustomerLayout() {
             onPointerEnter={() => customerUser && prefetchRoute('/messages')}
             onTouchStart={() => customerUser && prefetchRoute('/messages')}
             className={({ isActive }) =>
-              `relative flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
+              `relative flex flex-col items-center justify-center h-full px-1 pb-1 text-[10px] leading-none font-medium transition-colors ${
                 isActive
-                  ? 'text-[#EA580C] font-semibold'
-                  : isReelsRoute
-                    ? 'text-slate-400 hover:text-white'
-                    : 'text-slate-500'
+                  ? 'text-[#FF6B00] font-semibold'
+                  : isReelsRoute || isDarkArena
+                    ? 'text-slate-200 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
               }`
             }
           >
-            <span className="relative inline-flex">
-              <MessageCircle className="w-5 h-5" />
-              {unreadDmCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#EA580C] text-white font-mono text-[10px] font-bold flex items-center justify-center">
-                  {unreadDmCount > 99 ? '99+' : unreadDmCount}
+            {({ isActive }) => (
+              <>
+                <span className="relative inline-flex">
+                  <MessageCircle
+                    className={`w-[18px] h-[18px] ${isActive ? 'fill-[#FF6B00]/20' : ''}`}
+                  />
+                  {unreadDmCount > 0 && (
+                    <span
+                      className={`absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#EF4444] text-white font-mono text-[9px] font-bold flex items-center justify-center tabular-nums ring-2 ${
+                        isReelsRoute ? 'ring-black' : isDarkArena ? 'ring-[#0B101B]' : 'ring-white'
+                      }`}
+                    >
+                      {unreadDmCount > 99 ? '99+' : unreadDmCount}
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-            <span className="mt-0.5 truncate max-w-full">{t('nav.chat', 'Chat')}</span>
+                <span className="mt-1 truncate max-w-full tracking-tight">
+                  {t('nav.chat', 'Chat')}
+                </span>
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full bg-[#FF6B00]"
+                  />
+                )}
+              </>
+            )}
           </NavLink>
 
-          {isUpdatesOrReelsTab ? (
-            <NavLink
-              to="/skills"
-              onPointerEnter={() => prefetchRoute('/skills')}
-              onTouchStart={() => prefetchRoute('/skills')}
-              onClick={() => markInitialDefaultTabHandled()}
-              className={({ isActive }) =>
-                `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-                  isActive
-                    ? 'text-[#EA580C] font-semibold'
-                    : isReelsRoute
-                      ? 'text-slate-400 hover:text-white'
-                      : 'text-slate-500'
-                }`
-              }
-            >
-              <Film className="w-5 h-5" />
-              <span className="mt-0.5 truncate max-w-full">{t('nav.skills', 'Skills')}</span>
-            </NavLink>
-          ) : (
-            <NavLink
-              to="/live"
-              onPointerEnter={() => prefetchRoute('/live')}
-              onTouchStart={() => prefetchRoute('/live')}
-              onClick={() => markInitialDefaultTabHandled()}
-              className={({ isActive }) =>
-                `flex flex-col items-center justify-center h-full px-1 text-[11px] font-medium ${
-                  isActive ? 'text-red-600 font-semibold' : 'text-slate-500'
-                }`
-              }
-            >
-              <Radio className="w-5 h-5" />
-              <span className="mt-0.5 truncate max-w-full">{t('nav.live')}</span>
-            </NavLink>
-          )}
+          <NavLink
+            to="/skills"
+            onPointerEnter={() => prefetchRoute('/skills')}
+            onTouchStart={() => prefetchRoute('/skills')}
+            onClick={() => markInitialDefaultTabHandled()}
+            className={({ isActive }) =>
+              `relative flex flex-col items-center justify-center h-full px-1 pb-1 text-[10px] leading-none font-medium transition-colors ${
+                isActive || isReelsRoute
+                  ? 'text-[#FF6B00] font-semibold'
+                  : isDarkArena
+                    ? 'text-slate-200 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+              }`
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <PlaySquare
+                  className={`w-[18px] h-[18px] ${isActive || isReelsRoute ? 'fill-[#FF6B00]/20' : ''}`}
+                />
+                <span className="mt-1 truncate max-w-full tracking-tight">
+                  {t('nav.skills', 'Skills')}
+                </span>
+                {(isActive || isReelsRoute) && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full bg-[#FF6B00]"
+                  />
+                )}
+              </>
+            )}
+          </NavLink>
         </nav>
       )}
 
@@ -1255,10 +980,16 @@ export function CustomerLayout() {
               initial={{ y: 40, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 40, opacity: 0 }}
-              className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 space-y-2.5"
+              className={`w-full max-w-sm rounded-2xl border shadow-2xl p-4 space-y-2.5 ${
+                isDarkArena ? 'bg-[#121927] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+              }`}
             >
               <div className="flex items-center justify-between pb-1">
-                <h3 className="font-display font-bold text-slate-900 text-sm">
+                <h3
+                  className={`font-display font-bold text-sm ${
+                    isDarkArena ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
                   Create on MaidanLive
                 </h3>
                 <button

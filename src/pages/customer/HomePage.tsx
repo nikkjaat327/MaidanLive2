@@ -15,18 +15,15 @@ import {
   History,
   Lock,
   MapPin,
-  MoreHorizontal,
   Play,
   PlaySquare,
   Radio,
   ShieldCheck,
-  SlidersHorizontal,
   Trophy,
   UserPlus,
   Users,
-  X,
 } from 'lucide-react';
-import { HERO_BANNER_IMAGE, SPORT_OPTIONS } from '../../constants/sports.ts';
+import { HERO_BANNER_IMAGE } from '../../constants/sports.ts';
 import { LiveStreamData } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { academyService } from '../../services/academies/academyService.ts';
@@ -37,6 +34,7 @@ import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 import { formatCricketOvers } from '../../utils/cricketScoring.ts';
@@ -50,7 +48,6 @@ import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { PWAInstallButton } from '../../components/common/PWAInstallButton.tsx';
-import { NearMeControl } from '../../components/common/NearMeControl.tsx';
 import { RecentMatchEntry, recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
 import { MatchStatusBadge } from '../../components/common/MatchStatusBadge.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
@@ -105,10 +102,16 @@ function formatTournamentDateRange(startIso?: string | null, endIso?: string | n
     : 'Schedule TBA';
 }
 
-function SportGlyph({ sport }: { sport: 'Cricket' | 'Kabaddi' | 'Volleyball' | 'Football' }) {
+function SportGlyph({
+  sport,
+  className = 'w-6 h-6',
+}: {
+  sport: 'Cricket' | 'Kabaddi' | 'Volleyball' | 'Football';
+  className?: string;
+}) {
   if (sport === 'Cricket') {
     return (
-      <svg viewBox="0 0 24 24" className="w-6 h-6" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
         <path
           d="M15.8 3.6l4.6 4.6-8.7 8.7-4.6-4.6 8.7-8.7z"
           fill="#22C55E"
@@ -123,7 +126,7 @@ function SportGlyph({ sport }: { sport: 'Cricket' | 'Kabaddi' | 'Volleyball' | '
   }
   if (sport === 'Kabaddi') {
     return (
-      <svg viewBox="0 0 24 24" className="w-6 h-6" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
         <circle cx="8.5" cy="6" r="2.3" fill="#EF4444" />
         <circle cx="15.5" cy="6.5" r="2.1" fill="#F97316" />
         <path
@@ -139,7 +142,7 @@ function SportGlyph({ sport }: { sport: 'Cricket' | 'Kabaddi' | 'Volleyball' | '
   }
   if (sport === 'Volleyball') {
     return (
-      <svg viewBox="0 0 24 24" className="w-6 h-6" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
         <circle cx="12" cy="12" r="8.5" fill="#F97316" stroke="#EA580C" strokeWidth="1.4" />
         <path
           d="M4.2 10.5c3.8-.5 7.5 1 9.8 4.4M10 3.8c-.3 3.7 1.3 7.4 4.8 9.7M19.5 13.5c-3.4.5-7-1-9.3-4.3"
@@ -152,15 +155,28 @@ function SportGlyph({ sport }: { sport: 'Cricket' | 'Kabaddi' | 'Volleyball' | '
     );
   }
   return (
-    <svg viewBox="0 0 24 24" className="w-6 h-6" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
       <circle cx="12" cy="12" r="8.5" fill="#22C55E" stroke="#16A34A" strokeWidth="1.4" />
       <polygon points="12,7.5 15.6,10.2 14.2,14.5 9.8,14.5 8.4,10.2" fill="#FFFFFF" />
     </svg>
   );
 }
 
+function renderCardSportGlyph(sportName?: string | null) {
+  if (
+    sportName === 'Cricket' ||
+    sportName === 'Kabaddi' ||
+    sportName === 'Volleyball' ||
+    sportName === 'Football'
+  ) {
+    return <SportGlyph sport={sportName} className="w-3.5 h-3.5 shrink-0" />;
+  }
+  return <Radio className="w-3 h-3 text-[#FF6B00] shrink-0" />;
+}
+
 export function HomePage() {
   const { t } = useLanguage();
+  const { isDarkArena } = useCustomerTheme();
   const isOnline = useOnlineStatus();
   const { backdrops } = useEnvAssets();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -179,8 +195,6 @@ export function HomePage() {
   const initialSponsors = useMemo(() => getCachedViewerData<any[]>('home_sponsors_v1') || [], []);
 
   const [selectedSport, setSelectedSport] = useState<string>('ALL');
-  const [locationFilter, setLocationFilter] = useState<string>('ALL');
-  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [forYouTab, setForYouTab] = useState<'reels' | 'highlights' | 'skills'>('reels');
   const [heroIndex, setHeroIndex] = useState(0);
   const heroScrollRef = useRef<HTMLDivElement | null>(null);
@@ -320,26 +334,15 @@ export function HomePage() {
     };
   }, []);
 
-  const availableLocations = Array.from(
-    new Set(
-      streams
-        .map((s) => (s.location || '').split(',').pop()?.trim() || '')
-        .filter(Boolean)
-    )
-  ).slice(0, 8);
-
   const filterItem = useCallback(
     (item: LiveStreamData) => {
-      const sportMatch =
+      return (
         selectedSport === 'ALL' ||
         item.gameName === selectedSport ||
-        item.score?.sportType === selectedSport;
-      const locMatch =
-        locationFilter === 'ALL' ||
-        (item.location || '').toLowerCase().includes(locationFilter.toLowerCase());
-      return sportMatch && locMatch;
+        item.score?.sportType === selectedSport
+      );
     },
-    [selectedSport, locationFilter]
+    [selectedSport]
   );
 
   const getStreamGeoTarget = useCallback((s: LiveStreamData) => {
@@ -388,11 +391,9 @@ export function HomePage() {
       tournaments.filter(
         (tour) =>
           tour.status !== 'COMPLETED' &&
-          (selectedSport === 'ALL' || tour.sportType === selectedSport) &&
-          (locationFilter === 'ALL' ||
-            (tour.location || '').toLowerCase().includes(locationFilter.toLowerCase()))
+          (selectedSport === 'ALL' || tour.sportType === selectedSport)
       ),
-    [tournaments, selectedSport, locationFilter]
+    [tournaments, selectedSport]
   );
 
   const liveNow = useNearMeRanked(liveNowBase, nearMePref, getStreamGeoTarget).ranked;
@@ -406,10 +407,29 @@ export function HomePage() {
     getTournamentGeoTarget
   ).ranked.slice(0, 6);
 
+  const highlightStreams = useMemo(() => {
+    const merged = new Map<string, LiveStreamData>();
+    for (const r of filteredReplays) {
+      merged.set(r.item.id, r.item);
+    }
+    for (const c of completed) {
+      if (!merged.has(c.item.id) && (c.item.replayVideoId || c.item.youtubeVideoId)) {
+        merged.set(c.item.id, c.item);
+      }
+    }
+    return Array.from(merged.values()).slice(0, 10);
+  }, [filteredReplays, completed]);
+
+  const fallbackHighlightCards = useMemo(() => {
+    if (highlightStreams.length > 0) return highlightStreams;
+    return completed.map((c) => c.item).slice(0, 10);
+  }, [highlightStreams, completed]);
+
   const featuredHeroStreams = useMemo(() => {
     if (liveNow.length > 0) return liveNow.slice(0, 4).map((r) => r.item);
+    if (fallbackHighlightCards.length > 0) return fallbackHighlightCards.slice(0, 4);
     return upcoming.slice(0, 4).map((r) => r.item);
-  }, [liveNow, upcoming]);
+  }, [liveNow, fallbackHighlightCards, upcoming]);
 
   useEffect(() => {
     if (heroIndex >= featuredHeroStreams.length) {
@@ -426,23 +446,14 @@ export function HomePage() {
     .filter(filterItem)
     .slice(0, 8);
 
-  const hasLiveNow = !loading && liveNow.length > 0;
+  const anyLiveMatchActive = !loading && streams.some((s) => s.status === 'LIVE');
+  const anyHighlightAvailable =
+    !loading &&
+    (replays.length > 0 ||
+      streams.some((s) => s.status === 'ENDED' && Boolean(s.replayVideoId || s.youtubeVideoId)));
   const playerSummary = playerSummaryQuery.data;
   const academySummary = academySummaryQuery.data;
   const myTeams = myTeamsQuery.data?.teams || [];
-
-  const highlightStreams = useMemo(() => {
-    const merged = new Map<string, LiveStreamData>();
-    for (const r of filteredReplays) {
-      merged.set(r.item.id, r.item);
-    }
-    for (const c of completed) {
-      if (!merged.has(c.item.id) && (c.item.replayVideoId || c.item.youtubeVideoId)) {
-        merged.set(c.item.id, c.item);
-      }
-    }
-    return Array.from(merged.values()).slice(0, 10);
-  }, [filteredReplays, completed]);
 
   const skillReels = useMemo(() => {
     return [...reelsList]
@@ -455,19 +466,16 @@ export function HomePage() {
       .slice(0, 10);
   }, [reelsList]);
 
-  // Top Home route strip: For You, Live Now, Tournaments, Teams, Players + remaining sidebar items NOT in the mobile bottom navbar
+  // Top Home route strip: For You, Live Now, Tournaments, Teams, Players, Academy, Leaderboard
   const topQuickNavLinks = useMemo(
     () => [
       { to: '/tournaments', label: t('nav.tournaments', 'Tournaments') },
       { to: '/teams', label: t('nav.teams', 'Teams') },
       { to: '/players', label: t('nav.players', 'Players') },
-      { to: '/calendar', label: 'Schedule' },
-      { to: '/academies', label: 'Academy' },
-      { to: '/leaderboards', label: t('nav.leaderboards', 'Leaderboards') },
-      { to: '/replays', label: t('nav.replays', 'Replays') },
-      ...(customerUser ? [{ to: '/following', label: t('nav.following', 'Following') }] : []),
+      { to: '/academies', label: t('nav.academies', 'Academy') },
+      { to: '/leaderboards', label: t('nav.leaderboards', 'Leaderboard') },
     ],
-    [t, customerUser]
+    [t]
   );
 
   function renderHeroScoreParts(stream: LiveStreamData) {
@@ -506,8 +514,8 @@ export function HomePage() {
   }
 
   return (
-    <div className="space-y-5 md:space-y-7 pb-10">
-      {/* Top Horizontal Route Strip: For You, Live Now, Tournaments, Teams, Players + Non-Bottom-Nav Sidebar Links */}
+    <div className="space-y-4 md:space-y-6 pb-8">
+      {/* Top Tabs: For You, Live Now, Tournaments, Teams, Players, Academy, Leaderboard */}
       <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em] pt-3">
         <nav
           aria-label="Home quick navigation"
@@ -517,20 +525,29 @@ export function HomePage() {
             type="button"
             onClick={() => {
               setSelectedSport('ALL');
-              document.getElementById('for-you-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              document
+                .getElementById('for-you-section')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
-            className="min-h-[36px] px-4 py-1.5 rounded-full bg-[#EA580C] text-white border border-[#EA580C] text-xs font-bold whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
+            className="min-h-[34px] px-3.5 py-1.5 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white border border-[#FF6B00] text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0 shadow-xs cursor-pointer transition-colors"
           >
             For You
           </button>
 
           <Link
             to="/live"
-            className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:border-slate-300 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
+            className={`relative min-h-[34px] px-3.5 py-1.5 rounded-full border text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
+              isDarkArena
+                ? 'bg-[#111726] border-white/15 hover:border-white/30 text-slate-100'
+                : 'bg-white border-slate-200 hover:border-slate-300 text-slate-800'
+            }`}
           >
             <span>Live Now</span>
-            {hasLiveNow && (
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-label="Live matches active" />
+            {anyLiveMatchActive && (
+              <span
+                className="w-2 h-2 rounded-full bg-[#EF4444] animate-pulse"
+                aria-label="Live matches active"
+              />
             )}
           </Link>
 
@@ -538,7 +555,11 @@ export function HomePage() {
             <Link
               key={item.to}
               to={item.to}
-              className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:border-slate-300 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center transition-colors"
+              className={`min-h-[34px] px-3.5 py-1.5 rounded-full border text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 inline-flex items-center transition-colors ${
+                isDarkArena
+                  ? 'bg-[#111726] border-white/15 hover:border-white/30 text-slate-100'
+                  : 'bg-white border-slate-200 hover:border-slate-300 text-slate-800'
+              }`}
             >
               {item.label}
             </Link>
@@ -546,10 +567,10 @@ export function HomePage() {
         </nav>
       </div>
 
-      {/* Featured Match Hero Carousel (100% Real Streams, Fallback to Clean Welcome Banner when 0 active/upcoming) */}
+      {/* Featured Match Hero Carousel */}
       <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em]">
         {loading ? (
-          <div className="h-[205px] sm:h-[260px] rounded-2xl bg-slate-900 animate-pulse border border-slate-800" />
+          <div className="h-[205px] sm:h-[260px] rounded-2xl bg-[#121927] animate-pulse border border-white/10" />
         ) : featuredHeroStreams.length > 0 ? (
           <section aria-label="Featured Broadcasts" className="space-y-2.5">
             <div
@@ -565,8 +586,12 @@ export function HomePage() {
               className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar scroll-smooth rounded-2xl"
             >
               {featuredHeroStreams.map((stream) => {
-                const thumbUrl = stream.youtubeVideoId
-                  ? `https://i.ytimg.com/vi/${stream.youtubeVideoId}/hqdefault.jpg`
+                const activeVid =
+                  stream.status === 'ENDED'
+                    ? stream.replayVideoId || stream.youtubeVideoId
+                    : stream.youtubeVideoId;
+                const thumbUrl = activeVid
+                  ? `https://i.ytimg.com/vi/${activeVid}/hqdefault.jpg`
                   : !heroImgFailed
                     ? backdrops.heroBanner
                     : HERO_BANNER_IMAGE;
@@ -575,13 +600,18 @@ export function HomePage() {
                   `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
                 const scoreParts = renderHeroScoreParts(stream);
                 const showViewers =
-                  typeof stream.activeViewers === 'number' && stream.viewerCountVisibility === 'public';
+                  typeof stream.activeViewers === 'number' &&
+                  stream.viewerCountVisibility === 'public';
+                const targetUrl =
+                  stream.status === 'ENDED' && stream.replayVideoId
+                    ? `/live/${stream.id}?mode=replay`
+                    : `/live/${stream.id}`;
 
                 return (
                   <Link
                     key={stream.id}
-                    to={`/live/${stream.id}`}
-                    className="w-full shrink-0 snap-center relative min-h-[196px] sm:min-h-[250px] lg:min-h-[290px] bg-slate-950 text-white rounded-2xl overflow-hidden border border-slate-800/90 flex flex-col justify-between p-3.5 sm:p-5 group"
+                    to={targetUrl}
+                    className="w-full shrink-0 snap-center relative min-h-[204px] sm:min-h-[254px] lg:min-h-[296px] bg-[#0B101B] text-white rounded-2xl overflow-hidden border border-white/10 flex flex-col justify-between p-3.5 sm:p-5 group"
                   >
                     <img
                       src={thumbUrl}
@@ -592,43 +622,47 @@ export function HomePage() {
                           e.currentTarget.src = HERO_BANNER_IMAGE;
                         }
                       }}
-                      className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:scale-[1.02] transition-transform duration-300"
+                      className="absolute inset-0 w-full h-full object-cover opacity-60 group-hover:scale-[1.02] transition-transform duration-300"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-slate-950/35" />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#080C16]/90 via-[#080C16]/45 to-[#080C16]/25" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#080C16] via-transparent to-[#080C16]/30" />
 
-                    {/* Top Row: Status + Real Viewer Count */}
+                    {/* Top Row: LIVE + Viewer Count */}
                     <div className="relative flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <MatchStatusBadge stream={stream} score={stream.score} dark compact />
                         {showViewers && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950/80 border border-white/15 text-white font-mono text-[11px] font-semibold tabular-nums">
-                            <Eye className="w-3 h-3 text-slate-300" />
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-black/70 border border-white/10 text-white font-mono text-[11px] font-semibold tabular-nums">
+                            <Eye className="w-3 h-3 text-slate-200" />
                             <span>{formatCompactCount(stream.activeViewers)}</span>
                           </span>
                         )}
                       </div>
                       {stream.gameName && (
-                        <span className="text-[11px] font-semibold text-slate-200/90 bg-slate-950/60 px-2 py-0.5 rounded">
+                        <span className="text-[11px] font-semibold text-slate-200/90 bg-black/55 border border-white/10 px-2 py-0.5 rounded-md">
                           {stream.gameName}
                         </span>
                       )}
                     </div>
 
-                    {/* Middle Row: Tournament + Match Title + Play Trigger */}
+                    {/* Middle Row: Tournament + Match Title + Watch Play Button */}
                     <div className="relative flex items-center justify-between gap-3 my-2.5 sm:my-4">
                       <div className="min-w-0 space-y-0.5">
-                        <p className="font-display text-sm sm:text-xl font-bold text-white truncate">
+                        <p className="font-display text-lg sm:text-2xl font-bold text-white truncate leading-snug">
                           {stream.tournamentName || stream.gameName || 'MaidanLive Broadcast'}
                         </p>
                         <p className="text-xs sm:text-sm text-slate-200 truncate">{displayTitle}</p>
                       </div>
-                      <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-950/65 border border-white/60 text-white flex items-center justify-center shrink-0 group-hover:bg-[#EA580C] group-hover:border-[#EA580C] transition-colors shadow-lg">
+                      <span
+                        aria-label="Watch live match"
+                        className="w-12 h-12 rounded-full bg-black/45 border-[1.5px] border-white/85 text-white flex items-center justify-center shrink-0 group-hover:bg-[#FF6B00] group-hover:border-[#FF6B00] transition-colors shadow-lg"
+                      >
                         <Play className="w-5 h-5 fill-white ml-0.5" />
                       </span>
                     </div>
 
                     {/* Bottom Translucent Scoreboard Strip */}
-                    <div className="relative bg-slate-900/80 backdrop-blur-md border border-white/10 rounded-xl px-3 py-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
+                    <div className="relative bg-[#0B111D]/85 backdrop-blur-md border border-white/10 rounded-xl px-3.5 py-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <TeamAvatar
                           name={stream.teamAName || 'Team A'}
@@ -636,13 +670,13 @@ export function HomePage() {
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <p className="text-[11px] font-semibold text-slate-200 truncate">
+                          <p className="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">
                             {stream.teamAName || 'Team A'}
                           </p>
-                          <p className="font-mono tabular-nums text-xs sm:text-sm font-extrabold text-white truncate">
+                          <p className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-white truncate">
                             {scoreParts.teamAText}
                             {scoreParts.teamASub && (
-                              <span className="ml-1 font-normal text-[10px] text-slate-300">
+                              <span className="ml-1.5 font-sans font-normal text-[11px] text-slate-400">
                                 {scoreParts.teamASub}
                               </span>
                             )}
@@ -650,17 +684,17 @@ export function HomePage() {
                         </div>
                       </div>
 
-                      <div className="h-7 w-px bg-white/15 shrink-0" aria-hidden="true" />
+                      <div className="h-8 w-px bg-white/15 shrink-0" aria-hidden="true" />
 
                       <div className="flex items-center justify-end gap-2.5 min-w-0 text-right">
                         <div className="min-w-0">
-                          <p className="text-[11px] font-semibold text-slate-200 truncate">
+                          <p className="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">
                             {stream.teamBName || 'Team B'}
                           </p>
-                          <p className="font-mono tabular-nums text-xs sm:text-sm font-extrabold text-white truncate">
+                          <p className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-white truncate">
                             {scoreParts.teamBText}
                             {scoreParts.teamBSub && (
-                              <span className="ml-1 font-normal text-[10px] text-slate-300">
+                              <span className="ml-1.5 font-sans font-normal text-[11px] text-slate-400">
                                 {scoreParts.teamBSub}
                               </span>
                             )}
@@ -679,7 +713,11 @@ export function HomePage() {
             </div>
 
             {featuredHeroStreams.length > 1 && (
-              <div className="flex items-center justify-center gap-1.5" role="tablist" aria-label="Featured matches">
+              <div
+                className="flex items-center justify-center gap-1.5"
+                role="tablist"
+                aria-label="Featured matches"
+              >
                 {featuredHeroStreams.map((s, idx) => (
                   <button
                     key={s.id}
@@ -694,15 +732,19 @@ export function HomePage() {
                       });
                     }}
                     className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                      heroIndex === idx ? 'w-4 bg-[#EA580C]' : 'w-1.5 bg-slate-400/50 hover:bg-slate-400'
+                      heroIndex === idx
+                        ? 'w-4 bg-[#FF6B00]'
+                        : isDarkArena
+                          ? 'w-1.5 bg-slate-600/80 hover:bg-slate-400'
+                          : 'w-1.5 bg-slate-300 hover:bg-slate-400'
                     }`}
                   />
                 ))}
               </div>
             )}
           </section>
-        ) : (
-          <section className="relative bg-slate-950 text-white rounded-2xl overflow-hidden border border-slate-800">
+        ) : !anyLiveMatchActive && !anyHighlightAvailable ? (
+          <section className="relative bg-[#0B101B] text-white rounded-2xl overflow-hidden border border-white/10">
             <img
               src={!heroImgFailed ? backdrops.heroBanner : HERO_BANNER_IMAGE}
               alt="Community sports ground under evening floodlights"
@@ -714,11 +756,11 @@ export function HomePage() {
               }}
               className="absolute inset-0 w-full h-full object-cover opacity-50"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-slate-950/35" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#080C16] via-[#080C16]/70 to-[#080C16]/35" />
 
             <div className="relative px-4 py-7 sm:px-6 sm:py-12">
               <div className="max-w-2xl space-y-3">
-                <p className="text-[11px] sm:text-xs font-bold text-[#EA580C] tracking-wide uppercase">
+                <p className="text-[11px] sm:text-xs font-bold text-[#FF6B00] tracking-wide uppercase">
                   {t('hero.badge')}
                 </p>
                 <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight leading-[1.1] text-balance">
@@ -747,12 +789,12 @@ export function HomePage() {
               </div>
             </div>
           </section>
-        )}
+        ) : null}
       </div>
 
-      {/* Sport & Quick Category Icon Row + Expandable Location / Filter Drawer */}
-      <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em] space-y-3">
-        <div className="grid grid-cols-6 gap-2 sm:gap-3">
+      {/* Sports Shortcuts: Cricket, Kabaddi, Volleyball, Football */}
+      <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em]">
+        <div className="grid grid-cols-4 gap-2.5 sm:gap-3">
           {(['Cricket', 'Kabaddi', 'Volleyball', 'Football'] as const).map((sp) => {
             const active = selectedSport === sp;
             return (
@@ -766,15 +808,23 @@ export function HomePage() {
                 <span
                   className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border flex items-center justify-center transition-all ${
                     active
-                      ? 'bg-orange-50 border-[#EA580C] ring-2 ring-[#EA580C]/40'
-                      : 'bg-white border-slate-200 group-hover:border-slate-300 shadow-xs'
+                      ? isDarkArena
+                        ? 'bg-[#FF6B00]/15 border-[#FF6B00] ring-1 ring-[#FF6B00]/50'
+                        : 'bg-orange-50 border-[#EA580C] ring-2 ring-[#EA580C]/40'
+                      : isDarkArena
+                        ? 'bg-[#121927] border-white/10 group-hover:border-white/25'
+                        : 'bg-white border-slate-200 group-hover:border-slate-300 shadow-xs'
                   }`}
                 >
                   <SportGlyph sport={sp} />
                 </span>
                 <span
                   className={`text-[11px] font-medium truncate max-w-full ${
-                    active ? 'text-[#EA580C] font-bold' : 'text-slate-600'
+                    active
+                      ? 'text-[#FF6B00] font-bold'
+                      : isDarkArena
+                        ? 'text-slate-300'
+                        : 'text-slate-600'
                   }`}
                 >
                   {sp}
@@ -782,121 +832,36 @@ export function HomePage() {
               </button>
             );
           })}
-
-          <Link
-            to="/tournaments"
-            className="flex flex-col items-center gap-1.5 group focus:outline-none"
-          >
-            <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white border border-slate-200 group-hover:border-slate-300 shadow-xs flex items-center justify-center transition-all">
-              <Trophy className="w-6 h-6 text-amber-500" />
-            </span>
-            <span className="text-[11px] font-medium text-slate-600 truncate max-w-full">
-              Tournaments
-            </span>
-          </Link>
-
-          <button
-            type="button"
-            aria-expanded={moreFiltersOpen}
-            onClick={() => setMoreFiltersOpen((prev) => !prev)}
-            className="flex flex-col items-center gap-1.5 group cursor-pointer focus:outline-none"
-          >
-            <span
-              className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border flex items-center justify-center transition-all ${
-                moreFiltersOpen || selectedSport === 'Other' || locationFilter !== 'ALL'
-                  ? 'bg-orange-50 border-[#EA580C]'
-                  : 'bg-white border-slate-200 group-hover:border-slate-300 shadow-xs'
-              }`}
-            >
-              <MoreHorizontal className="w-6 h-6 text-slate-600" />
-            </span>
-            <span className="text-[11px] font-medium text-slate-600 truncate max-w-full">
-              More
-            </span>
-          </button>
         </div>
-
-        {moreFiltersOpen && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-3 shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#EA580C]" />
-                <span>Sports &amp; Ground Filters</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setMoreFiltersOpen(false)}
-                aria-label="Close filters"
-                className="min-h-[32px] min-w-[32px] rounded-lg text-slate-500 hover:bg-slate-100 inline-flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedSport('ALL')}
-                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold border ${
-                  selectedSport === 'ALL'
-                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                    : 'bg-slate-50 text-slate-700 border-slate-200'
-                }`}
-              >
-                {t('common.allSports')}
-              </button>
-              {SPORT_OPTIONS.map((sp) => (
-                <button
-                  key={sp}
-                  type="button"
-                  onClick={() => setSelectedSport(sp)}
-                  className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold border ${
-                    selectedSport === sp
-                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  {sp}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <NearMeControl defaultCityHint={customerUser?.city || ''} />
-              {availableLocations.length > 0 && (
-                <select
-                  value={locationFilter}
-                  onChange={(e) => setLocationFilter(e.target.value)}
-                  aria-label="Filter by city or ground"
-                  className="min-h-[38px] px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg text-slate-700"
-                >
-                  <option value="ALL">All Locations</option>
-                  {availableLocations.map((loc) => (
-                    <option key={loc} value={loc}>
-                      {loc}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
-      <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em] space-y-6 md:space-y-8">
+      <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em] space-y-5 md:space-y-7">
         <FeedbackBanner type="error" message={error} onDismiss={() => setErrorDismissed(true)} />
 
-        {/* Live Now Horizontal Strip */}
+        {/* Live Now Horizontal Strip (Falls back to Match Highlights cards when 0 live matches are active) */}
         <section aria-labelledby="live-now-heading" className="space-y-3">
           <div className="flex items-center justify-between gap-4">
             <h2
               id="live-now-heading"
-              className="font-display text-base sm:text-xl font-bold text-slate-900 inline-flex items-center gap-2"
+              className={`font-display text-base sm:text-xl font-bold inline-flex items-center gap-2 ${
+                isDarkArena ? 'text-white' : 'text-slate-900'
+              }`}
             >
-              <Radio className="w-4 h-4 text-red-500 shrink-0" />
-              <span>Live Now</span>
+              {liveNow.length === 0 && (fallbackHighlightCards.length > 0 || selectedSport !== 'ALL') ? (
+                <>
+                  <Film className="w-[18px] h-[18px] text-[#FF6B00] shrink-0" />
+                  <span>Match Highlights</span>
+                </>
+              ) : (
+                <>
+                  <Radio className="w-[18px] h-[18px] text-[#EF4444] shrink-0" />
+                  <span>Live Now</span>
+                </>
+              )}
             </h2>
             <Link
-              to="/live"
-              className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#EA580C] hover:underline whitespace-nowrap"
+              to={liveNow.length === 0 && fallbackHighlightCards.length > 0 ? '/replays' : '/live'}
+              className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#FF6B00] hover:underline whitespace-nowrap"
             >
               <span>See All</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -908,7 +873,7 @@ export function HomePage() {
               {[1, 2, 3].map((n) => (
                 <div
                   key={n}
-                  className="w-[48vw] min-w-[168px] max-w-[230px] md:w-full md:max-w-none shrink-0 aspect-video rounded-xl bg-slate-900 animate-pulse"
+                  className="w-[56vw] min-w-[196px] max-w-[244px] md:w-full md:max-w-none shrink-0 aspect-[16/11] rounded-2xl bg-[#121927] animate-pulse"
                 />
               ))}
             </div>
@@ -916,22 +881,7 @@ export function HomePage() {
             <OfflineState onRetry={() => void loadData()} />
           ) : error && streams.length === 0 ? (
             <ErrorState message={error} onRetry={() => void loadData()} />
-          ) : liveNow.length === 0 ? (
-            <EmptyState
-              variant="matches"
-              icon={<Radio className="w-6 h-6" />}
-              title={t('common.noMatches')}
-              description="When an organizer starts a live match stream, it will appear here immediately with real-time scoreboards."
-              action={
-                <Link
-                  to="/replays"
-                  className="min-h-[40px] inline-flex items-center px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
-                >
-                  Browse Published Replays
-                </Link>
-              }
-            />
-          ) : (
+          ) : liveNow.length > 0 ? (
             <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-3 lg:grid-cols-4 md:gap-4 md:overflow-visible">
               {liveNow.map(({ item: stream }) => {
                 const thumbUrl = stream.youtubeVideoId
@@ -941,14 +891,16 @@ export function HomePage() {
                   stream.tournamentName ||
                   stream.matchTitle ||
                   `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
+                const scoreParts = renderHeroScoreParts(stream);
                 const showViewers =
-                  typeof stream.activeViewers === 'number' && stream.viewerCountVisibility === 'public';
+                  typeof stream.activeViewers === 'number' &&
+                  stream.viewerCountVisibility === 'public';
 
                 return (
                   <Link
                     key={stream.id}
                     to={`/live/${stream.id}`}
-                    className="w-[46vw] min-w-[166px] max-w-[228px] md:w-auto md:max-w-none shrink-0 rounded-xl overflow-hidden bg-slate-950 border border-slate-800/80 relative aspect-[16/10] group block"
+                    className="w-[58vw] min-w-[205px] max-w-[248px] md:w-auto md:max-w-none shrink-0 rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative aspect-[16/11] group block"
                   >
                     <ImagePlaceholder
                       src={thumbUrl}
@@ -957,38 +909,173 @@ export function HomePage() {
                       className="w-full h-full"
                       imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/35 to-slate-950/20" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#080C16]/95 via-[#080C16]/45 to-[#080C16]/20" />
 
                     {/* Top badges: LIVE + Viewer Count */}
-                    <div className="absolute top-2 left-2 right-2 flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider">
-                        LIVE
+                    <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="px-2 py-0.5 rounded bg-[#EF4444] text-white text-[10px] font-bold uppercase tracking-wider shrink-0">
+                          LIVE
+                        </span>
+                        {showViewers && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[10px] font-semibold tabular-nums">
+                            <Eye className="w-2.5 h-2.5 text-slate-200" />
+                            <span>{formatCompactCount(stream.activeViewers)}</span>
+                          </span>
+                        )}
+                      </div>
+                      <span className="w-7 h-7 rounded-full bg-black/55 border border-white/80 text-white flex items-center justify-center shrink-0 group-hover:bg-[#FF6B00] group-hover:border-[#FF6B00] transition-colors">
+                        <Play className="w-3 h-3 fill-white ml-0.5" />
                       </span>
-                      {showViewers && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-white font-mono text-[10px] font-semibold tabular-nums">
-                          <Eye className="w-2.5 h-2.5 text-slate-300" />
-                          <span>{formatCompactCount(stream.activeViewers)}</span>
+                    </div>
+
+                    {/* Bottom Title + Sport + Compact Live Scoreboard */}
+                    <div className="absolute bottom-2 left-2 right-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <p className="text-xs font-bold text-white truncate leading-tight">
+                          {cardTitle}
+                        </p>
+                        <span className="inline-flex items-center gap-1 text-[10px] text-slate-300 shrink-0">
+                          {renderCardSportGlyph(stream.gameName)}
+                        </span>
+                      </div>
+
+                      <div className="bg-[#0B111D]/88 backdrop-blur-xs border border-white/10 rounded-lg px-2 py-1 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+                        <div className="min-w-0">
+                          <p className="text-[10px] text-slate-300 truncate leading-tight">
+                            {stream.teamAName || 'Team A'}
+                          </p>
+                          <p className="font-mono tabular-nums text-[11px] font-extrabold text-white truncate leading-tight">
+                            {scoreParts.teamAText}
+                            {scoreParts.teamASub && (
+                              <span className="ml-1 font-sans font-normal text-[9px] text-slate-400">
+                                {scoreParts.teamASub}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <span className="h-5 w-px bg-white/15 shrink-0" aria-hidden="true" />
+                        <div className="min-w-0 text-right">
+                          <p className="text-[10px] text-slate-300 truncate leading-tight">
+                            {stream.teamBName || 'Team B'}
+                          </p>
+                          <p className="font-mono tabular-nums text-[11px] font-extrabold text-white truncate leading-tight">
+                            {scoreParts.teamBText}
+                            {scoreParts.teamBSub && (
+                              <span className="ml-1 font-sans font-normal text-[9px] text-slate-400">
+                                {scoreParts.teamBSub}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : fallbackHighlightCards.length > 0 ? (
+            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-3 lg:grid-cols-4 md:gap-4 md:overflow-visible">
+              {fallbackHighlightCards.map((stream) => {
+                const videoId = stream.replayVideoId || stream.youtubeVideoId;
+                const thumbUrl = videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '';
+                const cardTitle =
+                  stream.matchTitle ||
+                  stream.tournamentName ||
+                  `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
+                const scoreParts = stream.score ? renderHeroScoreParts(stream) : null;
+                const views = stream.replayViewsCount ?? stream.totalViewsCount ?? 0;
+                const targetUrl = stream.replayVideoId
+                  ? `/live/${stream.id}?mode=replay`
+                  : `/live/${stream.id}`;
+
+                return (
+                  <Link
+                    key={`live-fallback-${stream.id}`}
+                    to={targetUrl}
+                    className="w-[54vw] min-w-[190px] max-w-[236px] md:w-auto md:max-w-none shrink-0 rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative aspect-[16/10] group block"
+                  >
+                    <ImagePlaceholder
+                      src={thumbUrl}
+                      alt={cardTitle}
+                      variant="video"
+                      className="w-full h-full"
+                      imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#080C16]/95 via-[#080C16]/40 to-[#080C16]/20" />
+
+                    {/* Top badges: HIGHLIGHT + Views */}
+                    <div className="absolute top-2 left-2 right-2 flex items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded bg-[#FF6B00] text-white text-[10px] font-bold uppercase tracking-wider">
+                        HIGHLIGHT
+                      </span>
+                      {views > 0 && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[10px] font-semibold tabular-nums">
+                          <Eye className="w-2.5 h-2.5 text-slate-200" />
+                          <span>{formatCompactCount(views)}</span>
                         </span>
                       )}
                     </div>
 
-                    {/* Bottom Title + Sport + Play Button */}
-                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-end justify-between gap-2">
+                    {/* Bottom Title + Score/Sport + Play Button */}
+                    <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-end justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-white truncate leading-tight">
                           {cardTitle}
                         </p>
-                        <p className="text-[10px] text-slate-300 truncate mt-0.5">
-                          {stream.gameName || 'Live Match'}
+                        <p className="text-[11px] text-slate-200 truncate mt-0.5 inline-flex items-center gap-1 max-w-full font-mono tabular-nums">
+                          {renderCardSportGlyph(stream.gameName)}
+                          <span className="truncate">
+                            {scoreParts
+                              ? `${stream.teamAName || 'A'} ${scoreParts.teamAText} - ${scoreParts.teamBText} ${stream.teamBName || 'B'}`
+                              : stream.gameName || 'Match Highlight'}
+                          </span>
                         </p>
                       </div>
-                      <span className="w-7 h-7 rounded-full bg-slate-950/75 border border-white/50 text-white flex items-center justify-center shrink-0 group-hover:bg-[#EA580C] group-hover:border-[#EA580C] transition-colors">
+                      <span className="w-8 h-8 rounded-full bg-black/55 border border-white/80 text-white flex items-center justify-center shrink-0 group-hover:bg-[#FF6B00] group-hover:border-[#FF6B00] transition-colors">
                         <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
                       </span>
                     </div>
                   </Link>
                 );
               })}
+            </div>
+          ) : (
+            <div
+              className={`rounded-2xl p-4 sm:p-5 border flex flex-wrap items-center justify-between gap-3 ${
+                isDarkArena
+                  ? 'bg-[#121927] border-white/10 text-slate-100'
+                  : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              <div className="space-y-0.5">
+                <p className="text-sm font-bold">Not available</p>
+                <p className={`text-xs ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                  {selectedSport !== 'ALL'
+                    ? `No ${selectedSport} live matches or highlights available right now.`
+                    : 'No live matches or match highlights available right now.'}
+                </p>
+              </div>
+              {selectedSport !== 'ALL' ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedSport('ALL')}
+                  className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  All Sports
+                </button>
+              ) : (
+                <Link
+                  to="/replays"
+                  className={`min-h-[36px] inline-flex items-center px-3.5 py-1.5 text-xs font-semibold rounded-xl shrink-0 ${
+                    isDarkArena
+                      ? 'text-slate-100 bg-white/10 hover:bg-white/15'
+                      : 'text-slate-700 bg-slate-100 hover:bg-slate-200'
+                  }`}
+                >
+                  Browse Replays
+                </Link>
+              )}
             </div>
           )}
         </section>
@@ -999,14 +1086,16 @@ export function HomePage() {
             <div className="flex items-center justify-between gap-4">
               <h2
                 id="upcoming-tournaments-heading"
-                className="font-display text-base sm:text-xl font-bold text-slate-900 inline-flex items-center gap-2"
+                className={`font-display text-base sm:text-xl font-bold inline-flex items-center gap-2 ${
+                  isDarkArena ? 'text-white' : 'text-slate-900'
+                }`}
               >
-                <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
+                <Trophy className="w-[18px] h-[18px] text-amber-400 shrink-0" />
                 <span>Upcoming Tournaments</span>
               </h2>
               <Link
                 to="/tournaments"
-                className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#EA580C] hover:underline whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#FF6B00] hover:underline whitespace-nowrap"
               >
                 <span>See All</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1027,65 +1116,98 @@ export function HomePage() {
                 const regOpen = Boolean(tour.registrationOpen && tour.status !== 'COMPLETED');
 
                 return (
-                  <Link
+                  <div
                     key={tour.id}
-                    to={`/tournaments/${tour.id}`}
-                    className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-2.5 sm:p-3 flex items-center gap-3 transition-colors group"
+                    className={`rounded-2xl p-3 flex items-center gap-3 transition-colors border ${
+                      isDarkArena
+                        ? 'bg-[#121927] border-white/10 hover:border-white/25'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
                   >
-                    <div className="w-24 h-18 sm:w-28 sm:h-20 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 shrink-0">
-                      <ImagePlaceholder
-                        src={coverSrc}
-                        alt={tour.name}
-                        variant="tournament"
-                        className="w-full h-full"
-                        imgClassName="w-full h-full object-cover"
-                      />
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {regOpen ? (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
-                            Registrations Open
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-bold uppercase text-[#EA580C]">
-                            {tour.sportType} · {tour.status}
-                          </span>
-                        )}
-                        {badgeText && (
-                          <span className="text-[10px] font-mono text-slate-500">{badgeText}</span>
-                        )}
+                    <Link
+                      to={`/tournaments/${tour.id}`}
+                      className="min-w-0 flex-1 flex items-center gap-3 group"
+                    >
+                      <div className="w-24 h-[68px] sm:w-28 sm:h-20 rounded-xl overflow-hidden bg-slate-900 border border-white/10 shrink-0">
+                        <ImagePlaceholder
+                          src={coverSrc}
+                          alt={tour.name}
+                          variant="tournament"
+                          className="w-full h-full"
+                          imgClassName="w-full h-full object-cover"
+                        />
                       </div>
 
-                      <h3 className="font-display text-sm font-bold text-slate-900 truncate group-hover:text-[#EA580C] transition-colors">
-                        {tour.name}
-                      </h3>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {regOpen ? (
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                isDarkArena
+                                  ? 'bg-emerald-500/15 border-emerald-500/25 text-emerald-400'
+                                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              }`}
+                            >
+                              Registrations Open
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold uppercase text-[#FF6B00]">
+                              {tour.sportType} · {tour.status}
+                            </span>
+                          )}
+                          {badgeText && (
+                            <span
+                              className={`text-[10px] font-mono ${
+                                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              {badgeText}
+                            </span>
+                          )}
+                        </div>
 
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
-                        <span className="inline-flex items-center gap-1 truncate">
-                          <Calendar className="w-3 h-3 shrink-0" />
-                          <span>{formatTournamentDateRange(tour.startDate, tour.endDate)}</span>
-                        </span>
-                        {tour.location && (
-                          <span className="inline-flex items-center gap-1 truncate max-w-[140px]">
-                            <MapPin className="w-3 h-3 shrink-0" />
-                            <span className="truncate">{tour.location}</span>
+                        <h3
+                          className={`font-display text-sm sm:text-[15px] font-bold truncate group-hover:text-[#FF6B00] transition-colors ${
+                            isDarkArena ? 'text-white' : 'text-slate-900'
+                          }`}
+                        >
+                          {tour.name}
+                        </h3>
+
+                        <div
+                          className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] ${
+                            isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <Calendar className="w-3 h-3 shrink-0" />
+                            <span>{formatTournamentDateRange(tour.startDate, tour.endDate)}</span>
                           </span>
-                        )}
+                          {tour.location && (
+                            <span className="inline-flex items-center gap-1 truncate max-w-[140px]">
+                              <MapPin className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{tour.location}</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    </Link>
 
-                    <span
-                      className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 inline-flex items-center justify-center transition-colors ${
+                    <Link
+                      to={
+                        regOpen ? `/tournaments/${tour.id}?tab=register` : `/tournaments/${tour.id}`
+                      }
+                      className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0 inline-flex items-center justify-center whitespace-nowrap transition-colors ${
                         regOpen
-                          ? 'bg-[#EA580C] text-white group-hover:bg-orange-700'
-                          : 'bg-slate-100 text-slate-700'
+                          ? 'bg-[#FF6B00] hover:bg-[#EA580C] text-white'
+                          : isDarkArena
+                            ? 'bg-white/10 hover:bg-white/15 text-slate-100'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                       }`}
                     >
                       {regOpen ? 'Register' : 'View'}
-                    </span>
-                  </Link>
+                    </Link>
+                  </div>
                 );
               })}
             </div>
@@ -1097,9 +1219,11 @@ export function HomePage() {
           <div className="flex items-center justify-between gap-3">
             <h2
               id="for-you-heading"
-              className="font-display text-base sm:text-xl font-bold text-slate-900 inline-flex items-center gap-2"
+              className={`font-display text-base sm:text-xl font-bold inline-flex items-center gap-2 ${
+                isDarkArena ? 'text-white' : 'text-slate-900'
+              }`}
             >
-              <Film className="w-4 h-4 text-[#EA580C] shrink-0" />
+              <PlaySquare className="w-[18px] h-[18px] text-[#EF4444] shrink-0" />
               <span>For You</span>
             </h2>
 
@@ -1113,10 +1237,14 @@ export function HomePage() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setForYouTab(sub)}
-                    className={`pb-1 border-b-2 transition-colors cursor-pointer ${
+                    className={`pb-1 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                       active
-                        ? 'border-[#EA580C] text-slate-900 font-bold'
-                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                        ? isDarkArena
+                          ? 'border-[#FF6B00] text-white font-bold'
+                          : 'border-[#FF6B00] text-slate-900 font-bold'
+                        : isDarkArena
+                          ? 'border-transparent text-slate-400 hover:text-slate-200'
+                          : 'border-transparent text-slate-500 hover:text-slate-800'
                     }`}
                   >
                     {label}
@@ -1128,20 +1256,38 @@ export function HomePage() {
 
           {forYouTab === 'highlights' ? (
             highlightStreams.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div
+                className={`rounded-2xl p-4 flex items-center justify-between gap-3 border ${
+                  isDarkArena
+                    ? 'bg-[#121927] border-white/10 text-slate-100'
+                    : 'bg-white border-slate-200 text-slate-900'
+                }`}
+              >
                 <div>
-                  <p className="text-sm font-semibold text-slate-900">No match highlights yet</p>
-                  <p className="text-xs text-slate-500">
-                    Published match replays and highlights will appear here automatically.
+                  <p className="text-sm font-semibold">Not available</p>
+                  <p className={`text-xs ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {selectedSport !== 'ALL'
+                      ? `No ${selectedSport} match highlights available right now.`
+                      : 'Published match replays and highlights will appear here automatically.'}
                   </p>
                 </div>
-                <Link
-                  to="/replays"
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
-                >
-                  <span>Replays</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </Link>
+                {selectedSport !== 'ALL' ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSport('ALL')}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FF6B00] text-white text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <span>All Sports</span>
+                  </button>
+                ) : (
+                  <Link
+                    to="/replays"
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FF6B00] text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <span>Replays</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </Link>
+                )}
               </div>
             ) : (
               <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
@@ -1153,7 +1299,7 @@ export function HomePage() {
                     <Link
                       key={`hl-${stream.id}`}
                       to={`/live/${stream.id}?mode=replay`}
-                      className="w-[31vw] min-w-[110px] max-w-[152px] sm:w-[154px] shrink-0 aspect-[9/14] rounded-xl overflow-hidden bg-slate-950 border border-slate-800 relative group"
+                      className="w-[29vw] min-w-[106px] max-w-[144px] sm:w-[152px] shrink-0 aspect-[9/14] rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative group"
                     >
                       <ImagePlaceholder
                         src={thumb}
@@ -1162,14 +1308,16 @@ export function HomePage() {
                         className="w-full h-full"
                         imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent" />
-                      <div className="absolute bottom-2 left-2 right-2 space-y-0.5">
-                        <p className="text-[11px] font-bold text-white line-clamp-1">
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent" />
+                      <div className="absolute bottom-2 left-2.5 right-2 space-y-0.5">
+                        <p className="text-[11px] font-semibold text-white line-clamp-1">
                           {stream.matchTitle || `${stream.teamAName} vs ${stream.teamBName}`}
                         </p>
-                        <div className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-white/95">
+                        <div className="inline-flex items-center gap-1 text-[11px] font-mono font-bold tabular-nums text-white/95">
                           <Play className="w-3 h-3 fill-white" />
-                          <span>{countVal > 0 ? formatCompactCount(countVal) : stream.gameName || 'Replay'}</span>
+                          <span>
+                            {countVal > 0 ? formatCompactCount(countVal) : stream.gameName || 'Replay'}
+                          </span>
                         </div>
                       </div>
                     </Link>
@@ -1186,7 +1334,7 @@ export function HomePage() {
                     {[1, 2, 3, 4].map((n) => (
                       <div
                         key={n}
-                        className="w-[31vw] min-w-[110px] max-w-[152px] sm:w-[154px] shrink-0 aspect-[9/14] rounded-xl bg-slate-900 animate-pulse"
+                        className="w-[29vw] min-w-[106px] max-w-[144px] sm:w-[152px] shrink-0 aspect-[9/14] rounded-2xl bg-[#121927] animate-pulse"
                       />
                     ))}
                   </div>
@@ -1194,22 +1342,44 @@ export function HomePage() {
               }
               if (items.length === 0) {
                 return (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+                  <div
+                    className={`rounded-2xl p-4 flex items-center justify-between gap-3 border ${
+                      isDarkArena
+                        ? 'bg-[#121927] border-white/10 text-slate-100'
+                        : 'bg-white border-slate-200 text-slate-900'
+                    }`}
+                  >
                     <div>
-                      <p className="text-sm font-semibold text-slate-900">
-                        {forYouTab === 'skills' ? 'No skills clips yet' : 'No reels uploaded yet'}
+                      <p className="text-sm font-semibold">
+                        {selectedSport !== 'ALL'
+                          ? 'Not available'
+                          : forYouTab === 'skills'
+                            ? 'No skills clips yet'
+                            : 'No reels uploaded yet'}
                       </p>
-                      <p className="text-xs text-slate-500">
-                        Short vertical sports clips uploaded by athletes appear here.
+                      <p className={`text-xs ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                        {selectedSport !== 'ALL'
+                          ? `No ${selectedSport} ${forYouTab === 'skills' ? 'skills clips' : 'reels'} available right now.`
+                          : 'Short vertical sports clips uploaded by athletes appear here.'}
                       </p>
                     </div>
-                    <Link
-                      to="/skills"
-                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
-                    >
-                      <span>Open Skills</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </Link>
+                    {selectedSport !== 'ALL' ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSport('ALL')}
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FF6B00] text-white text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <span>All Sports</span>
+                      </button>
+                    ) : (
+                      <Link
+                        to="/skills"
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FF6B00] text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <span>Open Skills</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </Link>
+                    )}
                   </div>
                 );
               }
@@ -1222,7 +1392,7 @@ export function HomePage() {
                       <Link
                         key={reel.id}
                         to={`/skills/${encodeURIComponent(reel.id)}`}
-                        className="w-[31vw] min-w-[110px] max-w-[152px] sm:w-[154px] shrink-0 aspect-[9/14] rounded-xl overflow-hidden bg-slate-950 border border-slate-800 relative group"
+                        className="w-[29vw] min-w-[106px] max-w-[144px] sm:w-[152px] shrink-0 aspect-[9/14] rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative group"
                       >
                         {poster ? (
                           <img
@@ -1233,24 +1403,16 @@ export function HomePage() {
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
-                          <div className="w-full h-full bg-slate-900 flex items-center justify-center">
+                          <div className="w-full h-full bg-[#121927] flex items-center justify-center">
                             <Film className="w-6 h-6 text-slate-500" />
                           </div>
                         )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent" />
-                        {reel.skillTag && (
-                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-semibold truncate max-w-[85%]">
-                            {reel.skillTag}
-                          </span>
-                        )}
-                        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1 text-white">
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                        <div className="absolute bottom-2 left-2.5 right-2 flex items-center justify-between gap-1 text-white">
                           <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold tabular-nums">
                             <Play className="w-3 h-3 fill-white" />
                             <span>{formatCompactCount(metric)}</span>
                           </span>
-                          {reel.sportType && (
-                            <span className="text-[10px] text-slate-200 truncate">{reel.sportType}</span>
-                          )}
                         </div>
                       </Link>
                     );
@@ -1267,10 +1429,18 @@ export function HomePage() {
             {customerUser && playerSummary && (
               <Link
                 to={playerSummary.isApproved ? '/my-player-id' : '/players/register'}
-                className="min-h-[54px] bg-white border border-slate-200 hover:border-orange-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors"
+                className={`min-h-[54px] border rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                  isDarkArena
+                    ? 'bg-[#121927] border-white/10 hover:border-white/25 text-white'
+                    : 'bg-white border-slate-200 hover:border-orange-300 text-slate-900'
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-orange-50 text-[#EA580C] flex items-center justify-center shrink-0">
+                  <div
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                      isDarkArena ? 'bg-[#FF6B00]/15 text-[#FF6B00]' : 'bg-orange-50 text-[#EA580C]'
+                    }`}
+                  >
                     {playerSummary.hasProfile ? (
                       <BadgeCheck className="w-4 h-4" />
                     ) : (
@@ -1278,12 +1448,12 @@ export function HomePage() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-900 truncate">
+                    <p className={`text-xs font-bold truncate ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
                       {playerSummary.hasProfile
                         ? t('home.myPlayerId', 'My Player ID')
                         : t('home.registerPlayer', 'Register as Player')}
                     </p>
-                    <p className="text-[11px] text-slate-500 truncate">
+                    <p className={`text-[11px] truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                       {playerSummary.hasProfile
                         ? playerSummary.uniquePlayerId
                           ? `${playerSummary.uniquePlayerId} · ${playerSummary.approvalStatus || 'Verified'}`
@@ -1299,15 +1469,23 @@ export function HomePage() {
             {customerUser && academySummary && academySummary.ownedCount > 0 && (
               <Link
                 to="/my-academy"
-                className="min-h-[54px] bg-white border border-slate-200 hover:border-orange-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors"
+                className={`min-h-[54px] border rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                  isDarkArena
+                    ? 'bg-[#121927] border-white/10 hover:border-white/25 text-white'
+                    : 'bg-white border-slate-200 hover:border-orange-300 text-slate-900'
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                  <div
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                      isDarkArena ? 'bg-sky-500/15 text-sky-400' : 'bg-sky-50 text-sky-600'
+                    }`}
+                  >
                     <Building2 className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <p className="text-xs font-bold text-slate-900 truncate">
+                      <p className={`text-xs font-bold truncate ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
                         {t('home.myAcademy', 'My Academy')}
                       </p>
                       {academySummary.unreadEnquiries > 0 && (
@@ -1316,7 +1494,7 @@ export function HomePage() {
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-500 truncate">
+                    <p className={`text-[11px] truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                       {academySummary.academies?.[0]?.name || `${academySummary.ownedCount} registered`}
                     </p>
                   </div>
@@ -1328,17 +1506,25 @@ export function HomePage() {
             {customerUser && myTeams.length > 0 && (
               <Link
                 to="/teams"
-                className="min-h-[54px] bg-white border border-slate-200 hover:border-orange-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors"
+                className={`min-h-[54px] border rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                  isDarkArena
+                    ? 'bg-[#121927] border-white/10 hover:border-white/25 text-white'
+                    : 'bg-white border-slate-200 hover:border-orange-300 text-slate-900'
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <div
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                      isDarkArena ? 'bg-emerald-500/15 text-emerald-400' : 'bg-emerald-50 text-emerald-600'
+                    }`}
+                  >
                     <Users className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-900 truncate">
+                    <p className={`text-xs font-bold truncate ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
                       {t('home.myTeams', 'My Teams')} ({myTeams.length})
                     </p>
-                    <p className="text-[11px] text-slate-500 truncate">
+                    <p className={`text-[11px] truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                       {myTeams[0]?.name || 'Manage squads & invites'}
                     </p>
                   </div>
@@ -1350,17 +1536,25 @@ export function HomePage() {
             {adminUser && (
               <Link
                 to="/admin"
-                className="min-h-[54px] bg-white border border-slate-200 hover:border-orange-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors"
+                className={`min-h-[54px] border rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                  isDarkArena
+                    ? 'bg-[#121927] border-white/10 hover:border-white/25 text-white'
+                    : 'bg-white border-slate-200 hover:border-orange-300 text-slate-900'
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                  <div
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                      isDarkArena ? 'bg-amber-500/15 text-amber-400' : 'bg-amber-50 text-amber-600'
+                    }`}
+                  >
                     <ShieldCheck className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-900 truncate">
+                    <p className={`text-xs font-bold truncate ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
                       {t('nav.admin')}
                     </p>
-                    <p className="text-[11px] text-slate-500 truncate">
+                    <p className={`text-[11px] truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                       Control room &amp; tournament ops
                     </p>
                   </div>
@@ -1375,13 +1569,17 @@ export function HomePage() {
         {visibleFollowedTicker.length > 0 ? (
           <section aria-label="Followed Teams Ticker" className="space-y-2.5">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 inline-flex items-center gap-2">
-                <Heart className="w-4 h-4 text-[#EA580C]" />
+              <h2
+                className={`font-display text-base sm:text-lg font-bold inline-flex items-center gap-2 ${
+                  isDarkArena ? 'text-white' : 'text-slate-900'
+                }`}
+              >
+                <Heart className="w-4 h-4 text-[#FF6B00]" />
                 <span>Your Followed Teams</span>
               </h2>
               <Link
                 to="/following"
-                className="text-xs font-semibold text-[#EA580C] hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-[#FF6B00] hover:underline whitespace-nowrap"
               >
                 Manage Following
               </Link>
@@ -1391,24 +1589,32 @@ export function HomePage() {
                 <Link
                   key={`fol-${fm.id}`}
                   to={`/live/${fm.id}`}
-                  className="min-w-[240px] max-w-[280px] shrink-0 bg-white border border-slate-200 hover:border-orange-300 rounded-xl p-3 flex flex-col justify-between gap-1.5 transition-colors"
+                  className={`min-w-[240px] max-w-[280px] shrink-0 border rounded-xl p-3 flex flex-col justify-between gap-1.5 transition-colors ${
+                    isDarkArena
+                      ? 'bg-[#121927] border-white/10 hover:border-white/25'
+                      : 'bg-white border-slate-200 hover:border-orange-300'
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase text-[#EA580C]">
+                    <span className="text-[11px] font-bold uppercase text-[#FF6B00]">
                       {fm.gameName || 'Match'}
                     </span>
-                    <MatchStatusBadge stream={fm} score={fm.score} compact />
+                    <MatchStatusBadge stream={fm} score={fm.score} dark={isDarkArena} compact />
                   </div>
-                  <p className="text-xs font-bold text-slate-900 truncate">
+                  <p className={`text-xs font-bold truncate ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
                     {fm.matchTitle || `${fm.teamAName || 'Team A'} vs ${fm.teamBName || 'Team B'}`}
                   </p>
                   {fm.score ? (
-                    <p className="font-mono tabular-nums text-xs font-semibold text-slate-700">
+                    <p
+                      className={`font-mono tabular-nums text-xs font-semibold ${
+                        isDarkArena ? 'text-slate-200' : 'text-slate-700'
+                      }`}
+                    >
                       {fm.teamAName || 'A'} {fm.score.teamAScore} - {fm.score.teamBScore}{' '}
                       {fm.teamBName || 'B'}
                     </p>
                   ) : (
-                    <p className="text-[11px] text-slate-500 truncate">
+                    <p className={`text-[11px] truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                       {fm.matchDate ? new Date(fm.matchDate).toLocaleString() : 'Scheduled'}
                     </p>
                   )}
@@ -1419,16 +1625,24 @@ export function HomePage() {
         ) : (
           !loading &&
           !customerUser && (
-            <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div
+              className={`border rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+                isDarkArena
+                  ? 'bg-[#121927] border-white/10'
+                  : 'bg-white border-slate-200'
+              }`}
+            >
               <div className="flex items-center gap-2.5 min-w-0">
-                <Heart className="w-4 h-4 text-[#EA580C] shrink-0" />
-                <p className="text-xs sm:text-sm text-slate-600">
+                <Heart className="w-4 h-4 text-[#FF6B00] shrink-0" />
+                <p className={`text-xs sm:text-sm ${isDarkArena ? 'text-slate-300' : 'text-slate-600'}`}>
                   Follow your favorite local teams to pin their live scores &amp; get match-start alerts.
                 </p>
               </div>
               <Link
                 to="/teams"
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 shrink-0"
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white text-xs font-semibold shrink-0 ${
+                  isDarkArena ? 'bg-[#FF6B00] hover:bg-[#EA580C]' : 'bg-slate-900 hover:bg-slate-800'
+                }`}
               >
                 <span>Browse Teams</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1441,8 +1655,12 @@ export function HomePage() {
         {recentMatches.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-4">
-              <h2 className="font-display text-lg font-bold text-slate-900 inline-flex items-center gap-2">
-                <History className="w-4 h-4 text-[#EA580C]" />
+              <h2
+                className={`font-display text-lg font-bold inline-flex items-center gap-2 ${
+                  isDarkArena ? 'text-white' : 'text-slate-900'
+                }`}
+              >
+                <History className="w-4 h-4 text-[#FF6B00]" />
                 <span>Continue Watching</span>
               </h2>
               <button
@@ -1451,7 +1669,9 @@ export function HomePage() {
                   recentlyWatchedStore.clearMatches();
                   setRecentMatches([]);
                 }}
-                className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                className={`text-xs font-medium ${
+                  isDarkArena ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-800'
+                }`}
               >
                 Clear history
               </button>
@@ -1461,15 +1681,23 @@ export function HomePage() {
                 <Link
                   key={m.id}
                   to={`/live/${m.id}`}
-                  className="bg-white border border-slate-200 rounded-xl p-3.5 hover:border-orange-300 transition-colors flex flex-col justify-between gap-2"
+                  className={`border rounded-xl p-3.5 transition-colors flex flex-col justify-between gap-2 ${
+                    isDarkArena
+                      ? 'bg-[#121927] border-white/10 hover:border-white/25'
+                      : 'bg-white border-slate-200 hover:border-orange-300'
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-[#EA580C] uppercase">{m.sport}</span>
-                    <MatchStatusBadge rawStatus={m.status} compact />
+                    <span className="text-[11px] font-bold text-[#FF6B00] uppercase">{m.sport}</span>
+                    <MatchStatusBadge rawStatus={m.status} dark={isDarkArena} compact />
                   </div>
-                  <p className="text-sm font-semibold text-slate-900 line-clamp-1">{m.title}</p>
+                  <p className={`text-sm font-semibold line-clamp-1 ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
+                    {m.title}
+                  </p>
                   {m.tournamentName && (
-                    <p className="text-xs text-slate-500 truncate">{m.tournamentName}</p>
+                    <p className={`text-xs truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                      {m.tournamentName}
+                    </p>
                   )}
                 </Link>
               ))}
@@ -1481,12 +1709,12 @@ export function HomePage() {
         {!loading && todaysMatches.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-4">
-              <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">
+              <h2 className={`font-display text-lg sm:text-xl font-bold ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
                 Today&apos;s Matches
               </h2>
               <Link
                 to="/calendar"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#EA580C] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#FF6B00] hover:underline"
               >
                 <span>Full schedule</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1497,33 +1725,45 @@ export function HomePage() {
                 <Link
                   key={`today-${m.id}`}
                   to={`/live/${m.id}`}
-                  className="bg-white border border-slate-200 rounded-xl p-3.5 hover:border-slate-300 transition-colors space-y-2"
+                  className={`border rounded-xl p-3.5 transition-colors space-y-2 ${
+                    isDarkArena
+                      ? 'bg-[#121927] border-white/10 hover:border-white/25'
+                      : 'bg-white border-slate-200 hover:border-slate-300'
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-slate-600 uppercase">
+                    <span
+                      className={`text-[11px] font-bold uppercase ${
+                        isDarkArena ? 'text-slate-400' : 'text-slate-600'
+                      }`}
+                    >
                       {m.gameName || 'Match'}
                     </span>
                     <div className="flex items-center gap-1.5">
                       {distanceKm !== null && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums">
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold font-mono tabular-nums">
                           {formatDistanceKm(distanceKm)}
                         </span>
                       )}
-                      <MatchStatusBadge stream={m} score={m.score} compact />
+                      <MatchStatusBadge stream={m} score={m.score} dark={isDarkArena} compact />
                     </div>
                   </div>
-                  <p className="text-sm font-semibold text-slate-900 truncate">
+                  <p className={`text-sm font-semibold truncate ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
                     {m.matchTitle || `${m.teamAName || 'Team A'} vs ${m.teamBName || 'Team B'}`}
                   </p>
                   {m.score && (
                     <div className="space-y-0.5">
-                      <p className="font-mono text-xs font-bold tabular-nums text-slate-700">
+                      <p
+                        className={`font-mono text-xs font-bold tabular-nums ${
+                          isDarkArena ? 'text-slate-200' : 'text-slate-700'
+                        }`}
+                      >
                         {m.score.teamAScore} - {m.score.teamBScore}
                       </p>
                       {m.score.sportType === 'Cricket' &&
                         (m.score.sportSpecificDetails?.batsman1 ||
                           m.score.sportSpecificDetails?.bowler) && (
-                          <p className="text-[11px] text-slate-500 truncate">
+                          <p className={`text-[11px] truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                             {[
                               m.score.sportSpecificDetails?.batsman1
                                 ? `${m.score.sportSpecificDetails.batsman1}*`
@@ -1548,8 +1788,12 @@ export function HomePage() {
         {/* Home Feed Sponsors (if configured by organizers) */}
         {homeSponsors.length > 0 && (
           <section className="space-y-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 inline-flex items-center gap-1.5">
-              <Award className="w-3.5 h-3.5 text-[#EA580C]" />
+            <p
+              className={`text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 ${
+                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5 text-[#FF6B00]" />
               <span>Featured Community Sponsors</span>
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1560,25 +1804,33 @@ export function HomePage() {
                   target={sp.websiteUrl ? '_blank' : undefined}
                   rel="noopener noreferrer"
                   onClick={() => platformOpsService.trackSponsorClick(sp.id)}
-                  className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3 hover:border-orange-300 transition-colors"
+                  className={`border rounded-xl p-4 flex items-center justify-between gap-3 transition-colors ${
+                    isDarkArena
+                      ? 'bg-[#121927] border-white/10 hover:border-white/25'
+                      : 'bg-white border-slate-200 hover:border-orange-300'
+                  }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <ImagePlaceholder
                       src={sp.logoUrl}
                       alt={sp.name}
                       variant="tournament"
-                      className="w-11 h-11 rounded-lg border border-slate-200 shrink-0"
+                      className={`w-11 h-11 rounded-lg border shrink-0 ${
+                        isDarkArena ? 'border-white/10' : 'border-slate-200'
+                      }`}
                       imgClassName="w-full h-full object-contain bg-slate-50 p-1"
                     />
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-900 truncate">{sp.name}</p>
-                      <p className="text-xs text-slate-500 truncate">
+                      <p className={`text-sm font-bold truncate ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
+                        {sp.name}
+                      </p>
+                      <p className={`text-xs truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                         {sp.tagline || sp.sponsorshipType}
                       </p>
                     </div>
                   </div>
                   {sp.websiteUrl && (
-                    <span className="text-xs font-semibold text-[#EA580C] shrink-0">
+                    <span className="text-xs font-semibold text-[#FF6B00] shrink-0">
                       {sp.ctaText || 'Learn More'}
                     </span>
                   )}
@@ -1591,7 +1843,12 @@ export function HomePage() {
         {/* Upcoming Streams Section */}
         <section aria-labelledby="upcoming-heading" className="space-y-4">
           <div className="flex items-center justify-between gap-4">
-            <h2 id="upcoming-heading" className="font-display text-lg sm:text-2xl font-bold text-slate-900">
+            <h2
+              id="upcoming-heading"
+              className={`font-display text-lg sm:text-2xl font-bold ${
+                isDarkArena ? 'text-white' : 'text-slate-900'
+              }`}
+            >
               Upcoming Streams
             </h2>
           </div>
@@ -1621,7 +1878,12 @@ export function HomePage() {
         {/* Recently Completed */}
         <section aria-labelledby="completed-heading" className="space-y-4">
           <div className="flex items-center justify-between gap-4">
-            <h2 id="completed-heading" className="font-display text-lg sm:text-2xl font-bold text-slate-900">
+            <h2
+              id="completed-heading"
+              className={`font-display text-lg sm:text-2xl font-bold ${
+                isDarkArena ? 'text-white' : 'text-slate-900'
+              }`}
+            >
               Recently Completed
             </h2>
           </div>
@@ -1650,7 +1912,12 @@ export function HomePage() {
         {/* Available Replays */}
         <section aria-labelledby="replays-heading" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="replays-heading" className="font-display text-lg sm:text-2xl font-bold text-slate-900">
+            <h2
+              id="replays-heading"
+              className={`font-display text-lg sm:text-2xl font-bold ${
+                isDarkArena ? 'text-white' : 'text-slate-900'
+              }`}
+            >
               Available Replays
             </h2>
             <div className="flex items-center gap-3">
@@ -1661,19 +1928,21 @@ export function HomePage() {
                 className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
                   spoilerFree
                     ? 'bg-[#EA580C] border-[#EA580C] text-white'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    : isDarkArena
+                      ? 'bg-[#121927] border-white/10 text-slate-200 hover:bg-white/10'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 {spoilerFree ? (
-                  <EyeOff className="w-3.5 h-3.5 text-orange-400" />
+                  <EyeOff className="w-3.5 h-3.5 text-orange-200" />
                 ) : (
-                  <Eye className="w-3.5 h-3.5 text-slate-500" />
+                  <Eye className="w-3.5 h-3.5 text-slate-400" />
                 )}
                 <span>Spoiler-Free: {spoilerFree ? 'ON' : 'OFF'}</span>
               </button>
               <Link
                 to="/replays"
-                className="inline-flex items-center gap-1 text-sm font-medium text-[#EA580C] hover:underline whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-sm font-medium text-[#FF6B00] hover:underline whitespace-nowrap"
               >
                 <span>All replays</span>
                 <ArrowRight className="w-4 h-4" />
