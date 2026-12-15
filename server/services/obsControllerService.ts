@@ -935,50 +935,58 @@ export function initObsControllerBridge(): void {
       clearBridgeDisconnectTimer(trackingKey);
       const persistLostStateTimer = setTimeout(async () => {
         bridgeDisconnectTimers.delete(trackingKey);
-        if (context.bridgeId && bridgeSockets.get(context.bridgeId)?.connected) return;
-        if (context.matchId && agentSockets.get(context.matchId)?.connected) return;
+        try {
+          if (context.bridgeId && bridgeSockets.get(context.bridgeId)?.connected) return;
+          if (context.matchId && agentSockets.get(context.matchId)?.connected) return;
 
-        if (context.bridgeId) {
-          const br: any = await ObsBridge.findOne({ bridgeId: context.bridgeId }).lean();
-          if (!br || br.status === 'REVOKED' || br.manualDisconnect) return;
-          await ObsBridge.findOneAndUpdate(
-            { bridgeId: context.bridgeId },
-            {
-              $set: {
-                connectionStatus: 'CONNECTION_LOST',
-                bridgeConnectionState: 'CONNECTION_LOST',
-                obsStatus: 'CONNECTION_LOST',
-                obsConnectionState: 'CONNECTION_LOST',
-                lastDisconnectedAt: new Date(),
-                lastDisconnectReason: disconnectReason,
-                lastError: `Bridge reconnecting (${disconnectReason}) — awaiting automatic recovery.`,
-              },
-            }
-          );
-        }
-
-        for (const mid of matchIds) {
-          const stillHasOnlineBridge = await isMatchBridgeOnline(mid);
-          if (stillHasOnlineBridge) continue;
-
-          const profile = await ObsControllerProfile.findOne({ matchId: mid });
-          if (profile && profile.connectionMode === 'local_agent' && !profile.manualDisconnect) {
-            profile.bridgeConnectionState = 'CONNECTION_LOST';
-            if (profile.connectionStatus === 'CONNECTED' || profile.connectionStatus === 'RECONNECTING' || profile.desiredConnected) {
-              profile.connectionStatus = 'CONNECTION_LOST';
-            }
-            profile.lastDisconnectReason = disconnectReason;
-            profile.lastError = `Local OBS Bridge reconnecting (${disconnectReason}) — will stay linked until Admin disconnects.`;
-            await profile.save();
+          if (context.bridgeId) {
+            const br: any = await ObsBridge.findOne({ bridgeId: context.bridgeId }).lean();
+            if (!br || br.status === 'REVOKED' || br.manualDisconnect) return;
+            await ObsBridge.findOneAndUpdate(
+              { bridgeId: context.bridgeId },
+              {
+                $set: {
+                  connectionStatus: 'CONNECTION_LOST',
+                  bridgeConnectionState: 'CONNECTION_LOST',
+                  obsStatus: 'CONNECTION_LOST',
+                  obsConnectionState: 'CONNECTION_LOST',
+                  lastDisconnectedAt: new Date(),
+                  lastDisconnectReason: disconnectReason,
+                  lastError: `Bridge reconnecting (${disconnectReason}) — awaiting automatic recovery.`,
+                },
+              }
+            );
           }
-          emitBroadcastStudioEvent(mid, 'BRIDGE_HEALTH_CHANGED', {
-            matchId: mid,
-            bridgeId: context.bridgeId || null,
-            bridgeConnectionState: 'CONNECTION_LOST',
-            reason: disconnectReason,
-            manualDisconnect: false,
-          });
-          await emitFullStudioState(mid);
+
+          for (const mid of matchIds) {
+            const stillHasOnlineBridge = await isMatchBridgeOnline(mid);
+            if (stillHasOnlineBridge) continue;
+
+            const profile = await ObsControllerProfile.findOne({ matchId: mid });
+            if (profile && profile.connectionMode === 'local_agent' && !profile.manualDisconnect) {
+              profile.bridgeConnectionState = 'CONNECTION_LOST';
+              if (
+                profile.connectionStatus === 'CONNECTED' ||
+                profile.connectionStatus === 'RECONNECTING' ||
+                profile.desiredConnected
+              ) {
+                profile.connectionStatus = 'CONNECTION_LOST';
+              }
+              profile.lastDisconnectReason = disconnectReason;
+              profile.lastError = `Local OBS Bridge reconnecting (${disconnectReason}) — will stay linked until Admin disconnects.`;
+              await profile.save();
+            }
+            emitBroadcastStudioEvent(mid, 'BRIDGE_HEALTH_CHANGED', {
+              matchId: mid,
+              bridgeId: context.bridgeId || null,
+              bridgeConnectionState: 'CONNECTION_LOST',
+              reason: disconnectReason,
+              manualDisconnect: false,
+            });
+            await emitFullStudioState(mid);
+          }
+        } catch (err) {
+          console.warn('[OBSBridge] Deferred lost-state check warning:', err);
         }
       }, OBS_BRIDGE_DISCONNECT_GRACE_MS);
       persistLostStateTimer.unref?.();
@@ -3729,6 +3737,8 @@ export async function testObsConnection(
         : '';
 
   const testObs = new OBSWebSocket();
+  testObs.on('ConnectionError', () => {});
+  (testObs as unknown as { on: (ev: string, fn: () => void) => void }).on('error', () => {});
   const url = `${proto}://${host}:${port}`;
   try {
     await Promise.race([

@@ -120,8 +120,12 @@ export async function normalizeAndDeduplicateMongoCollections(): Promise<{
 
       // 2. Coerce string-encoded ObjectId references & Date strings on existing ObjectId docs
       if (meta.objectIdFields.length > 0 || meta.objectIdArrayFields.length > 0) {
-        const allDocs = await col.find({}).toArray();
-        for (const doc of allDocs) {
+        const projection: Record<string, 1> = {};
+        for (const f of meta.objectIdFields) projection[f] = 1;
+        for (const f of meta.objectIdArrayFields) projection[f] = 1;
+        for (const f of meta.dateFields) projection[f] = 1;
+        const cursor = col.find({}, { projection, batchSize: 200 });
+        for await (const doc of cursor) {
           const updates: Record<string, any> = {};
           for (const field of meta.objectIdFields) {
             const val = doc[field];

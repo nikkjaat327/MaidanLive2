@@ -251,6 +251,8 @@ export interface LiveStreamData {
   backupScorerId?: string | null;
   replayVideoId: string;
   replayInput: string;
+  thumbnailUrl?: string;
+  replayThumbnailUrl?: string;
   replayAvailable: boolean;
   replayPublished: boolean;
   replayVerifiedAt?: string | null;

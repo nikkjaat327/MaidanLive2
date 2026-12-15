@@ -10,7 +10,7 @@ import helmet from 'helmet';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 
-import { connectDatabase, disconnectDatabase, getDatabaseDiagnostics } from './server/config/db.ts';
+import { connectDatabase, disconnectDatabase, getDatabaseDiagnostics, runDeferredMongoStartupSync } from './server/config/db.ts';
 import { expressCorsOptionsDelegate } from './server/config/cors.ts';
 import { closeSocketServer, initSocketServer } from './server/socket/index.ts';
 import authRoutes from './server/routes/authRoutes.ts';
@@ -385,21 +385,10 @@ function injectMetaIntoHtml(rawHtml: string, meta: SharePageMetadata): string {
 }
 
 async function startServer() {
-  const dbInfo = await connectDatabase();
-  await ensureEnvSuperAdminIfConfigured();
-  await ensureExistingUsernames();
-  await backfillTeamMemberships();
-  normalizeBrokenMediaUrlsMigration()
-    .then((res) => {
-      if (res.normalizedCount > 0 || res.clearedInvalidCount > 0) {
-        console.log(
-          `[MediaMigration] Normalized ${res.normalizedCount} URLs (${res.clearedInvalidCount} expired temporary URLs cleared).`
-        );
-      }
-    })
-    .catch((err) => {
-      console.warn('[MediaMigration] Non-fatal media URL sweep warning:', err);
-    });
+  const dbInfo = await connectDatabase({ deferPostConnectSync: true });
+  await ensureEnvSuperAdminIfConfigured().catch((err) => {
+    console.warn('[Auth] Super admin bootstrap warning:', err);
+  });
 
   const app = express();
   app.set('trust proxy', 2);
@@ -408,14 +397,15 @@ async function startServer() {
   httpServer.keepAliveTimeout = 65_000;
   httpServer.headersTimeout = 66_000;
   httpServer.requestTimeout = 0;
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    console.error('[MaidanLive] HTTP server error:', err?.message || err);
+    if (err?.code === 'EADDRINUSE' || err?.code === 'EACCES') {
+      process.exit(1);
+    }
+  });
   initObsControllerBridge();
   initSocketServer(httpServer);
   initServerTelemetry();
-  initAdScheduleEngine().catch((err) => {
-    console.warn('[AdSchedule] Engine init warning:', err);
-  });
-  initHuddleCleanupWorker();
-  initTeamCleanupWorker();
   void ensureVapidKeysAsync().catch(() => {});
 
   if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET?.trim()) {
@@ -628,9 +618,7 @@ async function startServer() {
   const distIndex = path.join(distDir, 'index.html');
   const isProd =
     process.env.NODE_ENV === 'production' ||
-    (process.env.NODE_ENV !== 'development' &&
-      process.env.DISABLE_HMR !== 'true' &&
-      fs.existsSync(distIndex));
+    (process.env.NODE_ENV !== 'development' && fs.existsSync(distIndex));
 
   if (!isProd) {
     app.get('/@vite/client', (_req, res) => {
@@ -685,7 +673,7 @@ export class ErrorOverlay extends HTMLElement {}
 
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, ws: false },
+      server: { middlewareMode: true, hmr: false, ws: false, watch: null },
       appType: 'spa',
     });
 
@@ -804,17 +792,62 @@ export class ErrorOverlay extends HTMLElement {}
     if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) cliPort = parsed;
   }
   const PORT = cliPort || Number(process.env.PORT) || 3000;
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(
-      `[MaidanLive] Server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'}, db=${dbInfo.mode})`
-    );
+  await new Promise<void>((resolve, reject) => {
+    const onListenError = (err: Error) => {
+      httpServer.off('error', onListenError);
+      reject(err);
+    };
+    httpServer.once('error', onListenError);
+    httpServer.listen(PORT, '0.0.0.0', () => {
+      httpServer.off('error', onListenError);
+      console.log(
+        `[MaidanLive] Server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'}, db=${dbInfo.mode})`
+      );
+      resolve();
+    });
   });
+
+  // Run heavy startup normalization, backfills, and background workers sequentially after port is ready
+  const deferredBootTimer = setTimeout(() => {
+    void (async () => {
+      try {
+        if (dbInfo.mode === 'mongodb') {
+          await runDeferredMongoStartupSync();
+        }
+        await ensureExistingUsernames().catch((err) => {
+          console.warn('[Auth] Username backfill warning:', err);
+        });
+        await backfillTeamMemberships().catch((err) => {
+          console.warn('[TeamMembership] Backfill warning:', err);
+        });
+        await normalizeBrokenMediaUrlsMigration()
+          .then((res) => {
+            if (res.normalizedCount > 0 || res.clearedInvalidCount > 0) {
+              console.log(
+                `[MediaMigration] Normalized ${res.normalizedCount} URLs (${res.clearedInvalidCount} expired temporary URLs cleared).`
+              );
+            }
+          })
+          .catch((err) => {
+            console.warn('[MediaMigration] Non-fatal media URL sweep warning:', err);
+          });
+        await initAdScheduleEngine().catch((err) => {
+          console.warn('[AdSchedule] Engine init warning:', err);
+        });
+        initHuddleCleanupWorker();
+        initTeamCleanupWorker();
+      } catch (err) {
+        console.warn('[MaidanLive] Post-listen background init warning:', err);
+      }
+    })();
+  }, 1500);
+  deferredBootTimer.unref?.();
 
   let lastMemoryWarnAt = 0;
   const memoryWatchTimer = setInterval(() => {
     const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
     const now = Date.now();
-    if (rssMb >= 400 && now - lastMemoryWarnAt > 5 * 60_000) {
+    if (rssMb >= 600 && now - lastMemoryWarnAt > 5 * 60_000) {
       lastMemoryWarnAt = now;
       console.warn(`[Memory] High RSS usage detected: ${rssMb} MB`);
     }
@@ -825,6 +858,7 @@ export class ErrorOverlay extends HTMLElement {}
   const shutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearTimeout(deferredBootTimer);
     clearInterval(memoryWatchTimer);
     stopServerTelemetry();
     stopAdScheduleEngine();
@@ -845,6 +879,14 @@ export class ErrorOverlay extends HTMLElement {}
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[MaidanLive] Unhandled promise rejection (kept alive):', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[MaidanLive] Uncaught exception:', err);
+});
 
 startServer().catch((err) => {
   console.error('[MaidanLive] Fatal startup error:', err);

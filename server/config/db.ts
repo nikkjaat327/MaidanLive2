@@ -16,7 +16,27 @@ import { normalizeAndDeduplicateMongoCollections } from '../utils/mongoNormalize
 
 mongoose.set('bufferCommands', false);
 
-export async function connectDatabase(): Promise<{
+export async function runDeferredMongoStartupSync(): Promise<void> {
+  if (mongoose.connection.readyState !== 1) return;
+  try {
+    const syncResult = await syncSqliteToMongo();
+    await normalizeAndDeduplicateMongoCollections();
+    if (syncResult.syncedRecords > 0) {
+      updateEngineDiagnostics({
+        lastSyncSummary: {
+          ...syncResult,
+          syncedAt: new Date().toISOString(),
+        },
+      });
+    }
+  } catch (err: any) {
+    console.warn('[DB] Deferred startup sync/normalization warning:', err?.message || err);
+  }
+}
+
+export async function connectDatabase(options?: {
+  deferPostConnectSync?: boolean;
+}): Promise<{
   uri: string;
   mode: 'mongodb' | 'sqlite';
   sqlitePath: string;
@@ -34,11 +54,11 @@ export async function connectDatabase(): Promise<{
   if (externalUri) {
     try {
       await mongoose.connect(externalUri, {
-        serverSelectionTimeoutMS: 6000,
-        connectTimeoutMS: 8000,
+        serverSelectionTimeoutMS: 5000,
+        connectTimeoutMS: 6000,
         socketTimeoutMS: 20000,
         maxPoolSize: 20,
-        minPoolSize: 4,
+        minPoolSize: 2,
         maxIdleTimeMS: 60000,
         retryWrites: true,
         w: 'majority',
@@ -49,15 +69,8 @@ export async function connectDatabase(): Promise<{
         mongoConnected: true,
         lastMongoError: null,
       });
-      const syncResult = await syncSqliteToMongo();
-      await normalizeAndDeduplicateMongoCollections();
-      if (syncResult.syncedRecords > 0) {
-        updateEngineDiagnostics({
-          lastSyncSummary: {
-            ...syncResult,
-            syncedAt: new Date().toISOString(),
-          },
-        });
+      if (!options?.deferPostConnectSync) {
+        await runDeferredMongoStartupSync();
       }
       console.log('[DB] Connected to primary MongoDB');
       return { uri: externalUri, mode: 'mongodb', sqlitePath };

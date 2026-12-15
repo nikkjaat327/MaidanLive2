@@ -78,6 +78,7 @@ import {
 } from '../../src/utils/adminQuickStats.ts';
 import { computeDateDrivenTournamentStatus } from '../../src/utils/tournamentStatus.ts';
 import { lookupServerCoords, resolveLocationCoordinates } from '../utils/geocoding.ts';
+import { resolveStreamThumbnailUrl } from '../../src/utils/youtube.ts';
 
 function dedupeDocsById<T extends { _id?: any; id?: string }>(docs: T[]): T[] {
   const seen = new Set<string>();
@@ -92,9 +93,13 @@ function dedupeDocsById<T extends { _id?: any; id?: string }>(docs: T[]): T[] {
 }
 
 function redactStreamPlayback<T extends Record<string, any>>(streamObj: T): T {
+  const thumbnailUrl = streamObj.thumbnailUrl || resolveStreamThumbnailUrl(streamObj, false);
+  const replayThumbnailUrl =
+    streamObj.replayThumbnailUrl || resolveStreamThumbnailUrl(streamObj, true);
   return {
     ...streamObj,
     youtubeVideoId: '',
+    youtubeInput: '',
     replayVideoId: '',
     replayInput: '',
     mediamtxPlaybackUrl: '',
@@ -102,6 +107,8 @@ function redactStreamPlayback<T extends Record<string, any>>(streamObj: T): T {
     mediamtxPlaybackHlsUrl: '',
     mediamtxPlaybackWebrtcUrl: '',
     mediamtxHlsUrl: '',
+    thumbnailUrl,
+    replayThumbnailUrl,
     playbackLocked: true,
   };
 }
@@ -686,6 +693,8 @@ router.get('/tournaments/:id', optionalAuthenticate, async (req: AuthenticatedRe
       const item = {
         ...s,
         id: s._id.toString(),
+        thumbnailUrl: resolveStreamThumbnailUrl(s, false),
+        replayThumbnailUrl: resolveStreamThumbnailUrl(s, true),
         score: scoreMap.get(s._id.toString()) || null,
       };
       return req.user ? item : redactStreamPlayback(item);
@@ -1748,6 +1757,8 @@ router.get('/teams/:id', optionalAuthenticate, async (req: AuthenticatedRequest,
       const item = {
         ...s,
         id: s._id.toString(),
+        thumbnailUrl: resolveStreamThumbnailUrl(s, false),
+        replayThumbnailUrl: resolveStreamThumbnailUrl(s, true),
         score: sc,
       };
       return req.user ? item : redactStreamPlayback(item);
@@ -2936,6 +2947,8 @@ router.get('/search', optionalAuthenticate, async (req: AuthenticatedRequest, re
         const item = {
           ...s,
           id: s._id.toString(),
+          thumbnailUrl: resolveStreamThumbnailUrl(s, false),
+          replayThumbnailUrl: resolveStreamThumbnailUrl(s, true),
           score: scoreMap.get(s._id.toString()) || null,
         };
         return req.user ? item : redactStreamPlayback(item);

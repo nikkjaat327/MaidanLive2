@@ -63,7 +63,7 @@ import {
   requirePermission,
 } from '../middleware/auth.ts';
 import type { AuthenticatedRequest } from '../middleware/auth.ts';
-import { extractYouTubeVideoId } from '../../src/utils/youtube.ts';
+import { extractYouTubeVideoId, resolveStreamThumbnailUrl } from '../../src/utils/youtube.ts';
 import { verifyYouTubeVideoAvailability } from '../utils/youtubeVerify.ts';
 import { verifyYouTubeStream } from '../services/youtubeService.ts';
 import {
@@ -178,6 +178,9 @@ function formatPublicStream(streamObj: any, extra: Record<string, any> = {}, isA
         ? 'BROADCAST_ACTIVE'
         : 'MATCH_PREPARED');
 
+  const thumbnailUrl = resolveStreamThumbnailUrl(clean, false);
+  const replayThumbnailUrl = resolveStreamThumbnailUrl(clean, true);
+
   return {
     ...clean,
     id,
@@ -194,14 +197,20 @@ function formatPublicStream(streamObj: any, extra: Record<string, any> = {}, isA
     activatedAt: clean.activatedAt || clean.startedAt || null,
     showScoreboardOnYoutube: clean.showScoreboardOnYoutube !== false,
     overlayConfig: normalizeOverlayConfig(clean.overlayConfig),
+    thumbnailUrl,
+    replayThumbnailUrl,
     ...extra,
   };
 }
 
 function redactPlaybackForUnauthenticated(streamObj: any) {
+  const thumbnailUrl = streamObj.thumbnailUrl || resolveStreamThumbnailUrl(streamObj, false);
+  const replayThumbnailUrl =
+    streamObj.replayThumbnailUrl || resolveStreamThumbnailUrl(streamObj, true);
   return {
     ...streamObj,
     youtubeVideoId: '',
+    youtubeInput: '',
     replayVideoId: '',
     replayInput: '',
     mediamtxPlaybackUrl: '',
@@ -209,6 +218,8 @@ function redactPlaybackForUnauthenticated(streamObj: any) {
     mediamtxPlaybackHlsUrl: '',
     mediamtxPlaybackWebrtcUrl: '',
     mediamtxHlsUrl: '',
+    thumbnailUrl,
+    replayThumbnailUrl,
     playbackLocked: true,
   };
 }

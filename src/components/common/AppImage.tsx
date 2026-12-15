@@ -16,6 +16,7 @@ import {
   withImageRetryParam,
 } from '../../utils/imageCache.ts';
 import { useLowDataMode } from '../../utils/viewerPreferences.ts';
+import { getNextYouTubeThumbnailFallback } from '../../utils/youtube.ts';
 
 export type AppImageVariant =
   | 'avatar'
@@ -168,6 +169,7 @@ export function AppImage({
   const effectiveMaxRetries = isLocalBackendMedia ? 0 : maxRetries;
 
   const [retryCount, setRetryCount] = useState(0);
+  const [ytFallbackUrl, setYtFallbackUrl] = useState('');
   const [loaded, setLoaded] = useState(cachedAlreadyLoaded);
   const [exhausted, setExhausted] = useState(cachedAlreadyFailed);
   const [manualNonce, setManualNonce] = useState(0);
@@ -180,6 +182,7 @@ export function AppImage({
       retryTimerRef.current = null;
     }
     setRetryCount(0);
+    setYtFallbackUrl('');
     setExhausted(Boolean(optimizedUrl && isImageKnownFailed(optimizedUrl)));
     setLoaded(Boolean(optimizedUrl && getCachedImageEntry(optimizedUrl)?.status === 'loaded'));
   }, [optimizedUrl]);
@@ -193,10 +196,11 @@ export function AppImage({
   }, []);
 
   const attemptNumber = retryCount + manualNonce * (maxRetries + 1);
+  const baseActiveUrl = ytFallbackUrl || optimizedUrl;
   const activeSrc = useMemo(() => {
-    if (!optimizedUrl) return '';
-    return attemptNumber > 0 ? withImageRetryParam(optimizedUrl, attemptNumber) : optimizedUrl;
-  }, [optimizedUrl, attemptNumber]);
+    if (!baseActiveUrl) return '';
+    return attemptNumber > 0 ? withImageRetryParam(baseActiveUrl, attemptNumber) : baseActiveUrl;
+  }, [baseActiveUrl, attemptNumber]);
 
   const placeholderKey = mapPlaceholderVariant(variant);
   const envPlaceholder = placeholderKey ? placeholderAssets[placeholderKey] : '';
@@ -222,6 +226,12 @@ export function AppImage({
   }
 
   function handleImgError() {
+    const nextYt = getNextYouTubeThumbnailFallback(baseActiveUrl);
+    if (nextYt) {
+      setRetryCount(0);
+      setYtFallbackUrl(nextYt);
+      return;
+    }
     if (
       retryCount < effectiveMaxRetries &&
       optimizedUrl &&

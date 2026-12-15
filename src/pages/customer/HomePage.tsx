@@ -39,6 +39,10 @@ import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 import { formatCricketOvers } from '../../utils/cricketScoring.ts';
 import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
+import {
+  getNextYouTubeThumbnailFallback,
+  resolveStreamThumbnailUrl,
+} from '../../utils/youtube.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
@@ -396,6 +400,19 @@ export function HomePage() {
     [tournaments, selectedSport]
   );
 
+  const heroLiveNowBase = useMemo(
+    () => streams.filter((s) => s.status === 'LIVE'),
+    [streams]
+  );
+  const heroCompletedBase = useMemo(
+    () => streams.filter((s) => s.status === 'ENDED'),
+    [streams]
+  );
+
+  const heroLiveNow = useNearMeRanked(heroLiveNowBase, nearMePref, getStreamGeoTarget).ranked;
+  const heroCompleted = useNearMeRanked(heroCompletedBase, nearMePref, getStreamGeoTarget).ranked;
+  const heroReplays = useNearMeRanked(replays, nearMePref, getStreamGeoTarget).ranked;
+
   const liveNow = useNearMeRanked(liveNowBase, nearMePref, getStreamGeoTarget).ranked;
   const upcoming = useNearMeRanked(upcomingBase, nearMePref, getStreamGeoTarget).ranked;
   const completed = useNearMeRanked(completedBase, nearMePref, getStreamGeoTarget).ranked.slice(0, 6);
@@ -413,7 +430,7 @@ export function HomePage() {
       merged.set(r.item.id, r.item);
     }
     for (const c of completed) {
-      if (!merged.has(c.item.id) && (c.item.replayVideoId || c.item.youtubeVideoId)) {
+      if (!merged.has(c.item.id) && resolveStreamThumbnailUrl(c.item, true)) {
         merged.set(c.item.id, c.item);
       }
     }
@@ -426,15 +443,30 @@ export function HomePage() {
   }, [highlightStreams, completed]);
 
   const heroMatchSlides = useMemo(() => {
-    if (liveNow.length > 0) return liveNow.slice(0, 4).map((r) => r.item);
-    return [...fallbackHighlightCards]
+    if (heroLiveNow.length > 0) return heroLiveNow.slice(0, 4).map((r) => r.item);
+
+    const merged = new Map<string, LiveStreamData>();
+    for (const r of heroReplays) {
+      merged.set(r.item.id, r.item);
+    }
+    for (const c of heroCompleted) {
+      if (!merged.has(c.item.id) && resolveStreamThumbnailUrl(c.item, true)) {
+        merged.set(c.item.id, c.item);
+      }
+    }
+    const candidates =
+      merged.size > 0 ? Array.from(merged.values()) : heroCompleted.map((c) => c.item);
+
+    return [...candidates]
       .sort((a, b) => {
-        const aTime = new Date(a.matchDate || a.startedAt || 0).getTime() || 0;
-        const bTime = new Date(b.matchDate || b.startedAt || 0).getTime() || 0;
+        const aTime =
+          new Date(a.endedAt || a.matchDate || a.startedAt || a.createdAt || 0).getTime() || 0;
+        const bTime =
+          new Date(b.endedAt || b.matchDate || b.startedAt || b.createdAt || 0).getTime() || 0;
         return bTime - aTime;
       })
       .slice(0, 4);
-  }, [liveNow, fallbackHighlightCards]);
+  }, [heroLiveNow, heroReplays, heroCompleted]);
 
   const totalHeroSlides = 1 + heroMatchSlides.length;
   const [heroInteractionPaused, setHeroInteractionPaused] = useState(false);
@@ -664,14 +696,9 @@ export function HomePage() {
               {/* Slides 1+: Live Match Cards (if available) OR Latest Completed Match Highlight Cards */}
               {heroMatchSlides.map((stream) => {
                 const isHighlight = stream.status !== 'LIVE';
-                const activeVid = isHighlight
-                  ? stream.replayVideoId || stream.youtubeVideoId
-                  : stream.youtubeVideoId;
-                const thumbUrl = activeVid
-                  ? `https://i.ytimg.com/vi/${activeVid}/hqdefault.jpg`
-                  : !heroImgFailed
-                    ? backdrops.heroBanner
-                    : HERO_BANNER_IMAGE;
+                const thumbUrl =
+                  resolveStreamThumbnailUrl(stream, isHighlight) ||
+                  (!heroImgFailed ? backdrops.heroBanner : HERO_BANNER_IMAGE);
                 const displayTitle =
                   stream.matchTitle ||
                   `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
@@ -683,7 +710,7 @@ export function HomePage() {
                 const highlightViews =
                   stream.replayViewsCount ?? stream.totalViewsCount ?? 0;
                 const targetUrl =
-                  isHighlight && stream.replayVideoId
+                  isHighlight && (stream.replayVideoId || stream.replayPublished)
                     ? `/live/${stream.id}?mode=replay`
                     : `/live/${stream.id}`;
 
@@ -698,6 +725,11 @@ export function HomePage() {
                       alt={displayTitle}
                       referrerPolicy="no-referrer"
                       onError={(e) => {
+                        const nextYt = getNextYouTubeThumbnailFallback(e.currentTarget.src);
+                        if (nextYt) {
+                          e.currentTarget.src = nextYt;
+                          return;
+                        }
                         if (e.currentTarget.src !== HERO_BANNER_IMAGE) {
                           e.currentTarget.src = HERO_BANNER_IMAGE;
                         }
@@ -930,9 +962,7 @@ export function HomePage() {
           ) : liveNow.length > 0 ? (
             <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-3 lg:grid-cols-4 md:gap-4 md:overflow-visible">
               {liveNow.map(({ item: stream }) => {
-                const thumbUrl = stream.youtubeVideoId
-                  ? `https://i.ytimg.com/vi/${stream.youtubeVideoId}/hqdefault.jpg`
-                  : '';
+                const thumbUrl = resolveStreamThumbnailUrl(stream, false);
                 const cardTitle =
                   stream.tournamentName ||
                   stream.matchTitle ||
@@ -1023,17 +1053,17 @@ export function HomePage() {
           ) : fallbackHighlightCards.length > 0 ? (
             <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-3 lg:grid-cols-4 md:gap-4 md:overflow-visible">
               {fallbackHighlightCards.map((stream) => {
-                const videoId = stream.replayVideoId || stream.youtubeVideoId;
-                const thumbUrl = videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '';
+                const thumbUrl = resolveStreamThumbnailUrl(stream, true);
                 const cardTitle =
                   stream.matchTitle ||
                   stream.tournamentName ||
                   `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
                 const scoreParts = stream.score ? renderHeroScoreParts(stream) : null;
                 const views = stream.replayViewsCount ?? stream.totalViewsCount ?? 0;
-                const targetUrl = stream.replayVideoId
-                  ? `/live/${stream.id}?mode=replay`
-                  : `/live/${stream.id}`;
+                const targetUrl =
+                  stream.replayVideoId || stream.replayPublished
+                    ? `/live/${stream.id}?mode=replay`
+                    : `/live/${stream.id}`;
 
                 return (
                   <Link
@@ -1338,13 +1368,16 @@ export function HomePage() {
             ) : (
               <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
                 {highlightStreams.map((stream) => {
-                  const activeVid = stream.replayVideoId || stream.youtubeVideoId;
-                  const thumb = activeVid ? `https://i.ytimg.com/vi/${activeVid}/hqdefault.jpg` : '';
+                  const thumb = resolveStreamThumbnailUrl(stream, true);
                   const countVal = stream.replayViewsCount ?? stream.totalViewsCount ?? 0;
                   return (
                     <Link
                       key={`hl-${stream.id}`}
-                      to={`/live/${stream.id}?mode=replay`}
+                      to={
+                        stream.replayVideoId || stream.replayPublished
+                          ? `/live/${stream.id}?mode=replay`
+                          : `/live/${stream.id}`
+                      }
                       className="w-[29vw] min-w-[106px] max-w-[144px] sm:w-[152px] shrink-0 aspect-[9/14] rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative group"
                     >
                       <ImagePlaceholder

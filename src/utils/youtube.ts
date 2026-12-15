@@ -132,3 +132,70 @@ function buildValidResult(videoId: string): YouTubeParseResult {
     thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
   };
 }
+
+export interface StreamThumbnailSource {
+  youtubeVideoId?: string | null;
+  youtubeInput?: string | null;
+  replayVideoId?: string | null;
+  replayInput?: string | null;
+  thumbnailUrl?: string | null;
+  replayThumbnailUrl?: string | null;
+}
+
+function parseCandidateVideoId(raw?: string | null): string {
+  const val = typeof raw === 'string' ? raw.trim() : '';
+  if (!val) return '';
+  if (YOUTUBE_ID_REGEX.test(val)) return val;
+  const parsed = extractYouTubeVideoId(val);
+  return parsed.valid && parsed.videoId ? parsed.videoId : '';
+}
+
+export function resolveStreamYouTubeVideoId(
+  stream?: StreamThumbnailSource | null,
+  preferReplay = false
+): string {
+  if (!stream) return '';
+  const replayId =
+    parseCandidateVideoId(stream.replayVideoId) ||
+    parseCandidateVideoId(stream.replayInput);
+  const liveId =
+    parseCandidateVideoId(stream.youtubeVideoId) ||
+    parseCandidateVideoId(stream.youtubeInput);
+
+  return preferReplay ? replayId || liveId : liveId || replayId;
+}
+
+export function resolveStreamThumbnailUrl(
+  stream?: StreamThumbnailSource | null,
+  preferReplay = false
+): string {
+  if (!stream) return '';
+  const replayId =
+    parseCandidateVideoId(stream.replayVideoId) ||
+    parseCandidateVideoId(stream.replayInput);
+  const liveId =
+    parseCandidateVideoId(stream.youtubeVideoId) ||
+    parseCandidateVideoId(stream.youtubeInput);
+
+  const replayThumb =
+    (replayId ? `https://i.ytimg.com/vi/${replayId}/hqdefault.jpg` : '') ||
+    (typeof stream.replayThumbnailUrl === 'string' ? stream.replayThumbnailUrl.trim() : '');
+  const liveThumb =
+    (liveId ? `https://i.ytimg.com/vi/${liveId}/hqdefault.jpg` : '') ||
+    (typeof stream.thumbnailUrl === 'string' ? stream.thumbnailUrl.trim() : '');
+
+  return preferReplay ? replayThumb || liveThumb : liveThumb || replayThumb;
+}
+
+export function getNextYouTubeThumbnailFallback(currentSrc?: string | null): string {
+  const src = typeof currentSrc === 'string' ? currentSrc : '';
+  if (!src.includes('i.ytimg.com/vi/')) return '';
+  if (src.includes('/hqdefault.jpg')) {
+    return src.replace('/hqdefault.jpg', '/mqdefault.jpg');
+  }
+  if (src.includes('/mqdefault.jpg')) {
+    return src.replace('/mqdefault.jpg', '/0.jpg');
+  }
+  return '';
+}
+

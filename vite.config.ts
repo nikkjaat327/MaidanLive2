@@ -233,7 +233,24 @@ export default defineConfig(({ mode }) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       hmr: process.env.DISABLE_HMR !== 'true',
       ws: process.env.DISABLE_HMR === 'true' ? (false as const) : undefined,
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      watch:
+        process.env.DISABLE_HMR === 'true'
+          ? null
+          : {
+              ignored: [
+                '**/android/**',
+                '**/desktop/**',
+                '**/docs/**',
+                '**/deploy/**',
+                '**/dist/**',
+                '**/server/**',
+                '**/backend/**',
+                '**/.aistudio/**',
+                '**/.git/**',
+                '**/data/**',
+                '**/.data/**',
+              ],
+            },
     },
   };
 });

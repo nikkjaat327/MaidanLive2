@@ -12,6 +12,7 @@ import { formatCricketOvers, getCricketCreaseSummary, computeCricketChaseState, 
 import { buildMatchUrl } from '../../utils/shareUrl.ts';
 import { formatDistanceKm } from '../../utils/geoDistance.ts';
 import { useMatchReminders, useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
+import { resolveStreamThumbnailUrl } from '../../utils/youtube.ts';
 
 interface StreamCardProps {
   stream: LiveStreamData;
@@ -42,9 +43,7 @@ export const StreamCard = memo(function StreamCard({
   const isUpcoming = stream.status === 'UPCOMING';
   const reminded = isReminded(stream.id);
 
-  const activeVideoId =
-    useReplayThumbnail && stream.replayVideoId ? stream.replayVideoId : stream.youtubeVideoId;
-  const thumbUrl = activeVideoId ? `https://i.ytimg.com/vi/${activeVideoId}/hqdefault.jpg` : '';
+  const thumbUrl = resolveStreamThumbnailUrl(stream, Boolean(useReplayThumbnail || isReplay));
   const isLocked = Boolean(stream.playbackLocked);
 
   const hasTeams = Boolean(stream.teamAName || stream.teamBName);
