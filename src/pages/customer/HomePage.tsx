@@ -425,17 +425,43 @@ export function HomePage() {
     return completed.map((c) => c.item).slice(0, 10);
   }, [highlightStreams, completed]);
 
-  const featuredHeroStreams = useMemo(() => {
+  const heroMatchSlides = useMemo(() => {
     if (liveNow.length > 0) return liveNow.slice(0, 4).map((r) => r.item);
-    if (fallbackHighlightCards.length > 0) return fallbackHighlightCards.slice(0, 4);
-    return upcoming.slice(0, 4).map((r) => r.item);
-  }, [liveNow, fallbackHighlightCards, upcoming]);
+    return [...fallbackHighlightCards]
+      .sort((a, b) => {
+        const aTime = new Date(a.matchDate || a.startedAt || 0).getTime() || 0;
+        const bTime = new Date(b.matchDate || b.startedAt || 0).getTime() || 0;
+        return bTime - aTime;
+      })
+      .slice(0, 4);
+  }, [liveNow, fallbackHighlightCards]);
+
+  const totalHeroSlides = 1 + heroMatchSlides.length;
+  const [heroInteractionPaused, setHeroInteractionPaused] = useState(false);
 
   useEffect(() => {
-    if (heroIndex >= featuredHeroStreams.length) {
+    if (heroIndex >= totalHeroSlides) {
       setHeroIndex(0);
     }
-  }, [heroIndex, featuredHeroStreams.length]);
+  }, [heroIndex, totalHeroSlides]);
+
+  useEffect(() => {
+    if (loading || totalHeroSlides <= 1 || heroInteractionPaused) return;
+    const timer = window.setInterval(() => {
+      setHeroIndex((prev) => {
+        const next = (prev + 1) % totalHeroSlides;
+        const container = heroScrollRef.current;
+        if (container) {
+          container.scrollTo({
+            left: next * (container.clientWidth || 0),
+            behavior: 'smooth',
+          });
+        }
+        return next;
+      });
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [loading, totalHeroSlides, heroInteractionPaused]);
 
   const streamByIdMap = new Map(streams.map((s) => [s.id || s._id, s]));
   const visibleFollowedTicker = followedMatches
@@ -447,10 +473,6 @@ export function HomePage() {
     .slice(0, 8);
 
   const anyLiveMatchActive = !loading && streams.some((s) => s.status === 'LIVE');
-  const anyHighlightAvailable =
-    !loading &&
-    (replays.length > 0 ||
-      streams.some((s) => s.status === 'ENDED' && Boolean(s.replayVideoId || s.youtubeVideoId)));
   const playerSummary = playerSummaryQuery.data;
   const academySummary = academySummaryQuery.data;
   const myTeams = myTeamsQuery.data?.teams || [];
@@ -567,29 +589,84 @@ export function HomePage() {
         </nav>
       </div>
 
-      {/* Featured Match Hero Carousel */}
+      {/* Featured Hero Carousel: Welcome Card first -> auto-scrolls after 4s to Live Match or Latest Completed Highlight */}
       <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em]">
         {loading ? (
           <div className="h-[205px] sm:h-[260px] rounded-2xl bg-[#121927] animate-pulse border border-white/10" />
-        ) : featuredHeroStreams.length > 0 ? (
-          <section aria-label="Featured Broadcasts" className="space-y-2.5">
+        ) : (
+          <section
+            aria-label="Featured Broadcasts"
+            className="space-y-2.5"
+            onMouseEnter={() => setHeroInteractionPaused(true)}
+            onMouseLeave={() => setHeroInteractionPaused(false)}
+            onTouchStart={() => setHeroInteractionPaused(true)}
+            onTouchEnd={() => setHeroInteractionPaused(false)}
+          >
             <div
               ref={heroScrollRef}
               onScroll={(e) => {
                 const el = e.currentTarget;
                 const width = el.clientWidth || 1;
                 const nextIdx = Math.round(el.scrollLeft / width);
-                if (nextIdx !== heroIndex && nextIdx >= 0 && nextIdx < featuredHeroStreams.length) {
+                if (nextIdx !== heroIndex && nextIdx >= 0 && nextIdx < totalHeroSlides) {
                   setHeroIndex(nextIdx);
                 }
               }}
               className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar scroll-smooth rounded-2xl"
             >
-              {featuredHeroStreams.map((stream) => {
-                const activeVid =
-                  stream.status === 'ENDED'
-                    ? stream.replayVideoId || stream.youtubeVideoId
-                    : stream.youtubeVideoId;
+              {/* Slide 0: Grassroots Welcome Banner (Always shown first) */}
+              <div className="w-full shrink-0 snap-center relative min-h-[204px] sm:min-h-[254px] lg:min-h-[296px] bg-[#0B101B] text-white rounded-2xl overflow-hidden border border-white/10 flex items-center">
+                <img
+                  src={!heroImgFailed ? backdrops.heroBanner : HERO_BANNER_IMAGE}
+                  alt="Community sports ground under evening floodlights"
+                  referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (!heroImgFailed && backdrops.heroBanner !== HERO_BANNER_IMAGE) {
+                      setHeroImgFailed(true);
+                    }
+                  }}
+                  className="absolute inset-0 w-full h-full object-cover opacity-50"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#080C16] via-[#080C16]/70 to-[#080C16]/35" />
+
+                <div className="relative px-4 py-5 sm:px-6 sm:py-8 w-full">
+                  <div className="max-w-2xl space-y-2.5">
+                    <p className="text-[11px] sm:text-xs font-bold text-[#FF6B00] tracking-wide uppercase">
+                      {t('hero.badge')}
+                    </p>
+                    <h1 className="font-display text-xl sm:text-3xl lg:text-4xl font-bold tracking-tight leading-[1.12] text-balance">
+                      {t('hero.title')}
+                    </h1>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
+                      {t('hero.subtitle')}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Link
+                        to="/live"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 transition-colors"
+                      >
+                        <Radio className="w-3.5 h-3.5" />
+                        <span>{t('hero.watchLive')}</span>
+                      </Link>
+                      <Link
+                        to="/tournaments"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-white bg-white/10 border border-white/20 rounded-xl hover:bg-white/20 transition-colors"
+                      >
+                        <Trophy className="w-3.5 h-3.5" />
+                        <span>{t('hero.browseTournaments')}</span>
+                      </Link>
+                      <PWAInstallButton />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Slides 1+: Live Match Cards (if available) OR Latest Completed Match Highlight Cards */}
+              {heroMatchSlides.map((stream) => {
+                const isHighlight = stream.status !== 'LIVE';
+                const activeVid = isHighlight
+                  ? stream.replayVideoId || stream.youtubeVideoId
+                  : stream.youtubeVideoId;
                 const thumbUrl = activeVid
                   ? `https://i.ytimg.com/vi/${activeVid}/hqdefault.jpg`
                   : !heroImgFailed
@@ -600,10 +677,13 @@ export function HomePage() {
                   `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
                 const scoreParts = renderHeroScoreParts(stream);
                 const showViewers =
+                  !isHighlight &&
                   typeof stream.activeViewers === 'number' &&
                   stream.viewerCountVisibility === 'public';
+                const highlightViews =
+                  stream.replayViewsCount ?? stream.totalViewsCount ?? 0;
                 const targetUrl =
-                  stream.status === 'ENDED' && stream.replayVideoId
+                  isHighlight && stream.replayVideoId
                     ? `/live/${stream.id}?mode=replay`
                     : `/live/${stream.id}`;
 
@@ -627,14 +707,26 @@ export function HomePage() {
                     <div className="absolute inset-0 bg-gradient-to-r from-[#080C16]/90 via-[#080C16]/45 to-[#080C16]/25" />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#080C16] via-transparent to-[#080C16]/30" />
 
-                    {/* Top Row: LIVE + Viewer Count */}
+                    {/* Top Row: LIVE or HIGHLIGHT + Viewer Count */}
                     <div className="relative flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <MatchStatusBadge stream={stream} score={stream.score} dark compact />
+                        {isHighlight ? (
+                          <span className="px-2.5 py-0.5 rounded-md bg-[#FF6B00] text-white text-[11px] font-bold uppercase tracking-wider">
+                            HIGHLIGHT
+                          </span>
+                        ) : (
+                          <MatchStatusBadge stream={stream} score={stream.score} dark compact />
+                        )}
                         {showViewers && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-black/70 border border-white/10 text-white font-mono text-[11px] font-semibold tabular-nums">
                             <Eye className="w-3 h-3 text-slate-200" />
                             <span>{formatCompactCount(stream.activeViewers)}</span>
+                          </span>
+                        )}
+                        {isHighlight && highlightViews > 0 && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-black/70 border border-white/10 text-white font-mono text-[11px] font-semibold tabular-nums">
+                            <Eye className="w-3 h-3 text-slate-200" />
+                            <span>{formatCompactCount(highlightViews)}</span>
                           </span>
                         )}
                       </div>
@@ -654,7 +746,7 @@ export function HomePage() {
                         <p className="text-xs sm:text-sm text-slate-200 truncate">{displayTitle}</p>
                       </div>
                       <span
-                        aria-label="Watch live match"
+                        aria-label={isHighlight ? 'Watch highlight' : 'Watch live match'}
                         className="w-12 h-12 rounded-full bg-black/45 border-[1.5px] border-white/85 text-white flex items-center justify-center shrink-0 group-hover:bg-[#FF6B00] group-hover:border-[#FF6B00] transition-colors shadow-lg"
                       >
                         <Play className="w-5 h-5 fill-white ml-0.5" />
@@ -712,17 +804,17 @@ export function HomePage() {
               })}
             </div>
 
-            {featuredHeroStreams.length > 1 && (
+            {totalHeroSlides > 1 && (
               <div
                 className="flex items-center justify-center gap-1.5"
                 role="tablist"
-                aria-label="Featured matches"
+                aria-label="Featured slides"
               >
-                {featuredHeroStreams.map((s, idx) => (
+                {Array.from({ length: totalHeroSlides }).map((_, idx) => (
                   <button
-                    key={s.id}
+                    key={`hero-dot-${idx}`}
                     type="button"
-                    aria-label={`Featured match ${idx + 1}`}
+                    aria-label={idx === 0 ? 'Welcome banner' : `Featured match ${idx}`}
                     aria-selected={heroIndex === idx}
                     onClick={() => {
                       setHeroIndex(idx);
@@ -743,53 +835,7 @@ export function HomePage() {
               </div>
             )}
           </section>
-        ) : !anyLiveMatchActive && !anyHighlightAvailable ? (
-          <section className="relative bg-[#0B101B] text-white rounded-2xl overflow-hidden border border-white/10">
-            <img
-              src={!heroImgFailed ? backdrops.heroBanner : HERO_BANNER_IMAGE}
-              alt="Community sports ground under evening floodlights"
-              referrerPolicy="no-referrer"
-              onError={() => {
-                if (!heroImgFailed && backdrops.heroBanner !== HERO_BANNER_IMAGE) {
-                  setHeroImgFailed(true);
-                }
-              }}
-              className="absolute inset-0 w-full h-full object-cover opacity-50"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#080C16] via-[#080C16]/70 to-[#080C16]/35" />
-
-            <div className="relative px-4 py-7 sm:px-6 sm:py-12">
-              <div className="max-w-2xl space-y-3">
-                <p className="text-[11px] sm:text-xs font-bold text-[#FF6B00] tracking-wide uppercase">
-                  {t('hero.badge')}
-                </p>
-                <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight leading-[1.1] text-balance">
-                  {t('hero.title')}
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
-                  {t('hero.subtitle')}
-                </p>
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  <Link
-                    to="/live"
-                    className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 transition-colors"
-                  >
-                    <Radio className="w-4 h-4" />
-                    <span>{t('hero.watchLive')}</span>
-                  </Link>
-                  <Link
-                    to="/tournaments"
-                    className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-white/10 border border-white/20 rounded-xl hover:bg-white/20 transition-colors"
-                  >
-                    <Trophy className="w-4 h-4" />
-                    <span>{t('hero.browseTournaments')}</span>
-                  </Link>
-                  <PWAInstallButton />
-                </div>
-              </div>
-            </div>
-          </section>
-        ) : null}
+        )}
       </div>
 
       {/* Sports Shortcuts: Cricket, Kabaddi, Volleyball, Football */}

@@ -4,14 +4,9 @@ import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Award,
   Bell,
-  Building2,
-  Calendar,
   Camera,
   Film,
-  Flame,
-  Heart,
   Home,
   Languages,
   MessageCircle,
@@ -21,9 +16,7 @@ import {
   Radio,
   RefreshCw,
   Search,
-  Trophy,
   User,
-  Users,
   Wifi,
   X,
 } from 'lucide-react';
@@ -393,19 +386,11 @@ export function CustomerLayout() {
   }
 
   const desktopLinks = [
-    { to: '/', label: t('nav.home'), icon: Home, end: true },
-    { to: '/updates', label: t('nav.updates'), icon: Flame },
-    { to: '/skills', label: t('nav.skills', 'Skills'), icon: Film },
-    { to: '/live', label: t('nav.live'), icon: Radio },
-    { to: '/calendar', label: 'Schedule', icon: Calendar },
-    { to: '/tournaments', label: t('nav.tournaments'), icon: Trophy },
-    { to: '/teams', label: t('nav.teams'), icon: Users },
-    { to: '/players', label: t('nav.players'), icon: Users },
-    { to: '/academies', label: 'Academy', icon: Building2 },
-    { to: '/leaderboards', label: t('nav.leaderboards'), icon: Award },
-    { to: '/replays', label: t('nav.replays'), icon: PlaySquare },
-    ...(customerUser ? [{ to: '/messages', label: t('nav.messages'), icon: MessageCircle }] : []),
-    ...(customerUser ? [{ to: '/following', label: t('nav.following'), icon: Heart }] : []),
+    { to: '/', label: t('nav.home') },
+    { to: '/updates', label: t('nav.updates') },
+    { to: '/skills', label: t('nav.skills', 'Skills') },
+    ...(customerUser ? [{ to: '/messages', label: t('nav.messages') }] : []),
+    ...(customerUser ? [{ to: '/following', label: t('nav.following') }] : []),
   ];
 
   return (
