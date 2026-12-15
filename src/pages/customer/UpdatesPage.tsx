@@ -969,14 +969,8 @@ export function UpdatesPage() {
       <HuddleStrip
         groups={huddleGroups}
         loading={loadingHuddles}
+        showAddControl={false}
         onOpenGroup={(idx) => setViewerGroupIdx(idx)}
-        onAddHuddle={() => {
-          if (!customerUser) {
-            showToast("Please sign in to share a Huddle.");
-            return;
-          }
-          setCreateHuddleOpen(true);
-        }}
       />
 
       <>

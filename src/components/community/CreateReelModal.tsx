@@ -24,6 +24,7 @@ import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 
 interface CreateReelModalProps {
   open: boolean;
+  mode?: 'video' | 'drill';
   onClose: () => void;
   onCreated: (reel: ReelItem) => void;
 }
@@ -139,7 +140,13 @@ function normalizeMime(file: File): string {
   return 'video/mp4';
 }
 
-export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalProps) {
+export function CreateReelModal({
+  open,
+  mode = 'video',
+  onClose,
+  onCreated,
+}: CreateReelModalProps) {
+  const isDrillMode = mode === 'drill';
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [posterBlob, setPosterBlob] = useState<Blob | null>(null);
@@ -194,8 +201,10 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
       setStage('idle');
       setUploadPct(0);
       setErrorMsg(null);
+    } else if (isDrillMode) {
+      setSkillTag((prev) => prev || availableDrillTags[0] || '');
     }
-  }, [open]);
+  }, [open, isDrillMode]);
 
   useEffect(() => {
     if (!selectedFile) {
@@ -348,13 +357,15 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
         <div
           onClick={(e) => e.stopPropagation()}
           role="dialog"
-          aria-label="Upload Skill"
+          aria-label={isDrillMode ? 'Add Skill Drill' : 'Upload Video'}
           className="w-full sm:max-w-lg bg-white text-slate-900 rounded-t-2xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
         >
           <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
               <Film className="w-4 h-4 text-[#EA580C]" />
-              <span className="font-display font-bold text-sm">Upload Sports Skill</span>
+              <span className="font-display font-bold text-sm">
+                {isDrillMode ? 'Add Skill Drill' : 'Upload Video'}
+              </span>
             </div>
             <button
               type="button"
@@ -566,7 +577,11 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
                   disabled={busy}
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
-                  placeholder="Describe this match moment, drill, or highlight..."
+                  placeholder={
+                    isDrillMode
+                      ? 'Describe this training drill, coaching cue, or practice tips...'
+                      : 'Describe this match moment, drill, or highlight...'
+                  }
                   className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C] resize-none"
                 />
               </div>
@@ -578,8 +593,13 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
                     disabled={busy}
                     value={sportType}
                     onChange={(e) => {
-                      setSportType(e.target.value);
-                      setSkillTag('');
+                      const nextSport = e.target.value;
+                      setSportType(nextSport);
+                      if (isDrillMode) {
+                        setSkillTag(getSkillDrillTags(nextSport)[0] || '');
+                      } else {
+                        setSkillTag('');
+                      }
                     }}
                     className="w-full min-h-[44px] px-3 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
                   >
@@ -593,7 +613,8 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Skill Drill Tag <span className="font-normal text-slate-400">(Optional)</span>
+                    Skill Drill Tag{' '}
+                    {!isDrillMode && <span className="font-normal text-slate-400">(Optional)</span>}
                   </label>
                   <select
                     disabled={busy}
@@ -634,7 +655,9 @@ export function CreateReelModal({ open, onClose, onCreated }: CreateReelModalPro
                     ? `Uploading ${uploadPct}%`
                     : stage === 'processing'
                       ? 'Optimizing...'
-                      : 'Publish Skill'}
+                      : isDrillMode
+                        ? 'Publish Skill Drill'
+                        : 'Publish Video'}
                 </span>
               </button>
             </div>

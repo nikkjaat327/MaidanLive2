@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { BellPlus, Check, Plus, Search, Shield, Users } from 'lucide-react';
+import { BellPlus, Check, Search, Shield, Users } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { TeamData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
@@ -75,22 +75,6 @@ export function TeamsPage() {
   const hasAnyMyTeams = Boolean(customerUser && myTeams.length > 0);
   const canOpenMyTeamsTab = Boolean(customerUser);
   const myTeamsLoading = Boolean(customerUser) && myTeamsQuery.isPending && !myTeamsQuery.data;
-
-  const handleOpenCreateTeam = useCallback(() => {
-    if (!customerUser) {
-      navigate('/login');
-      return;
-    }
-    if (!playerSummaryQuery.isPending && !hasCompletedPlayerId(playerSummary)) {
-      navigate(buildPlayerRegistrationRedirectPath('/teams?create=1', 'team-create'));
-      return;
-    }
-    setCreateDraft((prev) => ({
-      ...prev,
-      captainName: prev.captainName || customerUser.name || '',
-    }));
-    setCreateModalOpen(true);
-  }, [customerUser, navigate, playerSummaryQuery.isPending, playerSummary]);
 
   useEffect(() => {
     if (searchParams.get('tab') === 'my-teams' && canOpenMyTeamsTab) {
@@ -243,15 +227,6 @@ export function TeamsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleOpenCreateTeam}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-bold whitespace-nowrap shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Team</span>
-          </button>
-
           {activeTab === 'all' && (
             <>
               <div className="relative">
@@ -342,17 +317,7 @@ export function TeamsPage() {
               variant="teams"
               icon={<Users className="w-6 h-6" />}
               title="No teams yet"
-              description="Create your own squad or request to join a team once your Player ID is complete."
-              action={
-                <button
-                  type="button"
-                  onClick={handleOpenCreateTeam}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-sm font-bold"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Create Team</span>
-                </button>
-              }
+              description="Tap + in the navigation bar to create your own squad, or accept a team invite once your Player ID is complete."
             />
           ) : (
             <section className="space-y-3">

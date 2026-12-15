@@ -48,10 +48,6 @@ import { useBlockedUsersQuery, useFollowRequestsQuery } from '../../hooks/querie
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
 import { buildUserProfileUrl } from '../../utils/shareUrl.ts';
-import {
-  buildPlayerRegistrationRedirectPath,
-  hasCompletedPlayerId,
-} from '../../utils/playerIdGate.ts';
 import { AppPermissionsPanel } from '../../components/common/AppPermissionsPanel.tsx';
 
 export function ProfilePage() {
@@ -356,7 +352,7 @@ export function ProfilePage() {
 
       {/* Core Hub Cards (Always Visible) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Host a Tournament & Track Applications */}
+        {/* Tournament Applications */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="h-10 w-10 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C] flex items-center justify-center shrink-0">
@@ -364,32 +360,16 @@ export function ProfilePage() {
             </div>
             <div>
               <p className="text-sm font-bold text-slate-900">
-                Host a Tournament &amp; Track Applications
+                Tournament Applications
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
                 {hasCreatedTournament
-                  ? `Submit a tournament or check verification & refund updates (${myTournamentAppsQuery.data?.length} submitted).`
-                  : 'Submit a tournament or check verification & refund updates.'}
+                  ? `Check verification & refund updates (${myTournamentAppsQuery.data?.length} submitted).`
+                  : 'Track your tournament applications, verification & refund updates.'}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (!playerSummaryQuery.isPending && !hasCompletedPlayerId(playerSummary)) {
-                  navigate(
-                    buildPlayerRegistrationRedirectPath('/tournaments?apply=1', 'tournament-create')
-                  );
-                  return;
-                }
-                navigate('/tournaments?apply=1');
-              }}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 whitespace-nowrap"
-            >
-              <span>Host Tournament</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
             <Link
               to="/tournaments?tab=my-applications"
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
@@ -416,20 +396,6 @@ export function ProfilePage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (!playerSummaryQuery.isPending && !hasCompletedPlayerId(playerSummary)) {
-                  navigate(buildPlayerRegistrationRedirectPath('/teams?create=1', 'team-create'));
-                  return;
-                }
-                navigate('/teams?create=1');
-              }}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
-            >
-              <span>Create Team</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
             <Link
               to="/teams?tab=my-teams"
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 whitespace-nowrap"
@@ -498,24 +464,25 @@ export function ProfilePage() {
                         ? ` · ${academySummary.unreadEnquiries} unread enquiry`
                         : ''
                     } (published after Admin approval).`
-                  : 'Register your sports academy in the verified directory or explore nearby coaching.'}
+                  : 'Explore nearby verified coaching centers or use + Create to register your academy.'}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/academies/register"
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
-            >
-              <span>Register Academy</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-            {hasCreatedAcademy && (
+            {hasCreatedAcademy ? (
               <Link
                 to="/my-academy"
                 className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 whitespace-nowrap"
               >
                 <span>My Academy</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            ) : (
+              <Link
+                to="/academies"
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
+              >
+                <span>Explore Academies</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             )}

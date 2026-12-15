@@ -15,6 +15,7 @@ import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 
 interface CreateHuddleModalProps {
   open: boolean;
+  initialMode?: 'pick' | 'text';
   onClose: () => void;
   onCreated: (huddle: HuddleItem) => void;
 }
@@ -26,10 +27,15 @@ const TEXT_BG_STYLES = [
   { id: 'plum', label: 'Arena Dusk', className: 'bg-gradient-to-br from-rose-700 via-fuchsia-800 to-slate-900' },
 ];
 
-export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModalProps) {
+export function CreateHuddleModal({
+  open,
+  initialMode = 'pick',
+  onClose,
+  onCreated,
+}: CreateHuddleModalProps) {
   const { customerUser } = useAuth();
-  const [phase, setPhase] = useState<'pick' | 'compose'>('pick');
-  const [mode, setMode] = useState<'image' | 'video' | 'text'>('image');
+  const [phase, setPhase] = useState<'pick' | 'compose'>(initialMode === 'text' ? 'compose' : 'pick');
+  const [mode, setMode] = useState<'image' | 'video' | 'text'>(initialMode === 'text' ? 'text' : 'image');
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState('');
   const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
@@ -77,8 +83,8 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
       return;
     }
     revokePreview();
-    setPhase('pick');
-    setMode('image');
+    setPhase(initialMode === 'text' ? 'compose' : 'pick');
+    setMode(initialMode === 'text' ? 'text' : 'image');
     setPendingFile(null);
     setPendingPreviewUrl('');
     setDurationSeconds(null);
@@ -102,7 +108,7 @@ export function CreateHuddleModal({ open, onClose, onCreated }: CreateHuddleModa
         }
       })
       .catch(() => {});
-  }, [open, customerUser?.favoriteSport]);
+  }, [open, initialMode, customerUser?.favoriteSport]);
 
   if (!open) return null;
 

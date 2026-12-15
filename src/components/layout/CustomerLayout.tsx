@@ -2,16 +2,12 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
-  Camera,
-  Film,
   Home,
   MessageCircle,
   PlaySquare,
   Plus,
-  PlusSquare,
   Radio,
   RefreshCw,
   Search,
@@ -30,6 +26,11 @@ import { retainFeedRoom, getSocketClient } from '../../services/socket/socketCli
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useUnreadDmCountQuery } from '../../hooks/queries/useCommunityQueries.ts';
+import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
+import {
+  buildPlayerRegistrationRedirectPath,
+  hasCompletedPlayerId,
+} from '../../utils/playerIdGate.ts';
 import { prefetchRouteChunks, scheduleIdleRoutePrefetch } from '../../utils/routePrefetch.ts';
 import { PWAInstallButton } from '../common/PWAInstallButton.tsx';
 import { NearMeControl } from '../common/NearMeControl.tsx';
@@ -40,6 +41,10 @@ import { LiveNotificationToast } from '../common/LiveNotificationToast.tsx';
 import { FirstVisitSetupModal } from '../common/FirstVisitSetupModal.tsx';
 import { BrandLogo } from '../common/BrandLogo.tsx';
 import { AppImage } from '../common/AppImage.tsx';
+import {
+  CreateActionSheet,
+  type CreateSheetAction,
+} from '../community/CreateActionSheet.tsx';
 
 const LazyGlobalSearchModal = lazy(() =>
   import('../common/GlobalSearchModal.tsx').then((m) => ({ default: m.GlobalSearchModal }))
@@ -80,8 +85,11 @@ export function CustomerLayout() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [composerChooserOpen, setComposerChooserOpen] = useState(false);
   const [globalCreatePostOpen, setGlobalCreatePostOpen] = useState(false);
+  const [postInitialFocus, setPostInitialFocus] = useState<'default' | 'photo'>('default');
   const [globalCreateHuddleOpen, setGlobalCreateHuddleOpen] = useState(false);
+  const [huddleInitialMode, setHuddleInitialMode] = useState<'pick' | 'text'>('pick');
   const [globalCreateReelOpen, setGlobalCreateReelOpen] = useState(false);
+  const [reelComposerMode, setReelComposerMode] = useState<'video' | 'drill'>('video');
   const [uploadToast, setUploadToast] = useState<{
     message: string;
     to: string;
@@ -92,6 +100,8 @@ export function CustomerLayout() {
   const [messagesViewportHeight, setMessagesViewportHeight] = useState<number | null>(null);
   const queryClient = useQueryClient();
   const { customerScope, scope, isCustomer } = useViewerScope();
+  const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
+  const playerSummary = playerSummaryQuery.data ?? null;
   const prefetchRoute = useCallback(
     (path: string) => {
       prefetchRouteChunks(path, { isCustomer, customerScope, scope });
@@ -107,7 +117,11 @@ export function CustomerLayout() {
     if (!composerChooserOpen) return;
     void import('../community/CreatePostModal.tsx');
     void import('../community/CreateHuddleModal.tsx');
-  }, [composerChooserOpen]);
+    void import('../community/CreateReelModal.tsx');
+    prefetchRoute('/tournaments');
+    prefetchRoute('/teams');
+    prefetchRoute('/academies/register');
+  }, [composerChooserOpen, prefetchRoute]);
   const unreadDmQuery = useUnreadDmCountQuery(Boolean(customerUser));
   const unreadDmCount = customerUser ? unreadDmQuery.data ?? 0 : 0;
   const routeRefreshKey = usePullToRefreshRouteKey();
@@ -360,27 +374,66 @@ export function CustomerLayout() {
     },
   });
 
-  function handleSelectComposerMode(mode: 'post' | 'huddle' | 'reel') {
+  function handleSelectCreateAction(action: CreateSheetAction) {
     setComposerChooserOpen(false);
     if (!customerUser) {
-      navigate(mode === 'reel' ? '/login?next=/skills' : '/login?next=/updates');
+      if (action === 'upload_video' || action === 'add_skill_drill' || action === 'quick_reel') {
+        navigate('/login?next=/skills');
+      } else if (action === 'create_tournament') {
+        navigate('/login?next=/tournaments?apply=1');
+      } else if (action === 'create_team') {
+        navigate('/login?next=/teams?create=1');
+      } else if (action === 'add_academy') {
+        navigate('/login?next=/academies/register');
+      } else {
+        navigate('/login?next=/updates');
+      }
       return;
     }
-    if (mode === 'reel') {
-      setGlobalCreateReelOpen(true);
-      return;
-    }
-    if (location.pathname === '/updates') {
-      window.dispatchEvent(
-        new CustomEvent('maidanlive:open-composer', { detail: { mode } })
-      );
-      return;
-    }
-    // Open composer right on the current page; redirect to /updates only after successful upload
-    if (mode === 'post') {
-      setGlobalCreatePostOpen(true);
-    } else {
-      setGlobalCreateHuddleOpen(true);
+
+    switch (action) {
+      case 'upload_video':
+      case 'quick_reel':
+        setReelComposerMode('video');
+        setGlobalCreateReelOpen(true);
+        return;
+      case 'add_skill_drill':
+        setReelComposerMode('drill');
+        setGlobalCreateReelOpen(true);
+        return;
+      case 'create_post':
+        setPostInitialFocus('default');
+        setGlobalCreatePostOpen(true);
+        return;
+      case 'quick_photo':
+        setPostInitialFocus('photo');
+        setGlobalCreatePostOpen(true);
+        return;
+      case 'quick_story':
+        setHuddleInitialMode('pick');
+        setGlobalCreateHuddleOpen(true);
+        return;
+      case 'quick_text':
+        setHuddleInitialMode('text');
+        setGlobalCreateHuddleOpen(true);
+        return;
+      case 'create_tournament':
+        if (!playerSummaryQuery.isPending && !hasCompletedPlayerId(playerSummary)) {
+          navigate(buildPlayerRegistrationRedirectPath('/tournaments?apply=1', 'tournament-create'));
+          return;
+        }
+        navigate('/tournaments?apply=1');
+        return;
+      case 'create_team':
+        if (!playerSummaryQuery.isPending && !hasCompletedPlayerId(playerSummary)) {
+          navigate(buildPlayerRegistrationRedirectPath('/teams?create=1', 'team-create'));
+          return;
+        }
+        navigate('/teams?create=1');
+        return;
+      case 'add_academy':
+        navigate('/academies/register');
+        return;
     }
   }
 
@@ -614,16 +667,10 @@ export function CustomerLayout() {
 
             <button
               type="button"
-              onClick={() => {
-                if (!customerUser) {
-                  navigate('/login?next=/updates');
-                  return;
-                }
-                setComposerChooserOpen(true);
-              }}
-              aria-label="Create post, Huddle, or Skill"
+              onClick={() => setComposerChooserOpen(true)}
+              aria-label="Create"
               title="Create"
-              className="hidden md:inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs"
+              className="hidden md:inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             </button>
@@ -868,14 +915,8 @@ export function CustomerLayout() {
 
           <button
             type="button"
-            onClick={() => {
-              if (!customerUser) {
-                navigate('/login?next=/updates');
-                return;
-              }
-              setComposerChooserOpen(true);
-            }}
-            aria-label="Create post, Huddle, or Skill"
+            onClick={() => setComposerChooserOpen(true)}
+            aria-label="Create"
             className="flex items-center justify-center h-full px-1 cursor-pointer"
           >
             <span className="w-[40px] h-[40px] rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white shadow-[0_4px_14px_rgba(255,107,0,0.42)] flex items-center justify-center active:scale-95 transition">
@@ -961,98 +1002,18 @@ export function CustomerLayout() {
         </nav>
       )}
 
-      {/* Mobile + Composer Chooser Sheet (Post Update vs Add 24h Huddle) */}
-      <AnimatePresence>
-        {composerChooserOpen && (
-          <motion.div
-            key="composer-chooser-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setComposerChooserOpen(false);
-            }}
-            className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-xs flex items-end justify-center px-3 pt-3 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:p-4 sm:items-center"
-          >
-            <motion.div
-              initial={{ y: 40, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 40, opacity: 0 }}
-              className={`w-full max-w-sm rounded-2xl border shadow-2xl p-4 space-y-2.5 ${
-                isDarkArena ? 'bg-[#121927] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
-              }`}
-            >
-              <div className="flex items-center justify-between pb-1">
-                <h3
-                  className={`font-display font-bold text-sm ${
-                    isDarkArena ? 'text-white' : 'text-slate-900'
-                  }`}
-                >
-                  Create on MaidanLive
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setComposerChooserOpen(false)}
-                  aria-label="Close"
-                  className="min-h-[36px] min-w-[36px] rounded-lg text-slate-500 hover:bg-slate-100 flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleSelectComposerMode('post')}
-                className="w-full min-h-[52px] px-4 py-3 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 flex items-center gap-3 text-left transition"
-              >
-                <span className="w-10 h-10 rounded-xl bg-[#EA580C] text-white flex items-center justify-center shrink-0">
-                  <PlusSquare className="w-5 h-5" />
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-slate-900">Post Update</p>
-                  <p className="text-[11px] text-slate-600">
-                    Share photos, clips, or announcements live
-                  </p>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectComposerMode('huddle')}
-                className="w-full min-h-[52px] px-4 py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center gap-3 text-left transition"
-              >
-                <span className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-                  <Camera className="w-5 h-5" />
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-slate-900">Add 24h Huddle</p>
-                  <p className="text-[11px] text-slate-600">
-                    Quick photo, clip, or status visible for 24 hours
-                  </p>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectComposerMode('reel')}
-                className="w-full min-h-[52px] px-4 py-3 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 flex items-center gap-3 text-left transition"
-              >
-                <span className="w-10 h-10 rounded-xl bg-[#EA580C] text-white flex items-center justify-center shrink-0">
-                  <Film className="w-5 h-5" />
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-white">Upload Skill</p>
-                  <p className="text-[11px] text-slate-300">
-                    Vertical 9:16 sports clip up to 60s
-                  </p>
-                </div>
-              </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <CreateActionSheet
+        open={composerChooserOpen}
+        isDarkArena={isDarkArena}
+        onClose={() => setComposerChooserOpen(false)}
+        onSelect={handleSelectCreateAction}
+      />
 
       {globalCreatePostOpen && (
         <Suspense fallback={null}>
           <LazyCreatePostModal
             open={globalCreatePostOpen}
+            initialFocus={postInitialFocus}
             onClose={() => setGlobalCreatePostOpen(false)}
             onSaved={() => {
               setGlobalCreatePostOpen(false);
@@ -1068,6 +1029,7 @@ export function CustomerLayout() {
         <Suspense fallback={null}>
           <LazyCreateHuddleModal
             open={globalCreateHuddleOpen}
+            initialMode={huddleInitialMode}
             onClose={() => setGlobalCreateHuddleOpen(false)}
             onCreated={() => {
               setGlobalCreateHuddleOpen(false);
@@ -1082,6 +1044,7 @@ export function CustomerLayout() {
         <Suspense fallback={null}>
           <LazyCreateReelModal
             open={globalCreateReelOpen}
+            mode={reelComposerMode}
             onClose={() => setGlobalCreateReelOpen(false)}
             onCreated={(created) => {
               setGlobalCreateReelOpen(false);
@@ -1095,7 +1058,7 @@ export function CustomerLayout() {
                 navigate(`/skills/${encodeURIComponent(created.id)}`, { replace: true });
               } else {
                 showUploadSuccessToast(
-                  'Skill published!',
+                  reelComposerMode === 'drill' ? 'Skill drill published!' : 'Video published!',
                   `/skills/${encodeURIComponent(created.id)}`,
                   'View'
                 );

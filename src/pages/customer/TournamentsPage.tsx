@@ -14,7 +14,6 @@ import {
   Eye,
   Filter,
   MapPin,
-  Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -158,21 +157,6 @@ export function TournamentsPage() {
 
   const hasCreatedTournament = Boolean(customerUser && myApplications.length > 0);
   const canOpenMyAppsTab = Boolean(customerUser);
-
-  const handleOpenHostTournament = useCallback(() => {
-    if (!customerUser) {
-      navigate('/login');
-      return;
-    }
-    if (!playerSummaryQuery.isPending && !hasCompletedPlayerId(playerSummary)) {
-      navigate(
-        buildPlayerRegistrationRedirectPath('/tournaments?apply=1', 'tournament-create')
-      );
-      return;
-    }
-    setEditingApplication(null);
-    setApplyModalOpen(true);
-  }, [customerUser, navigate, playerSummaryQuery.isPending, playerSummary]);
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
@@ -460,15 +444,6 @@ export function TournamentsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleOpenHostTournament}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-[#EA580C] hover:bg-orange-700 text-white shadow-sm transition-colors whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isHi ? 'टूर्नामेंट होस्ट करें' : 'Host Tournament'}</span>
-          </button>
-
           {canOpenMyAppsTab && (
             <button
               type="button"
@@ -556,18 +531,8 @@ export function TournamentsPage() {
             title={isHi ? 'अभी तक कोई टूर्नामेंट आवेदन नहीं है' : 'No tournament applications yet'}
             description={
               isHi
-                ? 'सत्यापित टूर्नामेंट आयोजित करने के लिए आवेदन सबमिट करें।'
-                : 'Host a verified tournament on MaidanLive and track approval & deposit updates here.'
-            }
-            action={
-              <button
-                type="button"
-                onClick={handleOpenHostTournament}
-                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs sm:text-sm font-bold"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isHi ? 'टूर्नामेंट होस्ट करें' : 'Host a Tournament'}</span>
-              </button>
+                ? 'टूर्नामेंट बनाने के लिए नेविगेशन बार में + बटन दबाएं और यहां अनुमोदन व जमा अपडेट ट्रैक करें।'
+                : 'Tap + in the navigation bar to create a tournament and track approval & deposit updates here.'
             }
           />
         ) : (

@@ -6,13 +6,15 @@ import { AppImage } from '../common/AppImage.tsx';
 interface HuddleStripProps {
   groups: HuddleGroup[];
   loading?: boolean;
+  showAddControl?: boolean;
   onOpenGroup: (groupIndex: number) => void;
-  onAddHuddle: () => void;
+  onAddHuddle?: () => void;
 }
 
 export function HuddleStrip({
   groups,
   loading = false,
+  showAddControl = true,
   onOpenGroup,
   onAddHuddle,
 }: HuddleStripProps) {
@@ -29,48 +31,52 @@ export function HuddleStrip({
       className="py-1"
     >
       <div className="flex items-start gap-3.5 overflow-x-auto no-scrollbar pb-1">
-        {/* Own Huddle Ring / Add Story */}
-        <div className="flex flex-col items-center shrink-0 w-[68px]">
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => (ownGroup ? onOpenGroup(ownGroupIndex) : onAddHuddle())}
-              aria-label={ownGroup ? 'View your Huddle' : 'Add to Story'}
-              className={`w-16 h-16 rounded-full p-[2.5px] transition active:scale-95 cursor-pointer ${
-                ownGroup
-                  ? 'bg-gradient-to-tr from-amber-400 via-[#EA580C] to-fuchsia-600'
-                  : 'bg-slate-300'
-              }`}
-            >
-              <div className="w-full h-full rounded-full bg-white p-[2px]">
-                <AppImage
-                  src={customerUser?.avatarUrl}
-                  name={customerUser?.name || 'You'}
-                  alt={customerUser?.name || 'Your Story'}
-                  variant="avatar"
-                  maxWidth={144}
-                  showSkeleton={false}
-                  className="w-full h-full rounded-full font-bold text-base"
-                  fallbackClassName="bg-slate-900 text-white"
-                />
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAddHuddle();
-              }}
-              aria-label="Add new Huddle"
-              className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#EA580C] text-white border-2 border-white flex items-center justify-center shadow-sm hover:bg-orange-700 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
-            </button>
+        {/* Own Huddle Ring (and optional Add Story control) */}
+        {(showAddControl || ownGroup) && (
+          <div className="flex flex-col items-center shrink-0 w-[68px]">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => (ownGroup ? onOpenGroup(ownGroupIndex) : onAddHuddle?.())}
+                aria-label={ownGroup ? 'View your Huddle' : 'Add to Story'}
+                className={`w-16 h-16 rounded-full p-[2.5px] transition active:scale-95 cursor-pointer ${
+                  ownGroup
+                    ? 'bg-gradient-to-tr from-amber-400 via-[#EA580C] to-fuchsia-600'
+                    : 'bg-slate-300'
+                }`}
+              >
+                <div className="w-full h-full rounded-full bg-white p-[2px]">
+                  <AppImage
+                    src={customerUser?.avatarUrl}
+                    name={customerUser?.name || 'You'}
+                    alt={customerUser?.name || 'Your Story'}
+                    variant="avatar"
+                    maxWidth={144}
+                    showSkeleton={false}
+                    className="w-full h-full rounded-full font-bold text-base"
+                    fallbackClassName="bg-slate-900 text-white"
+                  />
+                </div>
+              </button>
+              {showAddControl && onAddHuddle && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAddHuddle();
+                  }}
+                  aria-label="Add new Huddle"
+                  className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#EA580C] text-white border-2 border-white flex items-center justify-center shadow-sm hover:bg-orange-700 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
+                </button>
+              )}
+            </div>
+            <span className="mt-1.5 text-[11px] font-medium text-slate-600 truncate w-full text-center">
+              {ownGroup ? 'Your Huddle' : 'Your Story'}
+            </span>
           </div>
-          <span className="mt-1.5 text-[11px] font-medium text-slate-600 truncate w-full text-center">
-            {ownGroup ? 'Your Huddle' : 'Your Story'}
-          </span>
-        </div>
+        )}
 
         {loading && peerGroups.length === 0 && (
           <div className="flex items-center gap-3.5">
@@ -85,7 +91,7 @@ export function HuddleStrip({
 
         {!loading && peerGroups.length === 0 && !ownGroup && (
           <div className="flex items-center text-xs text-slate-500 py-4 px-2">
-            Share a 24h match photo or clip with the community.
+            Tap + in the navigation bar to share a 24h match story.
           </div>
         )}
 

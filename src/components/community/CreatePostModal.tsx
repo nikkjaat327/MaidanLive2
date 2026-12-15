@@ -32,6 +32,7 @@ import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 interface CreatePostModalProps {
   open: boolean;
   editingPost?: SocialPostData | null;
+  initialFocus?: 'default' | 'photo';
   onClose: () => void;
   onSaved: (post: SocialPostData, mode: 'create' | 'edit') => void;
 }
@@ -71,6 +72,7 @@ interface SavedPostDraft {
 export function CreatePostModal({
   open,
   editingPost,
+  initialFocus = 'default',
   onClose,
   onSaved,
 }: CreatePostModalProps) {
@@ -176,7 +178,7 @@ export function CreatePostModal({
         setRegistrationNote(restored.registrationNote || '');
         setDraftRestored(true);
       } else {
-        setCategory('SPORTS_POST');
+        setCategory(initialFocus === 'photo' ? 'MATCH_MEDIA' : 'SPORTS_POST');
         setSportType(customerUser?.favoriteSport || '');
         setCaption('');
         setLocation(customerUser?.city || '');
@@ -194,7 +196,7 @@ export function CreatePostModal({
       .getEntityOptions()
       .then(setOptions)
       .catch(() => {});
-  }, [open, editingPost?.id]);
+  }, [open, editingPost?.id, initialFocus]);
 
   useEffect(() => {
     if (!open || editingPost) return;
@@ -721,7 +723,13 @@ export function CreatePostModal({
                       </button>
                     </>
                   ) : (
-                    <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
+                    <label
+                      className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                        initialFocus === 'photo'
+                          ? 'border-[#EA580C] bg-orange-50 hover:bg-orange-100 text-[#EA580C] ring-2 ring-orange-200'
+                          : 'border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800'
+                      }`}
+                    >
                       <ImagePlus className="w-4 h-4 text-[#EA580C]" />
                       <span>Add Photos</span>
                       <input
