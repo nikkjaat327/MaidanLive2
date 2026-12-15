@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
-import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams, useNavigate } from "react-router-dom";
+import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
   Check,
@@ -9,50 +9,59 @@ import {
   SlidersHorizontal,
   Trash2,
   X,
-} from 'lucide-react';
+} from "lucide-react";
 import {
   communityService,
   type HuddleGroup,
   type HuddleItem,
   type SocialPostData,
-} from '../../services/community/communityService.ts';
-import { SPORT_OPTIONS } from '../../constants/sports.ts';
-import { useAuth } from '../../hooks/useAuth.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
-import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
-import { HuddleStrip } from '../../components/community/HuddleStrip.tsx';
-import { CreateHuddleModal } from '../../components/community/CreateHuddleModal.tsx';
-import { HuddleViewerModal } from '../../components/community/HuddleViewerModal.tsx';
-import { PostCard } from '../../components/community/PostCard.tsx';
-import { CreatePostModal } from '../../components/community/CreatePostModal.tsx';
-import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
+} from "../../services/community/communityService.ts";
+import { SPORT_OPTIONS } from "../../constants/sports.ts";
+import { useAuth } from "../../hooks/useAuth.ts";
+import { extractApiError } from "../../services/api/httpClient.ts";
+import {
+  getSocketClient,
+  retainCommunityRoom,
+} from "../../services/socket/socketClient.ts";
+import { HuddleStrip } from "../../components/community/HuddleStrip.tsx";
+import { CreateHuddleModal } from "../../components/community/CreateHuddleModal.tsx";
+import { HuddleViewerModal } from "../../components/community/HuddleViewerModal.tsx";
+import { PostCard } from "../../components/community/PostCard.tsx";
+import { CreatePostModal } from "../../components/community/CreatePostModal.tsx";
+import { CommentsSheetModal } from "../../components/community/CommentsSheetModal.tsx";
 import {
   ShareContentModal,
   type ShareModalPayload,
-} from '../../components/community/ShareContentModal.tsx';
+} from "../../components/community/ShareContentModal.tsx";
 import {
   ReportContentModal,
   type ReportTargetSpec,
-} from '../../components/community/ReportContentModal.tsx';
-import { EmptyState } from '../../components/common/EmptyState.tsx';
-import { ErrorState } from '../../components/common/ErrorState.tsx';
-import { OfflineState } from '../../components/common/OfflineState.tsx';
-import { ListSkeleton } from '../../components/common/LoadingSkeleton.tsx';
-import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
-import { queryKeys } from '../../cache/queryKeys.ts';
-import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+} from "../../components/community/ReportContentModal.tsx";
+import { EmptyState } from "../../components/common/EmptyState.tsx";
+import { ErrorState } from "../../components/common/ErrorState.tsx";
+import { OfflineState } from "../../components/common/OfflineState.tsx";
+import { ListSkeleton } from "../../components/common/LoadingSkeleton.tsx";
+import { useOnlineStatus } from "../../hooks/useOnlineStatus.ts";
+import { queryKeys } from "../../cache/queryKeys.ts";
+import { useViewerScope } from "../../hooks/queries/useAuthScope.ts";
 import {
   useHuddlesQuery,
   usePostsFeedInfiniteQuery,
-} from '../../hooks/queries/useCommunityQueries.ts';
-import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
-import { prefetchRouteChunks } from '../../utils/routePrefetch.ts';
-import { hapticLight } from '../../utils/haptics.ts';
-import { useUndoToast } from '../../context/UndoToastContext.tsx';
-import { useLanguage } from '../../context/LanguageContext.tsx';
+} from "../../hooks/queries/useCommunityQueries.ts";
+import { useScrollRestoration } from "../../hooks/useScrollRestoration.ts";
+import { prefetchRouteChunks } from "../../utils/routePrefetch.ts";
+import { hapticLight } from "../../utils/haptics.ts";
+import { useUndoToast } from "../../context/UndoToastContext.tsx";
+import { useLanguage } from "../../context/LanguageContext.tsx";
 
-type FeedTab = 'all' | 'following' | 'tournaments' | 'academies' | 'teams' | 'saved';
-type MediaFilter = 'all' | 'posts' | 'videos' | 'photos';
+type FeedTab =
+  | "all"
+  | "following"
+  | "tournaments"
+  | "academies"
+  | "teams"
+  | "saved";
+type MediaFilter = "all" | "posts" | "videos" | "photos";
 type PostsFeedPage = Awaited<ReturnType<typeof communityService.listPosts>>;
 type HuddlesResponse = Awaited<ReturnType<typeof communityService.listHuddles>>;
 
@@ -67,7 +76,9 @@ export function UpdatesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const isLoggedIn = Boolean(customerUser);
 
-  const hiddenStorageKey = `maidanlive_hidden_posts_${customerUser?.id || 'guest'}`;
+  const hiddenStorageKey = `maidanlive_hidden_posts_${
+    customerUser?.id || "guest"
+  }`;
   const [hiddenPostIds, setHiddenPostIds] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem(hiddenStorageKey);
@@ -80,46 +91,51 @@ export function UpdatesPage() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(hiddenStorageKey, JSON.stringify(hiddenPostIds));
+      window.localStorage.setItem(
+        hiddenStorageKey,
+        JSON.stringify(hiddenPostIds),
+      );
     } catch {
       // ignore storage errors
     }
   }, [hiddenPostIds, hiddenStorageKey]);
 
   useEffect(() => {
-    if (searchParams.get('tab') === 'skills') {
-      navigate('/skills', { replace: true });
+    if (searchParams.get("tab") === "skills") {
+      navigate("/skills", { replace: true });
     }
   }, [searchParams, navigate]);
 
-  const [tab, setTab] = useState<FeedTab>('all');
-  const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all');
-  const [sportFilter, setSportFilter] = useState('');
-  const [sort, setSort] = useState<'recent' | 'popular'>('recent');
+  const [tab, setTab] = useState<FeedTab>("all");
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
+  const [sportFilter, setSportFilter] = useState("");
+  const [sort, setSort] = useState<"recent" | "popular">("recent");
   const [filterOpen, setFilterOpen] = useState(false);
 
   const activeFilterCount =
-    (tab !== 'all' ? 1 : 0) + (sportFilter ? 1 : 0) + (sort !== 'recent' ? 1 : 0);
+    (tab !== "all" ? 1 : 0) +
+    (sportFilter ? 1 : 0) +
+    (sort !== "recent" ? 1 : 0);
 
   const category =
-    tab === 'tournaments'
-      ? 'TOURNAMENT_ANNOUNCEMENT'
-      : tab === 'academies'
-        ? 'ACADEMY_ANNOUNCEMENT'
-        : tab === 'teams'
-          ? 'TEAM_UPDATE'
-          : undefined;
+    tab === "tournaments"
+      ? "TOURNAMENT_ANNOUNCEMENT"
+      : tab === "academies"
+      ? "ACADEMY_ANNOUNCEMENT"
+      : tab === "teams"
+      ? "TEAM_UPDATE"
+      : undefined;
 
   const feedFilters = useMemo(
     () => ({
       category,
       sportType: sportFilter || undefined,
-      followingOnly: tab === 'following',
-      savedOnly: tab === 'saved',
+      followingOnly: tab === "following",
+      savedOnly: tab === "saved",
       sort,
       limit: 15,
     }),
-    [category, sportFilter, tab, sort]
+    [category, sportFilter, tab, sort],
   );
 
   const huddlesQuery = useHuddlesQuery(true);
@@ -143,14 +159,20 @@ export function UpdatesPage() {
   }, [postsQuery.data, hiddenPostIds]);
 
   const filteredPosts = useMemo(() => {
-    if (mediaFilter === 'all') return posts;
-    if (mediaFilter === 'videos') {
-      return posts.filter((p) => (p.mediaItems || []).some((m) => m.type === 'video'));
+    if (mediaFilter === "all") return posts;
+    if (mediaFilter === "videos") {
+      return posts.filter((p) =>
+        (p.mediaItems || []).some((m) => m.type === "video"),
+      );
     }
-    if (mediaFilter === 'photos') {
-      return posts.filter((p) => (p.mediaItems || []).some((m) => m.type === 'image'));
+    if (mediaFilter === "photos") {
+      return posts.filter((p) =>
+        (p.mediaItems || []).some((m) => m.type === "image"),
+      );
     }
-    return posts.filter((p) => !(p.mediaItems || []).some((m) => m.type === 'video'));
+    return posts.filter(
+      (p) => !(p.mediaItems || []).some((m) => m.type === "video"),
+    );
   }, [posts, mediaFilter]);
 
   const loadingPosts = postsQuery.isLoading && !postsQuery.data;
@@ -158,7 +180,7 @@ export function UpdatesPage() {
   const hasMore = Boolean(postsQuery.hasNextPage);
   const error =
     postsQuery.isError && posts.length === 0
-      ? extractApiError(postsQuery.error, 'Unable to load community updates.')
+      ? extractApiError(postsQuery.error, "Unable to load community updates.")
       : null;
 
   useScrollRestoration(`updates-${tab}-${sportFilter}-${sort}`, {
@@ -176,11 +198,16 @@ export function UpdatesPage() {
   const [createPostOpen, setCreatePostOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<SocialPostData | null>(null);
   const [commentsPost, setCommentsPost] = useState<SocialPostData | null>(null);
-  const [sharePayload, setSharePayload] = useState<ShareModalPayload | null>(null);
-  const [standaloneHuddleGroup, setStandaloneHuddleGroup] = useState<HuddleGroup | null>(null);
+  const [sharePayload, setSharePayload] = useState<ShareModalPayload | null>(
+    null,
+  );
+  const [standaloneHuddleGroup, setStandaloneHuddleGroup] =
+    useState<HuddleGroup | null>(null);
   const [deletingPost, setDeletingPost] = useState<SocialPostData | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
-  const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(
+    null,
+  );
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [pendingNewPosts, setPendingNewPosts] = useState<SocialPostData[]>([]);
 
@@ -198,7 +225,7 @@ export function UpdatesPage() {
   useEffect(() => {
     const el = loadMoreSentinelRef.current;
     if (!el || !hasMore || loadingMore || loadingPosts || !isOnline) return;
-    if (typeof IntersectionObserver === 'undefined') return;
+    if (typeof IntersectionObserver === "undefined") return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -207,7 +234,7 @@ export function UpdatesPage() {
           void postsQuery.fetchNextPage();
         }
       },
-      { rootMargin: '320px 0px' }
+      { rootMargin: "320px 0px" },
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -215,9 +242,9 @@ export function UpdatesPage() {
 
   useEffect(() => {
     try {
-      const pendingToast = sessionStorage.getItem('maidanlive_pending_toast');
+      const pendingToast = sessionStorage.getItem("maidanlive_pending_toast");
       if (pendingToast) {
-        sessionStorage.removeItem('maidanlive_pending_toast');
+        sessionStorage.removeItem("maidanlive_pending_toast");
         showToast(pendingToast);
       }
     } catch {
@@ -226,7 +253,7 @@ export function UpdatesPage() {
   }, []);
 
   useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === "undefined") return;
     const anyModal = Boolean(
       createHuddleOpen ||
         createPostOpen ||
@@ -234,10 +261,10 @@ export function UpdatesPage() {
         sharePayload ||
         deletingPost ||
         reportTarget ||
-        filterOpen
+        filterOpen,
     );
     if (anyModal) {
-      document.documentElement.dataset.modalOverlayOpen = 'true';
+      document.documentElement.dataset.modalOverlayOpen = "true";
     } else {
       delete document.documentElement.dataset.modalOverlayOpen;
     }
@@ -266,8 +293,12 @@ export function UpdatesPage() {
         setEditingPost(null);
       } else if (createHuddleOpen) setCreateHuddleOpen(false);
     };
-    window.addEventListener('maidanlive:close-modal-overlay', onCloseModal);
-    return () => window.removeEventListener('maidanlive:close-modal-overlay', onCloseModal);
+    window.addEventListener("maidanlive:close-modal-overlay", onCloseModal);
+    return () =>
+      window.removeEventListener(
+        "maidanlive:close-modal-overlay",
+        onCloseModal,
+      );
   }, [
     reportTarget,
     deletingPost,
@@ -288,19 +319,25 @@ export function UpdatesPage() {
           const nextGroups = updater(prevGroups);
           return {
             groups: nextGroups,
-            totalHuddles: nextGroups.reduce((acc, g) => acc + g.items.length, 0),
+            totalHuddles: nextGroups.reduce(
+              (acc, g) => acc + g.items.length,
+              0,
+            ),
           };
-        }
+        },
       );
     },
-    [queryClient, customerScope]
+    [queryClient, customerScope],
   );
 
   const updatePostsInCache = useCallback(
-    (updater: (prev: SocialPostData[]) => SocialPostData[], activeOnly = false) => {
+    (
+      updater: (prev: SocialPostData[]) => SocialPostData[],
+      activeOnly = false,
+    ) => {
       const targetKey = activeOnly
         ? queryKeys.postsFeed(customerScope, feedFilters)
-        : (['community', 'posts', customerScope] as const);
+        : (["community", "posts", customerScope] as const);
       queryClient.setQueriesData<InfiniteData<PostsFeedPage>>(
         { queryKey: targetKey },
         (curr) => {
@@ -312,48 +349,53 @@ export function UpdatesPage() {
               posts: updater(pg.posts || []),
             })),
           };
-        }
+        },
       );
     },
-    [queryClient, customerScope, feedFilters]
+    [queryClient, customerScope, feedFilters],
   );
 
   const prependPostToActiveFeed = useCallback(
     (incoming: SocialPostData) => {
       const activeKey = queryKeys.postsFeed(customerScope, feedFilters);
-      queryClient.setQueryData<InfiniteData<PostsFeedPage>>(activeKey, (curr) => {
-        if (!curr?.pages || curr.pages.length === 0) return curr;
-        const alreadyExists = curr.pages.some((pg) =>
-          (pg.posts || []).some((p) => p.id === incoming.id)
-        );
-        if (alreadyExists) {
+      queryClient.setQueryData<InfiniteData<PostsFeedPage>>(
+        activeKey,
+        (curr) => {
+          if (!curr?.pages || curr.pages.length === 0) return curr;
+          const alreadyExists = curr.pages.some((pg) =>
+            (pg.posts || []).some((p) => p.id === incoming.id),
+          );
+          if (alreadyExists) {
+            return {
+              ...curr,
+              pages: curr.pages.map((pg) => ({
+                ...pg,
+                posts: (pg.posts || []).map((p) =>
+                  p.id === incoming.id
+                    ? { ...p, ...incoming, approvalStatus: "APPROVED" }
+                    : p,
+                ),
+              })),
+            };
+          }
+          const [firstPage, ...rest] = curr.pages;
           return {
             ...curr,
-            pages: curr.pages.map((pg) => ({
-              ...pg,
-              posts: (pg.posts || []).map((p) =>
-                p.id === incoming.id
-                  ? { ...p, ...incoming, approvalStatus: 'APPROVED' }
-                  : p
-              ),
-            })),
+            pages: [
+              { ...firstPage, posts: [incoming, ...(firstPage.posts || [])] },
+              ...rest,
+            ],
           };
-        }
-        const [firstPage, ...rest] = curr.pages;
-        return {
-          ...curr,
-          pages: [
-            { ...firstPage, posts: [incoming, ...(firstPage.posts || [])] },
-            ...rest,
-          ],
-        };
-      });
+        },
+      );
     },
-    [queryClient, customerScope, feedFilters]
+    [queryClient, customerScope, feedFilters],
   );
 
   const loadHuddles = useCallback(() => {
-    return queryClient.invalidateQueries({ queryKey: queryKeys.huddles(customerScope) });
+    return queryClient.invalidateQueries({
+      queryKey: queryKeys.huddles(customerScope),
+    });
   }, [queryClient, customerScope]);
 
   const reloadPosts = useCallback(() => {
@@ -371,8 +413,8 @@ export function UpdatesPage() {
       }
       return [];
     });
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }, [prependPostToActiveFeed]);
 
@@ -382,19 +424,23 @@ export function UpdatesPage() {
       void loadHuddles();
       void reloadPosts();
     };
-    window.addEventListener('maidanlive:refresh-updates', onRefreshUpdates);
-    return () => window.removeEventListener('maidanlive:refresh-updates', onRefreshUpdates);
+    window.addEventListener("maidanlive:refresh-updates", onRefreshUpdates);
+    return () =>
+      window.removeEventListener(
+        "maidanlive:refresh-updates",
+        onRefreshUpdates,
+      );
   }, [applyPendingUpdates, loadHuddles, reloadPosts]);
 
-  const deepLinkHuddleId = searchParams.get('huddle');
+  const deepLinkHuddleId = searchParams.get("huddle");
   useEffect(() => {
     if (!deepLinkHuddleId || loadingHuddles) return;
     let cancelled = false;
     const grpIdx = huddleGroups.findIndex((g) =>
-      g.items.some((it) => it.id === deepLinkHuddleId)
+      g.items.some((it) => it.id === deepLinkHuddleId),
     );
     const next = new URLSearchParams(searchParams);
-    next.delete('huddle');
+    next.delete("huddle");
     setSearchParams(next, { replace: true });
 
     if (grpIdx >= 0) {
@@ -412,38 +458,45 @@ export function UpdatesPage() {
         })
         .catch(() => {
           if (!cancelled) {
-            showToast('This Huddle has expired or is no longer available.');
+            showToast("This Huddle has expired or is no longer available.");
           }
         });
     }
     return () => {
       cancelled = true;
     };
-  }, [deepLinkHuddleId, loadingHuddles, huddleGroups, isLoggedIn, searchParams, setSearchParams]);
+  }, [
+    deepLinkHuddleId,
+    loadingHuddles,
+    huddleGroups,
+    isLoggedIn,
+    searchParams,
+    setSearchParams,
+  ]);
 
   // Listen for + composer chooser events from mobile bottom bar
   useEffect(() => {
     const applyMode = (mode?: string | null) => {
       if (!mode) return;
       try {
-        sessionStorage.removeItem('maidanlive_open_composer');
+        sessionStorage.removeItem("maidanlive_open_composer");
       } catch {
         // Ignore
       }
       if (!customerUser) {
-        showToast('Please sign in first.');
+        showToast("Please sign in first.");
         return;
       }
-      if (mode === 'post') {
+      if (mode === "post") {
         setEditingPost(null);
         setCreatePostOpen(true);
-      } else if (mode === 'huddle') {
+      } else if (mode === "huddle") {
         setCreateHuddleOpen(true);
       }
     };
 
     try {
-      const pendingMode = sessionStorage.getItem('maidanlive_open_composer');
+      const pendingMode = sessionStorage.getItem("maidanlive_open_composer");
       if (pendingMode) applyMode(pendingMode);
     } catch {
       // Ignore
@@ -453,8 +506,9 @@ export function UpdatesPage() {
       const detail = (evt as CustomEvent<{ mode?: string }>).detail;
       applyMode(detail?.mode);
     };
-    window.addEventListener('maidanlive:open-composer', onOpenComposer);
-    return () => window.removeEventListener('maidanlive:open-composer', onOpenComposer);
+    window.addEventListener("maidanlive:open-composer", onOpenComposer);
+    return () =>
+      window.removeEventListener("maidanlive:open-composer", onOpenComposer);
   }, [customerUser]);
 
   useEffect(() => retainCommunityRoom(), []);
@@ -467,21 +521,29 @@ export function UpdatesPage() {
       const incoming = payload?.post;
       if (!incoming?.id) return;
       if (sportFilter && incoming.sportType !== sportFilter) return;
-      if (tab === 'tournaments' && incoming.category !== 'TOURNAMENT_ANNOUNCEMENT') return;
-      if (tab === 'academies' && incoming.category !== 'ACADEMY_ANNOUNCEMENT') return;
-      if (tab === 'teams' && incoming.category !== 'TEAM_UPDATE') return;
-      if (tab === 'saved') return;
+      if (
+        tab === "tournaments" &&
+        incoming.category !== "TOURNAMENT_ANNOUNCEMENT"
+      )
+        return;
+      if (tab === "academies" && incoming.category !== "ACADEMY_ANNOUNCEMENT")
+        return;
+      if (tab === "teams" && incoming.category !== "TEAM_UPDATE") return;
+      if (tab === "saved") return;
 
-      if (tab === 'following') {
+      if (tab === "following") {
         const exists = posts.some((p) => p.id === incoming.id);
         if (!exists) {
           void reloadPosts();
           return;
         }
       }
-      if (typeof window !== 'undefined' && window.scrollY > 220) {
+      if (typeof window !== "undefined" && window.scrollY > 220) {
         setPendingNewPosts((prev) => {
-          if (prev.some((p) => p.id === incoming.id) || posts.some((p) => p.id === incoming.id)) {
+          if (
+            prev.some((p) => p.id === incoming.id) ||
+            posts.some((p) => p.id === incoming.id)
+          ) {
             return prev;
           }
           return [incoming, ...prev];
@@ -492,25 +554,41 @@ export function UpdatesPage() {
     };
 
     const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
-      if (!payload?.postId || typeof payload.likesCount !== 'number') return;
-      updatePostsInCache((prev) =>
-        prev.map((p) => (p.id === payload.postId ? { ...p, likesCount: payload.likesCount! } : p))
-      );
-    };
-
-    const onPostCommented = (payload: { postId?: string; commentsCount?: number }) => {
-      if (!payload?.postId || typeof payload.commentsCount !== 'number') return;
+      if (!payload?.postId || typeof payload.likesCount !== "number") return;
       updatePostsInCache((prev) =>
         prev.map((p) =>
-          p.id === payload.postId ? { ...p, commentsCount: payload.commentsCount! } : p
-        )
+          p.id === payload.postId
+            ? { ...p, likesCount: payload.likesCount! }
+            : p,
+        ),
       );
     };
 
-    const onPostShared = (payload: { postId?: string; sharesCount?: number }) => {
-      if (!payload?.postId || typeof payload.sharesCount !== 'number') return;
+    const onPostCommented = (payload: {
+      postId?: string;
+      commentsCount?: number;
+    }) => {
+      if (!payload?.postId || typeof payload.commentsCount !== "number") return;
       updatePostsInCache((prev) =>
-        prev.map((p) => (p.id === payload.postId ? { ...p, sharesCount: payload.sharesCount! } : p))
+        prev.map((p) =>
+          p.id === payload.postId
+            ? { ...p, commentsCount: payload.commentsCount! }
+            : p,
+        ),
+      );
+    };
+
+    const onPostShared = (payload: {
+      postId?: string;
+      sharesCount?: number;
+    }) => {
+      if (!payload?.postId || typeof payload.sharesCount !== "number") return;
+      updatePostsInCache((prev) =>
+        prev.map((p) =>
+          p.id === payload.postId
+            ? { ...p, sharesCount: payload.sharesCount! }
+            : p,
+        ),
       );
     };
 
@@ -522,15 +600,20 @@ export function UpdatesPage() {
       loadHuddles();
     };
 
-    const onHuddleViewedSocket = (payload: { huddleId?: string; viewsCount?: number }) => {
-      if (payload?.huddleId && typeof payload.viewsCount === 'number') {
+    const onHuddleViewedSocket = (payload: {
+      huddleId?: string;
+      viewsCount?: number;
+    }) => {
+      if (payload?.huddleId && typeof payload.viewsCount === "number") {
         setHuddleGroups((prev) =>
           prev.map((g) => ({
             ...g,
             items: g.items.map((it) =>
-              it.id === payload.huddleId ? { ...it, viewsCount: payload.viewsCount! } : it
+              it.id === payload.huddleId
+                ? { ...it, viewsCount: payload.viewsCount! }
+                : it,
             ),
-          }))
+          })),
         );
       }
       if (viewerOpenRef.current) {
@@ -549,15 +632,16 @@ export function UpdatesPage() {
     }) => {
       const targetId = payload?.targetUserId || payload?.followingUserId;
       if (!targetId || !customerUser) return;
-      const isFollowing =
-        payload.followStatus ? payload.followStatus === 'ACCEPTED' : Boolean(payload.following);
+      const isFollowing = payload.followStatus
+        ? payload.followStatus === "ACCEPTED"
+        : Boolean(payload.following);
       if (payload.followerUserId === customerUser.id) {
         updatePostsInCache((prev) =>
           prev.map((p) =>
             p.authorUserId === targetId && p.author
               ? { ...p, author: { ...p.author, isFollowedByMe: isFollowing } }
-              : p
-          )
+              : p,
+          ),
         );
         if (!viewerOpenRef.current) {
           void loadHuddles();
@@ -573,26 +657,26 @@ export function UpdatesPage() {
       setPendingNewPosts((prev) => prev.filter((p) => p.id !== payload.postId));
     };
 
-    socket.on('community:post:approved', onPostApproved);
-    socket.on('community:post:deleted', onPostDeleted);
-    socket.on('community:post:liked', onPostLiked);
-    socket.on('community:post:commented', onPostCommented);
-    socket.on('community:post:shared', onPostShared);
-    socket.on('community:huddle:new', onHuddleChanged);
-    socket.on('community:huddle:deleted', onHuddleChanged);
-    socket.on('community:huddle:viewed', onHuddleViewedSocket);
-    socket.on('community:follow-changed', onFollowChanged);
+    socket.on("community:post:approved", onPostApproved);
+    socket.on("community:post:deleted", onPostDeleted);
+    socket.on("community:post:liked", onPostLiked);
+    socket.on("community:post:commented", onPostCommented);
+    socket.on("community:post:shared", onPostShared);
+    socket.on("community:huddle:new", onHuddleChanged);
+    socket.on("community:huddle:deleted", onHuddleChanged);
+    socket.on("community:huddle:viewed", onHuddleViewedSocket);
+    socket.on("community:follow-changed", onFollowChanged);
 
     return () => {
-      socket.off('community:post:approved', onPostApproved);
-      socket.off('community:post:deleted', onPostDeleted);
-      socket.off('community:post:liked', onPostLiked);
-      socket.off('community:post:commented', onPostCommented);
-      socket.off('community:post:shared', onPostShared);
-      socket.off('community:huddle:new', onHuddleChanged);
-      socket.off('community:huddle:deleted', onHuddleChanged);
-      socket.off('community:huddle:viewed', onHuddleViewedSocket);
-      socket.off('community:follow-changed', onFollowChanged);
+      socket.off("community:post:approved", onPostApproved);
+      socket.off("community:post:deleted", onPostDeleted);
+      socket.off("community:post:liked", onPostLiked);
+      socket.off("community:post:commented", onPostCommented);
+      socket.off("community:post:shared", onPostShared);
+      socket.off("community:huddle:new", onHuddleChanged);
+      socket.off("community:huddle:deleted", onHuddleChanged);
+      socket.off("community:huddle:viewed", onHuddleViewedSocket);
+      socket.off("community:follow-changed", onFollowChanged);
     };
   }, [
     customerUser,
@@ -607,37 +691,37 @@ export function UpdatesPage() {
 
   async function handleFollowAuthor(authorUserId: string) {
     if (!customerUser) {
-      showToast('Please sign in to follow users.');
+      showToast("Please sign in to follow users.");
       return;
     }
     try {
       hapticLight();
       const res = await communityService.toggleFollowUser(authorUserId);
-      const isNowFollowing = res.followStatus === 'ACCEPTED';
+      const isNowFollowing = res.followStatus === "ACCEPTED";
       updatePostsInCache((prev) =>
         prev.map((p) =>
           p.authorUserId === authorUserId && p.author
             ? { ...p, author: { ...p.author, isFollowedByMe: isNowFollowing } }
-            : p
-        )
+            : p,
+        ),
       );
       void loadHuddles();
-      void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
+      void queryClient.invalidateQueries({ queryKey: ["userProfile"] });
       showToast(
-        res.followStatus === 'ACCEPTED'
-          ? 'Following athlete.'
-          : res.followStatus === 'PENDING'
-            ? 'Follow request sent.'
-            : 'Unfollowed.'
+        res.followStatus === "ACCEPTED"
+          ? "Following athlete."
+          : res.followStatus === "PENDING"
+          ? "Follow request sent."
+          : "Unfollowed.",
       );
     } catch (err) {
-      showToast(extractApiError(err, 'Unable to update follow status.'));
+      showToast(extractApiError(err, "Unable to update follow status."));
     }
   }
 
   async function handleToggleLike(postId: string) {
     if (!customerUser) {
-      showToast('Please sign in to like updates.');
+      showToast("Please sign in to like updates.");
       return;
     }
     updatePostsInCache((prev) =>
@@ -648,15 +732,17 @@ export function UpdatesPage() {
               likedByMe: !p.likedByMe,
               likesCount: Math.max(0, p.likesCount + (p.likedByMe ? -1 : 1)),
             }
-          : p
-      )
+          : p,
+      ),
     );
     try {
       const res = await communityService.toggleLike(postId);
       updatePostsInCache((prev) =>
         prev.map((p) =>
-          p.id === postId ? { ...p, likedByMe: res.liked, likesCount: res.likesCount } : p
-        )
+          p.id === postId
+            ? { ...p, likedByMe: res.liked, likesCount: res.likesCount }
+            : p,
+        ),
       );
       void queryClient.invalidateQueries({
         queryKey: queryKeys.postDetail(postId, customerScope),
@@ -668,7 +754,7 @@ export function UpdatesPage() {
 
   async function handleToggleBookmark(postId: string) {
     if (!customerUser) {
-      showToast('Please sign in to save updates.');
+      showToast("Please sign in to save updates.");
       return;
     }
     updatePostsInCache((prev) =>
@@ -677,26 +763,33 @@ export function UpdatesPage() {
           ? {
               ...p,
               bookmarkedByMe: !p.bookmarkedByMe,
-              bookmarksCount: Math.max(0, p.bookmarksCount + (p.bookmarkedByMe ? -1 : 1)),
+              bookmarksCount: Math.max(
+                0,
+                p.bookmarksCount + (p.bookmarkedByMe ? -1 : 1),
+              ),
             }
-          : p
-      )
+          : p,
+      ),
     );
     try {
       const res = await communityService.toggleBookmark(postId);
       updatePostsInCache((prev) =>
         prev.map((p) =>
           p.id === postId
-            ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount }
-            : p
-        )
+            ? {
+                ...p,
+                bookmarkedByMe: res.bookmarked,
+                bookmarksCount: res.bookmarksCount,
+              }
+            : p,
+        ),
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       if (res.bookmarked) {
-        showToast('Saved to bookmarks.');
+        showToast("Saved to bookmarks.");
       } else {
         showUndoToast({
-          message: 'Removed from bookmarks.',
+          message: "Removed from bookmarks.",
           onUndo: async () => {
             await handleToggleBookmark(postId);
           },
@@ -710,7 +803,7 @@ export function UpdatesPage() {
   function handleHidePost(post: SocialPostData) {
     setHiddenPostIds((prev) => Array.from(new Set([...prev, post.id])));
     showUndoToast({
-      message: 'Post hidden from your feed.',
+      message: "Post hidden from your feed.",
       onUndo: () => {
         setHiddenPostIds((prev) => prev.filter((pid) => pid !== post.id));
       },
@@ -718,7 +811,7 @@ export function UpdatesPage() {
   }
 
   function handleShare(post: SocialPostData) {
-    setSharePayload({ mode: 'post', post });
+    setSharePayload({ mode: "post", post });
   }
 
   async function confirmDeletePost() {
@@ -730,9 +823,9 @@ export function UpdatesPage() {
       updatePostsInCache((prev) => prev.filter((p) => p.id !== deletedId));
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       setDeletingPost(null);
-      showToast('Post deleted.');
+      showToast("Post deleted.");
     } catch (err) {
-      showToast(extractApiError(err, 'Failed to delete post.'));
+      showToast(extractApiError(err, "Failed to delete post."));
     } finally {
       setDeletingBusy(false);
     }
@@ -740,32 +833,32 @@ export function UpdatesPage() {
 
   function handleHuddleCreated(_created: HuddleItem) {
     void loadHuddles();
-    showToast('24h Huddle published!');
+    showToast("24h Huddle published!");
   }
 
   function handleHuddleViewed(huddleId: string, viewsCount: number) {
     setHuddleGroups((prev) =>
       prev.map((g) => {
         const items = g.items.map((it) =>
-          it.id === huddleId ? { ...it, viewedByMe: true, viewsCount } : it
+          it.id === huddleId ? { ...it, viewedByMe: true, viewsCount } : it,
         );
         return {
           ...g,
           items,
           hasUnseen: items.some((it) => !it.viewedByMe),
         };
-      })
+      }),
     );
     setStandaloneHuddleGroup((prev) =>
       prev
         ? {
             ...prev,
             items: prev.items.map((it) =>
-              it.id === huddleId ? { ...it, viewedByMe: true, viewsCount } : it
+              it.id === huddleId ? { ...it, viewedByMe: true, viewsCount } : it,
             ),
             hasUnseen: false,
           }
-        : prev
+        : prev,
     );
   }
 
@@ -776,27 +869,27 @@ export function UpdatesPage() {
           ...g,
           items: g.items.filter((it) => it.id !== huddleId),
         }))
-        .filter((g) => g.items.length > 0)
+        .filter((g) => g.items.length > 0),
     );
     setStandaloneHuddleGroup((prev) => {
       if (!prev) return null;
       const remaining = prev.items.filter((it) => it.id !== huddleId);
       return remaining.length > 0 ? { ...prev, items: remaining } : null;
     });
-    showToast('Huddle removed.');
+    showToast("Huddle removed.");
   }
 
   const tabs: Array<{ id: FeedTab; label: string; authOnly?: boolean }> = [
-    { id: 'all', label: t('updates.allUpdates', 'All Updates') },
-    { id: 'following', label: t('nav.following', 'Following'), authOnly: true },
-    { id: 'tournaments', label: t('nav.tournaments', 'Tournaments') },
-    { id: 'academies', label: t('nav.academies', 'Academies') },
-    { id: 'teams', label: t('nav.teams', 'Teams') },
-    { id: 'saved', label: t('updates.saved', 'Saved'), authOnly: true },
+    { id: "all", label: t("updates.allUpdates", "All Updates") },
+    { id: "following", label: t("nav.following", "Following"), authOnly: true },
+    { id: "tournaments", label: t("nav.tournaments", "Tournaments") },
+    { id: "academies", label: t("nav.academies", "Academies") },
+    { id: "teams", label: t("nav.teams", "Teams") },
+    { id: "saved", label: t("updates.saved", "Saved"), authOnly: true },
   ];
 
   const handleOpenSkillsPage = () => {
-    navigate('/skills');
+    navigate("/skills");
   };
 
   return (
@@ -811,7 +904,7 @@ export function UpdatesPage() {
             <ArrowUp className="w-3.5 h-3.5 text-[#EA580C]" />
             <span>
               {pendingNewPosts.length === 1
-                ? '1 New update'
+                ? "1 New update"
                 : `${pendingNewPosts.length} New updates`}
             </span>
           </button>
@@ -821,16 +914,16 @@ export function UpdatesPage() {
       {/* Header Row: Updates title on left + All / Posts / Videos / Photos + Filter on right */}
       <div className="flex items-center justify-between gap-2">
         <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 shrink-0">
-          {t('nav.updates', 'Updates')}
+          {t("nav.updates", "Updates")}
         </h1>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {(
             [
-              { id: 'all', label: t('updates.all', 'All') },
-              { id: 'posts', label: 'Posts' },
-              { id: 'videos', label: 'Videos' },
-              { id: 'photos', label: 'Photos' },
+              { id: "all", label: t("updates.all", "All") },
+              { id: "posts", label: "Posts" },
+              { id: "videos", label: "Videos" },
+              { id: "photos", label: "Photos" },
             ] as const
           ).map((item) => {
             const active = mediaFilter === item.id;
@@ -842,8 +935,8 @@ export function UpdatesPage() {
                 onClick={() => setMediaFilter(item.id)}
                 className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? "bg-[#EA580C] text-white border-[#EA580C]"
+                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
               >
                 {item.label}
@@ -853,18 +946,20 @@ export function UpdatesPage() {
 
           <button
             type="button"
-            aria-label={t('updates.filter', 'Filter updates')}
+            aria-label={t("updates.filter", "Filter updates")}
             aria-pressed={activeFilterCount > 0}
             onClick={() => setFilterOpen(true)}
             className={`relative min-h-[32px] min-w-[32px] px-2 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
               activeFilterCount > 0
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                ? "bg-slate-900 text-white border-slate-900"
+                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             {activeFilterCount > 0 && (
-              <span className="ml-1 text-[10px] font-bold leading-none">{activeFilterCount}</span>
+              <span className="ml-1 text-[10px] font-bold leading-none">
+                {activeFilterCount}
+              </span>
             )}
           </button>
         </div>
@@ -877,127 +972,137 @@ export function UpdatesPage() {
         onOpenGroup={(idx) => setViewerGroupIdx(idx)}
         onAddHuddle={() => {
           if (!customerUser) {
-            showToast('Please sign in to share a Huddle.');
+            showToast("Please sign in to share a Huddle.");
             return;
           }
           setCreateHuddleOpen(true);
         }}
       />
 
-        <>
-          {/* Feed Error */}
-          {error &&
-            !loadingPosts &&
-            (!isOnline ? (
-              <OfflineState onRetry={() => void reloadPosts()} />
-            ) : (
-              <ErrorState
-                title="Unable to load updates"
-                message={error}
-                onRetry={() => void reloadPosts()}
-              />
-            ))}
-
-          {/* Posts Feed */}
-          {loadingPosts ? (
-            <ListSkeleton count={4} />
-          ) : error && posts.length === 0 ? null : filteredPosts.length === 0 ? (
-            <EmptyState
-              variant="matches"
-              title={
-                mediaFilter !== 'all'
-                  ? `No ${mediaFilter} found in current updates`
-                  : tab === 'following'
-                    ? 'No updates from people you follow yet'
-                    : tab === 'saved'
-                      ? 'No saved updates yet'
-                      : 'No sports updates yet'
-              }
-              description={
-                mediaFilter !== 'all'
-                  ? 'Try switching back to All or loading older updates.'
-                  : tab === 'following'
-                    ? 'Follow players, teams, academies, and organizers to see their latest posts here.'
-                    : activeFilterCount > 0
-                      ? 'Try resetting your active filters to see more updates.'
-                      : 'Tap the + button in the navigation bar to share match highlights or updates.'
-              }
-              action={
-                mediaFilter !== 'all' || activeFilterCount > 0 ? (
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    {mediaFilter !== 'all' && hasMore && (
-                      <button
-                        type="button"
-                        disabled={loadingMore}
-                        onClick={() => void postsQuery.fetchNextPage()}
-                        className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
-                      >
-                        {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />}
-                        <span>Load More</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMediaFilter('all');
-                        setTab('all');
-                        setSportFilter('');
-                        setSort('recent');
-                      }}
-                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1.5"
-                    >
-                      <span>{t('updates.reset', 'Show All Updates')}</span>
-                    </button>
-                  </div>
-                ) : undefined
-              }
-            />
+      <>
+        {/* Feed Error */}
+        {error &&
+          !loadingPosts &&
+          (!isOnline ? (
+            <OfflineState onRetry={() => void reloadPosts()} />
           ) : (
-            <div className="space-y-4">
-              {filteredPosts.map((post) => (
-                <PostCard
-                  key={post.id}
-                  post={post}
-                  onToggleLike={handleToggleLike}
-                  onToggleBookmark={handleToggleBookmark}
-                  onOpenComments={(p) => setCommentsPost(p)}
-                  onShare={handleShare}
-                  onFollowAuthor={handleFollowAuthor}
-                  onEdit={(p) => {
-                    setEditingPost(p);
-                    setCreatePostOpen(true);
-                  }}
-                  onDelete={(p) => setDeletingPost(p)}
-                  onHide={handleHidePost}
-                  onReport={(p) =>
-                    setReportTarget({
-                      targetType: 'post',
-                      targetId: p.id,
-                      label: 'Update',
-                    })
-                  }
-                />
-              ))}
+            <ErrorState
+              title="Unable to load updates"
+              message={error}
+              onRetry={() => void reloadPosts()}
+            />
+          ))}
 
-              {hasMore && (
-                <>
-                  <div ref={loadMoreSentinelRef} className="h-2" aria-hidden="true" />
-                  <div className="flex justify-center pt-2">
+        {/* Posts Feed */}
+        {loadingPosts ? (
+          <ListSkeleton count={4} />
+        ) : error && posts.length === 0 ? null : filteredPosts.length === 0 ? (
+          <EmptyState
+            variant="matches"
+            title={
+              mediaFilter !== "all"
+                ? `No ${mediaFilter} found in current updates`
+                : tab === "following"
+                ? "No updates from people you follow yet"
+                : tab === "saved"
+                ? "No saved updates yet"
+                : "No sports updates yet"
+            }
+            description={
+              mediaFilter !== "all"
+                ? "Try switching back to All or loading older updates."
+                : tab === "following"
+                ? "Follow players, teams, academies, and organizers to see their latest posts here."
+                : activeFilterCount > 0
+                ? "Try resetting your active filters to see more updates."
+                : "Tap the + button in the navigation bar to share match highlights or updates."
+            }
+            action={
+              mediaFilter !== "all" || activeFilterCount > 0 ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {mediaFilter !== "all" && hasMore && (
                     <button
                       type="button"
                       disabled={loadingMore}
                       onClick={() => void postsQuery.fetchNextPage()}
-                      className="min-h-[44px] px-5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2"
+                      className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
                     >
-                      {loadingMore && <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />}
-                      <span>{loadingMore ? 'Loading more...' : 'Load More Updates'}</span>
+                      {loadingMore && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />
+                      )}
+                      <span>Load More</span>
                     </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMediaFilter("all");
+                      setTab("all");
+                      setSportFilter("");
+                      setSort("recent");
+                    }}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 inline-flex items-center gap-1.5"
+                  >
+                    <span>{t("updates.reset", "Show All Updates")}</span>
+                  </button>
+                </div>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="space-y-4">
+            {filteredPosts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                onToggleLike={handleToggleLike}
+                onToggleBookmark={handleToggleBookmark}
+                onOpenComments={(p) => setCommentsPost(p)}
+                onShare={handleShare}
+                onFollowAuthor={handleFollowAuthor}
+                onEdit={(p) => {
+                  setEditingPost(p);
+                  setCreatePostOpen(true);
+                }}
+                onDelete={(p) => setDeletingPost(p)}
+                onHide={handleHidePost}
+                onReport={(p) =>
+                  setReportTarget({
+                    targetType: "post",
+                    targetId: p.id,
+                    label: "Update",
+                  })
+                }
+              />
+            ))}
+
+            {hasMore && (
+              <>
+                <div
+                  ref={loadMoreSentinelRef}
+                  className="h-2"
+                  aria-hidden="true"
+                />
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={() => void postsQuery.fetchNextPage()}
+                    className="min-h-[44px] px-5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2"
+                  >
+                    {loadingMore && (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                    )}
+                    <span>
+                      {loadingMore ? "Loading more..." : "Load More Updates"}
+                    </span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </>
 
       {/* Filter Sheet Modal */}
       {filterOpen && (
@@ -1012,7 +1117,7 @@ export function UpdatesPage() {
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-[#EA580C]" />
                 <h3 className="font-display font-bold text-slate-900 text-base">
-                  {t('updates.filterTitle', 'Filter Updates & Skills')}
+                  {t("updates.filterTitle", "Filter Updates & Skills")}
                 </h3>
               </div>
               <button
@@ -1025,37 +1130,37 @@ export function UpdatesPage() {
               </button>
             </div>
 
-              <div className="space-y-2">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  {t('updates.category', 'Category')}
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {tabs
-                    .filter((item) => !item.authOnly || isLoggedIn)
-                    .map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        aria-pressed={tab === item.id}
-                        onClick={() => setTab(item.id)}
-                        className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition text-left ${
-                          tab === item.id
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                </div>
+            <div className="space-y-2">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                {t("updates.category", "Category")}
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {tabs
+                  .filter((item) => !item.authOnly || isLoggedIn)
+                  .map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={tab === item.id}
+                      onClick={() => setTab(item.id)}
+                      className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition text-left ${
+                        tab === item.id
+                          ? "bg-slate-900 text-white"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
               </div>
+            </div>
 
             <div className="space-y-2">
               <label
                 htmlFor="updates-filter-sport"
                 className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
               >
-                {t('updates.sport', 'Sport')}
+                {t("updates.sport", "Sport")}
               </label>
               <select
                 id="updates-filter-sport"
@@ -1063,7 +1168,7 @@ export function UpdatesPage() {
                 onChange={(e) => setSportFilter(e.target.value)}
                 className="w-full min-h-[44px] px-3 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50 text-slate-800"
               >
-                <option value="">{t('common.allSports', 'All Sports')}</option>
+                <option value="">{t("common.allSports", "All Sports")}</option>
                 {SPORT_OPTIONS.map((sp) => (
                   <option key={sp} value={sp}>
                     {sp}
@@ -1072,71 +1177,77 @@ export function UpdatesPage() {
               </select>
             </div>
 
-              <div className="space-y-2">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  {t('updates.sortBy', 'Sort By')}
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={sort === 'recent'}
-                    onClick={() => setSort('recent')}
-                    className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
-                      sort === 'recent'
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {t('updates.mostRecent', 'Most Recent')}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={sort === 'popular'}
-                    onClick={() => setSort('popular')}
-                    className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
-                      sort === 'popular'
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {t('updates.mostPopular', 'Most Popular')}
-                  </button>
-                </div>
-              </div>
-
-              <div className="pt-1">
+            <div className="space-y-2">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                {t("updates.sortBy", "Sort By")}
+              </label>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onPointerEnter={() => prefetchRouteChunks('/skills', { isCustomer, customerScope, scope })}
-                  onClick={() => {
-                    setFilterOpen(false);
-                    handleOpenSkillsPage();
-                  }}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-2 transition"
+                  aria-pressed={sort === "recent"}
+                  onClick={() => setSort("recent")}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                    sort === "recent"
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
                 >
-                  <Film className="w-4 h-4 text-[#EA580C]" />
-                  <span>Open Fullscreen Skills Feed</span>
+                  {t("updates.mostRecent", "Most Recent")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sort === "popular"}
+                  onClick={() => setSort("popular")}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                    sort === "popular"
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {t("updates.mostPopular", "Most Popular")}
                 </button>
               </div>
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onPointerEnter={() =>
+                  prefetchRouteChunks("/skills", {
+                    isCustomer,
+                    customerScope,
+                    scope,
+                  })
+                }
+                onClick={() => {
+                  setFilterOpen(false);
+                  handleOpenSkillsPage();
+                }}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-2 transition"
+              >
+                <Film className="w-4 h-4 text-[#EA580C]" />
+                <span>Open Fullscreen Skills Feed</span>
+              </button>
+            </div>
 
             <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => {
-                  setTab('all');
-                  setSportFilter('');
-                  setSort('recent');
+                  setTab("all");
+                  setSportFilter("");
+                  setSort("recent");
                 }}
                 className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
-                {t('updates.reset', 'Reset')}
+                {t("updates.reset", "Reset")}
               </button>
               <button
                 type="button"
                 onClick={() => setFilterOpen(false)}
                 className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold shadow-xs"
               >
-                {t('updates.apply', 'Apply')}
+                {t("updates.apply", "Apply")}
               </button>
             </div>
           </div>
@@ -1152,31 +1263,41 @@ export function UpdatesPage() {
           setEditingPost(null);
         }}
         onSaved={(savedPost, mode) => {
-          if (mode === 'edit') {
+          if (mode === "edit") {
             updatePostsInCache((prev) =>
-              prev.map((p) => (p.id === savedPost.id ? savedPost : p))
+              prev.map((p) => (p.id === savedPost.id ? savedPost : p)),
             );
-            void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.reelsRoot });
-            showToast('Update saved.');
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.communityRoot,
+            });
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.reelsRoot,
+            });
+            showToast("Update saved.");
           } else {
             prependPostToActiveFeed(savedPost);
-            void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.reelsRoot });
-            showToast('Post published live!');
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.communityRoot,
+            });
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.reelsRoot,
+            });
+            showToast("Post published live!");
           }
         }}
       />
 
       <CommentsSheetModal
         open={Boolean(commentsPost)}
-        postId={commentsPost?.id || ''}
-        postAuthorId={commentsPost?.authorUserId || ''}
+        postId={commentsPost?.id || ""}
+        postAuthorId={commentsPost?.authorUserId || ""}
         onClose={() => setCommentsPost(null)}
         onCommentsCountChange={(count) => {
           if (!commentsPost) return;
           updatePostsInCache((prev) =>
-            prev.map((p) => (p.id === commentsPost.id ? { ...p, commentsCount: count } : p))
+            prev.map((p) =>
+              p.id === commentsPost.id ? { ...p, commentsCount: count } : p,
+            ),
           );
         }}
       />
@@ -1211,10 +1332,17 @@ export function UpdatesPage() {
         payload={sharePayload}
         onClose={() => setSharePayload(null)}
         onShared={(info) => {
-          if (sharePayload?.mode === 'post' && typeof info?.sharesCount === 'number') {
+          if (
+            sharePayload?.mode === "post" &&
+            typeof info?.sharesCount === "number"
+          ) {
             const targetId = sharePayload.post.id;
             updatePostsInCache((prev) =>
-              prev.map((p) => (p.id === targetId ? { ...p, sharesCount: info.sharesCount! } : p))
+              prev.map((p) =>
+                p.id === targetId
+                  ? { ...p, sharesCount: info.sharesCount! }
+                  : p,
+              ),
             );
           }
         }}
@@ -1230,7 +1358,8 @@ export function UpdatesPage() {
       {deletingPost && (
         <div
           onClick={(e) => {
-            if (e.target === e.currentTarget && !deletingBusy) setDeletingPost(null);
+            if (e.target === e.currentTarget && !deletingBusy)
+              setDeletingPost(null);
           }}
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
@@ -1240,7 +1369,9 @@ export function UpdatesPage() {
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-display font-bold text-slate-900 text-base">Delete Update?</h3>
+                <h3 className="font-display font-bold text-slate-900 text-base">
+                  Delete Update?
+                </h3>
                 <p className="text-xs text-slate-500">
                   This removes the post and its comments permanently.
                 </p>
@@ -1261,7 +1392,9 @@ export function UpdatesPage() {
                 onClick={confirmDeletePost}
                 className="min-h-[40px] px-4 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 inline-flex items-center gap-1.5"
               >
-                {deletingBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {deletingBusy && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
                 <span>Delete</span>
               </button>
             </div>
@@ -1282,3 +1415,4 @@ export function UpdatesPage() {
     </div>
   );
 }
+ 

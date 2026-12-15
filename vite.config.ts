@@ -228,7 +228,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: '0.0.0.0',
-      port: Number(process.env.PORT) || 3000,
+      port: Number(env.PORT) || 3000,
+      strictPort: true,
       allowedHosts: true as const,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       hmr: process.env.DISABLE_HMR !== 'true',

@@ -1,7 +1,19 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Capacitor } from '@capacitor/core';
-import { useQueryClient } from '@tanstack/react-query';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  Link,
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
@@ -55,7 +67,7 @@ import {
   Users,
   Video as VideoIcon,
   X,
-} from 'lucide-react';
+} from "lucide-react";
 import {
   communityService,
   type DirectConversationItem,
@@ -70,55 +82,64 @@ import {
   type SharedPostPayload,
   type SharedReelPayload,
   type SharedTournamentPayload,
-} from '../../services/community/communityService.ts';
-import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
-import { useUndoToast } from '../../context/UndoToastContext.tsx';
-import { useLanguage } from '../../context/LanguageContext.tsx';
-import { useAuth } from '../../hooks/useAuth.ts';
-import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
-import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
-import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { authService } from '../../services/auth/authService.ts';
-import { getSocketClient, retainDmPresenceRoom } from '../../services/socket/socketClient.ts';
-import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
-import { ShortVideoPlayer } from '../../components/community/ShortVideoPlayer.tsx';
-import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
-import { VideoTrimmerModal } from '../../components/community/VideoTrimmerModal.tsx';
-import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
-import { HuddleViewerModal } from '../../components/community/HuddleViewerModal.tsx';
-import { CreateHuddleModal } from '../../components/community/CreateHuddleModal.tsx';
-import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
-import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
-import { ChatQuickStrip } from '../../components/messages/ChatQuickStrip.tsx';
+} from "../../services/community/communityService.ts";
+import { useCustomerTheme } from "../../context/CustomerThemeContext.tsx";
+import { useUndoToast } from "../../context/UndoToastContext.tsx";
+import { useLanguage } from "../../context/LanguageContext.tsx";
+import { useAuth } from "../../hooks/useAuth.ts";
+import { useOutsideClick } from "../../hooks/useOutsideClick.ts";
+import { useHorizontalSwipe } from "../../hooks/useHorizontalSwipe.ts";
+import {
+  extractApiError,
+  resolveApiMediaUrl,
+} from "../../services/api/httpClient.ts";
+import { authService } from "../../services/auth/authService.ts";
+import {
+  getSocketClient,
+  retainDmPresenceRoom,
+} from "../../services/socket/socketClient.ts";
+import {
+  getVideoDurationSeconds,
+  normalizeImageFileForUpload,
+} from "../../utils/mediaProcessing.ts";
+import { ShortVideoPlayer } from "../../components/community/ShortVideoPlayer.tsx";
+import { ImageCropEditModal } from "../../components/community/ImageCropEditModal.tsx";
+import { VideoTrimmerModal } from "../../components/community/VideoTrimmerModal.tsx";
+import { MediaLightboxModal } from "../../components/community/MediaLightboxModal.tsx";
+import { HuddleViewerModal } from "../../components/community/HuddleViewerModal.tsx";
+import { CreateHuddleModal } from "../../components/community/CreateHuddleModal.tsx";
+import { PostViewerModal } from "../../components/community/PostViewerModal.tsx";
+import { ShareContentModal } from "../../components/community/ShareContentModal.tsx";
+import { ChatQuickStrip } from "../../components/messages/ChatQuickStrip.tsx";
 import {
   ChatInviteBanner,
   type ChatInviteBannerItem,
-} from '../../components/messages/ChatInviteBanner.tsx';
-import { AppImage } from '../../components/common/AppImage.tsx';
-import { buildGroupInviteUrl } from '../../utils/shareUrl.ts';
+} from "../../components/messages/ChatInviteBanner.tsx";
+import { AppImage } from "../../components/common/AppImage.tsx";
+import { buildGroupInviteUrl } from "../../utils/shareUrl.ts";
 import {
   ReportContentModal,
   type ReportTargetSpec,
-} from '../../components/community/ReportContentModal.tsx';
-import { queryKeys } from '../../cache/queryKeys.ts';
-import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
+} from "../../components/community/ReportContentModal.tsx";
+import { queryKeys } from "../../cache/queryKeys.ts";
+import { useViewerScope } from "../../hooks/queries/useAuthScope.ts";
 import {
   useConversationMessagesQuery,
   useConversationsListQuery,
   useHuddlesQuery,
-} from '../../hooks/queries/useCommunityQueries.ts';
-import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
-import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
-import { hapticLight } from '../../utils/haptics.ts';
-import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
+} from "../../hooks/queries/useCommunityQueries.ts";
+import { useTournamentsListQuery } from "../../hooks/queries/useTournamentsQueries.ts";
+import { useScrollRestoration } from "../../hooks/useScrollRestoration.ts";
+import { hapticLight } from "../../utils/haptics.ts";
+import { pickNativeImageAsFile } from "../../services/native/cameraMediaService.ts";
 import {
   isNativeAndroid,
   requestPermission,
-} from '../../services/native/permissionService.ts';
+} from "../../services/native/permissionService.ts";
 
 function reconcileIncomingMessage(
   prev: DirectMessageItem[],
-  incoming: DirectMessageItem
+  incoming: DirectMessageItem,
 ): DirectMessageItem[] {
   const existingRealIdx = prev.findIndex((m) => m.id === incoming.id);
   if (existingRealIdx !== -1) {
@@ -134,7 +155,9 @@ function reconcileIncomingMessage(
 
   if (incoming.clientTempId) {
     const tempIdx = prev.findIndex(
-      (m) => m.clientTempId === incoming.clientTempId || m.id === incoming.clientTempId
+      (m) =>
+        m.clientTempId === incoming.clientTempId ||
+        m.id === incoming.clientTempId,
     );
     if (tempIdx !== -1) {
       const updated = [...prev];
@@ -159,73 +182,82 @@ type ConversationMessagesCache = Awaited<
 >;
 
 const HUDDLE_CARD_BG_MAP: Record<string, string> = {
-  ember: 'bg-gradient-to-br from-[#EA580C] via-orange-600 to-amber-500',
-  navy: 'bg-gradient-to-br from-slate-950 via-slate-900 to-sky-900',
-  turf: 'bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-500',
-  plum: 'bg-gradient-to-br from-rose-700 via-fuchsia-800 to-slate-900',
+  ember: "bg-gradient-to-br from-[#EA580C] via-orange-600 to-amber-500",
+  navy: "bg-gradient-to-br from-slate-950 via-slate-900 to-sky-900",
+  turf: "bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-500",
+  plum: "bg-gradient-to-br from-rose-700 via-fuchsia-800 to-slate-900",
 };
 
-const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏', '👍'];
+const QUICK_REACTIONS = ["❤️", "😂", "😮", "😢", "🙏", "👍"];
 
 function formatShortTime(iso: string): string {
   const date = new Date(iso);
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 function formatConversationListTime(iso: string): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
+  if (Number.isNaN(d.getTime())) return "";
   const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const todayStart = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
   const yestStart = todayStart - 86_400_000;
   const weekStart = todayStart - 6 * 86_400_000;
   const targetMs = d.getTime();
   if (targetMs >= todayStart) {
-    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
   if (targetMs >= yestStart) {
-    return 'Yesterday';
+    return "Yesterday";
   }
   if (targetMs >= weekStart) {
-    return d.toLocaleDateString(undefined, { weekday: 'short' });
+    return d.toLocaleDateString(undefined, { weekday: "short" });
   }
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 function isTournamentConversation(conv: DirectConversationItem): boolean {
-  if (conv.lastMessageType === 'shared_tournament' || conv.lastMessageType === 'shared_match') {
+  if (
+    conv.lastMessageType === "shared_tournament" ||
+    conv.lastMessageType === "shared_match"
+  ) {
     return true;
   }
   const haystack = [
-    conv.group?.name || '',
-    conv.group?.description || '',
-    conv.lastMessageText || '',
+    conv.group?.name || "",
+    conv.group?.description || "",
+    conv.lastMessageText || "",
   ]
-    .join(' ')
+    .join(" ")
     .toLowerCase();
-  return /\b(tournament|cup|league|trophy|championship|premier|series|knockout)\b/i.test(haystack);
+  return /\b(tournament|cup|league|trophy|championship|premier|series|knockout)\b/i.test(
+    haystack,
+  );
 }
 
 function getLocalDateKey(iso: string): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
+  if (Number.isNaN(d.getTime())) return "";
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
 function formatDateSeparator(iso: string): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
+  if (Number.isNaN(d.getTime())) return "";
   const now = new Date();
   const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
   const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const yestKey = `${yest.getFullYear()}-${yest.getMonth()}-${yest.getDate()}`;
   const targetKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-  if (targetKey === todayKey) return 'Today';
-  if (targetKey === yestKey) return 'Yesterday';
+  if (targetKey === todayKey) return "Today";
+  if (targetKey === yestKey) return "Yesterday";
   return d.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
+    day: "numeric",
+    month: "short",
+    ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
   });
 }
 
@@ -233,7 +265,7 @@ function formatDurationMmSs(seconds?: number | null): string {
   const total = Math.max(0, Math.round(Number(seconds || 0)));
   const mins = Math.floor(total / 60);
   const secs = total % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
 const MAX_VOICE_SECONDS = 60;
@@ -254,7 +286,10 @@ function AudioVoiceBubble({
   const [currentSec, setCurrentSec] = useState(0);
   const [totalSec, setTotalSec] = useState<number>(durationSeconds || 0);
   const [playbackRate, setPlaybackRate] = useState<1 | 1.5>(1);
-  const resolvedSrc = allowTransientBlob || src.startsWith('blob:') ? src : resolveApiMediaUrl(src);
+  const resolvedSrc =
+    allowTransientBlob || src.startsWith("blob:")
+      ? src
+      : resolveApiMediaUrl(src);
 
   useEffect(() => {
     setTotalSec(durationSeconds || 0);
@@ -301,7 +336,10 @@ function AudioVoiceBubble({
     const dur = totalSec || audio?.duration || 0;
     if (!audio || !Number.isFinite(dur) || dur <= 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) : 0;
+    const ratio =
+      rect.width > 0
+        ? Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+        : 0;
     audio.currentTime = ratio * dur;
     setCurrentSec(audio.currentTime);
   }
@@ -330,14 +368,18 @@ function AudioVoiceBubble({
       <button
         type="button"
         onClick={togglePlay}
-        aria-label={playing ? 'Pause voice note' : 'Play voice note'}
+        aria-label={playing ? "Pause voice note" : "Play voice note"}
         className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition active:scale-95 cursor-pointer ${
           isMine
-            ? 'bg-[#EA580C] text-white hover:bg-orange-600'
-            : 'bg-slate-900 text-white hover:bg-slate-800'
+            ? "bg-[#EA580C] text-white hover:bg-orange-600"
+            : "bg-slate-900 text-white hover:bg-slate-800"
         }`}
       >
-        {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5 fill-current" />}
+        {playing ? (
+          <Pause className="w-4 h-4" />
+        ) : (
+          <Play className="w-4 h-4 ml-0.5 fill-current" />
+        )}
       </button>
       <div className="flex-1 min-w-0 space-y-1">
         <div
@@ -349,7 +391,7 @@ function AudioVoiceBubble({
           aria-valuenow={Math.round(currentSec)}
           tabIndex={0}
           className={`h-2 rounded-full overflow-hidden cursor-pointer ${
-            isMine ? 'bg-white/20' : 'bg-slate-200'
+            isMine ? "bg-white/20" : "bg-slate-200"
           }`}
         >
           <div
@@ -359,10 +401,14 @@ function AudioVoiceBubble({
         </div>
         <div
           className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${
-            isMine ? 'text-slate-300' : 'text-slate-500'
+            isMine ? "text-slate-300" : "text-slate-500"
           }`}
         >
-          <span>{playing || currentSec > 0 ? formatDurationMmSs(currentSec) : 'Voice note'}</span>
+          <span>
+            {playing || currentSec > 0
+              ? formatDurationMmSs(currentSec)
+              : "Voice note"}
+          </span>
           <span>{formatDurationMmSs(totalSec)}</span>
         </div>
       </div>
@@ -374,11 +420,11 @@ function AudioVoiceBubble({
         className={`min-w-[34px] h-7 px-1.5 rounded-lg text-[11px] font-mono font-bold tabular-nums shrink-0 transition cursor-pointer ${
           isMine
             ? playbackRate === 1.5
-              ? 'bg-[#EA580C] text-white'
-              : 'bg-white/15 text-slate-200 hover:bg-white/25'
+              ? "bg-[#EA580C] text-white"
+              : "bg-white/15 text-slate-200 hover:bg-white/25"
             : playbackRate === 1.5
-              ? 'bg-[#EA580C] text-white'
-              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            ? "bg-[#EA580C] text-white"
+            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
         }`}
       >
         {playbackRate}x
@@ -388,17 +434,20 @@ function AudioVoiceBubble({
 }
 
 function formatPresenceStatus(
-  peer: { isOnline?: boolean; lastSeenAt?: string | null; username?: string } | null | undefined,
-  isTyping = false
+  peer:
+    | { isOnline?: boolean; lastSeenAt?: string | null; username?: string }
+    | null
+    | undefined,
+  isTyping = false,
 ): string {
-  if (isTyping) return 'Typing...';
-  if (!peer) return 'Offline';
-  if (peer.isOnline) return 'Online';
+  if (isTyping) return "Typing...";
+  if (!peer) return "Offline";
+  if (peer.isOnline) return "Online";
   if (peer.lastSeenAt) {
     const seenMs = new Date(peer.lastSeenAt).getTime();
     if (Number.isFinite(seenMs)) {
       const diffMs = Math.max(0, Date.now() - seenMs);
-      if (diffMs < 60_000) return 'Last seen just now';
+      if (diffMs < 60_000) return "Last seen just now";
       const mins = Math.floor(diffMs / 60_000);
       if (mins < 60) return `Last seen ${mins}m ago`;
       const hours = Math.floor(mins / 60);
@@ -408,13 +457,13 @@ function formatPresenceStatus(
       return `Last seen ${new Date(seenMs).toLocaleDateString()}`;
     }
   }
-  return peer.username ? `@${peer.username}` : 'Offline';
+  return peer.username ? `@${peer.username}` : "Offline";
 }
 
 function formatMuteSummary(mutedUntil?: string | null): string {
-  if (!mutedUntil) return 'Always';
+  if (!mutedUntil) return "Always";
   const diffMs = new Date(mutedUntil).getTime() - Date.now();
-  if (!Number.isFinite(diffMs) || diffMs <= 0) return 'Always';
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return "Always";
   const hours = Math.ceil(diffMs / (60 * 60 * 1000));
   if (hours <= 24) return `${hours}h left`;
   const days = Math.ceil(hours / 24);
@@ -438,14 +487,24 @@ export function MessagesPage() {
   const { showUndoToast } = useUndoToast();
   const { language } = useLanguage();
   const { isDarkArena } = useCustomerTheme();
-  const isHi = language === 'hi';
+  const isHi = language === "hi";
 
-  type ChatFilterPill = 'all' | 'direct' | 'teams' | 'tournaments' | 'requests' | 'archived';
-  const [filterPill, setFilterPill] = useState<ChatFilterPill>('all');
-  const tab: 'inbox' | 'groups' | 'requests' | 'archived' =
-    filterPill === 'requests' ? 'requests' : filterPill === 'archived' ? 'archived' : 'inbox';
+  type ChatFilterPill =
+    | "all"
+    | "direct"
+    | "teams"
+    | "tournaments"
+    | "requests"
+    | "archived";
+  const [filterPill, setFilterPill] = useState<ChatFilterPill>("all");
+  const tab: "inbox" | "groups" | "requests" | "archived" =
+    filterPill === "requests"
+      ? "requests"
+      : filterPill === "archived"
+      ? "archived"
+      : "inbox";
 
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState("");
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [sidebarMenuOpen, setSidebarMenuOpen] = useState(false);
   const [createHuddleOpen, setCreateHuddleOpen] = useState(false);
@@ -454,47 +513,47 @@ export function MessagesPage() {
   const conversationsQuery = useConversationsListQuery(
     tab,
     searchTerm,
-    Boolean(customerUser)
+    Boolean(customerUser),
   );
   const requestsPreviewQuery = useConversationsListQuery(
-    'requests',
-    '',
-    Boolean(customerUser)
+    "requests",
+    "",
+    Boolean(customerUser),
   );
   const huddlesQuery = useHuddlesQuery(Boolean(customerUser));
   const tournamentsPreviewQuery = useTournamentsListQuery(
     { publishedOnly: true },
-    Boolean(customerUser)
+    Boolean(customerUser),
   );
   const threadQuery = useConversationMessagesQuery(
     conversationId,
-    Boolean(customerUser && conversationId)
+    Boolean(customerUser && conversationId),
   );
 
   const [conversations, setConversations] = useState<DirectConversationItem[]>(
-    () => conversationsQuery.data?.conversations ?? []
+    () => conversationsQuery.data?.conversations ?? [],
   );
   const [groupCount, setGroupCount] = useState(
-    () => conversationsQuery.data?.groupCount ?? 0
+    () => conversationsQuery.data?.groupCount ?? 0,
   );
   const [requestCount, setRequestCount] = useState(
-    () => conversationsQuery.data?.requestCount ?? 0
+    () => conversationsQuery.data?.requestCount ?? 0,
   );
   const [archivedCount, setArchivedCount] = useState(
-    () => conversationsQuery.data?.archivedCount ?? 0
+    () => conversationsQuery.data?.archivedCount ?? 0,
   );
   const [loadingConvs, setLoadingConvs] = useState(
-    () => Boolean(customerUser) && !conversationsQuery.data
+    () => Boolean(customerUser) && !conversationsQuery.data,
   );
 
   const [activeConv, setActiveConv] = useState<DirectConversationItem | null>(
-    () => threadQuery.data?.conversation ?? null
+    () => threadQuery.data?.conversation ?? null,
   );
   const [messages, setMessages] = useState<DirectMessageItem[]>(
-    () => threadQuery.data?.messages ?? []
+    () => threadQuery.data?.messages ?? [],
   );
-  const [loadingMsgs, setLoadingMsgs] = useState(
-    () => Boolean(conversationId && customerUser && !threadQuery.data)
+  const [loadingMsgs, setLoadingMsgs] = useState(() =>
+    Boolean(conversationId && customerUser && !threadQuery.data),
   );
   const [peerTyping, setPeerTyping] = useState(false);
   const [typingUserName, setTypingUserName] = useState<string | null>(null);
@@ -503,12 +562,15 @@ export function MessagesPage() {
     ready: !conversationId && !loadingConvs,
   });
 
-  const [textInput, setTextInput] = useState('');
+  const [textInput, setTextInput] = useState("");
   const [replyingTo, setReplyingTo] = useState<DirectMessageItem | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [unreadNewMsgsCount, setUnreadNewMsgsCount] = useState(0);
-  const [swipeReplyOffset, setSwipeReplyOffset] = useState<{ id: string; dx: number } | null>(null);
+  const [swipeReplyOffset, setSwipeReplyOffset] = useState<{
+    id: string;
+    dx: number;
+  } | null>(null);
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -521,7 +583,7 @@ export function MessagesPage() {
     startX: number;
     startY: number;
     triggered: boolean;
-    lockedAxis: 'x' | 'y' | null;
+    lockedAxis: "x" | "y" | null;
   } | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -533,60 +595,81 @@ export function MessagesPage() {
   const [pendingImageFile, setPendingImageFile] = useState<File | null>(null);
   const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
-  const [viewingHuddleGroup, setViewingHuddleGroup] = useState<HuddleGroup | null>(null);
-  const [viewingHuddleItemId, setViewingHuddleItemId] = useState<string | null>(null);
+  const [viewingHuddleGroup, setViewingHuddleGroup] =
+    useState<HuddleGroup | null>(null);
+  const [viewingHuddleItemId, setViewingHuddleItemId] = useState<string | null>(
+    null,
+  );
   const [openingHuddleId, setOpeningHuddleId] = useState<string | null>(null);
   const [viewingPostId, setViewingPostId] = useState<string | null>(null);
   const [viewportMetrics, setViewportMetrics] = useState(() => ({
-    width: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    width: typeof window !== "undefined" ? window.innerWidth : 1024,
     height:
-      typeof window !== 'undefined'
+      typeof window !== "undefined"
         ? window.visualViewport?.height || window.innerHeight
         : 760,
   }));
 
   const [newChatOpen, setNewChatOpen] = useState(false);
-  const [userSearch, setUserSearch] = useState('');
+  const [userSearch, setUserSearch] = useState("");
   const [userResults, setUserResults] = useState<FollowUserItem[]>([]);
   const [searchingUsers, setSearchingUsers] = useState(false);
-  const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(
+    null,
+  );
 
   // Create Group & Group Info / Settings modals
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
-  const [groupNameInput, setGroupNameInput] = useState('');
-  const [groupDescInput, setGroupDescInput] = useState('');
-  const [groupAvatarUrl, setGroupAvatarUrl] = useState('');
+  const [groupNameInput, setGroupNameInput] = useState("");
+  const [groupDescInput, setGroupDescInput] = useState("");
+  const [groupAvatarUrl, setGroupAvatarUrl] = useState("");
   const [groupAvatarUploading, setGroupAvatarUploading] = useState(false);
-  const [groupUserQuery, setGroupUserQuery] = useState('');
-  const [groupUserResults, setGroupUserResults] = useState<FollowUserItem[]>([]);
+  const [groupUserQuery, setGroupUserQuery] = useState("");
+  const [groupUserResults, setGroupUserResults] = useState<FollowUserItem[]>(
+    [],
+  );
   const [searchingGroupUsers, setSearchingGroupUsers] = useState(false);
-  const [selectedInvitees, setSelectedInvitees] = useState<FollowUserItem[]>([]);
+  const [selectedInvitees, setSelectedInvitees] = useState<FollowUserItem[]>(
+    [],
+  );
   const [newGroupRequireApproval, setNewGroupRequireApproval] = useState(false);
   const [newGroupAdminsOnlySend, setNewGroupAdminsOnlySend] = useState(false);
   const [creatingGroup, setCreatingGroup] = useState(false);
 
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
-  const [editGroupName, setEditGroupName] = useState('');
-  const [editGroupDesc, setEditGroupDesc] = useState('');
-  const [editGroupAvatarUrl, setEditGroupAvatarUrl] = useState('');
+  const [editGroupName, setEditGroupName] = useState("");
+  const [editGroupDesc, setEditGroupDesc] = useState("");
+  const [editGroupAvatarUrl, setEditGroupAvatarUrl] = useState("");
   const [savingGroupInfo, setSavingGroupInfo] = useState(false);
-  const [editingGroupAvatarUploading, setEditingGroupAvatarUploading] = useState(false);
+  const [editingGroupAvatarUploading, setEditingGroupAvatarUploading] =
+    useState(false);
   const [addGroupMembersOpen, setAddGroupMembersOpen] = useState(false);
-  const [addMemberQuery, setAddMemberQuery] = useState('');
-  const [addMemberResults, setAddMemberResults] = useState<FollowUserItem[]>([]);
+  const [addMemberQuery, setAddMemberQuery] = useState("");
+  const [addMemberResults, setAddMemberResults] = useState<FollowUserItem[]>(
+    [],
+  );
   const [searchingAddMembers, setSearchingAddMembers] = useState(false);
-  const [selectedAddUsers, setSelectedAddUsers] = useState<FollowUserItem[]>([]);
+  const [selectedAddUsers, setSelectedAddUsers] = useState<FollowUserItem[]>(
+    [],
+  );
   const [addingMembersBusy, setAddingMembersBusy] = useState(false);
   const [groupInviteShareOpen, setGroupInviteShareOpen] = useState(false);
-  const [groupActionBusy, setGroupActionBusy] = useState<Record<string, boolean>>({});
+  const [groupActionBusy, setGroupActionBusy] = useState<
+    Record<string, boolean>
+  >({});
   const [copiedGroupLink, setCopiedGroupLink] = useState(false);
 
   // WhatsApp / Instagram tap-and-hold & 3-dot menus
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
-  const [convActionTarget, setConvActionTarget] = useState<DirectConversationItem | null>(null);
-  const [mutePickerTarget, setMutePickerTarget] = useState<DirectConversationItem | null>(null);
-  const [msgActionTarget, setMsgActionTarget] = useState<DirectMessageItem | null>(null);
-  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [convActionTarget, setConvActionTarget] =
+    useState<DirectConversationItem | null>(null);
+  const [mutePickerTarget, setMutePickerTarget] =
+    useState<DirectConversationItem | null>(null);
+  const [msgActionTarget, setMsgActionTarget] =
+    useState<DirectMessageItem | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(
+    null,
+  );
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [, setPresenceTick] = useState(0);
 
@@ -611,18 +694,22 @@ export function MessagesPage() {
       if (instant) {
         el.scrollTop = el.scrollHeight;
       } else {
-        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
       }
     } else {
       messagesEndRef.current?.scrollIntoView({
-        behavior: instant ? 'auto' : 'smooth',
-        block: 'end',
+        behavior: instant ? "auto" : "smooth",
+        block: "end",
       });
     }
   }, []);
 
-  useOutsideClick(headerMenuRef, headerMenuOpen, () => setHeaderMenuOpen(false));
-  useOutsideClick(sidebarMenuRef, sidebarMenuOpen, () => setSidebarMenuOpen(false));
+  useOutsideClick(headerMenuRef, headerMenuOpen, () =>
+    setHeaderMenuOpen(false),
+  );
+  useOutsideClick(sidebarMenuRef, sidebarMenuOpen, () =>
+    setSidebarMenuOpen(false),
+  );
 
   function showToast(msg: string) {
     setToastMsg(msg);
@@ -641,7 +728,7 @@ export function MessagesPage() {
 
   // Register overlay flag for Android back button handling
   useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === "undefined") return;
     const hasOverlay = Boolean(
       newChatOpen ||
         createGroupOpen ||
@@ -657,10 +744,10 @@ export function MessagesPage() {
         confirmDialog ||
         headerMenuOpen ||
         sidebarMenuOpen ||
-        createHuddleOpen
+        createHuddleOpen,
     );
     if (hasOverlay) {
-      document.documentElement.dataset.modalOverlayOpen = 'true';
+      document.documentElement.dataset.modalOverlayOpen = "true";
     } else {
       delete document.documentElement.dataset.modalOverlayOpen;
     }
@@ -703,8 +790,12 @@ export function MessagesPage() {
       else if (sidebarMenuOpen) setSidebarMenuOpen(false);
       else if (newChatOpen) setNewChatOpen(false);
     };
-    window.addEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
-    return () => window.removeEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
+    window.addEventListener("maidanlive:close-modal-overlay", onCloseOverlay);
+    return () =>
+      window.removeEventListener(
+        "maidanlive:close-modal-overlay",
+        onCloseOverlay,
+      );
   }, [
     confirmDialog,
     confirmBusy,
@@ -726,7 +817,7 @@ export function MessagesPage() {
 
   // Track visualViewport height so opening the mobile keyboard keeps header & composer locked cleanly
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === "undefined") return;
     const updateViewport = () => {
       const vv = window.visualViewport;
       const nextHeight = vv?.height || window.innerHeight;
@@ -738,20 +829,21 @@ export function MessagesPage() {
         }
         window.requestAnimationFrame(() => {
           if (messagesListRef.current) {
-            messagesListRef.current.scrollTop = messagesListRef.current.scrollHeight;
+            messagesListRef.current.scrollTop =
+              messagesListRef.current.scrollHeight;
           }
         });
       }
     };
     updateViewport();
     const vv = window.visualViewport;
-    vv?.addEventListener('resize', updateViewport);
-    vv?.addEventListener('scroll', updateViewport);
-    window.addEventListener('resize', updateViewport);
+    vv?.addEventListener("resize", updateViewport);
+    vv?.addEventListener("scroll", updateViewport);
+    window.addEventListener("resize", updateViewport);
     return () => {
-      vv?.removeEventListener('resize', updateViewport);
-      vv?.removeEventListener('scroll', updateViewport);
-      window.removeEventListener('resize', updateViewport);
+      vv?.removeEventListener("resize", updateViewport);
+      vv?.removeEventListener("scroll", updateViewport);
+      window.removeEventListener("resize", updateViewport);
     };
   }, [conversationId]);
 
@@ -771,7 +863,7 @@ export function MessagesPage() {
     if (!customerUser) return;
     await Promise.all([
       queryClient.invalidateQueries({
-        queryKey: ['chat', 'conversations', customerScope],
+        queryKey: ["chat", "conversations", customerScope],
       }),
       queryClient.invalidateQueries({
         queryKey: queryKeys.unreadDmCount(customerScope),
@@ -781,7 +873,7 @@ export function MessagesPage() {
 
   // Support deep link /messages?userId=... to start/open conversation directly
   useEffect(() => {
-    const targetUserId = searchParams.get('userId');
+    const targetUserId = searchParams.get("userId");
     if (!targetUserId || !customerUser) return;
     setSearchParams({}, { replace: true });
     communityService
@@ -790,7 +882,9 @@ export function MessagesPage() {
         navigate(`/messages/${encodeURIComponent(conv.id)}`, { replace: true });
       })
       .catch((err) => {
-        setError(extractApiError(err, 'Cannot start direct message with this user.'));
+        setError(
+          extractApiError(err, "Cannot start direct message with this user."),
+        );
       });
   }, [searchParams, customerUser?.id]);
 
@@ -808,7 +902,7 @@ export function MessagesPage() {
     }
     sendRecordedAudioRef.current = false;
     const rec = mediaRecorderRef.current;
-    if (rec && rec.state !== 'inactive') {
+    if (rec && rec.state !== "inactive") {
       try {
         rec.stop();
       } catch {
@@ -846,7 +940,7 @@ export function MessagesPage() {
       setMessages([]);
       setLoadingMsgs(false);
       setReplyingTo(null);
-      setTextInput('');
+      setTextInput("");
       setHeaderMenuOpen(false);
       setGroupInfoOpen(false);
       setTypingUserName(null);
@@ -862,14 +956,15 @@ export function MessagesPage() {
     setGroupInfoOpen(false);
 
     try {
-      const savedDraft = localStorage.getItem(`maidanlive_chat_draft:${conversationId}`) || '';
+      const savedDraft =
+        localStorage.getItem(`maidanlive_chat_draft:${conversationId}`) || "";
       setTextInput(savedDraft);
     } catch {
-      setTextInput('');
+      setTextInput("");
     }
 
     const cached = queryClient.getQueryData<ConversationMessagesCache>(
-      queryKeys.conversationMessages(conversationId, customerScope)
+      queryKeys.conversationMessages(conversationId, customerScope),
     );
     if (cached) {
       setActiveConv(cached.conversation);
@@ -880,7 +975,13 @@ export function MessagesPage() {
       setMessages([]);
       setLoadingMsgs(true);
     }
-  }, [conversationId, customerUser?.id, customerScope, queryClient, stopVoiceRecorderStreams]);
+  }, [
+    conversationId,
+    customerUser?.id,
+    customerScope,
+    queryClient,
+    stopVoiceRecorderStreams,
+  ]);
 
   useEffect(() => {
     if (!conversationId || !customerUser) return;
@@ -893,23 +994,30 @@ export function MessagesPage() {
             m._optimisticStatus &&
             !serverList.some(
               (srv) =>
-                srv.id === m.id || (m.clientTempId && srv.clientTempId === m.clientTempId)
-            )
+                srv.id === m.id ||
+                (m.clientTempId && srv.clientTempId === m.clientTempId),
+            ),
         );
-        return pendingLocal.length > 0 ? [...serverList, ...pendingLocal] : serverList;
+        return pendingLocal.length > 0
+          ? [...serverList, ...pendingLocal]
+          : serverList;
       });
       setLoadingMsgs(false);
       communityService.markConversationSeen(conversationId).catch(() => {});
       setConversations((prev) =>
         prev.map((c) =>
-          c.id === conversationId ? { ...c, unreadCount: 0, isMarkedUnread: false } : c
-        )
+          c.id === conversationId
+            ? { ...c, unreadCount: 0, isMarkedUnread: false }
+            : c,
+        ),
       );
       void queryClient.invalidateQueries({
         queryKey: queryKeys.unreadDmCount(customerScope),
       });
     } else if (threadQuery.isError) {
-      setError(extractApiError(threadQuery.error, 'Unable to load conversation.'));
+      setError(
+        extractApiError(threadQuery.error, "Unable to load conversation."),
+      );
       setLoadingMsgs(false);
     }
   }, [
@@ -924,11 +1032,17 @@ export function MessagesPage() {
 
   useEffect(() => {
     if (groupInfoOpen && activeConv?.group) {
-      setEditGroupName(activeConv.group.name || '');
-      setEditGroupDesc(activeConv.group.description || '');
-      setEditGroupAvatarUrl(activeConv.group.avatarUrl || '');
+      setEditGroupName(activeConv.group.name || "");
+      setEditGroupDesc(activeConv.group.description || "");
+      setEditGroupAvatarUrl(activeConv.group.avatarUrl || "");
     }
-  }, [groupInfoOpen, activeConv?.id, activeConv?.group?.name, activeConv?.group?.description, activeConv?.group?.avatarUrl]);
+  }, [
+    groupInfoOpen,
+    activeConv?.id,
+    activeConv?.group?.name,
+    activeConv?.group?.description,
+    activeConv?.group?.avatarUrl,
+  ]);
 
   useLayoutEffect(() => {
     if (!conversationId || loadingMsgs) return;
@@ -952,7 +1066,13 @@ export function MessagesPage() {
       scrollToLatestMessage(true);
     }
     return undefined;
-  }, [conversationId, loadingMsgs, messages.length, peerTyping, scrollToLatestMessage]);
+  }, [
+    conversationId,
+    loadingMsgs,
+    messages.length,
+    peerTyping,
+    scrollToLatestMessage,
+  ]);
 
   // Real-time Socket.IO room + DM listeners
   useEffect(() => {
@@ -960,7 +1080,9 @@ export function MessagesPage() {
     const socket = getSocketClient();
     let releaseDmPresence: (() => void) | null = null;
     const syncDmPresence = () => {
-      const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+      const visible =
+        typeof document === "undefined" ||
+        document.visibilityState === "visible";
       if (visible && !releaseDmPresence) {
         releaseDmPresence = retainDmPresenceRoom();
       } else if (!visible && releaseDmPresence) {
@@ -976,15 +1098,15 @@ export function MessagesPage() {
         releaseDmPresence = null;
       }
     };
-    document.addEventListener('visibilitychange', onVisibilityForPresence);
-    window.addEventListener('pagehide', onPageHideForPresence);
-    window.addEventListener('focus', onVisibilityForPresence);
+    document.addEventListener("visibilitychange", onVisibilityForPresence);
+    window.addEventListener("pagehide", onPageHideForPresence);
+    window.addEventListener("focus", onVisibilityForPresence);
 
     const token = authService.getCustomerToken();
     if (token) {
-      socket.emit('user:join', { token });
+      socket.emit("user:join", { token });
       if (conversationId) {
-        socket.emit('dm:join', { token, conversationId });
+        socket.emit("dm:join", { token, conversationId });
       }
     }
 
@@ -1009,7 +1131,7 @@ export function MessagesPage() {
     const onDmDeleted = (payload: {
       conversationId?: string;
       messageId?: string;
-      scope?: 'everyone' | 'me';
+      scope?: "everyone" | "me";
     }) => {
       if (!payload?.messageId || !payload.conversationId) return;
       if (payload.conversationId === conversationId) {
@@ -1023,11 +1145,14 @@ export function MessagesPage() {
       messageId?: string;
       reactions?: Array<{ userId: string; emoji: string }>;
     }) => {
-      if (!payload?.messageId || payload.conversationId !== conversationId) return;
+      if (!payload?.messageId || payload.conversationId !== conversationId)
+        return;
       setMessages((prev) =>
         prev.map((m) =>
-          m.id === payload.messageId ? { ...m, reactions: payload.reactions || [] } : m
-        )
+          m.id === payload.messageId
+            ? { ...m, reactions: payload.reactions || [] }
+            : m,
+        ),
       );
     };
 
@@ -1037,25 +1162,36 @@ export function MessagesPage() {
       userName?: string;
       isTyping?: boolean;
     }) => {
-      if (payload?.conversationId === conversationId && payload.userId !== customerUser.id) {
+      if (
+        payload?.conversationId === conversationId &&
+        payload.userId !== customerUser.id
+      ) {
         const nextTyping = Boolean(payload.isTyping);
         setPeerTyping(nextTyping);
         setTypingUserName(nextTyping ? payload.userName || null : null);
       }
     };
 
-    const onDmSeen = (payload: { conversationId?: string; seenByUserId?: string; seenAt?: string }) => {
-      if (payload?.conversationId === conversationId && payload.seenByUserId !== customerUser.id) {
+    const onDmSeen = (payload: {
+      conversationId?: string;
+      seenByUserId?: string;
+      seenAt?: string;
+    }) => {
+      if (
+        payload?.conversationId === conversationId &&
+        payload.seenByUserId !== customerUser.id
+      ) {
         setMessages((prev) =>
           prev.map((m) =>
             m.senderUserId === customerUser.id && !m.seenAt
               ? {
                   ...m,
                   seenAt: payload.seenAt || new Date().toISOString(),
-                  deliveredAt: m.deliveredAt || payload.seenAt || new Date().toISOString(),
+                  deliveredAt:
+                    m.deliveredAt || payload.seenAt || new Date().toISOString(),
                 }
-              : m
-          )
+              : m,
+          ),
         );
       }
     };
@@ -1067,7 +1203,9 @@ export function MessagesPage() {
     }) => {
       if (!payload?.userId) return;
       const nextOnline = Boolean(payload.isOnline);
-      const nextSeen = payload.lastSeenAt || (!nextOnline ? new Date().toISOString() : undefined);
+      const nextSeen =
+        payload.lastSeenAt ||
+        (!nextOnline ? new Date().toISOString() : undefined);
       setConversations((prev) =>
         prev.map((c) =>
           c.peer && c.peer.id === payload.userId
@@ -1079,8 +1217,8 @@ export function MessagesPage() {
                   ...(nextSeen ? { lastSeenAt: nextSeen } : {}),
                 },
               }
-            : c
-        )
+            : c,
+        ),
       );
       setActiveConv((prev) =>
         prev && prev.peer && prev.peer.id === payload.userId
@@ -1092,12 +1230,15 @@ export function MessagesPage() {
                 ...(nextSeen ? { lastSeenAt: nextSeen } : {}),
               },
             }
-          : prev
+          : prev,
       );
     };
 
     const onGroupUpdated = (payload: { conversationId?: string }) => {
-      if (payload?.conversationId && payload.conversationId === conversationId) {
+      if (
+        payload?.conversationId &&
+        payload.conversationId === conversationId
+      ) {
         refreshActiveConversation();
       }
       loadConversations();
@@ -1108,44 +1249,53 @@ export function MessagesPage() {
     };
 
     const onGroupRemoved = (payload: { conversationId?: string }) => {
-      if (payload?.conversationId && payload.conversationId === conversationId) {
+      if (
+        payload?.conversationId &&
+        payload.conversationId === conversationId
+      ) {
         setGroupInfoOpen(false);
-        showToast('You are no longer a member of this group.');
-        navigate('/messages', { replace: true });
+        showToast("You are no longer a member of this group.");
+        navigate("/messages", { replace: true });
       }
       loadConversations();
     };
 
-    socket.on('dm:message', onDmMessage);
-    socket.on('dm:message-deleted', onDmDeleted);
-    socket.on('dm:message-reacted', onDmReacted);
-    socket.on('dm:typing', onDmTyping);
-    socket.on('dm:seen', onDmSeen);
-    socket.on('dm:presence', onPresence);
-    socket.on('dm:group-updated', onGroupUpdated);
-    socket.on('dm:group-invite', onGroupInvite);
-    socket.on('dm:group-removed', onGroupRemoved);
+    socket.on("dm:message", onDmMessage);
+    socket.on("dm:message-deleted", onDmDeleted);
+    socket.on("dm:message-reacted", onDmReacted);
+    socket.on("dm:typing", onDmTyping);
+    socket.on("dm:seen", onDmSeen);
+    socket.on("dm:presence", onPresence);
+    socket.on("dm:group-updated", onGroupUpdated);
+    socket.on("dm:group-invite", onGroupInvite);
+    socket.on("dm:group-removed", onGroupRemoved);
 
     return () => {
-      document.removeEventListener('visibilitychange', onVisibilityForPresence);
-      window.removeEventListener('pagehide', onPageHideForPresence);
-      window.removeEventListener('focus', onVisibilityForPresence);
+      document.removeEventListener("visibilitychange", onVisibilityForPresence);
+      window.removeEventListener("pagehide", onPageHideForPresence);
+      window.removeEventListener("focus", onVisibilityForPresence);
       if (releaseDmPresence) {
         releaseDmPresence();
         releaseDmPresence = null;
       }
-      if (conversationId) socket.emit('dm:leave', { conversationId });
-      socket.off('dm:message', onDmMessage);
-      socket.off('dm:message-deleted', onDmDeleted);
-      socket.off('dm:message-reacted', onDmReacted);
-      socket.off('dm:typing', onDmTyping);
-      socket.off('dm:seen', onDmSeen);
-      socket.off('dm:presence', onPresence);
-      socket.off('dm:group-updated', onGroupUpdated);
-      socket.off('dm:group-invite', onGroupInvite);
-      socket.off('dm:group-removed', onGroupRemoved);
+      if (conversationId) socket.emit("dm:leave", { conversationId });
+      socket.off("dm:message", onDmMessage);
+      socket.off("dm:message-deleted", onDmDeleted);
+      socket.off("dm:message-reacted", onDmReacted);
+      socket.off("dm:typing", onDmTyping);
+      socket.off("dm:seen", onDmSeen);
+      socket.off("dm:presence", onPresence);
+      socket.off("dm:group-updated", onGroupUpdated);
+      socket.off("dm:group-invite", onGroupInvite);
+      socket.off("dm:group-removed", onGroupRemoved);
     };
-  }, [customerUser?.id, conversationId, loadConversations, refreshActiveConversation, navigate]);
+  }, [
+    customerUser?.id,
+    conversationId,
+    loadConversations,
+    refreshActiveConversation,
+    navigate,
+  ]);
 
   // Search people for new chat modal
   useEffect(() => {
@@ -1153,9 +1303,11 @@ export function MessagesPage() {
     const timer = window.setTimeout(() => {
       setSearchingUsers(true);
       communityService
-        .discover({ q: userSearch, type: 'users' }, true)
+        .discover({ q: userSearch, type: "users" }, true)
         .then((res) => {
-          setUserResults((res.users || []).filter((u) => u.id !== customerUser?.id));
+          setUserResults(
+            (res.users || []).filter((u) => u.id !== customerUser?.id),
+          );
         })
         .catch(() => setUserResults([]))
         .finally(() => setSearchingUsers(false));
@@ -1169,9 +1321,11 @@ export function MessagesPage() {
     const timer = window.setTimeout(() => {
       setSearchingGroupUsers(true);
       communityService
-        .discover({ q: groupUserQuery, type: 'users' }, true)
+        .discover({ q: groupUserQuery, type: "users" }, true)
         .then((res) => {
-          setGroupUserResults((res.users || []).filter((u) => u.id !== customerUser?.id));
+          setGroupUserResults(
+            (res.users || []).filter((u) => u.id !== customerUser?.id),
+          );
         })
         .catch(() => setGroupUserResults([]))
         .finally(() => setSearchingGroupUsers(false));
@@ -1185,14 +1339,16 @@ export function MessagesPage() {
     const timer = window.setTimeout(() => {
       setSearchingAddMembers(true);
       communityService
-        .discover({ q: addMemberQuery, type: 'users' }, true)
+        .discover({ q: addMemberQuery, type: "users" }, true)
         .then((res) => {
           const existingIds = new Set<string>([
-            customerUser?.id || '',
+            customerUser?.id || "",
             ...(activeConv.group?.members || []).map((m) => m.id),
             ...(activeConv.group?.invitedUsers || []).map((m) => m.id),
           ]);
-          setAddMemberResults((res.users || []).filter((u) => !existingIds.has(u.id)));
+          setAddMemberResults(
+            (res.users || []).filter((u) => !existingIds.has(u.id)),
+          );
         })
         .catch(() => setAddMemberResults([]))
         .finally(() => setSearchingAddMembers(false));
@@ -1214,7 +1370,7 @@ export function MessagesPage() {
       !addGroupMembersOpen &&
       !groupInviteShareOpen,
     onSwipeRight: () => {
-      navigate('/messages');
+      navigate("/messages");
     },
   });
 
@@ -1238,7 +1394,11 @@ export function MessagesPage() {
     longPressOriginRef.current = null;
   }
 
-  function startLongPress(clientX: number, clientY: number, onTrigger: () => void) {
+  function startLongPress(
+    clientX: number,
+    clientY: number,
+    onTrigger: () => void,
+  ) {
     clearLongPressTimer();
     longPressOriginRef.current = { x: clientX, y: clientY };
     longPressTimerRef.current = window.setTimeout(() => {
@@ -1261,14 +1421,14 @@ export function MessagesPage() {
 
   function emitTyping(isTyping: boolean) {
     if (!conversationId) return;
-    getSocketClient().emit('dm:typing', { conversationId, isTyping });
+    getSocketClient().emit("dm:typing", { conversationId, isTyping });
   }
 
   function applyOptimisticConversationPreview(
     targetConvId: string,
     summaryText: string,
-    messageType: DirectMessageItem['messageType'],
-    createdAt: string
+    messageType: DirectMessageItem["messageType"],
+    createdAt: string,
   ) {
     if (!customerUser) return;
     setConversations((prev) => {
@@ -1289,17 +1449,24 @@ export function MessagesPage() {
       if (firstUnpinned === -1) {
         return [...rest, updatedConv];
       }
-      return [...rest.slice(0, firstUnpinned), updatedConv, ...rest.slice(firstUnpinned)];
+      return [
+        ...rest.slice(0, firstUnpinned),
+        updatedConv,
+        ...rest.slice(firstUnpinned),
+      ];
     });
   }
 
   async function dispatchOptimisticText(
     targetConvId: string,
     clientTempId: string,
-    payload: Parameters<typeof communityService.sendDirectMessage>[1]
+    payload: Parameters<typeof communityService.sendDirectMessage>[1],
   ) {
     try {
-      const msg = await communityService.sendDirectMessage(targetConvId, payload);
+      const msg = await communityService.sendDirectMessage(
+        targetConvId,
+        payload,
+      );
       pendingSendPayloadsRef.current.delete(clientTempId);
       setMessages((prev) => reconcileIncomingMessage(prev, msg));
       queryClient.setQueryData<ConversationMessagesCache>(
@@ -1310,17 +1477,17 @@ export function MessagesPage() {
                 ...curr,
                 messages: reconcileIncomingMessage(curr.messages || [], msg),
               }
-            : curr
+            : curr,
       );
       loadConversations();
     } catch (err) {
-      const errMsg = extractApiError(err, 'Failed to send message.');
+      const errMsg = extractApiError(err, "Failed to send message.");
       setMessages((prev) =>
         prev.map((m) =>
           m.id === clientTempId || m.clientTempId === clientTempId
-            ? { ...m, _optimisticStatus: 'failed', _optimisticError: errMsg }
-            : m
-        )
+            ? { ...m, _optimisticStatus: "failed", _optimisticError: errMsg }
+            : m,
+        ),
       );
     }
   }
@@ -1341,14 +1508,14 @@ export function MessagesPage() {
       sender: {
         id: customerUser.id,
         name: customerUser.name,
-        username: customerUser.username || '',
-        avatarUrl: customerUser.avatarUrl || '',
+        username: customerUser.username || "",
+        avatarUrl: customerUser.avatarUrl || "",
       },
       recipientUserId: activeConv?.peer?.id || null,
-      messageType: 'text',
+      messageType: "text",
       text: textToSend,
-      mediaUrl: '',
-      thumbnailUrl: '',
+      mediaUrl: "",
+      thumbnailUrl: "",
       durationSeconds: null,
       replyTo: replyTarget
         ? {
@@ -1357,7 +1524,9 @@ export function MessagesPage() {
             senderName:
               replyTarget.senderUserId === customerUser.id
                 ? customerUser.name
-                : replyTarget.sender?.name || activeConv?.peer?.name || 'Member',
+                : replyTarget.sender?.name ||
+                  activeConv?.peer?.name ||
+                  "Member",
             messageType: replyTarget.messageType,
             text: replyTarget.text || replyTarget.messageType,
           }
@@ -1366,18 +1535,19 @@ export function MessagesPage() {
       deliveredAt: null,
       seenAt: null,
       createdAt: nowIso,
-      _optimisticStatus: 'sending',
+      _optimisticStatus: "sending",
     };
 
     const payload: Parameters<typeof communityService.sendDirectMessage>[1] = {
-      messageType: 'text',
+      messageType: "text",
       text: textToSend,
-      replyToMessageId: replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
+      replyToMessageId:
+        replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
       clientTempId,
     };
     pendingSendPayloadsRef.current.set(clientTempId, payload);
 
-    setTextInput('');
+    setTextInput("");
     try {
       localStorage.removeItem(`maidanlive_chat_draft:${conversationId}`);
     } catch {
@@ -1391,7 +1561,12 @@ export function MessagesPage() {
     setUnreadNewMsgsCount(0);
     hapticLight();
     setMessages((prev) => [...prev, optimisticMsg]);
-    applyOptimisticConversationPreview(conversationId, textToSend, 'text', nowIso);
+    applyOptimisticConversationPreview(
+      conversationId,
+      textToSend,
+      "text",
+      nowIso,
+    );
 
     void dispatchOptimisticText(conversationId, clientTempId, payload);
   }
@@ -1402,10 +1577,13 @@ export function MessagesPage() {
     const savedPayload = pendingSendPayloadsRef.current.get(key);
     if (!savedPayload) {
       setMessages((prev) => prev.filter((item) => item.id !== m.id));
-      if (m.messageType === 'text' && m.text) {
+      if (m.messageType === "text" && m.text) {
         setTextInput(m.text);
         try {
-          localStorage.setItem(`maidanlive_chat_draft:${conversationId}`, m.text);
+          localStorage.setItem(
+            `maidanlive_chat_draft:${conversationId}`,
+            m.text,
+          );
         } catch {
           // ignore
         }
@@ -1416,9 +1594,13 @@ export function MessagesPage() {
     setMessages((prev) =>
       prev.map((item) =>
         item.id === m.id
-          ? { ...item, _optimisticStatus: 'sending', _optimisticError: undefined }
-          : item
-      )
+          ? {
+              ...item,
+              _optimisticStatus: "sending",
+              _optimisticError: undefined,
+            }
+          : item,
+      ),
     );
     void dispatchOptimisticText(conversationId, key, savedPayload);
   }
@@ -1426,13 +1608,17 @@ export function MessagesPage() {
   function handleRemoveFailedMessage(m: DirectMessageItem) {
     const key = m.clientTempId || m.id;
     pendingSendPayloadsRef.current.delete(key);
-    if (m.mediaUrl?.startsWith('blob:')) {
+    if (m.mediaUrl?.startsWith("blob:")) {
       URL.revokeObjectURL(m.mediaUrl);
     }
     setMessages((prev) => prev.filter((item) => item.id !== m.id));
   }
 
-  async function uploadAndSendChatMedia(file: File, expected: 'image' | 'video', duration?: number) {
+  async function uploadAndSendChatMedia(
+    file: File,
+    expected: "image" | "video",
+    duration?: number,
+  ) {
     if (!conversationId || !customerUser) return;
     setError(null);
     setUploadingMedia(true);
@@ -1452,15 +1638,15 @@ export function MessagesPage() {
       sender: {
         id: customerUser.id,
         name: customerUser.name,
-        username: customerUser.username || '',
-        avatarUrl: customerUser.avatarUrl || '',
+        username: customerUser.username || "",
+        avatarUrl: customerUser.avatarUrl || "",
       },
       recipientUserId: activeConv?.peer?.id || null,
       messageType: expected,
-      text: '',
+      text: "",
       mediaUrl: localBlobUrl,
-      thumbnailUrl: expected === 'image' ? localBlobUrl : '',
-      durationSeconds: expected === 'video' ? (duration ?? null) : null,
+      thumbnailUrl: expected === "image" ? localBlobUrl : "",
+      durationSeconds: expected === "video" ? duration ?? null : null,
       replyTo: replyTarget
         ? {
             id: replyTarget.id,
@@ -1468,7 +1654,9 @@ export function MessagesPage() {
             senderName:
               replyTarget.senderUserId === customerUser.id
                 ? customerUser.name
-                : replyTarget.sender?.name || activeConv?.peer?.name || 'Member',
+                : replyTarget.sender?.name ||
+                  activeConv?.peer?.name ||
+                  "Member",
             messageType: replyTarget.messageType,
             text: replyTarget.text || replyTarget.messageType,
           }
@@ -1477,7 +1665,7 @@ export function MessagesPage() {
       deliveredAt: null,
       seenAt: null,
       createdAt: nowIso,
-      _optimisticStatus: 'sending',
+      _optimisticStatus: "sending",
       _uploadProgress: 1,
     };
 
@@ -1488,39 +1676,50 @@ export function MessagesPage() {
     setMessages((prev) => [...prev, optimisticMediaMsg]);
     applyOptimisticConversationPreview(
       targetConvId,
-      expected === 'image' ? 'Sent a photo' : 'Sent a short video',
+      expected === "image" ? "Sent a photo" : "Sent a short video",
       expected,
-      nowIso
+      nowIso,
     );
 
     try {
       const finalFile =
-        expected === 'image' ? await normalizeImageFileForUpload(file, 1440, 0.86) : file;
+        expected === "image"
+          ? await normalizeImageFileForUpload(file, 1440, 0.86)
+          : file;
       const uploaded = await communityService.uploadMedia(
         finalFile,
-        'chat',
+        "chat",
         duration,
         (pct) => {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === clientTempId || m.clientTempId === clientTempId
                 ? { ...m, _uploadProgress: pct }
-                : m
-            )
+                : m,
+            ),
           );
-        }
+        },
       );
-      const sendPayload: Parameters<typeof communityService.sendDirectMessage>[1] = {
+      const sendPayload: Parameters<
+        typeof communityService.sendDirectMessage
+      >[1] = {
         messageType: expected,
         mediaUrl: uploaded.url,
-        mediaPublicId: uploaded.publicId || '',
-        thumbnailUrl: uploaded.thumbnailUrl || '',
-        durationSeconds: expected === 'video' ? (uploaded.durationSeconds ?? duration ?? null) : null,
-        replyToMessageId: replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
+        mediaPublicId: uploaded.publicId || "",
+        thumbnailUrl: uploaded.thumbnailUrl || "",
+        durationSeconds:
+          expected === "video"
+            ? uploaded.durationSeconds ?? duration ?? null
+            : null,
+        replyToMessageId:
+          replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
         clientTempId,
       };
       pendingSendPayloadsRef.current.set(clientTempId, sendPayload);
-      const msg = await communityService.sendDirectMessage(targetConvId, sendPayload);
+      const msg = await communityService.sendDirectMessage(
+        targetConvId,
+        sendPayload,
+      );
       pendingSendPayloadsRef.current.delete(clientTempId);
       setMessages((prev) => reconcileIncomingMessage(prev, msg));
       queryClient.setQueryData<ConversationMessagesCache>(
@@ -1531,20 +1730,20 @@ export function MessagesPage() {
                 ...curr,
                 messages: reconcileIncomingMessage(curr.messages || [], msg),
               }
-            : curr
+            : curr,
       );
       window.setTimeout(() => {
         URL.revokeObjectURL(localBlobUrl);
       }, 2000);
       loadConversations();
     } catch (err) {
-      const errMsg = extractApiError(err, 'Failed to send media.');
+      const errMsg = extractApiError(err, "Failed to send media.");
       setMessages((prev) =>
         prev.map((m) =>
           m.id === clientTempId || m.clientTempId === clientTempId
-            ? { ...m, _optimisticStatus: 'failed', _optimisticError: errMsg }
-            : m
-        )
+            ? { ...m, _optimisticStatus: "failed", _optimisticError: errMsg }
+            : m,
+        ),
       );
       setError(errMsg);
     } finally {
@@ -1572,14 +1771,14 @@ export function MessagesPage() {
       sender: {
         id: customerUser.id,
         name: customerUser.name,
-        username: customerUser.username || '',
-        avatarUrl: customerUser.avatarUrl || '',
+        username: customerUser.username || "",
+        avatarUrl: customerUser.avatarUrl || "",
       },
       recipientUserId: activeConv?.peer?.id || null,
-      messageType: 'audio',
-      text: '',
+      messageType: "audio",
+      text: "",
       mediaUrl: localBlobUrl,
-      thumbnailUrl: '',
+      thumbnailUrl: "",
       durationSeconds: durationSec,
       replyTo: replyTarget
         ? {
@@ -1588,7 +1787,9 @@ export function MessagesPage() {
             senderName:
               replyTarget.senderUserId === customerUser.id
                 ? customerUser.name
-                : replyTarget.sender?.name || activeConv?.peer?.name || 'Member',
+                : replyTarget.sender?.name ||
+                  activeConv?.peer?.name ||
+                  "Member",
             messageType: replyTarget.messageType,
             text: replyTarget.text || replyTarget.messageType,
           }
@@ -1597,7 +1798,7 @@ export function MessagesPage() {
       deliveredAt: null,
       seenAt: null,
       createdAt: nowIso,
-      _optimisticStatus: 'sending',
+      _optimisticStatus: "sending",
       _uploadProgress: 1,
     };
 
@@ -1606,33 +1807,44 @@ export function MessagesPage() {
     setUnreadNewMsgsCount(0);
     hapticLight();
     setMessages((prev) => [...prev, optimisticAudioMsg]);
-    applyOptimisticConversationPreview(targetConvId, 'Sent a voice note', 'audio', nowIso);
+    applyOptimisticConversationPreview(
+      targetConvId,
+      "Sent a voice note",
+      "audio",
+      nowIso,
+    );
 
     try {
       const uploaded = await communityService.uploadMedia(
         audioFile,
-        'chat_audio',
+        "chat_audio",
         durationSec,
         (pct) => {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === clientTempId || m.clientTempId === clientTempId
                 ? { ...m, _uploadProgress: pct }
-                : m
-            )
+                : m,
+            ),
           );
-        }
+        },
       );
-      const sendPayload: Parameters<typeof communityService.sendDirectMessage>[1] = {
-        messageType: 'audio',
+      const sendPayload: Parameters<
+        typeof communityService.sendDirectMessage
+      >[1] = {
+        messageType: "audio",
         mediaUrl: uploaded.url,
-        mediaPublicId: uploaded.publicId || '',
+        mediaPublicId: uploaded.publicId || "",
         durationSeconds: uploaded.durationSeconds ?? durationSec,
-        replyToMessageId: replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
+        replyToMessageId:
+          replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
         clientTempId,
       };
       pendingSendPayloadsRef.current.set(clientTempId, sendPayload);
-      const msg = await communityService.sendDirectMessage(targetConvId, sendPayload);
+      const msg = await communityService.sendDirectMessage(
+        targetConvId,
+        sendPayload,
+      );
       pendingSendPayloadsRef.current.delete(clientTempId);
       setMessages((prev) => reconcileIncomingMessage(prev, msg));
       queryClient.setQueryData<ConversationMessagesCache>(
@@ -1643,20 +1855,20 @@ export function MessagesPage() {
                 ...curr,
                 messages: reconcileIncomingMessage(curr.messages || [], msg),
               }
-            : curr
+            : curr,
       );
       window.setTimeout(() => {
         URL.revokeObjectURL(localBlobUrl);
       }, 2000);
       loadConversations();
     } catch (err) {
-      const errMsg = extractApiError(err, 'Failed to send voice note.');
+      const errMsg = extractApiError(err, "Failed to send voice note.");
       setMessages((prev) =>
         prev.map((m) =>
           m.id === clientTempId || m.clientTempId === clientTempId
-            ? { ...m, _optimisticStatus: 'failed', _optimisticError: errMsg }
-            : m
-        )
+            ? { ...m, _optimisticStatus: "failed", _optimisticError: errMsg }
+            : m,
+        ),
       );
       setError(errMsg);
     } finally {
@@ -1667,30 +1879,35 @@ export function MessagesPage() {
   async function startVoiceRecording() {
     if (!conversationId || recordingVoice || uploadingMedia) return;
     if (
-      typeof navigator === 'undefined' ||
+      typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia ||
-      typeof MediaRecorder === 'undefined'
+      typeof MediaRecorder === "undefined"
     ) {
-      setError('Voice recording is not supported on this device.');
+      setError("Voice recording is not supported on this device.");
       return;
     }
     try {
       setError(null);
-      const micPerm = await requestPermission('microphone');
-      if (micPerm.status === 'denied') {
+      const micPerm = await requestPermission("microphone");
+      if (micPerm.status === "denied") {
         setError(
           isNativeAndroid()
-            ? 'Microphone permission denied. Enable Microphone in Profile → App Permissions or Phone Settings to record voice messages.'
-            : 'Microphone permission denied. Allow microphone access in browser settings to record voice messages.'
+            ? "Microphone permission denied. Enable Microphone in Profile → App Permissions or Phone Settings to record voice messages."
+            : "Microphone permission denied. Allow microphone access in browser settings to record voice messages.",
         );
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      const candidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg",
+      ];
       const chosenMime =
-        typeof MediaRecorder.isTypeSupported === 'function'
-          ? candidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
-          : '';
+        typeof MediaRecorder.isTypeSupported === "function"
+          ? candidates.find((m) => MediaRecorder.isTypeSupported(m)) || ""
+          : "";
       const recorder = chosenMime
         ? new MediaRecorder(stream, { mimeType: chosenMime })
         : new MediaRecorder(stream);
@@ -1713,12 +1930,13 @@ export function MessagesPage() {
       recorder.onstop = () => {
         const shouldSend = sendRecordedAudioRef.current;
         sendRecordedAudioRef.current = false;
-        const mime = recorder.mimeType || chosenMime || 'audio/webm';
+        const mime = recorder.mimeType || chosenMime || "audio/webm";
         const chunks = audioChunksRef.current;
         audioChunksRef.current = [];
         stream.getTracks().forEach((t) => t.stop());
         if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
-        if (mediaRecorderRef.current === recorder) mediaRecorderRef.current = null;
+        if (mediaRecorderRef.current === recorder)
+          mediaRecorderRef.current = null;
         if (recordTimerRef.current) {
           window.clearInterval(recordTimerRef.current);
           recordTimerRef.current = null;
@@ -1726,16 +1944,28 @@ export function MessagesPage() {
         setRecordingVoice(false);
         const elapsedSec = Math.max(
           1,
-          Math.min(MAX_VOICE_SECONDS, Math.round((Date.now() - recordStartMsRef.current) / 1000))
+          Math.min(
+            MAX_VOICE_SECONDS,
+            Math.round((Date.now() - recordStartMsRef.current) / 1000),
+          ),
         );
         setRecordingSeconds(0);
 
         if (!shouldSend || chunks.length === 0) return;
-        const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+        const ext = mime.includes("mp4")
+          ? "m4a"
+          : mime.includes("ogg")
+          ? "ogg"
+          : "webm";
         const blob = new Blob(chunks, { type: mime });
         if (blob.size < 250) return;
-        const audioFile = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime });
-        void uploadAndSendVoiceNote(audioFile, Math.min(MAX_VOICE_SECONDS, elapsedSec));
+        const audioFile = new File([blob], `voice-${Date.now()}.${ext}`, {
+          type: mime,
+        });
+        void uploadAndSendVoiceNote(
+          audioFile,
+          Math.min(MAX_VOICE_SECONDS, elapsedSec),
+        );
       };
 
       recorder.start(250);
@@ -1752,7 +1982,7 @@ export function MessagesPage() {
         }
       }, 250);
     } catch {
-      setError('Microphone permission is required to record a voice note.');
+      setError("Microphone permission is required to record a voice note.");
       stopVoiceRecorderStreams();
     }
   }
@@ -1764,7 +1994,7 @@ export function MessagesPage() {
 
   function stopAndSendVoiceRecording() {
     const rec = mediaRecorderRef.current;
-    if (!rec || rec.state === 'inactive') {
+    if (!rec || rec.state === "inactive") {
       stopVoiceRecorderStreams();
       return;
     }
@@ -1773,13 +2003,16 @@ export function MessagesPage() {
     rec.stop();
   }
 
-  async function handleSendMedia(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
+  async function handleSendMedia(
+    e: React.ChangeEvent<HTMLInputElement>,
+    expected: "image" | "video",
+  ) {
     const file = e.target.files?.[0];
-    e.target.value = '';
+    e.target.value = "";
     if (!file || !conversationId) return;
 
     setError(null);
-    if (expected === 'image') {
+    if (expected === "image") {
       setPendingImageFile(file);
       return;
     }
@@ -1788,24 +2021,30 @@ export function MessagesPage() {
     if (duration > 15.2) {
       setPendingVideoFile(file);
     } else {
-      await uploadAndSendChatMedia(file, 'video', duration);
+      await uploadAndSendChatMedia(file, "video", duration);
     }
   }
 
-  async function handleNativeChatPhoto(source: 'CAMERA' | 'PHOTOS' | 'PROMPT' = 'PROMPT') {
+  async function handleNativeChatPhoto(
+    source: "CAMERA" | "PHOTOS" | "PROMPT" = "PROMPT",
+  ) {
     if (!conversationId || uploadingMedia) return;
     setError(null);
     try {
       const file = await pickNativeImageAsFile({
         source,
         quality: 88,
-        fileNamePrefix: 'chat-photo',
+        fileNamePrefix: "chat-photo",
       });
       if (file) {
         setPendingImageFile(file);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to access camera or gallery.",
+      );
     }
   }
 
@@ -1813,11 +2052,13 @@ export function MessagesPage() {
     if (!activeConv) return;
     try {
       await communityService.acceptMessageRequest(activeConv.id);
-      setActiveConv((prev) => (prev ? { ...prev, status: 'ACTIVE', isIncomingRequest: false } : prev));
-      setFilterPill('all');
+      setActiveConv((prev) =>
+        prev ? { ...prev, status: "ACTIVE", isIncomingRequest: false } : prev,
+      );
+      setFilterPill("all");
       loadConversations();
     } catch (err) {
-      setError(extractApiError(err, 'Failed to accept request.'));
+      setError(extractApiError(err, "Failed to accept request."));
     }
   }
 
@@ -1825,10 +2066,10 @@ export function MessagesPage() {
     if (!activeConv) return;
     try {
       await communityService.declineMessageRequest(activeConv.id);
-      navigate('/messages', { replace: true });
+      navigate("/messages", { replace: true });
       loadConversations();
     } catch (err) {
-      setError(extractApiError(err, 'Failed to decline request.'));
+      setError(extractApiError(err, "Failed to decline request."));
     }
   }
 
@@ -1836,30 +2077,47 @@ export function MessagesPage() {
     if (!conversationId) return;
     setMsgActionTarget(null);
     try {
-      const res = await communityService.reactDirectMessage(conversationId, msg.id, emoji);
+      const res = await communityService.reactDirectMessage(
+        conversationId,
+        msg.id,
+        emoji,
+      );
       setMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? { ...m, reactions: res.reactions } : m))
+        prev.map((m) =>
+          m.id === msg.id ? { ...m, reactions: res.reactions } : m,
+        ),
       );
     } catch (err) {
-      showToast(extractApiError(err, 'Failed to update reaction.'));
+      showToast(extractApiError(err, "Failed to update reaction."));
     }
   }
 
-  function promptDeleteMessage(msg: DirectMessageItem, scope: 'everyone' | 'me') {
+  function promptDeleteMessage(
+    msg: DirectMessageItem,
+    scope: "everyone" | "me",
+  ) {
     if (!conversationId) return;
     setMsgActionTarget(null);
-    const isPermanentAll = scope === 'everyone';
+    const isPermanentAll = scope === "everyone";
     setConfirmDialog({
-      title: isPermanentAll ? 'Delete Message Permanently?' : 'Delete Message for You?',
+      title: isPermanentAll
+        ? "Delete Message Permanently?"
+        : "Delete Message for You?",
       description: isPermanentAll
-        ? 'This permanently removes the message for everyone in this chat.'
-        : 'This permanently deletes the message from your chat view.',
-      confirmLabel: isPermanentAll ? 'Delete Permanently' : 'Delete for Me',
+        ? "This permanently removes the message for everyone in this chat."
+        : "This permanently deletes the message from your chat view.",
+      confirmLabel: isPermanentAll ? "Delete Permanently" : "Delete for Me",
       onConfirm: async () => {
-        await communityService.deleteDirectMessage(conversationId, msg.id, scope);
+        await communityService.deleteDirectMessage(
+          conversationId,
+          msg.id,
+          scope,
+        );
         setMessages((prev) => prev.filter((m) => m.id !== msg.id));
         loadConversations();
-        showToast(isPermanentAll ? 'Message permanently deleted.' : 'Message deleted.');
+        showToast(
+          isPermanentAll ? "Message permanently deleted." : "Message deleted.",
+        );
       },
     });
   }
@@ -1868,39 +2126,50 @@ export function MessagesPage() {
     conv: DirectConversationItem,
     patch: {
       isMuted?: boolean;
-      muteDuration?: '8h' | '1w' | 'always';
+      muteDuration?: "8h" | "1w" | "always";
       isPinned?: boolean;
       isArchived?: boolean;
       isMarkedUnread?: boolean;
     },
-    successText: string
+    successText: string,
   ) {
     setConvActionTarget(null);
     setMutePickerTarget(null);
     setHeaderMenuOpen(false);
     try {
-      const res = await communityService.updateConversationPreferences(conv.id, patch);
+      const res = await communityService.updateConversationPreferences(
+        conv.id,
+        patch,
+      );
       setConversations((prev) =>
-        prev.map((c) => (c.id === conv.id ? { ...c, ...res.preferences } : c))
+        prev.map((c) => (c.id === conv.id ? { ...c, ...res.preferences } : c)),
       );
       if (activeConv?.id === conv.id) {
-        setActiveConv((prev) => (prev ? { ...prev, ...res.preferences } : prev));
+        setActiveConv((prev) =>
+          prev ? { ...prev, ...res.preferences } : prev,
+        );
       }
-      if (patch.isArchived !== undefined || patch.isPinned !== undefined || patch.isMarkedUnread !== undefined) {
+      if (
+        patch.isArchived !== undefined ||
+        patch.isPinned !== undefined ||
+        patch.isMarkedUnread !== undefined
+      ) {
         loadConversations();
       }
       if (patch.isMarkedUnread && activeConv?.id === conv.id) {
-        navigate('/messages');
+        navigate("/messages");
       }
-      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+      window.dispatchEvent(
+        new CustomEvent("maidanlive:profile-summary-changed"),
+      );
       if (patch.isArchived === true) {
         showUndoToast({
-          message: isHi ? 'चैट आर्काइव हो गई।' : 'Chat archived.',
+          message: isHi ? "चैट आर्काइव हो गई।" : "Chat archived.",
           onUndo: async () => {
             await handleToggleConvPref(
               conv,
               { isArchived: false },
-              isHi ? 'चैट वापस आ गई।' : 'Chat restored.'
+              isHi ? "चैट वापस आ गई।" : "Chat restored.",
             );
           },
         });
@@ -1908,7 +2177,7 @@ export function MessagesPage() {
         showToast(successText);
       }
     } catch (err) {
-      showToast(extractApiError(err, 'Failed to update chat settings.'));
+      showToast(extractApiError(err, "Failed to update chat settings."));
     }
   }
 
@@ -1916,7 +2185,7 @@ export function MessagesPage() {
     setConvActionTarget(null);
     setHeaderMenuOpen(false);
     if (conv.isMuted) {
-      handleToggleConvPref(conv, { isMuted: false }, 'Notifications unmuted.');
+      handleToggleConvPref(conv, { isMuted: false }, "Notifications unmuted.");
     } else {
       setMutePickerTarget(conv);
     }
@@ -1925,16 +2194,20 @@ export function MessagesPage() {
   function promptClearChat(conv: DirectConversationItem) {
     setConvActionTarget(null);
     setHeaderMenuOpen(false);
-    const titleName = conv.conversationType === 'group' ? conv.group?.name || 'Group' : conv.peer?.name || 'User';
+    const titleName =
+      conv.conversationType === "group"
+        ? conv.group?.name || "Group"
+        : conv.peer?.name || "User";
     setConfirmDialog({
       title: `Clear chat with ${titleName}?`,
-      description: 'All current messages in this conversation will be cleared from your view.',
-      confirmLabel: 'Clear Chat',
+      description:
+        "All current messages in this conversation will be cleared from your view.",
+      confirmLabel: "Clear Chat",
       onConfirm: async () => {
         await communityService.clearConversation(conv.id);
         if (activeConv?.id === conv.id) setMessages([]);
         loadConversations();
-        showToast('Chat cleared.');
+        showToast("Chat cleared.");
       },
     });
   }
@@ -1943,17 +2216,20 @@ export function MessagesPage() {
     setConvActionTarget(null);
     setHeaderMenuOpen(false);
     setConfirmDialog({
-      title: `Delete chat with ${conv.peer?.name || 'User'}?`,
-      description: 'This removes the conversation from your chat list permanently.',
-      confirmLabel: 'Delete Chat',
+      title: `Delete chat with ${conv.peer?.name || "User"}?`,
+      description:
+        "This removes the conversation from your chat list permanently.",
+      confirmLabel: "Delete Chat",
       onConfirm: async () => {
         await communityService.deleteConversation(conv.id);
         if (activeConv?.id === conv.id) {
-          navigate('/messages', { replace: true });
+          navigate("/messages", { replace: true });
         }
         loadConversations();
-        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-        showToast('Chat deleted.');
+        window.dispatchEvent(
+          new CustomEvent("maidanlive:profile-summary-changed"),
+        );
+        showToast("Chat deleted.");
       },
     });
   }
@@ -1966,12 +2242,13 @@ export function MessagesPage() {
     const peerName = conv.peer.name;
     setConfirmDialog({
       title: `Block ${peerName}?`,
-      description: 'You will no longer receive messages or see posts from this account.',
-      confirmLabel: 'Block User',
+      description:
+        "You will no longer receive messages or see posts from this account.",
+      confirmLabel: "Block User",
       onConfirm: async () => {
         await communityService.toggleBlockUser(peerId);
         if (activeConv?.id === conv.id) {
-          navigate('/messages', { replace: true });
+          navigate("/messages", { replace: true });
         }
         loadConversations();
         showToast(`${peerName} blocked.`);
@@ -1987,7 +2264,12 @@ export function MessagesPage() {
       setViewingHuddleItemId(huddleId);
       setViewingHuddleGroup(res.group);
     } catch (err) {
-      showToast(extractApiError(err, 'This Huddle has expired or is no longer available.'));
+      showToast(
+        extractApiError(
+          err,
+          "This Huddle has expired or is no longer available.",
+        ),
+      );
     } finally {
       setOpeningHuddleId(null);
     }
@@ -1998,13 +2280,15 @@ export function MessagesPage() {
     try {
       const updated = await communityService.acceptGroupInvite(convId);
       setActiveConv(updated);
-      setFilterPill('all');
+      setFilterPill("all");
       await refreshActiveConversation();
       loadConversations();
-      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-      showToast(`Joined "${updated.group?.name || 'group'}"!`);
+      window.dispatchEvent(
+        new CustomEvent("maidanlive:profile-summary-changed"),
+      );
+      showToast(`Joined "${updated.group?.name || "group"}"!`);
     } catch (err) {
-      showToast(extractApiError(err, 'Could not accept group invite.'));
+      showToast(extractApiError(err, "Could not accept group invite."));
     } finally {
       setGroupActionBusy((p) => ({ ...p, acceptInvite: false }));
     }
@@ -2014,12 +2298,14 @@ export function MessagesPage() {
     setGroupActionBusy((p) => ({ ...p, declineInvite: true }));
     try {
       await communityService.declineGroupInvite(convId);
-      navigate('/messages', { replace: true });
+      navigate("/messages", { replace: true });
       loadConversations();
-      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-      showToast('Group invite declined.');
+      window.dispatchEvent(
+        new CustomEvent("maidanlive:profile-summary-changed"),
+      );
+      showToast("Group invite declined.");
     } catch (err) {
-      showToast(extractApiError(err, 'Could not decline group invite.'));
+      showToast(extractApiError(err, "Could not decline group invite."));
     } finally {
       setGroupActionBusy((p) => ({ ...p, declineInvite: false }));
     }
@@ -2029,15 +2315,24 @@ export function MessagesPage() {
     if (!activeConv) return;
     setMsgActionTarget(null);
     try {
-      const res = await communityService.pinMessage(activeConv.id, msg.id, unpin);
+      const res = await communityService.pinMessage(
+        activeConv.id,
+        msg.id,
+        unpin,
+      );
       setActiveConv((prev) =>
         prev && prev.group
-          ? { ...prev, group: { ...prev.group, pinnedMessage: res.pinnedMessage } }
-          : prev
+          ? {
+              ...prev,
+              group: { ...prev.group, pinnedMessage: res.pinnedMessage },
+            }
+          : prev,
       );
-      showToast(res.pinnedMessage ? 'Message pinned to group.' : 'Message unpinned.');
+      showToast(
+        res.pinnedMessage ? "Message pinned to group." : "Message unpinned.",
+      );
     } catch (err) {
-      showToast(extractApiError(err, 'Failed to update pinned message.'));
+      showToast(extractApiError(err, "Failed to update pinned message."));
     }
   }
 
@@ -2045,18 +2340,21 @@ export function MessagesPage() {
     setConvActionTarget(null);
     setHeaderMenuOpen(false);
     setConfirmDialog({
-      title: `Leave "${conv.group?.name || 'Group'}"?`,
-      description: 'You will stop receiving messages from this group unless invited again.',
-      confirmLabel: 'Leave Group',
+      title: `Leave "${conv.group?.name || "Group"}"?`,
+      description:
+        "You will stop receiving messages from this group unless invited again.",
+      confirmLabel: "Leave Group",
       onConfirm: async () => {
         await communityService.leaveGroup(conv.id);
         setGroupInfoOpen(false);
         if (activeConv?.id === conv.id) {
-          navigate('/messages', { replace: true });
+          navigate("/messages", { replace: true });
         }
         loadConversations();
-        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-        showToast('You left the group.');
+        window.dispatchEvent(
+          new CustomEvent("maidanlive:profile-summary-changed"),
+        );
+        showToast("You left the group.");
       },
     });
   }
@@ -2065,18 +2363,21 @@ export function MessagesPage() {
     setConvActionTarget(null);
     setHeaderMenuOpen(false);
     setConfirmDialog({
-      title: `Disband "${conv.group?.name || 'Group'}"?`,
-      description: 'This permanently deletes the group and all messages for every member.',
-      confirmLabel: 'Disband Group',
+      title: `Disband "${conv.group?.name || "Group"}"?`,
+      description:
+        "This permanently deletes the group and all messages for every member.",
+      confirmLabel: "Disband Group",
       onConfirm: async () => {
         await communityService.disbandGroup(conv.id);
         setGroupInfoOpen(false);
         if (activeConv?.id === conv.id) {
-          navigate('/messages', { replace: true });
+          navigate("/messages", { replace: true });
         }
         loadConversations();
-        window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-        showToast('Group disbanded.');
+        window.dispatchEvent(
+          new CustomEvent("maidanlive:profile-summary-changed"),
+        );
+        showToast("Group disbanded.");
       },
     });
   }
@@ -2093,14 +2394,14 @@ export function MessagesPage() {
         inviteUserIds: selectedInvitees.map((u) => u.id),
         settings: {
           requireAdminApproval: newGroupRequireApproval,
-          sendMessagePermission: newGroupAdminsOnlySend ? 'admins' : 'all',
+          sendMessagePermission: newGroupAdminsOnlySend ? "admins" : "all",
         },
       });
       setCreateGroupOpen(false);
-      setGroupNameInput('');
-      setGroupDescInput('');
-      setGroupAvatarUrl('');
-      setGroupUserQuery('');
+      setGroupNameInput("");
+      setGroupDescInput("");
+      setGroupAvatarUrl("");
+      setGroupUserQuery("");
       setSelectedInvitees([]);
       setNewGroupRequireApproval(false);
       setNewGroupAdminsOnlySend(false);
@@ -2108,21 +2409,21 @@ export function MessagesPage() {
       navigate(`/messages/${encodeURIComponent(created.id)}`);
       showToast(
         selectedInvitees.length > 0
-          ? 'Group created & invites sent!'
-          : 'Group created!'
+          ? "Group created & invites sent!"
+          : "Group created!",
       );
     } catch (err) {
-      showToast(extractApiError(err, 'Failed to create group.'));
+      showToast(extractApiError(err, "Failed to create group."));
     } finally {
       setCreatingGroup(false);
     }
   }
 
   const openCreateGroupModal = () => {
-    setGroupNameInput('');
-    setGroupDescInput('');
-    setGroupAvatarUrl('');
-    setGroupUserQuery('');
+    setGroupNameInput("");
+    setGroupDescInput("");
+    setGroupAvatarUrl("");
+    setGroupUserQuery("");
     setSelectedInvitees([]);
     setNewGroupRequireApproval(false);
     setNewGroupAdminsOnlySend(false);
@@ -2130,33 +2431,43 @@ export function MessagesPage() {
   };
 
   const displayedConversations =
-    filterPill === 'direct'
-      ? conversations.filter((c) => c.conversationType !== 'group')
-      : filterPill === 'teams'
-        ? conversations.filter((c) => c.conversationType === 'group')
-        : filterPill === 'tournaments'
-          ? conversations.filter((c) => isTournamentConversation(c))
-          : conversations;
+    filterPill === "direct"
+      ? conversations.filter((c) => c.conversationType !== "group")
+      : filterPill === "teams"
+      ? conversations.filter((c) => c.conversationType === "group")
+      : filterPill === "tournaments"
+      ? conversations.filter((c) => isTournamentConversation(c))
+      : conversations;
 
   const huddleGroups = huddlesQuery.data?.groups || [];
   const pendingRequests = requestsPreviewQuery.data?.conversations || [];
   const rawTournaments = Array.isArray(tournamentsPreviewQuery.data)
     ? tournamentsPreviewQuery.data
-    : ((tournamentsPreviewQuery.data as { tournaments?: any[] } | undefined)?.tournaments ?? []);
+    : (tournamentsPreviewQuery.data as { tournaments?: any[] } | undefined)
+        ?.tournaments ?? [];
   const activeTournaments = rawTournaments.filter((t: any) =>
-    ['UPCOMING', 'REGISTRATION_OPEN', 'OPEN', 'LIVE'].includes(String(t?.status || '').toUpperCase())
+    ["UPCOMING", "REGISTRATION_OPEN", "OPEN", "LIVE"].includes(
+      String(t?.status || "").toUpperCase(),
+    ),
   );
 
   let activeInviteBanner: ChatInviteBannerItem | null = null;
   const pendingGroupInv = pendingRequests.find(
-    (c) => c.isGroupInvitePending && c.group && !dismissedBannerIds.includes(`group-invite:${c.id}`)
+    (c) =>
+      c.isGroupInvitePending &&
+      c.group &&
+      !dismissedBannerIds.includes(`group-invite:${c.id}`),
   );
   if (pendingGroupInv && pendingGroupInv.group) {
     activeInviteBanner = {
       id: `group-invite:${pendingGroupInv.id}`,
-      title: isHi ? `ग्रुप आमंत्रण: ${pendingGroupInv.group.name}` : `Group Invite: ${pendingGroupInv.group.name}`,
-      subtitle: `${pendingGroupInv.group.invitedBy?.name || 'A member'} invited you (${pendingGroupInv.group.memberCount} members)`,
-      ctaLabel: isHi ? 'जुड़ें' : 'Join',
+      title: isHi
+        ? `ग्रुप आमंत्रण: ${pendingGroupInv.group.name}`
+        : `Group Invite: ${pendingGroupInv.group.name}`,
+      subtitle: `${
+        pendingGroupInv.group.invitedBy?.name || "A member"
+      } invited you (${pendingGroupInv.group.memberCount} members)`,
+      ctaLabel: isHi ? "जुड़ें" : "Join",
       busy: Boolean(groupActionBusy.acceptInvite),
       onAction: () => {
         void handleAcceptGroupInvite(pendingGroupInv.id);
@@ -2164,70 +2475,83 @@ export function MessagesPage() {
     };
   } else {
     const pendingDmReq = pendingRequests.find(
-      (c) => c.isIncomingRequest && c.peer && !dismissedBannerIds.includes(`dm-request:${c.id}`)
+      (c) =>
+        c.isIncomingRequest &&
+        c.peer &&
+        !dismissedBannerIds.includes(`dm-request:${c.id}`),
     );
     if (pendingDmReq && pendingDmReq.peer) {
       activeInviteBanner = {
         id: `dm-request:${pendingDmReq.id}`,
-        title: isHi ? 'नया संदेश अनुरोध' : 'Message Request',
-        subtitle: `${pendingDmReq.peer.name} ${isHi ? 'आपसे चैट करना चाहते हैं' : 'wants to message you'}`,
-        ctaLabel: isHi ? 'देखें' : 'View',
-        onAction: () => navigate(`/messages/${encodeURIComponent(pendingDmReq.id)}`),
+        title: isHi ? "नया संदेश अनुरोध" : "Message Request",
+        subtitle: `${pendingDmReq.peer.name} ${
+          isHi ? "आपसे चैट करना चाहते हैं" : "wants to message you"
+        }`,
+        ctaLabel: isHi ? "देखें" : "View",
+        onAction: () =>
+          navigate(`/messages/${encodeURIComponent(pendingDmReq.id)}`),
       };
     } else {
       const openTournament = activeTournaments.find(
-        (t: any) => !dismissedBannerIds.includes(`tournament:${t.id || t._id}`)
+        (t: any) => !dismissedBannerIds.includes(`tournament:${t.id || t._id}`),
       );
       if (openTournament) {
         const tid = String(openTournament.id || openTournament._id);
         activeInviteBanner = {
           id: `tournament:${tid}`,
-          title: isHi ? 'टूर्नामेंट ग्रुप आमंत्रण' : 'Tournament Group Invite',
+          title: isHi ? "टूर्नामेंट ग्रुप आमंत्रण" : "Tournament Group Invite",
           subtitle: `${openTournament.name} ${
-            isHi ? 'टीम रजिस्ट्रेशन के लिए खुला है!' : 'is open for team registration!'
+            isHi
+              ? "टीम रजिस्ट्रेशन के लिए खुला है!"
+              : "is open for team registration!"
           }`,
-          ctaLabel: isHi ? 'जुड़ें' : 'Join',
+          ctaLabel: isHi ? "जुड़ें" : "Join",
           onAction: () => navigate(`/tournaments/${encodeURIComponent(tid)}`),
         };
       }
     }
   }
 
-  const filterPillDefs: Array<{ id: 'all' | 'direct' | 'teams' | 'tournaments'; label: string }> = [
-    { id: 'all', label: isHi ? 'सभी' : 'All' },
-    { id: 'direct', label: isHi ? 'डायरेक्ट' : 'Direct' },
-    { id: 'teams', label: isHi ? 'टीम्स' : 'Teams' },
-    { id: 'tournaments', label: isHi ? 'टूर्नामेंट' : 'Tournaments' },
+  const filterPillDefs: Array<{
+    id: "all" | "direct" | "teams" | "tournaments";
+    label: string;
+  }> = [
+    { id: "all", label: isHi ? "सभी" : "All" },
+    { id: "direct", label: isHi ? "डायरेक्ट" : "Direct" },
+    { id: "teams", label: isHi ? "टीम्स" : "Teams" },
+    { id: "tournaments", label: isHi ? "टूर्नामेंट" : "Tournaments" },
   ];
 
   return (
     <div
-      className={`w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col px-0 md:px-4 py-0 md:py-4 overflow-hidden ${
-        isDarkArena ? 'bg-[#090B0F] md:bg-transparent text-white' : ''
+      className={`w-full max-w-7xl mx-auto flex-1 min-h-0 flex flex-col px-0 md:px-5 py-0 md:py-5 overflow-hidden ${
+        isDarkArena ? "bg-[#090B0F] md:bg-transparent text-white" : ""
       }`}
     >
       <div
-        className={`flex-1 min-h-0 h-full overflow-hidden grid grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[360px_minmax(0,1fr)] md:max-h-[820px] md:rounded-2xl md:border shadow-xs ${
+        className={`flex-1 min-h-0 h-full overflow-hidden grid grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[350px_minmax(0,1fr)] md:max-h-[860px] md:rounded-[28px] md:border shadow-xl md:shadow-2xl ${
           isDarkArena
-            ? 'bg-[#090B0F] md:border-white/[0.09] text-white'
-            : 'bg-white md:border-slate-200 text-slate-900'
+            ? "bg-[#080B11] md:border-white/[0.10] text-white"
+            : "bg-white md:border-slate-200 text-slate-900"
         }`}
       >
         {/* Left Conversation Sidebar (hidden on mobile when thread active) */}
         <aside
           className={`flex flex-col min-h-0 h-full overflow-hidden md:border-r ${
-            isDarkArena ? 'bg-[#090B0F] border-white/[0.08]' : 'bg-white border-slate-200'
-          } ${conversationId ? 'hidden md:flex' : 'flex'}`}
+            isDarkArena
+              ? "bg-[#0B1018] border-white/[0.08]"
+              : "bg-white border-slate-200"
+          } ${conversationId ? "hidden md:flex" : "flex"}`}
         >
           {/* Compact Sports Chat Header */}
-          <div className="shrink-0 pt-2.5 pb-1">
+          <div className="shrink-0 pt-4 pb-2">
             <div className="px-4 flex items-center justify-between gap-2">
               <h1
-                className={`font-display font-extrabold text-[22px] tracking-tight ${
-                  isDarkArena ? 'text-white' : 'text-slate-900'
+                className={`font-display font-extrabold text-[24px] tracking-tight ${
+                  isDarkArena ? "text-white" : "text-slate-900"
                 }`}
               >
-                {isHi ? 'चैट' : 'Chat'}
+                {isHi ? "चैट" : "Chat"}
               </h1>
               <div className="flex items-center gap-0.5">
                 <button
@@ -2236,20 +2560,23 @@ export function MessagesPage() {
                     if (searchExpanded && !searchTerm) {
                       setSearchExpanded(false);
                     } else if (searchExpanded && searchTerm) {
-                      setSearchTerm('');
+                      setSearchTerm("");
                       setSearchExpanded(false);
                     } else {
                       setSearchExpanded(true);
-                      window.setTimeout(() => sidebarSearchInputRef.current?.focus(), 40);
+                      window.setTimeout(
+                        () => sidebarSearchInputRef.current?.focus(),
+                        40,
+                      );
                     }
                   }}
-                  aria-label={isHi ? 'चैट खोजें' : 'Search chats'}
+                  aria-label={isHi ? "चैट खोजें" : "Search chats"}
                   className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition cursor-pointer ${
                     searchExpanded || searchTerm
-                      ? 'text-[#FF6B00] bg-[#FF6B00]/10'
+                      ? "text-[#FF6B00] bg-[#FF6B00]/10"
                       : isDarkArena
-                        ? 'text-slate-200 hover:bg-white/10'
-                        : 'text-slate-700 hover:bg-slate-100'
+                      ? "text-slate-200 hover:bg-white/10"
+                      : "text-slate-700 hover:bg-slate-100"
                   }`}
                 >
                   <Search className="w-[19px] h-[19px]" />
@@ -2258,11 +2585,11 @@ export function MessagesPage() {
                 <button
                   type="button"
                   onClick={() => setNewChatOpen(true)}
-                  aria-label={isHi ? 'नई डायरेक्ट चैट' : 'New direct chat'}
+                  aria-label={isHi ? "नई डायरेक्ट चैट" : "New direct chat"}
                   className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition cursor-pointer ${
                     isDarkArena
-                      ? 'text-slate-200 hover:bg-white/10'
-                      : 'text-slate-700 hover:bg-slate-100'
+                      ? "text-slate-200 hover:bg-white/10"
+                      : "text-slate-700 hover:bg-slate-100"
                   }`}
                 >
                   <UserPlus className="w-[19px] h-[19px]" />
@@ -2272,11 +2599,11 @@ export function MessagesPage() {
                   <button
                     type="button"
                     onClick={() => setSidebarMenuOpen((p) => !p)}
-                    aria-label={isHi ? 'चैट विकल्प' : 'More chat options'}
+                    aria-label={isHi ? "चैट विकल्प" : "More chat options"}
                     className={`relative min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition cursor-pointer ${
                       isDarkArena
-                        ? 'text-slate-200 hover:bg-white/10'
-                        : 'text-slate-700 hover:bg-slate-100'
+                        ? "text-slate-200 hover:bg-white/10"
+                        : "text-slate-700 hover:bg-slate-100"
                     }`}
                   >
                     <MoreVertical className="w-[19px] h-[19px]" />
@@ -2292,8 +2619,8 @@ export function MessagesPage() {
                     <div
                       className={`absolute right-0 mt-1 w-56 rounded-2xl border shadow-2xl py-1.5 z-30 text-xs font-semibold ${
                         isDarkArena
-                          ? 'bg-[#151A24] border-white/10 text-slate-100'
-                          : 'bg-white border-slate-200 text-slate-800'
+                          ? "bg-[#151A24] border-white/10 text-slate-100"
+                          : "bg-white border-slate-200 text-slate-800"
                       }`}
                     >
                       <button
@@ -2303,11 +2630,13 @@ export function MessagesPage() {
                           setNewChatOpen(true);
                         }}
                         className={`w-full px-3.5 py-2.5 text-left flex items-center gap-2.5 ${
-                          isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'
+                          isDarkArena ? "hover:bg-white/5" : "hover:bg-slate-50"
                         }`}
                       >
                         <UserPlus className="w-4 h-4 text-[#FF6B00]" />
-                        <span>{isHi ? 'नई डायरेक्ट चैट' : 'New Direct Chat'}</span>
+                        <span>
+                          {isHi ? "नई डायरेक्ट चैट" : "New Direct Chat"}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -2316,33 +2645,35 @@ export function MessagesPage() {
                           openCreateGroupModal();
                         }}
                         className={`w-full px-3.5 py-2.5 text-left flex items-center gap-2.5 ${
-                          isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'
+                          isDarkArena ? "hover:bg-white/5" : "hover:bg-slate-50"
                         }`}
                       >
                         <Users className="w-4 h-4 text-[#FF6B00]" />
                         <span>
-                          {isHi ? 'ग्रुप / टीम चैट बनाएं' : 'Create Group Chat'}
-                          {groupCount > 0 ? ` (${groupCount})` : ''}
+                          {isHi ? "ग्रुप / टीम चैट बनाएं" : "Create Group Chat"}
+                          {groupCount > 0 ? ` (${groupCount})` : ""}
                         </span>
                       </button>
                       <div
                         className={`my-1 border-t ${
-                          isDarkArena ? 'border-white/10' : 'border-slate-100'
+                          isDarkArena ? "border-white/10" : "border-slate-100"
                         }`}
                       />
                       <button
                         type="button"
                         onClick={() => {
                           setSidebarMenuOpen(false);
-                          setFilterPill('requests');
+                          setFilterPill("requests");
                         }}
                         className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 ${
-                          isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'
+                          isDarkArena ? "hover:bg-white/5" : "hover:bg-slate-50"
                         }`}
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <Mail className="w-4 h-4 text-slate-400" />
-                          <span>{isHi ? 'संदेश अनुरोध' : 'Message Requests'}</span>
+                          <span>
+                            {isHi ? "संदेश अनुरोध" : "Message Requests"}
+                          </span>
                         </span>
                         {requestCount > 0 && (
                           <span className="px-1.5 py-0.5 rounded-full bg-[#FF6B00] text-white text-[10px] font-bold tabular-nums">
@@ -2354,22 +2685,24 @@ export function MessagesPage() {
                         type="button"
                         onClick={() => {
                           setSidebarMenuOpen(false);
-                          setFilterPill('archived');
+                          setFilterPill("archived");
                         }}
                         className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 ${
-                          isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'
+                          isDarkArena ? "hover:bg-white/5" : "hover:bg-slate-50"
                         }`}
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <Archive className="w-4 h-4 text-slate-400" />
-                          <span>{isHi ? 'आर्काइव चैट्स' : 'Archived Chats'}</span>
+                          <span>
+                            {isHi ? "आर्काइव चैट्स" : "Archived Chats"}
+                          </span>
                         </span>
                         {archivedCount > 0 && (
                           <span
                             className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
                               isDarkArena
-                                ? 'bg-white/10 text-slate-300'
-                                : 'bg-slate-100 text-slate-600'
+                                ? "bg-white/10 text-slate-300"
+                                : "bg-slate-100 text-slate-600"
                             }`}
                           >
                             {archivedCount}
@@ -2392,17 +2725,21 @@ export function MessagesPage() {
                     type="text"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder={isHi ? 'खिलाड़ी या ग्रुप खोजें...' : 'Search players or groups...'}
+                    placeholder={
+                      isHi
+                        ? "खिलाड़ी या ग्रुप खोजें..."
+                        : "Search players or groups..."
+                    }
                     className={`w-full min-h-[38px] pl-9 pr-8 text-xs rounded-xl border focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/40 ${
                       isDarkArena
-                        ? 'bg-[#141821] border-white/10 text-white placeholder:text-slate-500'
-                        : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white'
+                        ? "bg-[#141821] border-white/10 text-white placeholder:text-slate-500"
+                        : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white"
                     }`}
                   />
                   {searchTerm && (
                     <button
                       type="button"
-                      onClick={() => setSearchTerm('')}
+                      onClick={() => setSearchTerm("")}
                       aria-label="Clear search"
                       className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
                     >
@@ -2414,7 +2751,7 @@ export function MessagesPage() {
             )}
 
             {/* Filter Pills Row: All | Direct | Teams | Tournaments */}
-            <div className="px-4 pt-2.5 pb-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <div className="w-full px-3 pt-3 pb-3 flex items-center justify-between flex-wrap gap-x-2 gap-y-2">
               {filterPillDefs.map((pill) => {
                 const isActive = filterPill === pill.id;
                 return (
@@ -2422,12 +2759,12 @@ export function MessagesPage() {
                     key={pill.id}
                     type="button"
                     onClick={() => setFilterPill(pill.id)}
-                    className={`min-h-[32px] px-4 rounded-full text-xs whitespace-nowrap shrink-0 transition cursor-pointer ${
+                    className={`min-h-[36px] px-4 rounded-full text-[12px] whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
                       isActive
-                        ? 'bg-[#FF6B00] text-white font-bold border border-[#FF6B00] shadow-xs'
+                        ? "bg-gradient-to-r from-[#FF7A18] to-[#F45B00] text-white font-bold border border-[#FF7A18] shadow-md shadow-orange-500/20"
                         : isDarkArena
-                          ? 'bg-transparent text-slate-200 font-semibold border border-white/15 hover:bg-white/[0.06]'
-                          : 'bg-white text-slate-700 font-semibold border border-slate-200 hover:bg-slate-50'
+                        ? "bg-transparent text-slate-200 font-semibold border border-white/15 hover:bg-gradient-to-r from-[#FF6B00]/[0.13] to-white/[0.035] border-l-2 border-l-[#FF6B00]"
+                        : "bg-white text-slate-700 font-semibold border border-slate-200 hover:bg-slate-50"
                     }`}
                   >
                     {pill.label}
@@ -2436,37 +2773,37 @@ export function MessagesPage() {
               })}
             </div>
 
-            {(filterPill === 'requests' || filterPill === 'archived') && (
+            {(filterPill === "requests" || filterPill === "archived") && (
               <div
                 className={`mx-4 mt-1 mb-1 px-3 py-1.5 rounded-xl flex items-center justify-between text-xs border ${
                   isDarkArena
-                    ? 'bg-[#141821] border-white/10 text-slate-200'
-                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                    ? "bg-[#141821] border-white/10 text-slate-200"
+                    : "bg-slate-50 border-slate-200 text-slate-700"
                 }`}
               >
                 <span className="font-semibold">
-                  {filterPill === 'requests'
+                  {filterPill === "requests"
                     ? isHi
                       ? `अनुरोध (${requestCount})`
                       : `Message & Group Requests (${requestCount})`
                     : isHi
-                      ? `आर्काइव चैट्स (${archivedCount})`
-                      : `Archived Chats (${archivedCount})`}
+                    ? `आर्काइव चैट्स (${archivedCount})`
+                    : `Archived Chats (${archivedCount})`}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setFilterPill('all')}
+                  onClick={() => setFilterPill("all")}
                   className="text-[#FF6B00] font-bold hover:underline cursor-pointer"
                 >
-                  {isHi ? 'सभी पर वापस' : 'Back to All'}
+                  {isHi ? "सभी पर वापस" : "Back to All"}
                 </button>
               </div>
             )}
           </div>
 
           {/* Scrollable List Body: Your Note Strip + Invite Banner + Conversations */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
-            {filterPill !== 'requests' && filterPill !== 'archived' && (
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
+            {filterPill !== "requests" && filterPill !== "archived" && (
               <ChatQuickStrip
                 isDarkArena={isDarkArena}
                 isHi={isHi}
@@ -2482,22 +2819,26 @@ export function MessagesPage() {
                   setViewingHuddleGroup(group);
                 }}
                 onAddNote={() => setCreateHuddleOpen(true)}
-                onOpenConversation={(cid) => navigate(`/messages/${encodeURIComponent(cid)}`)}
+                onOpenConversation={(cid) =>
+                  navigate(`/messages/${encodeURIComponent(cid)}`)
+                }
                 onOpenMore={() => setNewChatOpen(true)}
               />
             )}
 
-            {filterPill !== 'requests' && filterPill !== 'archived' && (
+            {filterPill !== "requests" && filterPill !== "archived" && (
               <ChatInviteBanner
                 isDarkArena={isDarkArena}
                 banner={activeInviteBanner}
-                onDismiss={(bid) => setDismissedBannerIds((prev) => [...prev, bid])}
+                onDismiss={(bid) =>
+                  setDismissedBannerIds((prev) => [...prev, bid])
+                }
               />
             )}
 
             <div
               className={`mt-1 divide-y ${
-                isDarkArena ? 'divide-white/[0.07]' : 'divide-slate-100'
+                isDarkArena ? "divide-white/[0.07]" : "divide-slate-100"
               }`}
             >
               {loadingConvs ? (
@@ -2508,74 +2849,77 @@ export function MessagesPage() {
                 <div className="p-8 text-center space-y-2.5">
                   <MessageCircle
                     className={`w-8 h-8 mx-auto ${
-                      isDarkArena ? 'text-slate-600' : 'text-slate-300'
+                      isDarkArena ? "text-slate-600" : "text-slate-300"
                     }`}
                   />
                   <p
                     className={`text-xs font-semibold ${
-                      isDarkArena ? 'text-slate-400' : 'text-slate-600'
+                      isDarkArena ? "text-slate-400" : "text-slate-600"
                     }`}
                   >
-                    {filterPill === 'teams'
+                    {filterPill === "teams"
                       ? isHi
-                        ? 'अभी कोई टीम या ग्रुप चैट नहीं है'
-                        : 'No team or group chats yet'
-                      : filterPill === 'tournaments'
-                        ? isHi
-                          ? 'अभी कोई टूर्नामेंट चैट नहीं है'
-                          : 'No tournament chats yet'
-                        : filterPill === 'direct'
-                          ? isHi
-                            ? 'अभी कोई डायरेक्ट चैट नहीं है'
-                            : 'No direct chats yet'
-                          : filterPill === 'requests'
-                            ? isHi
-                              ? 'कोई लंबित अनुरोध नहीं'
-                              : 'No pending message or group requests'
-                            : filterPill === 'archived'
-                              ? isHi
-                                ? 'कोई आर्काइव चैट नहीं'
-                                : 'No archived chats'
-                              : isHi
-                                ? 'अभी कोई बातचीत नहीं है'
-                                : 'No conversations yet'}
+                        ? "अभी कोई टीम या ग्रुप चैट नहीं है"
+                        : "No team or group chats yet"
+                      : filterPill === "tournaments"
+                      ? isHi
+                        ? "अभी कोई टूर्नामेंट चैट नहीं है"
+                        : "No tournament chats yet"
+                      : filterPill === "direct"
+                      ? isHi
+                        ? "अभी कोई डायरेक्ट चैट नहीं है"
+                        : "No direct chats yet"
+                      : filterPill === "requests"
+                      ? isHi
+                        ? "कोई लंबित अनुरोध नहीं"
+                        : "No pending message or group requests"
+                      : filterPill === "archived"
+                      ? isHi
+                        ? "कोई आर्काइव चैट नहीं"
+                        : "No archived chats"
+                      : isHi
+                      ? "अभी कोई बातचीत नहीं है"
+                      : "No conversations yet"}
                   </p>
-                  {(filterPill === 'all' || filterPill === 'direct') && (
+                  {(filterPill === "all" || filterPill === "direct") && (
                     <button
                       type="button"
                       onClick={() => setNewChatOpen(true)}
                       className="text-xs font-bold text-[#FF6B00] hover:underline cursor-pointer"
                     >
-                      {isHi ? 'नई चैट शुरू करें' : 'Start a conversation'}
+                      {isHi ? "नई चैट शुरू करें" : "Start a conversation"}
                     </button>
                   )}
-                  {filterPill === 'teams' && (
+                  {filterPill === "teams" && (
                     <button
                       type="button"
                       onClick={openCreateGroupModal}
                       className="text-xs font-bold text-[#FF6B00] hover:underline cursor-pointer"
                     >
-                      {isHi ? 'टीम / ग्रुप चैट बनाएं' : 'Create a Group'}
+                      {isHi ? "टीम / ग्रुप चैट बनाएं" : "Create a Group"}
                     </button>
                   )}
-                  {filterPill === 'tournaments' && (
+                  {filterPill === "tournaments" && (
                     <Link
                       to="/tournaments"
                       className="inline-block text-xs font-bold text-[#FF6B00] hover:underline"
                     >
-                      {isHi ? 'टूर्नामेंट देखें' : 'Browse Tournaments'}
+                      {isHi ? "टूर्नामेंट देखें" : "Browse Tournaments"}
                     </Link>
                   )}
                 </div>
               ) : (
                 displayedConversations.map((conv) => {
                   const isSelected = conv.id === conversationId;
-                  const isGroup = conv.conversationType === 'group';
-                  const isTournamentGroup = isGroup && isTournamentConversation(conv);
+                  const isGroup = conv.conversationType === "group";
+                  const isTournamentGroup =
+                    isGroup && isTournamentConversation(conv);
                   const displayName = isGroup
-                    ? conv.group?.name || 'Sports Group'
-                    : conv.peer?.name || 'Athlete';
-                  const avatarSrc = isGroup ? conv.group?.avatarUrl : conv.peer?.avatarUrl;
+                    ? conv.group?.name || "Sports Group"
+                    : conv.peer?.name || "Athlete";
+                  const avatarSrc = isGroup
+                    ? conv.group?.avatarUrl
+                    : conv.peer?.avatarUrl;
                   const hasUnread =
                     conv.unreadCount > 0 ||
                     conv.isMarkedUnread ||
@@ -2584,30 +2928,36 @@ export function MessagesPage() {
                   const senderPrefix =
                     isGroup &&
                     conv.lastMessageSenderName &&
-                    conv.lastMessageType !== 'system' &&
+                    conv.lastMessageType !== "system" &&
                     conv.lastMessageText
                       ? conv.lastMessageSenderId === customerUser.id
-                        ? 'You: '
-                        : `${conv.lastMessageSenderName.trim().split(/\s+/)[0]}: `
-                      : '';
+                        ? "You: "
+                        : `${
+                            conv.lastMessageSenderName.trim().split(/\s+/)[0]
+                          }: `
+                      : "";
 
                   const previewText = conv.isGroupInvitePending
-                    ? `Invited by ${conv.group?.invitedBy?.name || 'a member'} · Tap to accept`
+                    ? `Invited by ${
+                        conv.group?.invitedBy?.name || "a member"
+                      } · Tap to accept`
                     : conv.lastMessageText ||
-                      (conv.lastMessageType === 'video'
-                        ? 'Video'
-                        : conv.lastMessageType === 'image'
-                          ? 'Photo'
-                          : conv.lastMessageType === 'audio'
-                            ? 'Voice note'
-                            : isGroup
-                              ? `${conv.group?.memberCount || 0} members`
-                              : formatPresenceStatus(conv.peer, false));
+                      (conv.lastMessageType === "video"
+                        ? "Video"
+                        : conv.lastMessageType === "image"
+                        ? "Photo"
+                        : conv.lastMessageType === "audio"
+                        ? "Voice note"
+                        : isGroup
+                        ? `${conv.group?.memberCount || 0} members`
+                        : formatPresenceStatus(conv.peer, false));
 
                   const isSentByMe =
                     !conv.isGroupInvitePending &&
                     conv.lastMessageSenderId === customerUser.id &&
-                    Boolean(conv.lastMessageText || conv.lastMessageType !== 'text');
+                    Boolean(
+                      conv.lastMessageText || conv.lastMessageType !== "text",
+                    );
 
                   return (
                     <div
@@ -2619,7 +2969,7 @@ export function MessagesPage() {
                         navigate(`/messages/${encodeURIComponent(conv.id)}`);
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
+                        if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
                           navigate(`/messages/${encodeURIComponent(conv.id)}`);
                         }
@@ -2631,41 +2981,46 @@ export function MessagesPage() {
                       onTouchStart={(e) => {
                         if (e.touches.length === 1) {
                           const t = e.touches[0];
-                          startLongPress(t.clientX, t.clientY, () => setConvActionTarget(conv));
+                          startLongPress(t.clientX, t.clientY, () =>
+                            setConvActionTarget(conv),
+                          );
                         }
                       }}
                       onTouchMove={(e) => {
                         if (e.touches.length === 1) {
-                          moveLongPress(e.touches[0].clientX, e.touches[0].clientY);
+                          moveLongPress(
+                            e.touches[0].clientX,
+                            e.touches[0].clientY,
+                          );
                         }
                       }}
                       onTouchEnd={clearLongPressTimer}
                       onTouchCancel={clearLongPressTimer}
-                      className={`w-full text-left px-4 py-3 flex items-center gap-3 transition select-none cursor-pointer ${
+                      className={`w-full text-left px-4 py-3.5 flex items-center gap-3.5 transition-all duration-200 select-none cursor-pointer border-b border-transparent ${
                         isSelected
                           ? isDarkArena
-                            ? 'bg-white/[0.06]'
-                            : 'bg-orange-50/75'
+                            ? "bg-gradient-to-r from-[#FF6B00]/[0.13] to-white/[0.035] border-l-2 border-l-[#FF6B00]"
+                            : "bg-orange-50/75"
                           : isDarkArena
-                            ? 'hover:bg-white/[0.04] active:bg-white/[0.08]'
-                            : 'hover:bg-slate-50 active:bg-slate-100'
+                          ? "hover:bg-white/[0.045] active:bg-white/[0.08]"
+                          : "hover:bg-slate-50 active:bg-slate-100"
                       }`}
                     >
                       <div className="relative shrink-0">
                         <div
-                          className={`w-[50px] h-[50px] rounded-full p-[2px] flex items-center justify-center ${
+                          className={`w-[52px] h-[52px] rounded-full p-[2px] flex items-center justify-center ${
                             isGroup
                               ? isTournamentGroup
-                                ? 'bg-gradient-to-tr from-amber-500 via-[#FF6B00] to-yellow-400'
-                                : 'bg-gradient-to-tr from-[#FF6B00] via-rose-500 to-indigo-500'
-                              : ''
+                                ? "bg-gradient-to-tr from-amber-500 via-[#FF6B00] to-yellow-400"
+                                : "bg-gradient-to-tr from-[#FF6B00] via-rose-500 to-indigo-500"
+                              : ""
                           }`}
                         >
                           <div
                             className={`w-full h-full rounded-full flex items-center justify-center overflow-hidden ${
                               isDarkArena
-                                ? 'bg-[#141923] text-white border border-[#090B0F]'
-                                : 'bg-slate-900 text-white border border-white'
+                                ? "bg-[#141923] text-white border border-[#090B0F]"
+                                : "bg-slate-900 text-white border border-white"
                             }`}
                           >
                             {isGroup && !avatarSrc ? (
@@ -2679,7 +3034,7 @@ export function MessagesPage() {
                                 src={avatarSrc}
                                 alt={displayName}
                                 name={displayName}
-                                variant={isGroup ? 'team' : 'avatar'}
+                                variant={isGroup ? "team" : "avatar"}
                                 maxWidth={120}
                                 className="w-full h-full rounded-full"
                               />
@@ -2690,7 +3045,7 @@ export function MessagesPage() {
                           <span
                             aria-label="Online"
                             className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-[#22C55E] border-2 ${
-                              isDarkArena ? 'border-[#090B0F]' : 'border-white'
+                              isDarkArena ? "border-[#090B0F]" : "border-white"
                             }`}
                           />
                         )}
@@ -2700,8 +3055,8 @@ export function MessagesPage() {
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0 flex items-center gap-1.5">
                             <p
-                              className={`text-[15px] font-bold truncate ${
-                                isDarkArena ? 'text-white' : 'text-slate-900'
+                              className={`text-[15px] font-bold tracking-[-0.01em] truncate ${
+                                isDarkArena ? "text-white" : "text-slate-900"
                               }`}
                             >
                               {displayName}
@@ -2729,10 +3084,10 @@ export function MessagesPage() {
                             <span
                               className={`text-[11px] tabular-nums ${
                                 hasUnread
-                                  ? 'text-slate-300 font-semibold'
+                                  ? "text-slate-300 font-semibold"
                                   : isDarkArena
-                                    ? 'text-slate-400'
-                                    : 'text-slate-500'
+                                  ? "text-slate-400"
+                                  : "text-slate-500"
                               }`}
                             >
                               {formatConversationListTime(conv.lastMessageAt)}
@@ -2745,41 +3100,45 @@ export function MessagesPage() {
                             className={`min-w-0 flex items-center gap-1.5 text-[13px] ${
                               hasUnread
                                 ? isDarkArena
-                                  ? 'font-semibold text-slate-100'
-                                  : 'font-semibold text-slate-900'
+                                  ? "font-semibold text-slate-100"
+                                  : "font-semibold text-slate-900"
                                 : isDarkArena
-                                  ? 'text-slate-400'
-                                  : 'text-slate-500'
+                                ? "text-slate-400"
+                                : "text-slate-500"
                             }`}
                           >
                             {isSentByMe && (
                               <CheckCheck
                                 className={`w-3.5 h-3.5 shrink-0 ${
-                                  conv.lastMessageSeen ? 'text-sky-400' : 'text-slate-400'
+                                  conv.lastMessageSeen
+                                    ? "text-sky-400"
+                                    : "text-slate-400"
                                 }`}
                               />
                             )}
-                            {conv.lastMessageType === 'video' && (
+                            {conv.lastMessageType === "video" && (
                               <VideoIcon className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                             )}
-                            {conv.lastMessageType === 'image' && (
+                            {conv.lastMessageType === "image" && (
                               <ImageIcon className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                             )}
-                            {conv.lastMessageType === 'audio' && (
+                            {conv.lastMessageType === "audio" && (
                               <Mic className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                             )}
-                            {conv.lastMessageType === 'shared_tournament' && (
+                            {conv.lastMessageType === "shared_tournament" && (
                               <Calendar className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                             )}
-                            {(conv.lastMessageType === 'shared_post' ||
-                              conv.lastMessageType === 'shared_player') && (
+                            {(conv.lastMessageType === "shared_post" ||
+                              conv.lastMessageType === "shared_player") && (
                               <FileText className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                             )}
                             <p className="truncate">
                               {senderPrefix && (
                                 <span
                                   className={
-                                    isDarkArena ? 'text-slate-300 font-medium' : 'text-slate-700 font-medium'
+                                    isDarkArena
+                                      ? "text-slate-300 font-medium"
+                                      : "text-slate-700 font-medium"
                                   }
                                 >
                                   {senderPrefix}
@@ -2793,15 +3152,16 @@ export function MessagesPage() {
                             {conv.unreadCount > 0 ? (
                               <span
                                 className={`min-w-[20px] h-[20px] px-1.5 rounded-full text-white text-[11px] font-bold tabular-nums flex items-center justify-center ${
-                                  conv.isMuted ? 'bg-slate-600' : 'bg-[#FF6B00]'
+                                  conv.isMuted ? "bg-slate-600" : "bg-[#FF6B00]"
                                 }`}
                               >
                                 {conv.unreadCount}
                               </span>
-                            ) : conv.isMarkedUnread || conv.isGroupInvitePending ? (
+                            ) : conv.isMarkedUnread ||
+                              conv.isGroupInvitePending ? (
                               <span
                                 className={`w-2.5 h-2.5 rounded-full ${
-                                  conv.isMuted ? 'bg-slate-600' : 'bg-[#FF6B00]'
+                                  conv.isMuted ? "bg-slate-600" : "bg-[#FF6B00]"
                                 }`}
                               />
                             ) : null}
@@ -2821,31 +3181,35 @@ export function MessagesPage() {
           onTouchStart={threadSwipeHandlers.onTouchStart}
           onTouchEnd={threadSwipeHandlers.onTouchEnd}
           className={`flex flex-col min-h-0 h-full overflow-hidden ${
-            isDarkArena ? 'bg-[#06080C]' : 'bg-slate-50/50'
-          } ${conversationId ? 'flex' : 'hidden md:flex'}`}
+            isDarkArena ? "bg-[#080C13]" : "bg-slate-50/50"
+          } ${conversationId ? "flex" : "hidden md:flex"}`}
         >
           {!conversationId ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
               <div
                 className={`w-14 h-14 rounded-2xl flex items-center justify-center ${
-                  isDarkArena ? 'bg-[#FF6B00]/15 text-[#FF6B00]' : 'bg-orange-50 text-[#EA580C]'
+                  isDarkArena
+                    ? "bg-[#FF6B00]/15 text-[#FF6B00]"
+                    : "bg-orange-50 text-[#EA580C]"
                 }`}
               >
                 <MessageCircle className="w-7 h-7" />
               </div>
               <h2
                 className={`font-display font-bold text-lg ${
-                  isDarkArena ? 'text-white' : 'text-slate-900'
+                  isDarkArena ? "text-white" : "text-slate-900"
                 }`}
               >
                 Your Sports Inbox
               </h2>
               <p
                 className={`text-xs max-w-sm ${
-                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  isDarkArena ? "text-slate-400" : "text-slate-500"
                 }`}
               >
-                Message players, captains, academies, and tournament organizers in real time. Tap &amp; hold any chat or message for Instagram &amp; WhatsApp controls.
+                Message players, captains, academies, and tournament organizers
+                in real time. Tap &amp; hold any chat or message for Instagram
+                &amp; WhatsApp controls.
               </p>
               <button
                 type="button"
@@ -2859,27 +3223,28 @@ export function MessagesPage() {
             <>
               {/* Thread Header */}
               <div
-                className={`shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 border-b flex items-center justify-between gap-2 ${
+                className={`shrink-0 px-3.5 sm:px-5 py-3.5 sm:py-4 border-b flex items-center justify-between gap-3 shadow-sm ${
                   isDarkArena
-                    ? 'bg-[#0C1018] border-white/[0.08]'
-                    : 'bg-white border-slate-200'
+                    ? "bg-[#0E141E] border-white/[0.09]"
+                    : "bg-white border-slate-200"
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => navigate('/messages')}
+                    onClick={() => navigate("/messages")}
                     aria-label="Back to conversations"
                     className={`md:hidden min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center shrink-0 ${
                       isDarkArena
-                        ? 'text-slate-200 hover:bg-white/10'
-                        : 'text-slate-600 hover:bg-slate-100'
+                        ? "text-slate-200 hover:bg-white/10"
+                        : "text-slate-600 hover:bg-slate-100"
                     }`}
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
 
-                  {activeConv?.conversationType === 'group' && activeConv.group ? (
+                  {activeConv?.conversationType === "group" &&
+                  activeConv.group ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -2909,25 +3274,29 @@ export function MessagesPage() {
                       <div className="min-w-0">
                         <p
                           className={`text-sm font-bold truncate flex items-center gap-1.5 ${
-                            isDarkArena ? 'text-white' : 'text-slate-900'
+                            isDarkArena ? "text-white" : "text-slate-900"
                           }`}
                         >
-                          <span className="truncate">{activeConv.group.name}</span>
+                          <span className="truncate">
+                            {activeConv.group.name}
+                          </span>
                           {activeConv.isMuted && (
                             <BellOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           )}
                         </p>
                         <p
                           className={`text-[11px] truncate ${
-                            isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                            isDarkArena ? "text-slate-400" : "text-slate-500"
                           }`}
                         >
                           {peerTyping
                             ? typingUserName
                               ? `${typingUserName} is typing...`
-                              : 'Someone is typing...'
+                              : "Someone is typing..."
                             : `${activeConv.group.memberCount} members${
-                                activeConv.isGroupInvitePending ? ' · Pending Invite' : ''
+                                activeConv.isGroupInvitePending
+                                  ? " · Pending Invite"
+                                  : ""
                               }`}
                         </p>
                       </div>
@@ -2941,12 +3310,17 @@ export function MessagesPage() {
                       onTouchStart={(e) => {
                         if (e.touches.length === 1) {
                           const t = e.touches[0];
-                          startLongPress(t.clientX, t.clientY, () => setConvActionTarget(activeConv));
+                          startLongPress(t.clientX, t.clientY, () =>
+                            setConvActionTarget(activeConv),
+                          );
                         }
                       }}
                       onTouchMove={(e) => {
                         if (e.touches.length === 1) {
-                          moveLongPress(e.touches[0].clientX, e.touches[0].clientY);
+                          moveLongPress(
+                            e.touches[0].clientX,
+                            e.touches[0].clientY,
+                          );
                         }
                       }}
                       onTouchEnd={clearLongPressTimer}
@@ -2956,7 +3330,9 @@ export function MessagesPage() {
                       <Link
                         to={
                           activeConv.peer.username
-                            ? `/u/${encodeURIComponent(activeConv.peer.username)}`
+                            ? `/u/${encodeURIComponent(
+                                activeConv.peer.username,
+                              )}`
                             : `/users/${activeConv.peer.id}`
                         }
                         onClick={(e) => {
@@ -2976,7 +3352,9 @@ export function MessagesPage() {
                           {activeConv.peer.isOnline && (
                             <span
                               className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 ${
-                                isDarkArena ? 'border-[#0C1018]' : 'border-white'
+                                isDarkArena
+                                  ? "border-[#0C1018]"
+                                  : "border-white"
                               }`}
                             />
                           )}
@@ -2984,17 +3362,19 @@ export function MessagesPage() {
                         <div className="min-w-0">
                           <p
                             className={`text-sm font-bold truncate flex items-center gap-1.5 ${
-                              isDarkArena ? 'text-white' : 'text-slate-900'
+                              isDarkArena ? "text-white" : "text-slate-900"
                             }`}
                           >
-                            <span className="truncate">{activeConv.peer.name}</span>
+                            <span className="truncate">
+                              {activeConv.peer.name}
+                            </span>
                             {activeConv.isMuted && (
                               <BellOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                             )}
                           </p>
                           <p
                             className={`text-[11px] truncate ${
-                              isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                              isDarkArena ? "text-slate-400" : "text-slate-500"
                             }`}
                           >
                             {formatPresenceStatus(activeConv.peer, peerTyping)}
@@ -3005,16 +3385,18 @@ export function MessagesPage() {
                   ) : null}
                 </div>
 
-                {(activeConv?.peer || (activeConv?.conversationType === 'group' && activeConv.group)) && (
+                {(activeConv?.peer ||
+                  (activeConv?.conversationType === "group" &&
+                    activeConv.group)) && (
                   <div ref={headerMenuRef} className="relative shrink-0">
                     <button
                       type="button"
                       onClick={() => setHeaderMenuOpen((p) => !p)}
                       aria-label="Chat options"
-                      className={`min-h-[36px] min-w-[36px] rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                      className={`min-h-[40px] min-w-[40px] rounded-xl border flex items-center justify-center transition-all duration-200 cursor-pointer ${
                         isDarkArena
-                          ? 'border-white/10 text-slate-200 hover:bg-white/10'
-                          : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                          ? "border-white/10 text-slate-200 hover:bg-white/10"
+                          : "border-slate-200 text-slate-600 hover:bg-slate-100"
                       }`}
                     >
                       <MoreVertical className="w-4 h-4" />
@@ -3022,37 +3404,39 @@ export function MessagesPage() {
 
                     {headerMenuOpen && (
                       <div className="absolute right-0 mt-1.5 w-56 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-30 text-xs font-semibold">
-                        {activeConv.conversationType === 'group' && activeConv.group && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setHeaderMenuOpen(false);
-                                setGroupInfoOpen(true);
-                              }}
-                              className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
-                            >
-                              <Users className="w-4 h-4 text-[#EA580C] shrink-0" />
-                              <span>Group Info &amp; Settings</span>
-                            </button>
-                            {!activeConv.isGroupInvitePending &&
-                              activeConv.group.inviteToken &&
-                              (activeConv.group.myRole === 'ADMIN' ||
-                                activeConv.group.settings?.addMemberPermission === 'all') && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setHeaderMenuOpen(false);
-                                    setGroupInviteShareOpen(true);
-                                  }}
-                                  className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
-                                >
-                                  <Share2 className="w-4 h-4 text-slate-500 shrink-0" />
-                                  <span>Share Group Link</span>
-                                </button>
-                              )}
-                          </>
-                        )}
+                        {activeConv.conversationType === "group" &&
+                          activeConv.group && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setHeaderMenuOpen(false);
+                                  setGroupInfoOpen(true);
+                                }}
+                                className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                              >
+                                <Users className="w-4 h-4 text-[#EA580C] shrink-0" />
+                                <span>Group Info &amp; Settings</span>
+                              </button>
+                              {!activeConv.isGroupInvitePending &&
+                                activeConv.group.inviteToken &&
+                                (activeConv.group.myRole === "ADMIN" ||
+                                  activeConv.group.settings
+                                    ?.addMemberPermission === "all") && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setHeaderMenuOpen(false);
+                                      setGroupInviteShareOpen(true);
+                                    }}
+                                    className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                                  >
+                                    <Share2 className="w-4 h-4 text-slate-500 shrink-0" />
+                                    <span>Share Group Link</span>
+                                  </button>
+                                )}
+                            </>
+                          )}
 
                         <button
                           type="button"
@@ -3066,8 +3450,10 @@ export function MessagesPage() {
                           )}
                           <span className="truncate">
                             {activeConv.isMuted
-                              ? `Unmute (${formatMuteSummary(activeConv.mutedUntil)})`
-                              : 'Mute Notifications'}
+                              ? `Unmute (${formatMuteSummary(
+                                  activeConv.mutedUntil,
+                                )})`
+                              : "Mute Notifications"}
                           </span>
                         </button>
                         <button
@@ -3076,7 +3462,9 @@ export function MessagesPage() {
                             handleToggleConvPref(
                               activeConv,
                               { isPinned: !activeConv.isPinned },
-                              activeConv.isPinned ? 'Chat unpinned.' : 'Chat pinned.'
+                              activeConv.isPinned
+                                ? "Chat unpinned."
+                                : "Chat pinned.",
                             )
                           }
                           className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
@@ -3086,7 +3474,9 @@ export function MessagesPage() {
                           ) : (
                             <Pin className="w-4 h-4 text-slate-500" />
                           )}
-                          <span>{activeConv.isPinned ? 'Unpin Chat' : 'Pin Chat'}</span>
+                          <span>
+                            {activeConv.isPinned ? "Unpin Chat" : "Pin Chat"}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -3094,7 +3484,7 @@ export function MessagesPage() {
                             handleToggleConvPref(
                               activeConv,
                               { isMarkedUnread: true },
-                              'Marked as unread.'
+                              "Marked as unread.",
                             )
                           }
                           className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
@@ -3108,7 +3498,9 @@ export function MessagesPage() {
                             handleToggleConvPref(
                               activeConv,
                               { isArchived: !activeConv.isArchived },
-                              activeConv.isArchived ? 'Chat unarchived.' : 'Chat archived.'
+                              activeConv.isArchived
+                                ? "Chat unarchived."
+                                : "Chat archived.",
                             )
                           }
                           className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
@@ -3118,14 +3510,20 @@ export function MessagesPage() {
                           ) : (
                             <Archive className="w-4 h-4 text-slate-500" />
                           )}
-                          <span>{activeConv.isArchived ? 'Unarchive Chat' : 'Archive Chat'}</span>
+                          <span>
+                            {activeConv.isArchived
+                              ? "Unarchive Chat"
+                              : "Archive Chat"}
+                          </span>
                         </button>
 
                         {activeConv.peer && (
                           <Link
                             to={
                               activeConv.peer.username
-                                ? `/u/${encodeURIComponent(activeConv.peer.username)}`
+                                ? `/u/${encodeURIComponent(
+                                    activeConv.peer.username,
+                                  )}`
                                 : `/users/${activeConv.peer.id}`
                             }
                             onClick={() => setHeaderMenuOpen(false)}
@@ -3146,7 +3544,7 @@ export function MessagesPage() {
                           <span>Clear Chat</span>
                         </button>
 
-                        {activeConv.conversationType === 'group' ? (
+                        {activeConv.conversationType === "group" ? (
                           <>
                             <button
                               type="button"
@@ -3156,7 +3554,7 @@ export function MessagesPage() {
                               <LogOut className="w-4 h-4" />
                               <span>Leave Group</span>
                             </button>
-                            {activeConv.group?.myRole === 'ADMIN' && (
+                            {activeConv.group?.myRole === "ADMIN" && (
                               <button
                                 type="button"
                                 onClick={() => promptDisbandGroup(activeConv)}
@@ -3182,9 +3580,9 @@ export function MessagesPage() {
                               onClick={() => {
                                 setHeaderMenuOpen(false);
                                 setReportTarget({
-                                  targetType: 'user',
+                                  targetType: "user",
                                   targetId: activeConv.peer!.id,
-                                  label: 'User',
+                                  label: "User",
                                 });
                               }}
                               className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
@@ -3213,25 +3611,35 @@ export function MessagesPage() {
                 <div className="px-4 py-3 bg-orange-50 border-b border-orange-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div className="text-xs text-slate-800">
                     <p className="font-bold">
-                      {activeConv.group.invitedBy?.name || 'A group member'} invited you to join "{activeConv.group.name}"
+                      {activeConv.group.invitedBy?.name || "A group member"}{" "}
+                      invited you to join "{activeConv.group.name}"
                     </p>
                     <p className="text-[11px] text-slate-600">
-                      Accept the request to view messages and participate in this group.
+                      Accept the request to view messages and participate in
+                      this group.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      disabled={groupActionBusy.acceptInvite || groupActionBusy.declineInvite}
+                      disabled={
+                        groupActionBusy.acceptInvite ||
+                        groupActionBusy.declineInvite
+                      }
                       onClick={() => handleAcceptGroupInvite(activeConv.id)}
                       className="px-3.5 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-60 inline-flex items-center gap-1"
                     >
-                      {groupActionBusy.acceptInvite && <Loader2 className="w-3 h-3 animate-spin" />}
+                      {groupActionBusy.acceptInvite && (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      )}
                       <span>Accept &amp; Join</span>
                     </button>
                     <button
                       type="button"
-                      disabled={groupActionBusy.acceptInvite || groupActionBusy.declineInvite}
+                      disabled={
+                        groupActionBusy.acceptInvite ||
+                        groupActionBusy.declineInvite
+                      }
                       onClick={() => handleDeclineGroupInvite(activeConv.id)}
                       className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
                     >
@@ -3242,59 +3650,64 @@ export function MessagesPage() {
               )}
 
               {/* Message Request Banner (1:1 DM) */}
-              {!activeConv?.isGroupInvitePending && activeConv?.isIncomingRequest && (
-                <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                  <p className="text-xs text-amber-900 font-medium">
-                    <strong>{activeConv.peer?.name}</strong> wants to message you. Accept to move to your Inbox.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAcceptRequest}
-                      className="px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold"
-                    >
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDeclineRequest}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
-                    >
-                      Delete
-                    </button>
+              {!activeConv?.isGroupInvitePending &&
+                activeConv?.isIncomingRequest && (
+                  <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <p className="text-xs text-amber-900 font-medium">
+                      <strong>{activeConv.peer?.name}</strong> wants to message
+                      you. Accept to move to your Inbox.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleAcceptRequest}
+                        className="px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDeclineRequest}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
               {/* Pinned Message Banner */}
-              {activeConv?.group?.pinnedMessage && !activeConv.isGroupInvitePending && (
-                <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2 min-w-0 text-xs">
-                    <Pin className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
-                    <span className="font-bold text-slate-800 shrink-0">
-                      {activeConv.group.pinnedMessage.senderName}:
-                    </span>
-                    <span className="text-slate-600 truncate">
-                      {activeConv.group.pinnedMessage.text}
-                    </span>
+              {activeConv?.group?.pinnedMessage &&
+                !activeConv.isGroupInvitePending && (
+                  <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                    <div className="flex items-center gap-2 min-w-0 text-xs">
+                      <Pin className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                      <span className="font-bold text-slate-800 shrink-0">
+                        {activeConv.group.pinnedMessage.senderName}:
+                      </span>
+                      <span className="text-slate-600 truncate">
+                        {activeConv.group.pinnedMessage.text}
+                      </span>
+                    </div>
+                    {activeConv.group.myRole === "ADMIN" && (
+                      <button
+                        type="button"
+                        aria-label="Unpin message"
+                        onClick={() =>
+                          handlePinMessageAction(
+                            {
+                              id: activeConv.group!.pinnedMessage!.id,
+                            } as DirectMessageItem,
+                            true,
+                          )
+                        }
+                        className="p-1 rounded-lg text-slate-500 hover:bg-slate-200 shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
-                  {activeConv.group.myRole === 'ADMIN' && (
-                    <button
-                      type="button"
-                      aria-label="Unpin message"
-                      onClick={() =>
-                        handlePinMessageAction(
-                          { id: activeConv.group!.pinnedMessage!.id } as DirectMessageItem,
-                          true
-                        )
-                      }
-                      className="p-1 rounded-lg text-slate-500 hover:bg-slate-200 shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              )}
+                )}
 
               {error && (
                 <div className="mx-4 mt-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
@@ -3309,7 +3722,8 @@ export function MessagesPage() {
                   onScroll={() => {
                     const el = messagesListRef.current;
                     if (!el) return;
-                    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                    const distanceFromBottom =
+                      el.scrollHeight - el.scrollTop - el.clientHeight;
                     const nearBottom = distanceFromBottom < 120;
                     stickToBottomRef.current = nearBottom;
                     setShowScrollToBottom(!nearBottom);
@@ -3317,25 +3731,32 @@ export function MessagesPage() {
                       setUnreadNewMsgsCount(0);
                     }
                   }}
-                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-3"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin p-3.5 sm:p-4 space-y-3"
                 >
                   {loadingMsgs ? (
-                    <div className="space-y-3 py-2 animate-pulse" aria-label="Loading messages">
+                    <div
+                      className="space-y-3 py-2 animate-pulse"
+                      aria-label="Loading messages"
+                    >
                       {[
-                        { mine: false, w: 'w-48' },
-                        { mine: true, w: 'w-56' },
-                        { mine: false, w: 'w-64' },
-                        { mine: true, w: 'w-40' },
-                        { mine: false, w: 'w-52' },
-                        { mine: true, w: 'w-60' },
+                        { mine: false, w: "w-48" },
+                        { mine: true, w: "w-56" },
+                        { mine: false, w: "w-64" },
+                        { mine: true, w: "w-40" },
+                        { mine: false, w: "w-52" },
+                        { mine: true, w: "w-60" },
                       ].map((sk, idx) => (
                         <div
                           key={idx}
-                          className={`flex ${sk.mine ? 'justify-end' : 'justify-start'}`}
+                          className={`flex ${
+                            sk.mine ? "justify-end" : "justify-start"
+                          }`}
                         >
                           <div
                             className={`h-11 ${sk.w} rounded-2xl ${
-                              sk.mine ? 'bg-slate-300/80 rounded-br-sm' : 'bg-slate-200/80 rounded-bl-sm'
+                              sk.mine
+                                ? "bg-slate-300/80 rounded-br-sm"
+                                : "bg-slate-200/80 rounded-bl-sm"
                             }`}
                           />
                         </div>
@@ -3347,13 +3768,19 @@ export function MessagesPage() {
                     </p>
                   ) : (
                     messages.map((m, idx) => {
-                      const prevDateKey = idx > 0 ? getLocalDateKey(messages[idx - 1].createdAt) : '';
+                      const prevDateKey =
+                        idx > 0
+                          ? getLocalDateKey(messages[idx - 1].createdAt)
+                          : "";
                       const currDateKey = getLocalDateKey(m.createdAt);
                       const showDateSeparator =
-                        Boolean(currDateKey) && (idx === 0 || prevDateKey !== currDateKey);
-                      const datePillLabel = showDateSeparator ? formatDateSeparator(m.createdAt) : '';
+                        Boolean(currDateKey) &&
+                        (idx === 0 || prevDateKey !== currDateKey);
+                      const datePillLabel = showDateSeparator
+                        ? formatDateSeparator(m.createdAt)
+                        : "";
 
-                      if (m.messageType === 'system') {
+                      if (m.messageType === "system") {
                         return (
                           <React.Fragment key={m.id}>
                             {showDateSeparator && datePillLabel && (
@@ -3361,8 +3788,8 @@ export function MessagesPage() {
                                 <span
                                   className={`px-3 py-0.5 rounded-full text-[11px] font-semibold ${
                                     isDarkArena
-                                      ? 'bg-[#141923] text-slate-300 border border-white/[0.08]'
-                                      : 'bg-slate-200/85 text-slate-600'
+                                      ? "bg-[#141923] text-slate-300 border border-white/[0.08]"
+                                      : "bg-slate-200/85 text-slate-600"
                                   }`}
                                 >
                                   {datePillLabel}
@@ -3379,65 +3806,71 @@ export function MessagesPage() {
                       }
 
                       const isMine = m.senderUserId === customerUser.id;
-                      const isGroupMsg = activeConv?.conversationType === 'group';
+                      const isGroupMsg =
+                        activeConv?.conversationType === "group";
                       const reactions = m.reactions || [];
-                      const swipeDx = swipeReplyOffset?.id === m.id ? swipeReplyOffset.dx : 0;
+                      const swipeDx =
+                        swipeReplyOffset?.id === m.id ? swipeReplyOffset.dx : 0;
                       const huddlePayload =
-                        m.messageType === 'shared_huddle' && m.sharedPayload
+                        m.messageType === "shared_huddle" && m.sharedPayload
                           ? (m.sharedPayload as SharedHuddlePayload)
                           : null;
                       const postPayload =
-                        m.messageType === 'shared_post' && m.sharedPayload
+                        m.messageType === "shared_post" && m.sharedPayload
                           ? (m.sharedPayload as SharedPostPayload)
                           : null;
                       const reelPayload =
-                        m.messageType === 'shared_reel' && m.sharedPayload
+                        m.messageType === "shared_reel" && m.sharedPayload
                           ? (m.sharedPayload as SharedReelPayload)
                           : null;
                       const matchPayload =
-                        m.messageType === 'shared_match' && m.sharedPayload
+                        m.messageType === "shared_match" && m.sharedPayload
                           ? (m.sharedPayload as SharedMatchPayload)
                           : null;
                       const tournamentPayload =
-                        m.messageType === 'shared_tournament' && m.sharedPayload
+                        m.messageType === "shared_tournament" && m.sharedPayload
                           ? (m.sharedPayload as SharedTournamentPayload)
                           : null;
                       const academyPayload =
-                        m.messageType === 'shared_academy' && m.sharedPayload
+                        m.messageType === "shared_academy" && m.sharedPayload
                           ? (m.sharedPayload as SharedAcademyPayload)
                           : null;
                       const playerPayload =
-                        m.messageType === 'shared_player' && m.sharedPayload
+                        m.messageType === "shared_player" && m.sharedPayload
                           ? (m.sharedPayload as SharedPlayerPayload)
                           : null;
                       const groupInvitePayload =
-                        m.messageType === 'group_invite' && m.sharedPayload
+                        m.messageType === "group_invite" && m.sharedPayload
                           ? (m.sharedPayload as GroupInvitePayload)
                           : null;
 
                       const huddleAspect = huddlePayload
                         ? huddlePayload.aspectRatio ||
-                          (huddlePayload.mediaType === 'text'
-                            ? '9:16'
-                            : huddlePayload.mediaWidth && huddlePayload.mediaHeight
-                              ? huddlePayload.mediaHeight > huddlePayload.mediaWidth * 1.35
-                                ? '9:16'
-                                : huddlePayload.mediaWidth > huddlePayload.mediaHeight * 1.35
-                                  ? '16:9'
-                                  : huddlePayload.mediaHeight > huddlePayload.mediaWidth
-                                    ? '4:5'
-                                    : '1:1'
-                              : '9:16')
-                        : '9:16';
+                          (huddlePayload.mediaType === "text"
+                            ? "9:16"
+                            : huddlePayload.mediaWidth &&
+                              huddlePayload.mediaHeight
+                            ? huddlePayload.mediaHeight >
+                              huddlePayload.mediaWidth * 1.35
+                              ? "9:16"
+                              : huddlePayload.mediaWidth >
+                                huddlePayload.mediaHeight * 1.35
+                              ? "16:9"
+                              : huddlePayload.mediaHeight >
+                                huddlePayload.mediaWidth
+                              ? "4:5"
+                              : "1:1"
+                            : "9:16")
+                        : "9:16";
 
                       const huddleSizeClass =
-                        huddleAspect === '9:16'
-                          ? 'w-[152px] sm:w-[172px] aspect-[9/16]'
-                          : huddleAspect === '4:5'
-                            ? 'w-[176px] sm:w-[196px] aspect-[4/5]'
-                            : huddleAspect === '1:1'
-                              ? 'w-[186px] sm:w-[208px] aspect-square'
-                              : 'w-[228px] sm:w-[256px] aspect-video';
+                        huddleAspect === "9:16"
+                          ? "w-[152px] sm:w-[172px] aspect-[9/16]"
+                          : huddleAspect === "4:5"
+                          ? "w-[176px] sm:w-[196px] aspect-[4/5]"
+                          : huddleAspect === "1:1"
+                          ? "w-[186px] sm:w-[208px] aspect-square"
+                          : "w-[228px] sm:w-[256px] aspect-video";
 
                       const postLeadMedia = postPayload?.mediaItems?.[0];
 
@@ -3448,8 +3881,8 @@ export function MessagesPage() {
                               <span
                                 className={`px-3 py-0.5 rounded-full text-[11px] font-semibold ${
                                   isDarkArena
-                                    ? 'bg-[#141923] text-slate-300 border border-white/[0.08]'
-                                    : 'bg-slate-200/85 text-slate-600'
+                                    ? "bg-[#141923] text-slate-300 border border-white/[0.08]"
+                                    : "bg-slate-200/85 text-slate-600"
                                 }`}
                               >
                                 {datePillLabel}
@@ -3457,7 +3890,9 @@ export function MessagesPage() {
                             </div>
                           )}
                           <div
-                            className={`cv-chat-msg relative flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                            className={`cv-chat-msg relative flex flex-col ${
+                              isMine ? "items-end" : "items-start"
+                            }`}
                           >
                             {swipeDx > 8 && (
                               <span
@@ -3465,8 +3900,8 @@ export function MessagesPage() {
                                 style={{ opacity: Math.min(1, swipeDx / 48) }}
                                 className={`pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center transition ${
                                   swipeDx >= 48
-                                    ? 'bg-[#EA580C] text-white shadow-sm'
-                                    : 'bg-slate-200 text-slate-600'
+                                    ? "bg-[#EA580C] text-white shadow-sm"
+                                    : "bg-slate-200 text-slate-600"
                                 }`}
                               >
                                 <Reply className="w-3.5 h-3.5" />
@@ -3490,7 +3925,9 @@ export function MessagesPage() {
                                     triggered: false,
                                     lockedAxis: null,
                                   };
-                                  startLongPress(t.clientX, t.clientY, () => setMsgActionTarget(m));
+                                  startLongPress(t.clientX, t.clientY, () =>
+                                    setMsgActionTarget(m),
+                                  );
                                 }
                               }}
                               onTouchMove={(e) => {
@@ -3499,17 +3936,30 @@ export function MessagesPage() {
                                 const t = e.touches[0];
                                 moveLongPress(t.clientX, t.clientY);
                                 const bs = bubbleSwipeRef.current;
-                                if (!bs || bs.id !== m.id || m._optimisticStatus) return;
+                                if (
+                                  !bs ||
+                                  bs.id !== m.id ||
+                                  m._optimisticStatus
+                                )
+                                  return;
                                 const dx = t.clientX - bs.startX;
                                 const dy = t.clientY - bs.startY;
-                                if (!bs.lockedAxis && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+                                if (
+                                  !bs.lockedAxis &&
+                                  (Math.abs(dx) > 6 || Math.abs(dy) > 6)
+                                ) {
                                   bs.lockedAxis =
-                                    dx > 6 && Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+                                    dx > 6 && Math.abs(dx) > Math.abs(dy) * 1.2
+                                      ? "x"
+                                      : "y";
                                 }
-                                if (bs.lockedAxis === 'x') {
+                                if (bs.lockedAxis === "x") {
                                   clearLongPressTimer();
                                   const clamped = Math.min(72, Math.max(0, dx));
-                                  setSwipeReplyOffset({ id: m.id, dx: clamped });
+                                  setSwipeReplyOffset({
+                                    id: m.id,
+                                    dx: clamped,
+                                  });
                                   if (clamped >= 48 && !bs.triggered) {
                                     bs.triggered = true;
                                     hapticLight();
@@ -3520,9 +3970,17 @@ export function MessagesPage() {
                                 e.stopPropagation();
                                 clearLongPressTimer();
                                 const bs = bubbleSwipeRef.current;
-                                if (bs && bs.id === m.id && bs.triggered && !m._optimisticStatus) {
+                                if (
+                                  bs &&
+                                  bs.id === m.id &&
+                                  bs.triggered &&
+                                  !m._optimisticStatus
+                                ) {
                                   setReplyingTo(m);
-                                  window.setTimeout(() => textInputRef.current?.focus(), 60);
+                                  window.setTimeout(
+                                    () => textInputRef.current?.focus(),
+                                    60,
+                                  );
                                 }
                                 bubbleSwipeRef.current = null;
                                 setSwipeReplyOffset(null);
@@ -3535,763 +3993,898 @@ export function MessagesPage() {
                               }}
                               style={
                                 swipeDx > 0
-                                  ? { transform: `translateX(${swipeDx}px)`, transition: 'none' }
+                                  ? {
+                                      transform: `translateX(${swipeDx}px)`,
+                                      transition: "none",
+                                    }
                                   : undefined
                               }
                               className={`max-w-[82%] sm:max-w-[70%] rounded-2xl overflow-hidden shadow-xs select-none transition ${
                                 isMine
                                   ? isDarkArena
-                                    ? 'bg-[#1D2433] text-white rounded-br-sm border border-white/[0.08]'
-                                    : 'bg-slate-900 text-white rounded-br-sm'
+                                    ? "bg-[#1D2433] text-white rounded-br-sm border border-white/[0.08]"
+                                    : "bg-slate-900 text-white rounded-br-sm"
                                   : isDarkArena
-                                    ? 'bg-[#131822] border border-white/[0.08] text-slate-100 rounded-bl-sm'
-                                    : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'
-                              } ${m._optimisticStatus === 'failed' ? 'ring-1 ring-red-400' : ''}`}
-                            >
-                          {isGroupMsg && !isMine && m.sender?.name && (
-                            <p className="px-3 pt-2 text-[11px] font-bold text-[#EA580C] truncate">
-                              {m.sender.name}
-                            </p>
-                          )}
-
-                          {m.replyTo && (
-                            <div
-                              className={`mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg border-l-2 border-[#EA580C] text-[11px] ${
-                                isMine ? 'bg-white/10 text-slate-200' : 'bg-slate-100 text-slate-700'
+                                  ? "bg-[#131822] border border-white/[0.08] text-slate-100 rounded-bl-sm"
+                                  : "bg-white border border-slate-200 text-slate-900 rounded-bl-sm"
+                              } ${
+                                m._optimisticStatus === "failed"
+                                  ? "ring-1 ring-red-400"
+                                  : ""
                               }`}
                             >
-                              <p className="font-bold truncate">{m.replyTo.senderName}</p>
-                              <p className="truncate opacity-85">{m.replyTo.text}</p>
-                            </div>
-                          )}
+                              {isGroupMsg && !isMine && m.sender?.name && (
+                                <p className="px-3 pt-2 text-[11px] font-bold text-[#EA580C] truncate">
+                                  {m.sender.name}
+                                </p>
+                              )}
 
-                          {/* Interactive Shared Huddle Card (exact Instagram-like aspect ratio, NO link below) */}
-                          {huddlePayload && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (suppressNextClickRef.current) return;
-                                openSharedHuddle(huddlePayload.huddleId);
-                              }}
-                              aria-label="Open shared Huddle"
-                              className={`relative block overflow-hidden bg-slate-950 text-left group ${huddleSizeClass}`}
-                            >
-                              {huddlePayload.mediaType === 'text' ? (
+                              {m.replyTo && (
                                 <div
-                                  className={`w-full h-full flex items-center justify-center p-4 text-center text-white ${
-                                    HUDDLE_CARD_BG_MAP[huddlePayload.textCard?.bgStyle || 'ember'] ||
-                                    HUDDLE_CARD_BG_MAP.ember
+                                  className={`mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg border-l-2 border-[#EA580C] text-[11px] ${
+                                    isMine
+                                      ? "bg-white/10 text-slate-200"
+                                      : "bg-slate-100 text-slate-700"
                                   }`}
                                 >
-                                  <p className="font-display text-sm font-bold leading-snug line-clamp-5 break-words">
-                                    {huddlePayload.textCard?.text || huddlePayload.caption || 'Huddle'}
+                                  <p className="font-bold truncate">
+                                    {m.replyTo.senderName}
+                                  </p>
+                                  <p className="truncate opacity-85">
+                                    {m.replyTo.text}
                                   </p>
                                 </div>
-                              ) : huddlePayload.mediaType === 'video' ? (
-                                <>
-                                  {huddlePayload.thumbnailUrl ? (
-                                    <AppImage
-                                      src={huddlePayload.thumbnailUrl}
-                                      alt={huddlePayload.authorName || 'Huddle video'}
-                                      variant="video"
-                                      maxWidth={480}
-                                      className="w-full h-full"
-                                      imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
-                                    />
-                                  ) : (
-                                    <video
-                                      src={resolveApiMediaUrl(huddlePayload.mediaUrl)}
-                                      muted
-                                      playsInline
-                                      preload="metadata"
-                                      className="w-full h-full object-cover"
-                                    />
-                                  )}
-                                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                                    <span className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center border border-white/25">
-                                      <Play className="w-4 h-4 fill-white ml-0.5" />
-                                    </span>
-                                  </div>
-                                </>
-                              ) : (
-                                <AppImage
-                                  src={huddlePayload.mediaUrl || huddlePayload.thumbnailUrl}
-                                  alt={huddlePayload.authorName || 'Shared Huddle'}
-                                  variant="post"
-                                  maxWidth={540}
-                                  showRetryButton
-                                  onLoadSuccess={() => {
-                                    if (stickToBottomRef.current) scrollToLatestMessage(true);
+                              )}
+
+                              {/* Interactive Shared Huddle Card (exact Instagram-like aspect ratio, NO link below) */}
+                              {huddlePayload && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (suppressNextClickRef.current) return;
+                                    openSharedHuddle(huddlePayload.huddleId);
                                   }}
-                                  className="w-full h-full"
-                                  imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
-                                />
-                              )}
-
-                              {/* Top Author Overlay */}
-                              <div className="absolute top-0 inset-x-0 p-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center gap-1.5 text-white">
-                                <AppImage
-                                  src={huddlePayload.authorAvatarUrl}
-                                  alt={huddlePayload.authorName || 'User'}
-                                  name={huddlePayload.authorName || 'User'}
-                                  variant="avatar"
-                                  maxWidth={80}
-                                  className="w-5 h-5 rounded-full border border-white/40 text-[9px] font-bold shrink-0"
-                                />
-                                <span className="text-[10px] font-bold truncate flex-1">
-                                  {huddlePayload.authorUsername
-                                    ? `@${huddlePayload.authorUsername}`
-                                    : huddlePayload.authorName}
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-white/20 backdrop-blur-xs text-[8px] font-bold uppercase tracking-wider shrink-0">
-                                  Huddle
-                                </span>
-                              </div>
-
-                              {/* Bottom Caption Overlay */}
-                              {huddlePayload.caption && huddlePayload.mediaType !== 'text' && (
-                                <div className="absolute bottom-0 inset-x-0 p-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white">
-                                  <p className="text-[11px] leading-snug line-clamp-2">
-                                    {huddlePayload.caption}
-                                  </p>
-                                </div>
-                              )}
-
-                              {openingHuddleId === huddlePayload.huddleId && (
-                                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                                  <Loader2 className="w-5 h-5 animate-spin text-white" />
-                                </div>
-                              )}
-                            </button>
-                          )}
-
-                          {/* Interactive Shared Post Card (Instagram DM style, NO link below) */}
-                          {postPayload && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (suppressNextClickRef.current) return;
-                                setViewingPostId(postPayload.postId);
-                              }}
-                              aria-label="Open shared post"
-                              className={`w-[228px] sm:w-[254px] text-left block overflow-hidden ${
-                                isMine ? 'bg-slate-800/80 text-white' : 'bg-slate-50 text-slate-900'
-                              }`}
-                            >
-                              <div className="px-2.5 py-2 flex items-center justify-between gap-2 border-b border-black/10">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <AppImage
-                                    src={postPayload.authorAvatarUrl}
-                                    alt={postPayload.authorName || 'Athlete'}
-                                    name={postPayload.authorName || 'Athlete'}
-                                    variant="avatar"
-                                    maxWidth={80}
-                                    className="w-6 h-6 rounded-full text-[10px] font-bold shrink-0"
-                                  />
-                                  <span className="text-xs font-bold truncate">
-                                    {postPayload.authorUsername
-                                      ? `@${postPayload.authorUsername}`
-                                      : postPayload.authorName}
-                                  </span>
-                                </div>
-                                {(postPayload.linkedLabel || postPayload.sportType) && (
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold truncate max-w-[90px] shrink-0 ${
-                                      isMine
-                                        ? 'bg-white/15 text-orange-200'
-                                        : 'bg-orange-100 text-[#EA580C]'
-                                    }`}
-                                  >
-                                    {postPayload.linkedLabel || postPayload.sportType}
-                                  </span>
-                                )}
-                              </div>
-
-                              {postLeadMedia && (
-                                <div className="relative w-full aspect-[4/5] bg-slate-950 overflow-hidden">
-                                  {postLeadMedia.type === 'video' ? (
+                                  aria-label="Open shared Huddle"
+                                  className={`relative block overflow-hidden bg-slate-950 text-left group ${huddleSizeClass}`}
+                                >
+                                  {huddlePayload.mediaType === "text" ? (
+                                    <div
+                                      className={`w-full h-full flex items-center justify-center p-4 text-center text-white ${
+                                        HUDDLE_CARD_BG_MAP[
+                                          huddlePayload.textCard?.bgStyle ||
+                                            "ember"
+                                        ] || HUDDLE_CARD_BG_MAP.ember
+                                      }`}
+                                    >
+                                      <p className="font-display text-sm font-bold leading-snug line-clamp-5 break-words">
+                                        {huddlePayload.textCard?.text ||
+                                          huddlePayload.caption ||
+                                          "Huddle"}
+                                      </p>
+                                    </div>
+                                  ) : huddlePayload.mediaType === "video" ? (
                                     <>
-                                      {postLeadMedia.thumbnailUrl ? (
+                                      {huddlePayload.thumbnailUrl ? (
                                         <AppImage
-                                          src={postLeadMedia.thumbnailUrl}
-                                          alt="Shared post video"
+                                          src={huddlePayload.thumbnailUrl}
+                                          alt={
+                                            huddlePayload.authorName ||
+                                            "Huddle video"
+                                          }
                                           variant="video"
-                                          maxWidth={540}
+                                          maxWidth={480}
                                           className="w-full h-full"
-                                          imgClassName="w-full h-full object-cover"
+                                          imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
                                         />
                                       ) : (
                                         <video
-                                          src={resolveApiMediaUrl(postLeadMedia.url)}
+                                          src={resolveApiMediaUrl(
+                                            huddlePayload.mediaUrl,
+                                          )}
                                           muted
                                           playsInline
                                           preload="metadata"
                                           className="w-full h-full object-cover"
                                         />
                                       )}
-                                      <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/55 text-white flex items-center justify-center">
-                                        <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
-                                      </span>
+                                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                        <span className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center border border-white/25">
+                                          <Play className="w-4 h-4 fill-white ml-0.5" />
+                                        </span>
+                                      </div>
                                     </>
                                   ) : (
                                     <AppImage
-                                      src={postLeadMedia.url}
-                                      alt="Shared post"
+                                      src={
+                                        huddlePayload.mediaUrl ||
+                                        huddlePayload.thumbnailUrl
+                                      }
+                                      alt={
+                                        huddlePayload.authorName ||
+                                        "Shared Huddle"
+                                      }
                                       variant="post"
                                       maxWidth={540}
                                       showRetryButton
                                       onLoadSuccess={() => {
-                                        if (stickToBottomRef.current) scrollToLatestMessage(true);
+                                        if (stickToBottomRef.current)
+                                          scrollToLatestMessage(true);
                                       }}
                                       className="w-full h-full"
-                                      imgClassName="w-full h-full object-cover"
+                                      imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
                                     />
                                   )}
-                                  {(postPayload.mediaItems?.length || 0) > 1 && (
-                                    <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-bold">
-                                      1/{postPayload.mediaItems.length}
+
+                                  {/* Top Author Overlay */}
+                                  <div className="absolute top-0 inset-x-0 p-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center gap-1.5 text-white">
+                                    <AppImage
+                                      src={huddlePayload.authorAvatarUrl}
+                                      alt={huddlePayload.authorName || "User"}
+                                      name={huddlePayload.authorName || "User"}
+                                      variant="avatar"
+                                      maxWidth={80}
+                                      className="w-5 h-5 rounded-full border border-white/40 text-[9px] font-bold shrink-0"
+                                    />
+                                    <span className="text-[10px] font-bold truncate flex-1">
+                                      {huddlePayload.authorUsername
+                                        ? `@${huddlePayload.authorUsername}`
+                                        : huddlePayload.authorName}
                                     </span>
+                                    <span className="px-1.5 py-0.5 rounded bg-white/20 backdrop-blur-xs text-[8px] font-bold uppercase tracking-wider shrink-0">
+                                      Huddle
+                                    </span>
+                                  </div>
+
+                                  {/* Bottom Caption Overlay */}
+                                  {huddlePayload.caption &&
+                                    huddlePayload.mediaType !== "text" && (
+                                      <div className="absolute bottom-0 inset-x-0 p-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white">
+                                        <p className="text-[11px] leading-snug line-clamp-2">
+                                          {huddlePayload.caption}
+                                        </p>
+                                      </div>
+                                    )}
+
+                                  {openingHuddleId ===
+                                    huddlePayload.huddleId && (
+                                    <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                                      <Loader2 className="w-5 h-5 animate-spin text-white" />
+                                    </div>
                                   )}
-                                </div>
+                                </button>
                               )}
 
-                              <div className="px-2.5 py-2 space-y-1">
-                                {postPayload.caption && (
-                                  <p className="text-xs leading-snug line-clamp-2">
-                                    {postPayload.caption}
-                                  </p>
-                                )}
-                                <div
-                                  className={`flex items-center justify-between text-[10px] ${
-                                    isMine ? 'text-slate-300' : 'text-slate-500'
+                              {/* Interactive Shared Post Card (Instagram DM style, NO link below) */}
+                              {postPayload && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (suppressNextClickRef.current) return;
+                                    setViewingPostId(postPayload.postId);
+                                  }}
+                                  aria-label="Open shared post"
+                                  className={`w-[228px] sm:w-[254px] text-left block overflow-hidden ${
+                                    isMine
+                                      ? "bg-slate-800/80 text-white"
+                                      : "bg-slate-50 text-slate-900"
                                   }`}
                                 >
-                                  <span className="inline-flex items-center gap-1">
-                                    <Heart className="w-3 h-3" />
-                                    <span>{postPayload.likesCount}</span>
-                                    <span>·</span>
-                                    <span>{postPayload.commentsCount} comments</span>
-                                  </span>
-                                  <span className="font-bold text-[#EA580C]">View Post</span>
-                                </div>
-                              </div>
-                            </button>
-                          )}
-
-                          {/* Interactive Shared Skill Card (9:16 Thumbnail Preview) */}
-                          {reelPayload && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                navigate(`/skills/${encodeURIComponent(reelPayload.reelId)}`)
-                              }
-                              className="block text-left w-[200px] sm:w-[224px] overflow-hidden"
-                            >
-                              <div className="relative aspect-[9/16] max-h-[280px] w-full bg-slate-950 overflow-hidden">
-                                {reelPayload.thumbnailUrl ? (
-                                  <img
-                                    src={resolveApiMediaUrl(reelPayload.thumbnailUrl)}
-                                    alt={reelPayload.caption || `${reelPayload.sportType} Skill`}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center bg-slate-900">
-                                    <Film className="w-8 h-8 text-[#EA580C]" />
-                                  </div>
-                                )}
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/35 flex flex-col justify-between p-2.5">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="px-2 py-0.5 rounded-full bg-black/60 text-white text-[10px] font-bold inline-flex items-center gap-1">
-                                      <Film className="w-3 h-3 text-[#EA580C]" />
-                                      <span>Skill</span>
-                                    </span>
-                                    {reelPayload.durationSeconds ? (
-                                      <span className="px-1.5 py-0.5 rounded bg-black/60 text-white font-mono text-[10px] font-bold">
-                                        {Math.round(reelPayload.durationSeconds)}s
+                                  <div className="px-2.5 py-2 flex items-center justify-between gap-2 border-b border-black/10">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <AppImage
+                                        src={postPayload.authorAvatarUrl}
+                                        alt={
+                                          postPayload.authorName || "Athlete"
+                                        }
+                                        name={
+                                          postPayload.authorName || "Athlete"
+                                        }
+                                        variant="avatar"
+                                        maxWidth={80}
+                                        className="w-6 h-6 rounded-full text-[10px] font-bold shrink-0"
+                                      />
+                                      <span className="text-xs font-bold truncate">
+                                        {postPayload.authorUsername
+                                          ? `@${postPayload.authorUsername}`
+                                          : postPayload.authorName}
                                       </span>
-                                    ) : null}
+                                    </div>
+                                    {(postPayload.linkedLabel ||
+                                      postPayload.sportType) && (
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold truncate max-w-[90px] shrink-0 ${
+                                          isMine
+                                            ? "bg-white/15 text-orange-200"
+                                            : "bg-orange-100 text-[#EA580C]"
+                                        }`}
+                                      >
+                                        {postPayload.linkedLabel ||
+                                          postPayload.sportType}
+                                      </span>
+                                    )}
                                   </div>
-                                  <div className="space-y-1">
-                                    <p className="text-[11px] font-bold text-white truncate">
-                                      {reelPayload.authorUsername
-                                        ? `@${reelPayload.authorUsername}`
-                                        : reelPayload.authorName || 'Athlete'}
-                                    </p>
-                                    {reelPayload.caption && (
-                                      <p className="text-[11px] text-white/90 line-clamp-2">
-                                        {reelPayload.caption}
+
+                                  {postLeadMedia && (
+                                    <div className="relative w-full aspect-[4/5] bg-slate-950 overflow-hidden">
+                                      {postLeadMedia.type === "video" ? (
+                                        <>
+                                          {postLeadMedia.thumbnailUrl ? (
+                                            <AppImage
+                                              src={postLeadMedia.thumbnailUrl}
+                                              alt="Shared post video"
+                                              variant="video"
+                                              maxWidth={540}
+                                              className="w-full h-full"
+                                              imgClassName="w-full h-full object-cover"
+                                            />
+                                          ) : (
+                                            <video
+                                              src={resolveApiMediaUrl(
+                                                postLeadMedia.url,
+                                              )}
+                                              muted
+                                              playsInline
+                                              preload="metadata"
+                                              className="w-full h-full object-cover"
+                                            />
+                                          )}
+                                          <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/55 text-white flex items-center justify-center">
+                                            <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <AppImage
+                                          src={postLeadMedia.url}
+                                          alt="Shared post"
+                                          variant="post"
+                                          maxWidth={540}
+                                          showRetryButton
+                                          onLoadSuccess={() => {
+                                            if (stickToBottomRef.current)
+                                              scrollToLatestMessage(true);
+                                          }}
+                                          className="w-full h-full"
+                                          imgClassName="w-full h-full object-cover"
+                                        />
+                                      )}
+                                      {(postPayload.mediaItems?.length || 0) >
+                                        1 && (
+                                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-bold">
+                                          1/{postPayload.mediaItems.length}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div className="px-2.5 py-2 space-y-1">
+                                    {postPayload.caption && (
+                                      <p className="text-xs leading-snug line-clamp-2">
+                                        {postPayload.caption}
                                       </p>
                                     )}
-                                    <div className="flex items-center justify-between text-[10px] text-white/80 pt-0.5">
+                                    <div
+                                      className={`flex items-center justify-between text-[10px] ${
+                                        isMine
+                                          ? "text-slate-300"
+                                          : "text-slate-500"
+                                      }`}
+                                    >
                                       <span className="inline-flex items-center gap-1">
                                         <Heart className="w-3 h-3" />
-                                        <span>{reelPayload.likesCount || 0}</span>
+                                        <span>{postPayload.likesCount}</span>
+                                        <span>·</span>
+                                        <span>
+                                          {postPayload.commentsCount} comments
+                                        </span>
                                       </span>
-                                      <span className="font-bold text-[#EA580C]">Watch Skill</span>
+                                      <span className="font-bold text-[#EA580C]">
+                                        View Post
+                                      </span>
                                     </div>
                                   </div>
-                                </div>
-                                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                                  <span className="w-11 h-11 rounded-full bg-black/55 border border-white/30 text-white flex items-center justify-center">
-                                    <Play className="w-5 h-5 fill-white ml-0.5" />
-                                  </span>
-                                </div>
-                              </div>
-                            </button>
-                          )}
+                                </button>
+                              )}
 
-                          {/* Interactive Group Invite Card */}
-                          {groupInvitePayload && (
-                            <div
-                              className={`w-[232px] sm:w-[260px] p-3 space-y-2.5 ${
-                                isMine ? 'bg-slate-800/80 text-white' : 'bg-slate-50 text-slate-900'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5">
-                                <div className="w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden shrink-0">
-                                  {groupInvitePayload.groupAvatarUrl ? (
-                                    <AppImage
-                                      src={groupInvitePayload.groupAvatarUrl}
-                                      alt={groupInvitePayload.groupName}
-                                      name={groupInvitePayload.groupName}
-                                      variant="team"
-                                      maxWidth={120}
-                                      className="w-full h-full rounded-full"
-                                    />
-                                  ) : (
-                                    <Users className="w-4 h-4 text-orange-300" />
+                              {/* Interactive Shared Skill Card (9:16 Thumbnail Preview) */}
+                              {reelPayload && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    navigate(
+                                      `/skills/${encodeURIComponent(
+                                        reelPayload.reelId,
+                                      )}`,
+                                    )
+                                  }
+                                  className="block text-left w-[200px] sm:w-[224px] overflow-hidden"
+                                >
+                                  <div className="relative aspect-[9/16] max-h-[280px] w-full bg-slate-950 overflow-hidden">
+                                    {reelPayload.thumbnailUrl ? (
+                                      <img
+                                        src={resolveApiMediaUrl(
+                                          reelPayload.thumbnailUrl,
+                                        )}
+                                        alt={
+                                          reelPayload.caption ||
+                                          `${reelPayload.sportType} Skill`
+                                        }
+                                        className="w-full h-full object-cover"
+                                      />
+                                    ) : (
+                                      <div className="w-full h-full flex items-center justify-center bg-slate-900">
+                                        <Film className="w-8 h-8 text-[#EA580C]" />
+                                      </div>
+                                    )}
+                                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/35 flex flex-col justify-between p-2.5">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="px-2 py-0.5 rounded-full bg-black/60 text-white text-[10px] font-bold inline-flex items-center gap-1">
+                                          <Film className="w-3 h-3 text-[#EA580C]" />
+                                          <span>Skill</span>
+                                        </span>
+                                        {reelPayload.durationSeconds ? (
+                                          <span className="px-1.5 py-0.5 rounded bg-black/60 text-white font-mono text-[10px] font-bold">
+                                            {Math.round(
+                                              reelPayload.durationSeconds,
+                                            )}
+                                            s
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                      <div className="space-y-1">
+                                        <p className="text-[11px] font-bold text-white truncate">
+                                          {reelPayload.authorUsername
+                                            ? `@${reelPayload.authorUsername}`
+                                            : reelPayload.authorName ||
+                                              "Athlete"}
+                                        </p>
+                                        {reelPayload.caption && (
+                                          <p className="text-[11px] text-white/90 line-clamp-2">
+                                            {reelPayload.caption}
+                                          </p>
+                                        )}
+                                        <div className="flex items-center justify-between text-[10px] text-white/80 pt-0.5">
+                                          <span className="inline-flex items-center gap-1">
+                                            <Heart className="w-3 h-3" />
+                                            <span>
+                                              {reelPayload.likesCount || 0}
+                                            </span>
+                                          </span>
+                                          <span className="font-bold text-[#EA580C]">
+                                            Watch Skill
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                      <span className="w-11 h-11 rounded-full bg-black/55 border border-white/30 text-white flex items-center justify-center">
+                                        <Play className="w-5 h-5 fill-white ml-0.5" />
+                                      </span>
+                                    </div>
+                                  </div>
+                                </button>
+                              )}
+
+                              {/* Interactive Group Invite Card */}
+                              {groupInvitePayload && (
+                                <div
+                                  className={`w-[232px] sm:w-[260px] p-3 space-y-2.5 ${
+                                    isMine
+                                      ? "bg-slate-800/80 text-white"
+                                      : "bg-slate-50 text-slate-900"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden shrink-0">
+                                      {groupInvitePayload.groupAvatarUrl ? (
+                                        <AppImage
+                                          src={
+                                            groupInvitePayload.groupAvatarUrl
+                                          }
+                                          alt={groupInvitePayload.groupName}
+                                          name={groupInvitePayload.groupName}
+                                          variant="team"
+                                          maxWidth={120}
+                                          className="w-full h-full rounded-full"
+                                        />
+                                      ) : (
+                                        <Users className="w-4 h-4 text-orange-300" />
+                                      )}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold truncate">
+                                        {groupInvitePayload.groupName}
+                                      </p>
+                                      <p
+                                        className={`text-[11px] ${
+                                          isMine
+                                            ? "text-slate-300"
+                                            : "text-slate-500"
+                                        }`}
+                                      >
+                                        {groupInvitePayload.memberCount} members
+                                        · Group Invite
+                                      </p>
+                                    </div>
+                                  </div>
+                                  {groupInvitePayload.groupDescription && (
+                                    <p
+                                      className={`text-[11px] line-clamp-2 ${
+                                        isMine
+                                          ? "text-slate-200"
+                                          : "text-slate-600"
+                                      }`}
+                                    >
+                                      {groupInvitePayload.groupDescription}
+                                    </p>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (suppressNextClickRef.current) return;
+                                      navigate(
+                                        `/messages/group-invite/${encodeURIComponent(
+                                          groupInvitePayload.inviteToken,
+                                        )}`,
+                                      );
+                                    }}
+                                    className="w-full min-h-[34px] px-3 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+                                  >
+                                    View &amp; Join Group
+                                  </button>
                                 </div>
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold truncate">
-                                    {groupInvitePayload.groupName}
+                              )}
+
+                              {/* Forwarded Match Card */}
+                              {matchPayload && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (suppressNextClickRef.current) return;
+                                    navigate(
+                                      `/live/${encodeURIComponent(
+                                        matchPayload.matchId,
+                                      )}`,
+                                    );
+                                  }}
+                                  className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
+                                    isMine
+                                      ? "bg-slate-800/90 text-white hover:bg-slate-800"
+                                      : "bg-slate-50 text-slate-900 hover:bg-slate-100"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                                    <span className="inline-flex items-center gap-1 text-[#EA580C]">
+                                      <Radio className="w-3 h-3" />
+                                      <span>
+                                        {matchPayload.gameName || "Match"}
+                                      </span>
+                                    </span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded font-mono ${
+                                        matchPayload.status === "LIVE"
+                                          ? "bg-red-600 text-white"
+                                          : isMine
+                                          ? "bg-white/15 text-slate-200"
+                                          : "bg-slate-200 text-slate-700"
+                                      }`}
+                                    >
+                                      {matchPayload.status}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs font-bold leading-snug line-clamp-2">
+                                    {matchPayload.teamAName} vs{" "}
+                                    {matchPayload.teamBName}
                                   </p>
-                                  <p
-                                    className={`text-[11px] ${
-                                      isMine ? 'text-slate-300' : 'text-slate-500'
+                                  {(typeof matchPayload.teamAScore ===
+                                    "number" ||
+                                    typeof matchPayload.teamBScore ===
+                                      "number") && (
+                                    <p className="font-mono text-sm font-extrabold tabular-nums text-[#EA580C]">
+                                      {matchPayload.teamAScore ?? 0} —{" "}
+                                      {matchPayload.teamBScore ?? 0}
+                                    </p>
+                                  )}
+                                  <div
+                                    className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
+                                      isMine
+                                        ? "border-white/10 text-slate-300"
+                                        : "border-slate-200 text-slate-500"
                                     }`}
                                   >
-                                    {groupInvitePayload.memberCount} members · Group Invite
-                                  </p>
-                                </div>
-                              </div>
-                              {groupInvitePayload.groupDescription && (
-                                <p
-                                  className={`text-[11px] line-clamp-2 ${
-                                    isMine ? 'text-slate-200' : 'text-slate-600'
+                                    <span className="truncate">
+                                      {matchPayload.location ||
+                                        matchPayload.matchTitle}
+                                    </span>
+                                    <span className="font-bold text-[#EA580C] shrink-0">
+                                      {isHi ? "मैच देखें" : "Watch"}
+                                    </span>
+                                  </div>
+                                </button>
+                              )}
+
+                              {/* Forwarded Tournament Card */}
+                              {tournamentPayload && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (suppressNextClickRef.current) return;
+                                    navigate(
+                                      `/tournaments/${encodeURIComponent(
+                                        tournamentPayload.tournamentId,
+                                      )}`,
+                                    );
+                                  }}
+                                  className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
+                                    isMine
+                                      ? "bg-slate-800/90 text-white hover:bg-slate-800"
+                                      : "bg-slate-50 text-slate-900 hover:bg-slate-100"
                                   }`}
                                 >
-                                  {groupInvitePayload.groupDescription}
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="w-10 h-10 rounded-xl bg-orange-500/15 text-[#EA580C] flex items-center justify-center overflow-hidden shrink-0">
+                                      {tournamentPayload.logoUrl ? (
+                                        <AppImage
+                                          src={tournamentPayload.logoUrl}
+                                          alt={tournamentPayload.name}
+                                          name={tournamentPayload.name}
+                                          variant="tournament"
+                                          maxWidth={96}
+                                          className="w-full h-full"
+                                        />
+                                      ) : (
+                                        <Trophy className="w-4 h-4" />
+                                      )}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#EA580C] truncate">
+                                        {tournamentPayload.sportType}
+                                        {tournamentPayload.format
+                                          ? ` · ${tournamentPayload.format}`
+                                          : ""}
+                                      </p>
+                                      <p className="text-xs font-bold truncate">
+                                        {tournamentPayload.name}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div
+                                    className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
+                                      isMine
+                                        ? "border-white/10 text-slate-300"
+                                        : "border-slate-200 text-slate-500"
+                                    }`}
+                                  >
+                                    <span className="truncate inline-flex items-center gap-1">
+                                      <MapPin className="w-3 h-3 shrink-0" />
+                                      {tournamentPayload.location ||
+                                        tournamentPayload.status}
+                                    </span>
+                                    <span className="font-bold text-[#EA580C] shrink-0">
+                                      {isHi ? "खोलें" : "View"}
+                                    </span>
+                                  </div>
+                                </button>
+                              )}
+
+                              {/* Forwarded Academy Card */}
+                              {academyPayload && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (suppressNextClickRef.current) return;
+                                    navigate(
+                                      `/academies/${encodeURIComponent(
+                                        academyPayload.academyId,
+                                      )}`,
+                                    );
+                                  }}
+                                  className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
+                                    isMine
+                                      ? "bg-slate-800/90 text-white hover:bg-slate-800"
+                                      : "bg-slate-50 text-slate-900 hover:bg-slate-100"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center overflow-hidden shrink-0">
+                                      {academyPayload.logoUrl ? (
+                                        <AppImage
+                                          src={academyPayload.logoUrl}
+                                          alt={academyPayload.name}
+                                          name={academyPayload.name}
+                                          variant="team"
+                                          maxWidth={96}
+                                          className="w-full h-full"
+                                        />
+                                      ) : (
+                                        <Building2 className="w-4 h-4" />
+                                      )}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                                        {isHi
+                                          ? "स्पोर्ट्स अकादमी"
+                                          : "Sports Academy"}
+                                      </p>
+                                      <p className="text-xs font-bold truncate">
+                                        {academyPayload.name}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div
+                                    className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
+                                      isMine
+                                        ? "border-white/10 text-slate-300"
+                                        : "border-slate-200 text-slate-500"
+                                    }`}
+                                  >
+                                    <span className="truncate">
+                                      {[
+                                        academyPayload.city,
+                                        academyPayload.state,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(", ") || "Verified Academy"}
+                                    </span>
+                                    <span className="font-bold text-[#EA580C] shrink-0">
+                                      {isHi ? "अकादमी देखें" : "Explore"}
+                                    </span>
+                                  </div>
+                                </button>
+                              )}
+
+                              {/* Forwarded Player ID Card */}
+                              {playerPayload && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (suppressNextClickRef.current) return;
+                                    const ident =
+                                      playerPayload.uniquePlayerId ||
+                                      playerPayload.playerProfileId;
+                                    navigate(
+                                      `/players/id/${encodeURIComponent(
+                                        ident,
+                                      )}`,
+                                    );
+                                  }}
+                                  className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
+                                    isMine
+                                      ? "bg-slate-800/90 text-white hover:bg-slate-800"
+                                      : "bg-slate-50 text-slate-900 hover:bg-slate-100"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <AppImage
+                                      src={playerPayload.profilePhotoUrl}
+                                      alt={playerPayload.fullName}
+                                      name={playerPayload.fullName}
+                                      variant="avatar"
+                                      maxWidth={96}
+                                      className="w-10 h-10 rounded-full shrink-0"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-[10px] font-bold uppercase tracking-wider text-sky-500 inline-flex items-center gap-1">
+                                        <ShieldCheck className="w-3 h-3" />
+                                        <span>
+                                          {playerPayload.uniquePlayerId ||
+                                            "Verified Player"}
+                                        </span>
+                                      </p>
+                                      <p className="text-xs font-bold truncate">
+                                        {playerPayload.fullName}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div
+                                    className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
+                                      isMine
+                                        ? "border-white/10 text-slate-300"
+                                        : "border-slate-200 text-slate-500"
+                                    }`}
+                                  >
+                                    <span className="truncate">
+                                      {[
+                                        playerPayload.primarySport,
+                                        playerPayload.playingRole,
+                                        playerPayload.city,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(" · ")}
+                                    </span>
+                                    <span className="font-bold text-[#EA580C] shrink-0">
+                                      {isHi ? "प्रोफ़ाइल" : "Profile"}
+                                    </span>
+                                  </div>
+                                </button>
+                              )}
+
+                              {m.messageType === "image" && m.mediaUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (suppressNextClickRef.current) return;
+                                    setLightboxUrl(m.mediaUrl || null);
+                                  }}
+                                  aria-label="View full photo"
+                                  className="relative block w-full bg-black/10"
+                                >
+                                  <AppImage
+                                    src={m.mediaUrl}
+                                    alt="Chat photo"
+                                    variant="post"
+                                    maxWidth={640}
+                                    allowTransientBlob={Boolean(
+                                      m._optimisticStatus,
+                                    )}
+                                    showRetryButton={!m._optimisticStatus}
+                                    fallbackClassName="min-h-[120px] w-full"
+                                    onLoadSuccess={() => {
+                                      if (stickToBottomRef.current)
+                                        scrollToLatestMessage(true);
+                                    }}
+                                    className="w-full"
+                                    imgClassName="max-h-72 w-full object-cover"
+                                  />
+                                  {m._optimisticStatus === "sending" && (
+                                    <>
+                                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-semibold inline-flex items-center gap-1 tabular-nums">
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                        <span>
+                                          {typeof m._uploadProgress === "number"
+                                            ? `${m._uploadProgress}%`
+                                            : "Sending"}
+                                        </span>
+                                      </span>
+                                      {typeof m._uploadProgress ===
+                                        "number" && (
+                                        <span className="absolute inset-x-0 bottom-0 h-1 bg-black/30">
+                                          <span
+                                            className="block h-full bg-[#EA580C] transition-[width] duration-150"
+                                            style={{
+                                              width: `${m._uploadProgress}%`,
+                                            }}
+                                          />
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                              {m.messageType === "video" && m.mediaUrl && (
+                                <div className="relative">
+                                  <ShortVideoPlayer
+                                    src={resolveApiMediaUrl(m.mediaUrl)}
+                                    poster={
+                                      m.thumbnailUrl
+                                        ? resolveApiMediaUrl(m.thumbnailUrl)
+                                        : undefined
+                                    }
+                                    durationSeconds={m.durationSeconds}
+                                    autoPlayWhenVisible={false}
+                                    className="w-64 sm:w-72 aspect-video"
+                                  />
+                                  {m._optimisticStatus === "sending" && (
+                                    <>
+                                      <span className="pointer-events-none absolute bottom-3 right-2 z-10 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-semibold inline-flex items-center gap-1 tabular-nums">
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                        <span>
+                                          {typeof m._uploadProgress === "number"
+                                            ? `${m._uploadProgress}%`
+                                            : "Sending"}
+                                        </span>
+                                      </span>
+                                      {typeof m._uploadProgress ===
+                                        "number" && (
+                                        <span className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-1 bg-black/30">
+                                          <span
+                                            className="block h-full bg-[#EA580C] transition-[width] duration-150"
+                                            style={{
+                                              width: `${m._uploadProgress}%`,
+                                            }}
+                                          />
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                              {m.messageType === "audio" && m.mediaUrl && (
+                                <div className="relative">
+                                  <AudioVoiceBubble
+                                    src={m.mediaUrl}
+                                    durationSeconds={m.durationSeconds}
+                                    isMine={isMine}
+                                    allowTransientBlob={Boolean(
+                                      m._optimisticStatus,
+                                    )}
+                                  />
+                                  {m._optimisticStatus === "sending" &&
+                                    typeof m._uploadProgress === "number" && (
+                                      <div className="px-3 pb-1 flex items-center gap-2 text-[10px] font-mono text-orange-300">
+                                        <div className="flex-1 h-1 rounded-full bg-white/20 overflow-hidden">
+                                          <div
+                                            className="h-full bg-[#EA580C] transition-[width] duration-150"
+                                            style={{
+                                              width: `${m._uploadProgress}%`,
+                                            }}
+                                          />
+                                        </div>
+                                        <span>{m._uploadProgress}%</span>
+                                      </div>
+                                    )}
+                                </div>
+                              )}
+                              {m.text && (
+                                <p className="px-3.5 py-2 text-sm whitespace-pre-wrap break-words">
+                                  {m.text}
                                 </p>
                               )}
+                              <div
+                                className={`px-3 pb-1.5 flex items-center justify-end gap-1.5 text-[10px] ${
+                                  isMine ? "text-slate-300" : "text-slate-400"
+                                }`}
+                              >
+                                <span>{formatShortTime(m.createdAt)}</span>
+                                {isMine &&
+                                  (m._optimisticStatus === "sending" ? (
+                                    <Clock
+                                      aria-label="Sending"
+                                      className="w-3 h-3 text-slate-400"
+                                    />
+                                  ) : m._optimisticStatus === "failed" ? (
+                                    <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleRetryOptimisticMessage(m);
+                                        }}
+                                        className="inline-flex items-center gap-0.5 underline hover:text-red-300"
+                                      >
+                                        <RotateCcw className="w-2.5 h-2.5" />
+                                        <span>Retry</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleRemoveFailedMessage(m);
+                                        }}
+                                        aria-label="Remove unsent message"
+                                        className="hover:text-white"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </span>
+                                  ) : m.seenAt ? (
+                                    <CheckCheck className="w-3.5 h-3.5 text-sky-400" />
+                                  ) : m.deliveredAt ? (
+                                    <CheckCheck className="w-3.5 h-3.5 text-slate-400" />
+                                  ) : (
+                                    <Check className="w-3.5 h-3.5 text-slate-400" />
+                                  ))}
+                              </div>
+                            </div>
+
+                            {reactions.length > 0 && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (suppressNextClickRef.current) return;
-                                  navigate(
-                                    `/messages/group-invite/${encodeURIComponent(
-                                      groupInvitePayload.inviteToken
-                                    )}`
-                                  );
-                                }}
-                                className="w-full min-h-[34px] px-3 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+                                onClick={() => setMsgActionTarget(m)}
+                                className="-mt-2 mx-2 px-2 py-0.5 rounded-full bg-white border border-slate-200 shadow-xs text-xs flex items-center gap-1 z-10"
                               >
-                                View &amp; Join Group
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Forwarded Match Card */}
-                          {matchPayload && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (suppressNextClickRef.current) return;
-                                navigate(`/live/${encodeURIComponent(matchPayload.matchId)}`);
-                              }}
-                              className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
-                                isMine
-                                  ? 'bg-slate-800/90 text-white hover:bg-slate-800'
-                                  : 'bg-slate-50 text-slate-900 hover:bg-slate-100'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
-                                <span className="inline-flex items-center gap-1 text-[#EA580C]">
-                                  <Radio className="w-3 h-3" />
-                                  <span>{matchPayload.gameName || 'Match'}</span>
-                                </span>
-                                <span
-                                  className={`px-1.5 py-0.5 rounded font-mono ${
-                                    matchPayload.status === 'LIVE'
-                                      ? 'bg-red-600 text-white'
-                                      : isMine
-                                        ? 'bg-white/15 text-slate-200'
-                                        : 'bg-slate-200 text-slate-700'
-                                  }`}
-                                >
-                                  {matchPayload.status}
-                                </span>
-                              </div>
-                              <p className="text-xs font-bold leading-snug line-clamp-2">
-                                {matchPayload.teamAName} vs {matchPayload.teamBName}
-                              </p>
-                              {(typeof matchPayload.teamAScore === 'number' ||
-                                typeof matchPayload.teamBScore === 'number') && (
-                                <p className="font-mono text-sm font-extrabold tabular-nums text-[#EA580C]">
-                                  {matchPayload.teamAScore ?? 0} — {matchPayload.teamBScore ?? 0}
-                                </p>
-                              )}
-                              <div
-                                className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
-                                  isMine
-                                    ? 'border-white/10 text-slate-300'
-                                    : 'border-slate-200 text-slate-500'
-                                }`}
-                              >
-                                <span className="truncate">
-                                  {matchPayload.location || matchPayload.matchTitle}
-                                </span>
-                                <span className="font-bold text-[#EA580C] shrink-0">
-                                  {isHi ? 'मैच देखें' : 'Watch'}
-                                </span>
-                              </div>
-                            </button>
-                          )}
-
-                          {/* Forwarded Tournament Card */}
-                          {tournamentPayload && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (suppressNextClickRef.current) return;
-                                navigate(
-                                  `/tournaments/${encodeURIComponent(tournamentPayload.tournamentId)}`
-                                );
-                              }}
-                              className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
-                                isMine
-                                  ? 'bg-slate-800/90 text-white hover:bg-slate-800'
-                                  : 'bg-slate-50 text-slate-900 hover:bg-slate-100'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5">
-                                <div className="w-10 h-10 rounded-xl bg-orange-500/15 text-[#EA580C] flex items-center justify-center overflow-hidden shrink-0">
-                                  {tournamentPayload.logoUrl ? (
-                                    <AppImage
-                                      src={tournamentPayload.logoUrl}
-                                      alt={tournamentPayload.name}
-                                      name={tournamentPayload.name}
-                                      variant="tournament"
-                                      maxWidth={96}
-                                      className="w-full h-full"
-                                    />
-                                  ) : (
-                                    <Trophy className="w-4 h-4" />
-                                  )}
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#EA580C] truncate">
-                                    {tournamentPayload.sportType}
-                                    {tournamentPayload.format ? ` · ${tournamentPayload.format}` : ''}
-                                  </p>
-                                  <p className="text-xs font-bold truncate">
-                                    {tournamentPayload.name}
-                                  </p>
-                                </div>
-                              </div>
-                              <div
-                                className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
-                                  isMine
-                                    ? 'border-white/10 text-slate-300'
-                                    : 'border-slate-200 text-slate-500'
-                                }`}
-                              >
-                                <span className="truncate inline-flex items-center gap-1">
-                                  <MapPin className="w-3 h-3 shrink-0" />
-                                  {tournamentPayload.location || tournamentPayload.status}
-                                </span>
-                                <span className="font-bold text-[#EA580C] shrink-0">
-                                  {isHi ? 'खोलें' : 'View'}
-                                </span>
-                              </div>
-                            </button>
-                          )}
-
-                          {/* Forwarded Academy Card */}
-                          {academyPayload && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (suppressNextClickRef.current) return;
-                                navigate(
-                                  `/academies/${encodeURIComponent(academyPayload.academyId)}`
-                                );
-                              }}
-                              className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
-                                isMine
-                                  ? 'bg-slate-800/90 text-white hover:bg-slate-800'
-                                  : 'bg-slate-50 text-slate-900 hover:bg-slate-100'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5">
-                                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center overflow-hidden shrink-0">
-                                  {academyPayload.logoUrl ? (
-                                    <AppImage
-                                      src={academyPayload.logoUrl}
-                                      alt={academyPayload.name}
-                                      name={academyPayload.name}
-                                      variant="team"
-                                      maxWidth={96}
-                                      className="w-full h-full"
-                                    />
-                                  ) : (
-                                    <Building2 className="w-4 h-4" />
-                                  )}
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">
-                                    {isHi ? 'स्पोर्ट्स अकादमी' : 'Sports Academy'}
-                                  </p>
-                                  <p className="text-xs font-bold truncate">{academyPayload.name}</p>
-                                </div>
-                              </div>
-                              <div
-                                className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
-                                  isMine
-                                    ? 'border-white/10 text-slate-300'
-                                    : 'border-slate-200 text-slate-500'
-                                }`}
-                              >
-                                <span className="truncate">
-                                  {[academyPayload.city, academyPayload.state].filter(Boolean).join(', ') ||
-                                    'Verified Academy'}
-                                </span>
-                                <span className="font-bold text-[#EA580C] shrink-0">
-                                  {isHi ? 'अकादमी देखें' : 'Explore'}
-                                </span>
-                              </div>
-                            </button>
-                          )}
-
-                          {/* Forwarded Player ID Card */}
-                          {playerPayload && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (suppressNextClickRef.current) return;
-                                const ident = playerPayload.uniquePlayerId || playerPayload.playerProfileId;
-                                navigate(`/players/id/${encodeURIComponent(ident)}`);
-                              }}
-                              className={`w-[244px] sm:w-[276px] p-3 text-left block space-y-2 transition ${
-                                isMine
-                                  ? 'bg-slate-800/90 text-white hover:bg-slate-800'
-                                  : 'bg-slate-50 text-slate-900 hover:bg-slate-100'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5">
-                                <AppImage
-                                  src={playerPayload.profilePhotoUrl}
-                                  alt={playerPayload.fullName}
-                                  name={playerPayload.fullName}
-                                  variant="avatar"
-                                  maxWidth={96}
-                                  className="w-10 h-10 rounded-full shrink-0"
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-[10px] font-bold uppercase tracking-wider text-sky-500 inline-flex items-center gap-1">
-                                    <ShieldCheck className="w-3 h-3" />
-                                    <span>{playerPayload.uniquePlayerId || 'Verified Player'}</span>
-                                  </p>
-                                  <p className="text-xs font-bold truncate">{playerPayload.fullName}</p>
-                                </div>
-                              </div>
-                              <div
-                                className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
-                                  isMine
-                                    ? 'border-white/10 text-slate-300'
-                                    : 'border-slate-200 text-slate-500'
-                                }`}
-                              >
-                                <span className="truncate">
-                                  {[playerPayload.primarySport, playerPayload.playingRole, playerPayload.city]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                </span>
-                                <span className="font-bold text-[#EA580C] shrink-0">
-                                  {isHi ? 'प्रोफ़ाइल' : 'Profile'}
-                                </span>
-                              </div>
-                            </button>
-                          )}
-
-                          {m.messageType === 'image' && m.mediaUrl && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (suppressNextClickRef.current) return;
-                                setLightboxUrl(m.mediaUrl || null);
-                              }}
-                              aria-label="View full photo"
-                              className="relative block w-full bg-black/10"
-                            >
-                              <AppImage
-                                src={m.mediaUrl}
-                                alt="Chat photo"
-                                variant="post"
-                                maxWidth={640}
-                                allowTransientBlob={Boolean(m._optimisticStatus)}
-                                showRetryButton={!m._optimisticStatus}
-                                fallbackClassName="min-h-[120px] w-full"
-                                onLoadSuccess={() => {
-                                  if (stickToBottomRef.current) scrollToLatestMessage(true);
-                                }}
-                                className="w-full"
-                                imgClassName="max-h-72 w-full object-cover"
-                              />
-                              {m._optimisticStatus === 'sending' && (
-                                <>
-                                  <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-semibold inline-flex items-center gap-1 tabular-nums">
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                    <span>
-                                      {typeof m._uploadProgress === 'number'
-                                        ? `${m._uploadProgress}%`
-                                        : 'Sending'}
-                                    </span>
+                                {Array.from(
+                                  new Set(reactions.map((r) => r.emoji)),
+                                ).map((em) => (
+                                  <span key={em}>{em}</span>
+                                ))}
+                                {reactions.length > 1 && (
+                                  <span className="text-[10px] font-bold text-slate-600">
+                                    {reactions.length}
                                   </span>
-                                  {typeof m._uploadProgress === 'number' && (
-                                    <span className="absolute inset-x-0 bottom-0 h-1 bg-black/30">
-                                      <span
-                                        className="block h-full bg-[#EA580C] transition-[width] duration-150"
-                                        style={{ width: `${m._uploadProgress}%` }}
-                                      />
-                                    </span>
-                                  )}
-                                </>
-                              )}
-                            </button>
-                          )}
-                          {m.messageType === 'video' && m.mediaUrl && (
-                            <div className="relative">
-                              <ShortVideoPlayer
-                                src={resolveApiMediaUrl(m.mediaUrl)}
-                                poster={m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined}
-                                durationSeconds={m.durationSeconds}
-                                autoPlayWhenVisible={false}
-                                className="w-64 sm:w-72 aspect-video"
-                              />
-                              {m._optimisticStatus === 'sending' && (
-                                <>
-                                  <span className="pointer-events-none absolute bottom-3 right-2 z-10 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-semibold inline-flex items-center gap-1 tabular-nums">
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                    <span>
-                                      {typeof m._uploadProgress === 'number'
-                                        ? `${m._uploadProgress}%`
-                                        : 'Sending'}
-                                    </span>
-                                  </span>
-                                  {typeof m._uploadProgress === 'number' && (
-                                    <span className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-1 bg-black/30">
-                                      <span
-                                        className="block h-full bg-[#EA580C] transition-[width] duration-150"
-                                        style={{ width: `${m._uploadProgress}%` }}
-                                      />
-                                    </span>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          )}
-                          {m.messageType === 'audio' && m.mediaUrl && (
-                            <div className="relative">
-                              <AudioVoiceBubble
-                                src={m.mediaUrl}
-                                durationSeconds={m.durationSeconds}
-                                isMine={isMine}
-                                allowTransientBlob={Boolean(m._optimisticStatus)}
-                              />
-                              {m._optimisticStatus === 'sending' &&
-                                typeof m._uploadProgress === 'number' && (
-                                  <div className="px-3 pb-1 flex items-center gap-2 text-[10px] font-mono text-orange-300">
-                                    <div className="flex-1 h-1 rounded-full bg-white/20 overflow-hidden">
-                                      <div
-                                        className="h-full bg-[#EA580C] transition-[width] duration-150"
-                                        style={{ width: `${m._uploadProgress}%` }}
-                                      />
-                                    </div>
-                                    <span>{m._uploadProgress}%</span>
-                                  </div>
                                 )}
-                            </div>
-                          )}
-                          {m.text && (
-                            <p className="px-3.5 py-2 text-sm whitespace-pre-wrap break-words">
-                              {m.text}
-                            </p>
-                          )}
-                          <div
-                            className={`px-3 pb-1.5 flex items-center justify-end gap-1.5 text-[10px] ${
-                              isMine ? 'text-slate-300' : 'text-slate-400'
-                            }`}
-                          >
-                            <span>{formatShortTime(m.createdAt)}</span>
-                            {isMine &&
-                              (m._optimisticStatus === 'sending' ? (
-                                <Clock
-                                  aria-label="Sending"
-                                  className="w-3 h-3 text-slate-400"
-                                />
-                              ) : m._optimisticStatus === 'failed' ? (
-                                <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleRetryOptimisticMessage(m);
-                                    }}
-                                    className="inline-flex items-center gap-0.5 underline hover:text-red-300"
-                                  >
-                                    <RotateCcw className="w-2.5 h-2.5" />
-                                    <span>Retry</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleRemoveFailedMessage(m);
-                                    }}
-                                    aria-label="Remove unsent message"
-                                    className="hover:text-white"
-                                  >
-                                    <X className="w-3 h-3" />
-                                  </button>
-                                </span>
-                              ) : m.seenAt ? (
-                                <CheckCheck className="w-3.5 h-3.5 text-sky-400" />
-                              ) : m.deliveredAt ? (
-                                <CheckCheck className="w-3.5 h-3.5 text-slate-400" />
-                              ) : (
-                                <Check className="w-3.5 h-3.5 text-slate-400" />
-                              ))}
+                              </button>
+                            )}
                           </div>
-                        </div>
-
-                          {reactions.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setMsgActionTarget(m)}
-                              className="-mt-2 mx-2 px-2 py-0.5 rounded-full bg-white border border-slate-200 shadow-xs text-xs flex items-center gap-1 z-10"
-                            >
-                              {Array.from(new Set(reactions.map((r) => r.emoji))).map((em) => (
-                                <span key={em}>{em}</span>
-                              ))}
-                              {reactions.length > 1 && (
-                                <span className="text-[10px] font-bold text-slate-600">
-                                  {reactions.length}
-                                </span>
-                              )}
-                            </button>
-                          )}
-                        </div>
                         </React.Fragment>
                       );
                     })
@@ -4313,7 +4906,9 @@ export function MessagesPage() {
                   >
                     <ChevronDown className="w-4 h-4 text-[#EA580C]" />
                     {unreadNewMsgsCount > 0 && (
-                      <span className="font-mono tabular-nums">{unreadNewMsgsCount} new</span>
+                      <span className="font-mono tabular-nums">
+                        {unreadNewMsgsCount} new
+                      </span>
                     )}
                   </button>
                 )}
@@ -4322,66 +4917,69 @@ export function MessagesPage() {
               {/* Composer (blocked while group invite pending or admins-only for non-admin) */}
               {activeConv?.isGroupInvitePending ? (
                 <div
-                  className={`shrink-0 px-4 py-3 border-t text-center text-xs pb-[max(12px,env(safe-area-inset-bottom))] ${
+                  className={`shrink-0 px-4 py-3.5 border-t text-center text-xs pb-[max(14px,env(safe-area-inset-bottom))] ${
                     isDarkArena
-                      ? 'bg-[#0C1018] border-white/[0.08] text-slate-400'
-                      : 'bg-white border-slate-200 text-slate-500'
+                      ? "bg-[#0E141E] border-white/[0.09] text-slate-400"
+                      : "bg-white border-slate-200 text-slate-500"
                   }`}
                 >
                   Accept the group invitation above to reply in this group.
                 </div>
-              ) : activeConv?.conversationType === 'group' &&
-                activeConv.group?.settings?.sendMessagePermission === 'admins' &&
-                activeConv.group?.myRole !== 'ADMIN' ? (
+              ) : activeConv?.conversationType === "group" &&
+                activeConv.group?.settings?.sendMessagePermission ===
+                  "admins" &&
+                activeConv.group?.myRole !== "ADMIN" ? (
                 <div
-                  className={`shrink-0 px-4 py-3 border-t text-center text-xs font-medium pb-[max(12px,env(safe-area-inset-bottom))] ${
+                  className={`shrink-0 px-4 py-3.5 border-t text-center text-xs font-medium pb-[max(14px,env(safe-area-inset-bottom))] ${
                     isDarkArena
-                      ? 'bg-[#0C1018] border-white/[0.08] text-slate-400'
-                      : 'bg-white border-slate-200 text-slate-500'
+                      ? "bg-[#0E141E] border-white/[0.09] text-slate-400"
+                      : "bg-white border-slate-200 text-slate-500"
                   }`}
                 >
                   Only group admins can send messages in this group.
                 </div>
               ) : (
                 <div
-                  className={`shrink-0 border-t pb-[max(10px,env(safe-area-inset-bottom))] ${
+                  className={`shrink-0 border-t shadow-[0_-8px_28px_rgba(0,0,0,0.10)] pb-[max(12px,env(safe-area-inset-bottom))] ${
                     isDarkArena
-                      ? 'bg-[#0C1018] border-white/[0.08]'
-                      : 'bg-white border-slate-200'
+                      ? "bg-[#0E141E] border-white/[0.09]"
+                      : "bg-white border-slate-200"
                   }`}
                 >
                   {replyingTo && (
                     <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
                       <div className="min-w-0 border-l-2 border-[#EA580C] pl-2.5">
                         <p className="text-[11px] font-bold text-[#EA580C]">
-                          Replying to{' '}
+                          Replying to{" "}
                           {replyingTo.senderUserId === customerUser.id
-                            ? 'yourself'
-                            : replyingTo.sender?.name || activeConv?.peer?.name || 'Member'}
+                            ? "yourself"
+                            : replyingTo.sender?.name ||
+                              activeConv?.peer?.name ||
+                              "Member"}
                         </p>
                         <p className="text-xs text-slate-600 truncate">
                           {replyingTo.text ||
-                            (replyingTo.messageType === 'shared_huddle'
-                              ? 'Shared Huddle'
-                              : replyingTo.messageType === 'shared_post'
-                                ? 'Shared Post'
-                                : replyingTo.messageType === 'shared_reel'
-                                  ? 'Shared Skill'
-                                  : replyingTo.messageType === 'shared_match'
-                                  ? 'Shared Match'
-                                  : replyingTo.messageType === 'shared_tournament'
-                                    ? 'Shared Tournament'
-                                    : replyingTo.messageType === 'shared_academy'
-                                      ? 'Shared Academy'
-                                      : replyingTo.messageType === 'shared_player'
-                                        ? 'Shared Player ID'
-                                        : replyingTo.messageType === 'group_invite'
-                                          ? 'Group Invite'
-                                          : replyingTo.messageType === 'image'
-                                            ? 'Photo'
-                                            : replyingTo.messageType === 'audio'
-                                              ? 'Voice note'
-                                              : 'Short video')}
+                            (replyingTo.messageType === "shared_huddle"
+                              ? "Shared Huddle"
+                              : replyingTo.messageType === "shared_post"
+                              ? "Shared Post"
+                              : replyingTo.messageType === "shared_reel"
+                              ? "Shared Skill"
+                              : replyingTo.messageType === "shared_match"
+                              ? "Shared Match"
+                              : replyingTo.messageType === "shared_tournament"
+                              ? "Shared Tournament"
+                              : replyingTo.messageType === "shared_academy"
+                              ? "Shared Academy"
+                              : replyingTo.messageType === "shared_player"
+                              ? "Shared Player ID"
+                              : replyingTo.messageType === "group_invite"
+                              ? "Group Invite"
+                              : replyingTo.messageType === "image"
+                              ? "Photo"
+                              : replyingTo.messageType === "audio"
+                              ? "Voice note"
+                              : "Short video")}
                         </p>
                       </div>
                       <button
@@ -4409,7 +5007,9 @@ export function MessagesPage() {
                         <span className="inline-flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
                           <span>
-                            {isHi ? 'वॉइस नोट रिकॉर्ड हो रहा है...' : 'Recording voice note...'}
+                            {isHi
+                              ? "वॉइस नोट रिकॉर्ड हो रहा है..."
+                              : "Recording voice note..."}
                           </span>
                         </span>
                         <span className="font-mono tabular-nums font-bold">
@@ -4435,11 +5035,11 @@ export function MessagesPage() {
                           type="button"
                           title="Send photo (Camera or Gallery)"
                           disabled={uploadingMedia}
-                          onClick={() => void handleNativeChatPhoto('PROMPT')}
-                          className={`min-h-[42px] min-w-[42px] rounded-xl border flex items-center justify-center shrink-0 disabled:opacity-50 cursor-pointer ${
+                          onClick={() => void handleNativeChatPhoto("PROMPT")}
+                          className={`min-h-[44px] min-w-[44px] rounded-2xl border flex items-center justify-center shrink-0 transition-all duration-200 hover:-translate-y-0.5 disabled:opacity-50 cursor-pointer ${
                             isDarkArena
-                              ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
-                              : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                              ? "border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200"
+                              : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
                           }`}
                         >
                           <ImagePlus className="w-4 h-4 text-[#FF6B00]" />
@@ -4449,8 +5049,8 @@ export function MessagesPage() {
                           title="Send photo"
                           className={`min-h-[42px] min-w-[42px] rounded-xl border flex items-center justify-center cursor-pointer shrink-0 ${
                             isDarkArena
-                              ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
-                              : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                              ? "border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200"
+                              : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
                           }`}
                         >
                           <ImagePlus className="w-4 h-4 text-[#FF6B00]" />
@@ -4458,7 +5058,7 @@ export function MessagesPage() {
                             type="file"
                             accept="image/*"
                             disabled={uploadingMedia}
-                            onChange={(e) => handleSendMedia(e, 'image')}
+                            onChange={(e) => handleSendMedia(e, "image")}
                             className="hidden"
                           />
                         </label>
@@ -4468,8 +5068,8 @@ export function MessagesPage() {
                         title="Send short video (≤ 15s)"
                         className={`min-h-[42px] min-w-[42px] rounded-xl border flex items-center justify-center cursor-pointer shrink-0 ${
                           isDarkArena
-                            ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
-                            : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                            ? "border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200"
+                            : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
                         }`}
                       >
                         <Film className="w-4 h-4 text-[#FF6B00]" />
@@ -4477,7 +5077,7 @@ export function MessagesPage() {
                           type="file"
                           accept="video/mp4,video/webm,video/quicktime"
                           disabled={uploadingMedia}
-                          onChange={(e) => handleSendMedia(e, 'video')}
+                          onChange={(e) => handleSendMedia(e, "video")}
                           className="hidden"
                         />
                       </label>
@@ -4492,33 +5092,43 @@ export function MessagesPage() {
                           if (conversationId) {
                             try {
                               if (val.trim()) {
-                                localStorage.setItem(`maidanlive_chat_draft:${conversationId}`, val);
+                                localStorage.setItem(
+                                  `maidanlive_chat_draft:${conversationId}`,
+                                  val,
+                                );
                               } else {
-                                localStorage.removeItem(`maidanlive_chat_draft:${conversationId}`);
+                                localStorage.removeItem(
+                                  `maidanlive_chat_draft:${conversationId}`,
+                                );
                               }
                             } catch {
                               // ignore
                             }
                           }
                           emitTyping(true);
-                          if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
-                          typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
+                          if (typingTimerRef.current)
+                            window.clearTimeout(typingTimerRef.current);
+                          typingTimerRef.current = window.setTimeout(
+                            () => emitTyping(false),
+                            1600,
+                          );
                         }}
                         maxLength={2000}
                         placeholder="Message..."
-                        className={`flex-1 min-h-[42px] px-3.5 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00] ${
+                        className={`flex-1 min-h-[46px] px-4 py-2.5 text-sm border rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/60 shadow-inner ${
                           isDarkArena
-                            ? 'bg-[#141923] border-white/10 text-white placeholder:text-slate-500'
-                            : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
+                            ? "bg-[#141923] border-white/10 text-white placeholder:text-slate-500"
+                            : "bg-white border-slate-300 text-slate-900 placeholder:text-slate-400"
                         }`}
                       />
 
-                      {textInput.trim() || typeof MediaRecorder === 'undefined' ? (
+                      {textInput.trim() ||
+                      typeof MediaRecorder === "undefined" ? (
                         <button
                           type="submit"
                           disabled={!textInput.trim()}
                           aria-label="Send message"
-                          className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-[#FF6B00] text-white font-bold inline-flex items-center justify-center hover:bg-[#EA580C] active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                          className="min-h-[46px] min-w-[48px] px-4 rounded-2xl bg-gradient-to-r from-[#FF7A18] to-[#F45B00] text-white font-bold inline-flex items-center justify-center shadow-lg shadow-orange-500/20 hover:brightness-110 active:scale-95 transition disabled:opacity-50 cursor-pointer"
                         >
                           <Send className="w-4 h-4" />
                         </button>
@@ -4531,8 +5141,8 @@ export function MessagesPage() {
                           title="Record voice note"
                           className={`min-h-[42px] min-w-[44px] px-3.5 rounded-xl border inline-flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer ${
                             isDarkArena
-                              ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200 hover:text-[#FF6B00]'
-                              : 'border-slate-200 bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-[#EA580C]'
+                              ? "border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200 hover:text-[#FF6B00]"
+                              : "border-slate-200 bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-[#EA580C]"
                           }`}
                         >
                           <Mic className="w-4 h-4" />
@@ -4560,7 +5170,7 @@ export function MessagesPage() {
             <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2.5 shadow-xl flex items-center justify-between gap-1">
               {QUICK_REACTIONS.map((emoji) => {
                 const isMineReacted = (msgActionTarget.reactions || []).some(
-                  (r) => r.userId === customerUser.id && r.emoji === emoji
+                  (r) => r.userId === customerUser.id && r.emoji === emoji,
                 );
                 return (
                   <button
@@ -4568,7 +5178,9 @@ export function MessagesPage() {
                     type="button"
                     onClick={() => handleReactMessage(msgActionTarget, emoji)}
                     className={`w-10 h-10 rounded-full text-xl flex items-center justify-center transition active:scale-90 ${
-                      isMineReacted ? 'bg-orange-100 ring-2 ring-[#EA580C]' : 'hover:bg-slate-100'
+                      isMineReacted
+                        ? "bg-orange-100 ring-2 ring-[#EA580C]"
+                        : "hover:bg-slate-100"
                     }`}
                   >
                     {emoji}
@@ -4600,7 +5212,7 @@ export function MessagesPage() {
                     const text = msgActionTarget.text;
                     setMsgActionTarget(null);
                     navigator.clipboard?.writeText(text).catch(() => {});
-                    showToast('Message copied.');
+                    showToast("Message copied.");
                   }}
                   className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
                 >
@@ -4609,27 +5221,33 @@ export function MessagesPage() {
                 </button>
               )}
 
-              {activeConv?.conversationType === 'group' &&
-                activeConv.group?.myRole === 'ADMIN' &&
-                msgActionTarget.messageType !== 'system' && (
+              {activeConv?.conversationType === "group" &&
+                activeConv.group?.myRole === "ADMIN" &&
+                msgActionTarget.messageType !== "system" && (
                   <button
                     type="button"
                     onClick={() => {
                       const isCurrentlyPinned =
-                        activeConv.group?.pinnedMessage?.id === msgActionTarget.id;
-                      handlePinMessageAction(msgActionTarget, isCurrentlyPinned);
+                        activeConv.group?.pinnedMessage?.id ===
+                        msgActionTarget.id;
+                      handlePinMessageAction(
+                        msgActionTarget,
+                        isCurrentlyPinned,
+                      );
                     }}
                     className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
                   >
-                    {activeConv.group?.pinnedMessage?.id === msgActionTarget.id ? (
+                    {activeConv.group?.pinnedMessage?.id ===
+                    msgActionTarget.id ? (
                       <PinOff className="w-4 h-4 text-slate-500" />
                     ) : (
                       <Pin className="w-4 h-4 text-[#EA580C]" />
                     )}
                     <span>
-                      {activeConv.group?.pinnedMessage?.id === msgActionTarget.id
-                        ? 'Unpin Message'
-                        : 'Pin Message to Group'}
+                      {activeConv.group?.pinnedMessage?.id ===
+                      msgActionTarget.id
+                        ? "Unpin Message"
+                        : "Pin Message to Group"}
                     </span>
                   </button>
                 )}
@@ -4638,7 +5256,9 @@ export function MessagesPage() {
                 <>
                   <button
                     type="button"
-                    onClick={() => promptDeleteMessage(msgActionTarget, 'everyone')}
+                    onClick={() =>
+                      promptDeleteMessage(msgActionTarget, "everyone")
+                    }
                     className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -4646,7 +5266,7 @@ export function MessagesPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => promptDeleteMessage(msgActionTarget, 'me')}
+                    onClick={() => promptDeleteMessage(msgActionTarget, "me")}
                     className="w-full min-h-[46px] px-4 text-left text-slate-700 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
                   >
                     <Trash2 className="w-4 h-4 text-slate-400" />
@@ -4657,7 +5277,7 @@ export function MessagesPage() {
                 <>
                   <button
                     type="button"
-                    onClick={() => promptDeleteMessage(msgActionTarget, 'me')}
+                    onClick={() => promptDeleteMessage(msgActionTarget, "me")}
                     className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -4669,9 +5289,9 @@ export function MessagesPage() {
                       const target = msgActionTarget;
                       setMsgActionTarget(null);
                       setReportTarget({
-                        targetType: 'direct_message',
+                        targetType: "direct_message",
                         targetId: target.id,
-                        label: 'Message',
+                        label: "Message",
                       });
                     }}
                     className="w-full min-h-[46px] px-4 text-left text-red-600 hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
@@ -4705,18 +5325,31 @@ export function MessagesPage() {
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-sm font-semibold safe-pb">
             <div className="px-4 py-3.5 border-b border-slate-100 flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0">
-                {convActionTarget.conversationType === 'group' && !convActionTarget.group?.avatarUrl ? (
+                {convActionTarget.conversationType === "group" &&
+                !convActionTarget.group?.avatarUrl ? (
                   <Users className="w-5 h-5 text-orange-300" />
                 ) : (
                   <AppImage
                     src={
-                      convActionTarget.conversationType === 'group'
+                      convActionTarget.conversationType === "group"
                         ? convActionTarget.group?.avatarUrl
                         : convActionTarget.peer?.avatarUrl
                     }
-                    alt={convActionTarget.group?.name || convActionTarget.peer?.name || 'Chat'}
-                    name={convActionTarget.group?.name || convActionTarget.peer?.name || 'U'}
-                    variant={convActionTarget.conversationType === 'group' ? 'team' : 'avatar'}
+                    alt={
+                      convActionTarget.group?.name ||
+                      convActionTarget.peer?.name ||
+                      "Chat"
+                    }
+                    name={
+                      convActionTarget.group?.name ||
+                      convActionTarget.peer?.name ||
+                      "U"
+                    }
+                    variant={
+                      convActionTarget.conversationType === "group"
+                        ? "team"
+                        : "avatar"
+                    }
                     maxWidth={120}
                     className="w-full h-full rounded-full"
                   />
@@ -4724,11 +5357,11 @@ export function MessagesPage() {
               </div>
               <div className="min-w-0">
                 <p className="font-bold text-slate-900 truncate">
-                  {convActionTarget.conversationType === 'group'
-                    ? convActionTarget.group?.name || 'Sports Group'
-                    : convActionTarget.peer?.name || 'Athlete'}
+                  {convActionTarget.conversationType === "group"
+                    ? convActionTarget.group?.name || "Sports Group"
+                    : convActionTarget.peer?.name || "Athlete"}
                 </p>
-                {convActionTarget.conversationType === 'group' ? (
+                {convActionTarget.conversationType === "group" ? (
                   <p className="text-xs text-slate-500 truncate">
                     {convActionTarget.group?.memberCount || 0} members · Group
                   </p>
@@ -4740,7 +5373,7 @@ export function MessagesPage() {
               </div>
             </div>
 
-            {convActionTarget.conversationType === 'group' && (
+            {convActionTarget.conversationType === "group" && (
               <button
                 type="button"
                 onClick={() => {
@@ -4768,8 +5401,10 @@ export function MessagesPage() {
               )}
               <span>
                 {convActionTarget.isMuted
-                  ? `Unmute Notifications (${formatMuteSummary(convActionTarget.mutedUntil)})`
-                  : 'Mute Notifications'}
+                  ? `Unmute Notifications (${formatMuteSummary(
+                      convActionTarget.mutedUntil,
+                    )})`
+                  : "Mute Notifications"}
               </span>
             </button>
 
@@ -4779,7 +5414,7 @@ export function MessagesPage() {
                 handleToggleConvPref(
                   convActionTarget,
                   { isPinned: !convActionTarget.isPinned },
-                  convActionTarget.isPinned ? 'Chat unpinned.' : 'Chat pinned.'
+                  convActionTarget.isPinned ? "Chat unpinned." : "Chat pinned.",
                 )
               }
               className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
@@ -4789,32 +5424,37 @@ export function MessagesPage() {
               ) : (
                 <Pin className="w-4 h-4 text-slate-500" />
               )}
-              <span>{convActionTarget.isPinned ? 'Unpin Chat' : 'Pin Chat'}</span>
+              <span>
+                {convActionTarget.isPinned ? "Unpin Chat" : "Pin Chat"}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => {
                 const willMarkUnread = !(
-                  convActionTarget.unreadCount > 0 || convActionTarget.isMarkedUnread
+                  convActionTarget.unreadCount > 0 ||
+                  convActionTarget.isMarkedUnread
                 );
                 handleToggleConvPref(
                   convActionTarget,
                   { isMarkedUnread: willMarkUnread },
-                  willMarkUnread ? 'Marked as unread.' : 'Marked as read.'
+                  willMarkUnread ? "Marked as unread." : "Marked as read.",
                 );
               }}
               className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
             >
-              {convActionTarget.unreadCount > 0 || convActionTarget.isMarkedUnread ? (
+              {convActionTarget.unreadCount > 0 ||
+              convActionTarget.isMarkedUnread ? (
                 <MailOpen className="w-4 h-4 text-slate-500" />
               ) : (
                 <Mail className="w-4 h-4 text-slate-500" />
               )}
               <span>
-                {convActionTarget.unreadCount > 0 || convActionTarget.isMarkedUnread
-                  ? 'Mark as Read'
-                  : 'Mark as Unread'}
+                {convActionTarget.unreadCount > 0 ||
+                convActionTarget.isMarkedUnread
+                  ? "Mark as Read"
+                  : "Mark as Unread"}
               </span>
             </button>
 
@@ -4824,7 +5464,9 @@ export function MessagesPage() {
                 handleToggleConvPref(
                   convActionTarget,
                   { isArchived: !convActionTarget.isArchived },
-                  convActionTarget.isArchived ? 'Chat unarchived.' : 'Chat archived.'
+                  convActionTarget.isArchived
+                    ? "Chat unarchived."
+                    : "Chat archived.",
                 )
               }
               className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
@@ -4834,7 +5476,11 @@ export function MessagesPage() {
               ) : (
                 <Archive className="w-4 h-4 text-slate-500" />
               )}
-              <span>{convActionTarget.isArchived ? 'Unarchive Chat' : 'Archive Chat'}</span>
+              <span>
+                {convActionTarget.isArchived
+                  ? "Unarchive Chat"
+                  : "Archive Chat"}
+              </span>
             </button>
 
             {convActionTarget.peer && (
@@ -4861,7 +5507,7 @@ export function MessagesPage() {
               <span>Clear Chat</span>
             </button>
 
-            {convActionTarget.conversationType === 'group' ? (
+            {convActionTarget.conversationType === "group" ? (
               <button
                 type="button"
                 onClick={() => promptLeaveGroup(convActionTarget)}
@@ -4889,9 +5535,9 @@ export function MessagesPage() {
                     const peerId = convActionTarget.peer!.id;
                     setConvActionTarget(null);
                     setReportTarget({
-                      targetType: 'user',
+                      targetType: "user",
                       targetId: peerId,
-                      label: 'User',
+                      label: "User",
                     });
                   }}
                   className="w-full min-h-[46px] px-4 text-left text-red-600 hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
@@ -4932,7 +5578,10 @@ export function MessagesPage() {
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-sm font-semibold">
             <div className="px-4 py-3.5 border-b border-slate-100">
               <p className="font-display font-bold text-slate-900">
-                Mute {mutePickerTarget.group?.name || mutePickerTarget.peer?.name || 'Chat'}
+                Mute{" "}
+                {mutePickerTarget.group?.name ||
+                  mutePickerTarget.peer?.name ||
+                  "Chat"}
               </p>
               <p className="text-xs font-normal text-slate-500 mt-0.5">
                 Choose how long to mute notifications for this chat.
@@ -4940,9 +5589,13 @@ export function MessagesPage() {
             </div>
             {(
               [
-                { id: '8h', label: '8 Hours', msg: 'Muted for 8 hours.' },
-                { id: '1w', label: '1 Week', msg: 'Muted for 1 week.' },
-                { id: 'always', label: 'Always (Until I change it)', msg: 'Muted until you unmute.' },
+                { id: "8h", label: "8 Hours", msg: "Muted for 8 hours." },
+                { id: "1w", label: "1 Week", msg: "Muted for 1 week." },
+                {
+                  id: "always",
+                  label: "Always (Until I change it)",
+                  msg: "Muted until you unmute.",
+                },
               ] as const
             ).map((opt) => (
               <button
@@ -4952,7 +5605,7 @@ export function MessagesPage() {
                   handleToggleConvPref(
                     mutePickerTarget,
                     { muteDuration: opt.id },
-                    opt.msg
+                    opt.msg,
                   )
                 }
                 className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-orange-50/60 border-b border-slate-100 flex items-center justify-between"
@@ -4976,7 +5629,8 @@ export function MessagesPage() {
       {confirmDialog && (
         <div
           onClick={(e) => {
-            if (e.target === e.currentTarget && !confirmBusy) setConfirmDialog(null);
+            if (e.target === e.currentTarget && !confirmBusy)
+              setConfirmDialog(null);
           }}
           className="fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
@@ -4989,7 +5643,9 @@ export function MessagesPage() {
                 <h3 className="font-display font-bold text-slate-900 text-base">
                   {confirmDialog.title}
                 </h3>
-                <p className="text-xs text-slate-500 mt-1">{confirmDialog.description}</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {confirmDialog.description}
+                </p>
               </div>
             </div>
             <div className="flex items-center justify-end gap-2">
@@ -5010,14 +5666,16 @@ export function MessagesPage() {
                     await confirmDialog.onConfirm();
                     setConfirmDialog(null);
                   } catch (err) {
-                    showToast(extractApiError(err, 'Action failed.'));
+                    showToast(extractApiError(err, "Action failed."));
                   } finally {
                     setConfirmBusy(false);
                   }
                 }}
                 className="min-h-[40px] px-4 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 inline-flex items-center gap-1.5"
               >
-                {confirmBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {confirmBusy && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
                 <span>{confirmDialog.confirmLabel}</span>
               </button>
             </div>
@@ -5035,7 +5693,9 @@ export function MessagesPage() {
         >
           <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[80vh] flex flex-col">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="font-display font-bold text-base text-slate-900">New Direct Message</h3>
+              <h3 className="font-display font-bold text-base text-slate-900">
+                New Direct Message
+              </h3>
               <button
                 type="button"
                 onClick={() => setNewChatOpen(false)}
@@ -5071,10 +5731,13 @@ export function MessagesPage() {
                     onClick={async () => {
                       setNewChatOpen(false);
                       try {
-                        const conv = await communityService.openDirectConversation(u.id);
+                        const conv =
+                          await communityService.openDirectConversation(u.id);
                         navigate(`/messages/${encodeURIComponent(conv.id)}`);
                       } catch (err) {
-                        setError(extractApiError(err, 'Unable to start conversation.'));
+                        setError(
+                          extractApiError(err, "Unable to start conversation."),
+                        );
                       }
                     }}
                     className="w-full text-left flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-slate-50"
@@ -5089,13 +5752,19 @@ export function MessagesPage() {
                         className="w-9 h-9 rounded-full text-xs font-bold shrink-0"
                       />
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900 truncate">{u.name}</p>
+                        <p className="text-sm font-bold text-slate-900 truncate">
+                          {u.name}
+                        </p>
                         {u.username && (
-                          <p className="text-xs font-mono text-slate-500 truncate">@{u.username}</p>
+                          <p className="text-xs font-mono text-slate-500 truncate">
+                            @{u.username}
+                          </p>
                         )}
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-[#EA580C] shrink-0">Chat</span>
+                    <span className="text-xs font-bold text-[#EA580C] shrink-0">
+                      Chat
+                    </span>
                   </button>
                 ))
               )}
@@ -5108,7 +5777,8 @@ export function MessagesPage() {
       {createGroupOpen && (
         <div
           onClick={(e) => {
-            if (e.target === e.currentTarget && !creatingGroup) setCreateGroupOpen(false);
+            if (e.target === e.currentTarget && !creatingGroup)
+              setCreateGroupOpen(false);
           }}
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
         >
@@ -5138,7 +5808,7 @@ export function MessagesPage() {
                     <AppImage
                       src={groupAvatarUrl}
                       alt="Group avatar"
-                      name={groupNameInput || 'Group'}
+                      name={groupNameInput || "Group"}
                       variant="team"
                       maxWidth={160}
                       className="w-full h-full rounded-full"
@@ -5155,16 +5825,28 @@ export function MessagesPage() {
                         setGroupAvatarUploading(true);
                         try {
                           const f = await pickNativeImageAsFile({
-                            source: 'PROMPT',
+                            source: "PROMPT",
                             quality: 86,
-                            fileNamePrefix: 'group-avatar',
+                            fileNamePrefix: "group-avatar",
                           });
                           if (!f) return;
-                          const norm = await normalizeImageFileForUpload(f, 512, 0.85);
-                          const up = await communityService.uploadMedia(norm, 'avatar');
+                          const norm = await normalizeImageFileForUpload(
+                            f,
+                            512,
+                            0.85,
+                          );
+                          const up = await communityService.uploadMedia(
+                            norm,
+                            "avatar",
+                          );
                           setGroupAvatarUrl(up.url);
                         } catch (err) {
-                          showToast(extractApiError(err, 'Failed to upload group photo.'));
+                          showToast(
+                            extractApiError(
+                              err,
+                              "Failed to upload group photo.",
+                            ),
+                          );
                         } finally {
                           setGroupAvatarUploading(false);
                         }
@@ -5172,7 +5854,11 @@ export function MessagesPage() {
                     }}
                     className="absolute inset-x-0 bottom-0 py-0.5 bg-black/60 text-[9px] font-bold text-center flex items-center justify-center"
                   >
-                    {groupAvatarUploading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Camera className="w-3 h-3" />}
+                    {groupAvatarUploading ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Camera className="w-3 h-3" />
+                    )}
                   </span>
                   {!Capacitor.isNativePlatform() && (
                     <input
@@ -5181,15 +5867,27 @@ export function MessagesPage() {
                       disabled={groupAvatarUploading || creatingGroup}
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
-                        e.target.value = '';
+                        e.target.value = "";
                         if (!f) return;
                         setGroupAvatarUploading(true);
                         try {
-                          const norm = await normalizeImageFileForUpload(f, 512, 0.85);
-                          const up = await communityService.uploadMedia(norm, 'avatar');
+                          const norm = await normalizeImageFileForUpload(
+                            f,
+                            512,
+                            0.85,
+                          );
+                          const up = await communityService.uploadMedia(
+                            norm,
+                            "avatar",
+                          );
                           setGroupAvatarUrl(up.url);
                         } catch (err) {
-                          showToast(extractApiError(err, 'Failed to upload group photo.'));
+                          showToast(
+                            extractApiError(
+                              err,
+                              "Failed to upload group photo.",
+                            ),
+                          );
                         } finally {
                           setGroupAvatarUploading(false);
                         }
@@ -5225,7 +5923,9 @@ export function MessagesPage() {
                   <input
                     type="checkbox"
                     checked={newGroupRequireApproval}
-                    onChange={(e) => setNewGroupRequireApproval(e.target.checked)}
+                    onChange={(e) =>
+                      setNewGroupRequireApproval(e.target.checked)
+                    }
                     className="w-4 h-4 accent-[#EA580C]"
                   />
                 </label>
@@ -5234,7 +5934,9 @@ export function MessagesPage() {
                   <input
                     type="checkbox"
                     checked={newGroupAdminsOnlySend}
-                    onChange={(e) => setNewGroupAdminsOnlySend(e.target.checked)}
+                    onChange={(e) =>
+                      setNewGroupAdminsOnlySend(e.target.checked)
+                    }
                     className="w-4 h-4 accent-[#EA580C]"
                   />
                 </label>
@@ -5245,7 +5947,8 @@ export function MessagesPage() {
                   Invite Members ({selectedInvitees.length} selected)
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Invited users receive a group request and join after accepting.
+                  Invited users receive a group request and join after
+                  accepting.
                 </p>
                 {selectedInvitees.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
@@ -5254,7 +5957,9 @@ export function MessagesPage() {
                         key={u.id}
                         type="button"
                         onClick={() =>
-                          setSelectedInvitees((prev) => prev.filter((item) => item.id !== u.id))
+                          setSelectedInvitees((prev) =>
+                            prev.filter((item) => item.id !== u.id),
+                          )
                         }
                         className="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-1"
                       >
@@ -5279,17 +5984,23 @@ export function MessagesPage() {
                       <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
                     </div>
                   ) : groupUserResults.length === 0 ? (
-                    <p className="text-xs text-slate-400 text-center py-4">No users matched.</p>
+                    <p className="text-xs text-slate-400 text-center py-4">
+                      No users matched.
+                    </p>
                   ) : (
                     groupUserResults.map((u) => {
-                      const isPicked = selectedInvitees.some((item) => item.id === u.id);
+                      const isPicked = selectedInvitees.some(
+                        (item) => item.id === u.id,
+                      );
                       return (
                         <button
                           key={u.id}
                           type="button"
                           onClick={() =>
                             setSelectedInvitees((prev) =>
-                              isPicked ? prev.filter((x) => x.id !== u.id) : [...prev, u]
+                              isPicked
+                                ? prev.filter((x) => x.id !== u.id)
+                                : [...prev, u],
                             )
                           }
                           className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50"
@@ -5304,7 +6015,9 @@ export function MessagesPage() {
                               className="w-8 h-8 rounded-full text-xs font-bold shrink-0"
                             />
                             <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 truncate">{u.name}</p>
+                              <p className="text-xs font-bold text-slate-900 truncate">
+                                {u.name}
+                              </p>
                               {u.username && (
                                 <p className="text-[11px] font-mono text-slate-500 truncate">
                                   @{u.username}
@@ -5315,8 +6028,8 @@ export function MessagesPage() {
                           <span
                             className={`w-5 h-5 rounded-full flex items-center justify-center border ${
                               isPicked
-                                ? 'bg-[#EA580C] border-[#EA580C] text-white'
-                                : 'border-slate-300'
+                                ? "bg-[#EA580C] border-[#EA580C] text-white"
+                                : "border-slate-300"
                             }`}
                           >
                             {isPicked && <Check className="w-3 h-3" />}
@@ -5343,7 +6056,9 @@ export function MessagesPage() {
                 disabled={creatingGroup || !groupNameInput.trim()}
                 className="min-h-[40px] px-4 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-1.5"
               >
-                {creatingGroup && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {creatingGroup && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
                 <span>Create Group</span>
               </button>
             </div>
@@ -5352,627 +6067,761 @@ export function MessagesPage() {
       )}
 
       {/* Group Info & Full IG/WhatsApp Settings Modal */}
-      {groupInfoOpen && activeConv?.conversationType === 'group' && activeConv.group && (() => {
-        const grp = activeConv.group;
-        const isAdmin = grp.myRole === 'ADMIN';
-        const canEditInfo =
-          !activeConv.isGroupInvitePending &&
-          (isAdmin || grp.settings?.editInfoPermission === 'all');
-        const canInviteOrShare =
-          !activeConv.isGroupInvitePending &&
-          (isAdmin || grp.settings?.addMemberPermission === 'all');
-        const inviteUrl = grp.inviteToken ? buildGroupInviteUrl(grp.inviteToken) : '';
+      {groupInfoOpen &&
+        activeConv?.conversationType === "group" &&
+        activeConv.group &&
+        (() => {
+          const grp = activeConv.group;
+          const isAdmin = grp.myRole === "ADMIN";
+          const canEditInfo =
+            !activeConv.isGroupInvitePending &&
+            (isAdmin || grp.settings?.editInfoPermission === "all");
+          const canInviteOrShare =
+            !activeConv.isGroupInvitePending &&
+            (isAdmin || grp.settings?.addMemberPermission === "all");
+          const inviteUrl = grp.inviteToken
+            ? buildGroupInviteUrl(grp.inviteToken)
+            : "";
 
-        return (
-          <div
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setGroupInfoOpen(false);
-            }}
-            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-          >
-            <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
-                <h3 className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#EA580C]" />
-                  <span>Group Info &amp; Settings</span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setGroupInfoOpen(false)}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4 space-y-5">
-                {/* Identity / Edit Info */}
-                <div className="flex items-start gap-3">
-                  <label
-                    className={`relative w-16 h-16 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden shrink-0 border-2 border-orange-200 ${
-                      canEditInfo ? 'cursor-pointer' : ''
-                    }`}
+          return (
+            <div
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setGroupInfoOpen(false);
+              }}
+              className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+            >
+              <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+                  <h3 className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#EA580C]" />
+                    <span>Group Info &amp; Settings</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setGroupInfoOpen(false)}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
                   >
-                    {editGroupAvatarUrl ? (
-                      <AppImage
-                        src={editGroupAvatarUrl}
-                        alt={grp.name}
-                        name={grp.name}
-                        variant="team"
-                        maxWidth={160}
-                        className="w-full h-full rounded-full"
-                      />
-                    ) : (
-                      <Users className="w-6 h-6 text-orange-300" />
-                    )}
-                    {canEditInfo && (
-                      <>
-                        <span
-                          onClick={(e) => {
-                            if (!Capacitor.isNativePlatform()) return;
-                            e.preventDefault();
-                            if (editingGroupAvatarUploading) return;
-                            void (async () => {
-                              setEditingGroupAvatarUploading(true);
-                              try {
-                                const f = await pickNativeImageAsFile({
-                                  source: 'PROMPT',
-                                  quality: 86,
-                                  fileNamePrefix: 'group-avatar',
-                                });
-                                if (!f) return;
-                                const norm = await normalizeImageFileForUpload(f, 512, 0.85);
-                                const up = await communityService.uploadMedia(norm, 'avatar');
-                                setEditGroupAvatarUrl(up.url);
-                                const updated = await communityService.updateGroupConversation(
-                                  activeConv.id,
-                                  { avatarUrl: up.url }
-                                );
-                                setActiveConv(updated);
-                                loadConversations();
-                                showToast('Group photo updated.');
-                              } catch (err) {
-                                showToast(extractApiError(err, 'Failed to update group photo.'));
-                              } finally {
-                                setEditingGroupAvatarUploading(false);
-                              }
-                            })();
-                          }}
-                          className="absolute inset-x-0 bottom-0 py-0.5 bg-black/60 text-white flex items-center justify-center"
-                        >
-                          {editingGroupAvatarUploading ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Camera className="w-3 h-3" />
-                          )}
-                        </span>
-                        {!Capacitor.isNativePlatform() && (
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={editingGroupAvatarUploading}
-                            onChange={async (e) => {
-                              const f = e.target.files?.[0];
-                              e.target.value = '';
-                              if (!f) return;
-                              setEditingGroupAvatarUploading(true);
-                              try {
-                                const norm = await normalizeImageFileForUpload(f, 512, 0.85);
-                                const up = await communityService.uploadMedia(norm, 'avatar');
-                                setEditGroupAvatarUrl(up.url);
-                                const updated = await communityService.updateGroupConversation(
-                                  activeConv.id,
-                                  { avatarUrl: up.url }
-                                );
-                                setActiveConv(updated);
-                                loadConversations();
-                                showToast('Group photo updated.');
-                              } catch (err) {
-                              showToast(extractApiError(err, 'Failed to update photo.'));
-                            } finally {
-                              setEditingGroupAvatarUploading(false);
-                            }
-                          }}
-                          className="hidden"
-                        />
-                        )}
-                      </>
-                    )}
-                  </label>
-
-                  <div className="flex-1 space-y-2 min-w-0">
-                    {canEditInfo ? (
-                      <>
-                        <input
-                          type="text"
-                          maxLength={80}
-                          value={editGroupName}
-                          onChange={(e) => setEditGroupName(e.target.value)}
-                          placeholder="Group name"
-                          className="w-full min-h-[38px] px-3 py-1.5 text-sm font-bold border border-slate-300 rounded-xl"
-                        />
-                        <textarea
-                          rows={2}
-                          maxLength={240}
-                          value={editGroupDesc}
-                          onChange={(e) => setEditGroupDesc(e.target.value)}
-                          placeholder="Group description..."
-                          className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl resize-none"
-                        />
-                        {(editGroupName.trim() !== grp.name ||
-                          editGroupDesc.trim() !== (grp.description || '')) && (
-                          <button
-                            type="button"
-                            disabled={savingGroupInfo || !editGroupName.trim()}
-                            onClick={async () => {
-                              setSavingGroupInfo(true);
-                              try {
-                                const updated = await communityService.updateGroupConversation(
-                                  activeConv.id,
-                                  {
-                                    name: editGroupName.trim(),
-                                    description: editGroupDesc.trim(),
-                                  }
-                                );
-                                setActiveConv(updated);
-                                loadConversations();
-                                showToast('Group details saved.');
-                              } catch (err) {
-                                showToast(extractApiError(err, 'Could not save changes.'));
-                              } finally {
-                                setSavingGroupInfo(false);
-                              }
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1"
-                          >
-                            {savingGroupInfo && <Loader2 className="w-3 h-3 animate-spin" />}
-                            <span>Save Info</span>
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      <div>
-                        <p className="font-display font-bold text-base text-slate-900">{grp.name}</p>
-                        {grp.description && (
-                          <p className="text-xs text-slate-600 mt-0.5">{grp.description}</p>
-                        )}
-                        <p className="text-[11px] text-slate-500 mt-1">{grp.memberCount} members</p>
-                      </div>
-                    )}
-                  </div>
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
 
-                {/* Invite Link Sharing */}
-                {canInviteOrShare && inviteUrl && (
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                        <Link2 className="w-3.5 h-3.5 text-[#EA580C]" />
-                        <span>Group Invite Link</span>
-                      </span>
-                      {isAdmin && (
+                <div className="flex-1 overflow-y-auto p-4 space-y-5">
+                  {/* Identity / Edit Info */}
+                  <div className="flex items-start gap-3">
+                    <label
+                      className={`relative w-16 h-16 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden shrink-0 border-2 border-orange-200 ${
+                        canEditInfo ? "cursor-pointer" : ""
+                      }`}
+                    >
+                      {editGroupAvatarUrl ? (
+                        <AppImage
+                          src={editGroupAvatarUrl}
+                          alt={grp.name}
+                          name={grp.name}
+                          variant="team"
+                          maxWidth={160}
+                          className="w-full h-full rounded-full"
+                        />
+                      ) : (
+                        <Users className="w-6 h-6 text-orange-300" />
+                      )}
+                      {canEditInfo && (
+                        <>
+                          <span
+                            onClick={(e) => {
+                              if (!Capacitor.isNativePlatform()) return;
+                              e.preventDefault();
+                              if (editingGroupAvatarUploading) return;
+                              void (async () => {
+                                setEditingGroupAvatarUploading(true);
+                                try {
+                                  const f = await pickNativeImageAsFile({
+                                    source: "PROMPT",
+                                    quality: 86,
+                                    fileNamePrefix: "group-avatar",
+                                  });
+                                  if (!f) return;
+                                  const norm =
+                                    await normalizeImageFileForUpload(
+                                      f,
+                                      512,
+                                      0.85,
+                                    );
+                                  const up = await communityService.uploadMedia(
+                                    norm,
+                                    "avatar",
+                                  );
+                                  setEditGroupAvatarUrl(up.url);
+                                  const updated =
+                                    await communityService.updateGroupConversation(
+                                      activeConv.id,
+                                      { avatarUrl: up.url },
+                                    );
+                                  setActiveConv(updated);
+                                  loadConversations();
+                                  showToast("Group photo updated.");
+                                } catch (err) {
+                                  showToast(
+                                    extractApiError(
+                                      err,
+                                      "Failed to update group photo.",
+                                    ),
+                                  );
+                                } finally {
+                                  setEditingGroupAvatarUploading(false);
+                                }
+                              })();
+                            }}
+                            className="absolute inset-x-0 bottom-0 py-0.5 bg-black/60 text-white flex items-center justify-center"
+                          >
+                            {editingGroupAvatarUploading ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Camera className="w-3 h-3" />
+                            )}
+                          </span>
+                          {!Capacitor.isNativePlatform() && (
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={editingGroupAvatarUploading}
+                              onChange={async (e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = "";
+                                if (!f) return;
+                                setEditingGroupAvatarUploading(true);
+                                try {
+                                  const norm =
+                                    await normalizeImageFileForUpload(
+                                      f,
+                                      512,
+                                      0.85,
+                                    );
+                                  const up = await communityService.uploadMedia(
+                                    norm,
+                                    "avatar",
+                                  );
+                                  setEditGroupAvatarUrl(up.url);
+                                  const updated =
+                                    await communityService.updateGroupConversation(
+                                      activeConv.id,
+                                      { avatarUrl: up.url },
+                                    );
+                                  setActiveConv(updated);
+                                  loadConversations();
+                                  showToast("Group photo updated.");
+                                } catch (err) {
+                                  showToast(
+                                    extractApiError(
+                                      err,
+                                      "Failed to update photo.",
+                                    ),
+                                  );
+                                } finally {
+                                  setEditingGroupAvatarUploading(false);
+                                }
+                              }}
+                              className="hidden"
+                            />
+                          )}
+                        </>
+                      )}
+                    </label>
+
+                    <div className="flex-1 space-y-2 min-w-0">
+                      {canEditInfo ? (
+                        <>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={editGroupName}
+                            onChange={(e) => setEditGroupName(e.target.value)}
+                            placeholder="Group name"
+                            className="w-full min-h-[38px] px-3 py-1.5 text-sm font-bold border border-slate-300 rounded-xl"
+                          />
+                          <textarea
+                            rows={2}
+                            maxLength={240}
+                            value={editGroupDesc}
+                            onChange={(e) => setEditGroupDesc(e.target.value)}
+                            placeholder="Group description..."
+                            className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl resize-none"
+                          />
+                          {(editGroupName.trim() !== grp.name ||
+                            editGroupDesc.trim() !==
+                              (grp.description || "")) && (
+                            <button
+                              type="button"
+                              disabled={
+                                savingGroupInfo || !editGroupName.trim()
+                              }
+                              onClick={async () => {
+                                setSavingGroupInfo(true);
+                                try {
+                                  const updated =
+                                    await communityService.updateGroupConversation(
+                                      activeConv.id,
+                                      {
+                                        name: editGroupName.trim(),
+                                        description: editGroupDesc.trim(),
+                                      },
+                                    );
+                                  setActiveConv(updated);
+                                  loadConversations();
+                                  showToast("Group details saved.");
+                                } catch (err) {
+                                  showToast(
+                                    extractApiError(
+                                      err,
+                                      "Could not save changes.",
+                                    ),
+                                  );
+                                } finally {
+                                  setSavingGroupInfo(false);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1"
+                            >
+                              {savingGroupInfo && (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              )}
+                              <span>Save Info</span>
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <div>
+                          <p className="font-display font-bold text-base text-slate-900">
+                            {grp.name}
+                          </p>
+                          {grp.description && (
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              {grp.description}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            {grp.memberCount} members
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Invite Link Sharing */}
+                  {canInviteOrShare && inviteUrl && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <Link2 className="w-3.5 h-3.5 text-[#EA580C]" />
+                          <span>Group Invite Link</span>
+                        </span>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            disabled={groupActionBusy.resetLink}
+                            onClick={async () => {
+                              setGroupActionBusy((p) => ({
+                                ...p,
+                                resetLink: true,
+                              }));
+                              try {
+                                const nextTok =
+                                  await communityService.resetGroupInviteLink(
+                                    activeConv.id,
+                                  );
+                                setActiveConv((prev) =>
+                                  prev && prev.group
+                                    ? {
+                                        ...prev,
+                                        group: {
+                                          ...prev.group,
+                                          inviteToken: nextTok,
+                                        },
+                                      }
+                                    : prev,
+                                );
+                                showToast(
+                                  "Previous invite link revoked. New link active.",
+                                );
+                              } catch (err) {
+                                showToast(
+                                  extractApiError(err, "Could not reset link."),
+                                );
+                              } finally {
+                                setGroupActionBusy((p) => ({
+                                  ...p,
+                                  resetLink: false,
+                                }));
+                              }
+                            }}
+                            className="text-[11px] font-bold text-slate-600 hover:text-red-600 inline-flex items-center gap-1"
+                          >
+                            <RefreshCw
+                              className={`w-3 h-3 ${
+                                groupActionBusy.resetLink ? "animate-spin" : ""
+                              }`}
+                            />
+                            <span>Reset Link</span>
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] font-mono text-slate-600 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 truncate">
+                        {inviteUrl}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          disabled={groupActionBusy.resetLink}
                           onClick={async () => {
-                            setGroupActionBusy((p) => ({ ...p, resetLink: true }));
-                            try {
-                              const nextTok = await communityService.resetGroupInviteLink(
-                                activeConv.id
-                              );
-                              setActiveConv((prev) =>
-                                prev && prev.group
-                                  ? { ...prev, group: { ...prev.group, inviteToken: nextTok } }
-                                  : prev
-                              );
-                              showToast('Previous invite link revoked. New link active.');
-                            } catch (err) {
-                              showToast(extractApiError(err, 'Could not reset link.'));
-                            } finally {
-                              setGroupActionBusy((p) => ({ ...p, resetLink: false }));
-                            }
+                            await navigator.clipboard
+                              ?.writeText(inviteUrl)
+                              .catch(() => {});
+                            setCopiedGroupLink(true);
+                            window.setTimeout(
+                              () => setCopiedGroupLink(false),
+                              1800,
+                            );
                           }}
-                          className="text-[11px] font-bold text-slate-600 hover:text-red-600 inline-flex items-center gap-1"
+                          className="min-h-[36px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800 flex items-center justify-center gap-1.5"
                         >
-                          <RefreshCw className={`w-3 h-3 ${groupActionBusy.resetLink ? 'animate-spin' : ''}`} />
-                          <span>Reset Link</span>
+                          {copiedGroupLink ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {copiedGroupLink ? "Copied" : "Copy Link"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setGroupInviteShareOpen(true)}
+                          className="min-h-[36px] px-3 rounded-lg bg-[#EA580C] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>Share in Chats &amp; Apps</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Pending Link Join Requests (Admins only) */}
+                  {isAdmin && (grp.joinRequests?.length || 0) > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-bold text-amber-800 uppercase tracking-wider">
+                        Join Requests ({grp.joinRequests!.length})
+                      </p>
+                      <div className="divide-y divide-amber-100 border border-amber-200 bg-amber-50/60 rounded-xl">
+                        {grp.joinRequests!.map((reqUser) => (
+                          <div
+                            key={reqUser.id}
+                            className="p-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <AppImage
+                                src={reqUser.avatarUrl}
+                                alt={reqUser.name}
+                                name={reqUser.name}
+                                variant="avatar"
+                                maxWidth={96}
+                                className="w-8 h-8 rounded-full text-xs font-bold shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 truncate">
+                                  {reqUser.name}
+                                </p>
+                                {reqUser.username && (
+                                  <p className="text-[11px] font-mono text-slate-500 truncate">
+                                    @{reqUser.username}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    const updated =
+                                      await communityService.respondGroupJoinRequest(
+                                        activeConv.id,
+                                        reqUser.id,
+                                        "APPROVE",
+                                      );
+                                    setActiveConv(updated);
+                                    loadConversations();
+                                    showToast(
+                                      `${reqUser.name} added to group.`,
+                                    );
+                                  } catch (err) {
+                                    showToast(
+                                      extractApiError(
+                                        err,
+                                        "Failed to approve.",
+                                      ),
+                                    );
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    const updated =
+                                      await communityService.respondGroupJoinRequest(
+                                        activeConv.id,
+                                        reqUser.id,
+                                        "REJECT",
+                                      );
+                                    setActiveConv(updated);
+                                    showToast("Request declined.");
+                                  } catch (err) {
+                                    showToast(
+                                      extractApiError(err, "Failed to reject."),
+                                    );
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Members List */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                        Members ({grp.memberCount})
+                      </p>
+                      {canInviteOrShare && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddMemberQuery("");
+                            setSelectedAddUsers([]);
+                            setAddGroupMembersOpen(true);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-orange-50 text-[#EA580C] text-xs font-bold hover:bg-orange-100 inline-flex items-center gap-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Invite Members</span>
                         </button>
                       )}
                     </div>
-                    <p className="text-[11px] font-mono text-slate-600 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 truncate">
-                      {inviteUrl}
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await navigator.clipboard?.writeText(inviteUrl).catch(() => {});
-                          setCopiedGroupLink(true);
-                          window.setTimeout(() => setCopiedGroupLink(false), 1800);
-                        }}
-                        className="min-h-[36px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800 flex items-center justify-center gap-1.5"
-                      >
-                        {copiedGroupLink ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        <span>{copiedGroupLink ? 'Copied' : 'Copy Link'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setGroupInviteShareOpen(true)}
-                        className="min-h-[36px] px-3 rounded-lg bg-[#EA580C] text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                        <span>Share in Chats &amp; Apps</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
 
-                {/* Pending Link Join Requests (Admins only) */}
-                {isAdmin && (grp.joinRequests?.length || 0) > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold text-amber-800 uppercase tracking-wider">
-                      Join Requests ({grp.joinRequests!.length})
-                    </p>
-                    <div className="divide-y divide-amber-100 border border-amber-200 bg-amber-50/60 rounded-xl">
-                      {grp.joinRequests!.map((reqUser) => (
-                        <div
-                          key={reqUser.id}
-                          className="p-2.5 flex items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <AppImage
-                              src={reqUser.avatarUrl}
-                              alt={reqUser.name}
-                              name={reqUser.name}
-                              variant="avatar"
-                              maxWidth={96}
-                              className="w-8 h-8 rounded-full text-xs font-bold shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 truncate">
-                                {reqUser.name}
-                              </p>
-                              {reqUser.username && (
-                                <p className="text-[11px] font-mono text-slate-500 truncate">
-                                  @{reqUser.username}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  const updated = await communityService.respondGroupJoinRequest(
-                                    activeConv.id,
-                                    reqUser.id,
-                                    'APPROVE'
-                                  );
-                                  setActiveConv(updated);
-                                  loadConversations();
-                                  showToast(`${reqUser.name} added to group.`);
-                                } catch (err) {
-                                  showToast(extractApiError(err, 'Failed to approve.'));
-                                }
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
-                            >
-                              Approve
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  const updated = await communityService.respondGroupJoinRequest(
-                                    activeConv.id,
-                                    reqUser.id,
-                                    'REJECT'
-                                  );
-                                  setActiveConv(updated);
-                                  showToast('Request declined.');
-                                } catch (err) {
-                                  showToast(extractApiError(err, 'Failed to reject.'));
-                                }
-                              }}
-                              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold"
-                            >
-                              Reject
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Members List */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                      Members ({grp.memberCount})
-                    </p>
-                    {canInviteOrShare && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAddMemberQuery('');
-                          setSelectedAddUsers([]);
-                          setAddGroupMembersOpen(true);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-orange-50 text-[#EA580C] text-xs font-bold hover:bg-orange-100 inline-flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Invite Members</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
-                    {(grp.members || []).map((mem) => {
-                      const isMe = mem.id === customerUser.id;
-                      return (
-                        <div
-                          key={mem.id}
-                          className="p-2.5 flex items-center justify-between gap-2"
-                        >
-                          <Link
-                            to={
-                              mem.username
-                                ? `/u/${encodeURIComponent(mem.username)}`
-                                : `/users/${mem.id}`
-                            }
-                            onClick={() => setGroupInfoOpen(false)}
-                            className="flex items-center gap-2.5 min-w-0 flex-1"
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                      {(grp.members || []).map((mem) => {
+                        const isMe = mem.id === customerUser.id;
+                        return (
+                          <div
+                            key={mem.id}
+                            className="p-2.5 flex items-center justify-between gap-2"
                           >
-                            <div className="relative w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                            <Link
+                              to={
+                                mem.username
+                                  ? `/u/${encodeURIComponent(mem.username)}`
+                                  : `/users/${mem.id}`
+                              }
+                              onClick={() => setGroupInfoOpen(false)}
+                              className="flex items-center gap-2.5 min-w-0 flex-1"
+                            >
+                              <div className="relative w-9 h-9 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                                <AppImage
+                                  src={mem.avatarUrl}
+                                  alt={mem.name}
+                                  name={mem.name}
+                                  variant="avatar"
+                                  maxWidth={96}
+                                  className="w-full h-full rounded-full"
+                                />
+                                {mem.isOnline && (
+                                  <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
+                                  <span className="truncate">
+                                    {mem.name} {isMe ? "(You)" : ""}
+                                  </span>
+                                  {mem.isCreator ? (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold inline-flex items-center gap-0.5 shrink-0">
+                                      <Crown className="w-2.5 h-2.5" /> Creator
+                                    </span>
+                                  ) : mem.role === "ADMIN" ? (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold shrink-0">
+                                      Admin
+                                    </span>
+                                  ) : null}
+                                </p>
+                                {mem.username && (
+                                  <p className="text-[11px] font-mono text-slate-500 truncate">
+                                    @{mem.username}
+                                  </p>
+                                )}
+                              </div>
+                            </Link>
+
+                            {isAdmin && !isMe && !mem.isCreator && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const nextRole =
+                                      mem.role === "ADMIN" ? "MEMBER" : "ADMIN";
+                                    try {
+                                      const updated =
+                                        await communityService.setGroupMemberRole(
+                                          activeConv.id,
+                                          mem.id,
+                                          nextRole,
+                                        );
+                                      setActiveConv(updated);
+                                      showToast(
+                                        nextRole === "ADMIN"
+                                          ? `${mem.name} is now a group admin.`
+                                          : `${mem.name} dismissed as admin.`,
+                                      );
+                                    } catch (err) {
+                                      showToast(
+                                        extractApiError(
+                                          err,
+                                          "Failed to update role.",
+                                        ),
+                                      );
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded-lg border border-slate-200 text-[10px] font-bold text-slate-700 hover:bg-slate-50"
+                                >
+                                  {mem.role === "ADMIN"
+                                    ? "Dismiss Admin"
+                                    : "Make Admin"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      const updated =
+                                        await communityService.removeGroupMember(
+                                          activeConv.id,
+                                          mem.id,
+                                        );
+                                      setActiveConv(updated);
+                                      loadConversations();
+                                      showToast(`${mem.name} removed.`);
+                                    } catch (err) {
+                                      showToast(
+                                        extractApiError(
+                                          err,
+                                          "Failed to remove member.",
+                                        ),
+                                      );
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-[10px] font-bold hover:bg-red-100"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Pending Invited Users */}
+                  {(grp.invitedUsers?.length || 0) > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                        Pending Invites ({grp.invitedUsers!.length})
+                      </p>
+                      <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                        {grp.invitedUsers!.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="p-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
                               <AppImage
-                                src={mem.avatarUrl}
-                                alt={mem.name}
-                                name={mem.name}
+                                src={inv.avatarUrl}
+                                alt={inv.name}
+                                name={inv.name}
                                 variant="avatar"
                                 maxWidth={96}
-                                className="w-full h-full rounded-full"
+                                className="w-8 h-8 rounded-full text-xs font-bold shrink-0"
                               />
-                              {mem.isOnline && (
-                                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
-                                <span className="truncate">
-                                  {mem.name} {isMe ? '(You)' : ''}
-                                </span>
-                                {mem.isCreator ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold inline-flex items-center gap-0.5 shrink-0">
-                                    <Crown className="w-2.5 h-2.5" /> Creator
-                                  </span>
-                                ) : mem.role === 'ADMIN' ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold shrink-0">
-                                    Admin
-                                  </span>
-                                ) : null}
-                              </p>
-                              {mem.username && (
-                                <p className="text-[11px] font-mono text-slate-500 truncate">
-                                  @{mem.username}
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 truncate">
+                                  {inv.name}
                                 </p>
-                              )}
+                                <p className="text-[11px] text-slate-500 truncate">
+                                  Invited · Waiting to accept
+                                </p>
+                              </div>
                             </div>
-                          </Link>
-
-                          {isAdmin && !isMe && !mem.isCreator && (
-                            <div className="flex items-center gap-1 shrink-0">
+                            {isAdmin && (
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  const nextRole = mem.role === 'ADMIN' ? 'MEMBER' : 'ADMIN';
                                   try {
-                                    const updated = await communityService.setGroupMemberRole(
-                                      activeConv.id,
-                                      mem.id,
-                                      nextRole
-                                    );
+                                    const updated =
+                                      await communityService.cancelGroupInvite(
+                                        activeConv.id,
+                                        inv.id,
+                                      );
                                     setActiveConv(updated);
+                                    showToast("Invite cancelled.");
+                                  } catch (err) {
                                     showToast(
-                                      nextRole === 'ADMIN'
-                                        ? `${mem.name} is now a group admin.`
-                                        : `${mem.name} dismissed as admin.`
+                                      extractApiError(
+                                        err,
+                                        "Failed to cancel invite.",
+                                      ),
                                     );
-                                  } catch (err) {
-                                    showToast(extractApiError(err, 'Failed to update role.'));
                                   }
                                 }}
-                                className="px-2 py-1 rounded-lg border border-slate-200 text-[10px] font-bold text-slate-700 hover:bg-slate-50"
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-red-600 hover:bg-red-50"
                               >
-                                {mem.role === 'ADMIN' ? 'Dismiss Admin' : 'Make Admin'}
+                                Cancel
                               </button>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  try {
-                                    const updated = await communityService.removeGroupMember(
-                                      activeConv.id,
-                                      mem.id
-                                    );
-                                    setActiveConv(updated);
-                                    loadConversations();
-                                    showToast(`${mem.name} removed.`);
-                                  } catch (err) {
-                                    showToast(extractApiError(err, 'Failed to remove member.'));
-                                  }
-                                }}
-                                className="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-[10px] font-bold hover:bg-red-100"
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Pending Invited Users */}
-                {(grp.invitedUsers?.length || 0) > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                      Pending Invites ({grp.invitedUsers!.length})
-                    </p>
-                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
-                      {grp.invitedUsers!.map((inv) => (
-                        <div key={inv.id} className="p-2.5 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <AppImage
-                              src={inv.avatarUrl}
-                              alt={inv.name}
-                              name={inv.name}
-                              variant="avatar"
-                              maxWidth={96}
-                              className="w-8 h-8 rounded-full text-xs font-bold shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 truncate">{inv.name}</p>
-                              <p className="text-[11px] text-slate-500 truncate">
-                                Invited · Waiting to accept
-                              </p>
-                            </div>
+                            )}
                           </div>
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  const updated = await communityService.cancelGroupInvite(
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Group Permissions (Admins only) */}
+                  {isAdmin && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                      <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <Shield className="w-3.5 h-3.5 text-[#EA580C]" />
+                        <span>Group Permissions</span>
+                      </p>
+                      {(
+                        [
+                          {
+                            key: "editInfoPermission" as const,
+                            label: "Only admins can edit group info",
+                            checked:
+                              grp.settings?.editInfoPermission === "admins",
+                            onToggle: () => ({
+                              editInfoPermission:
+                                grp.settings?.editInfoPermission === "admins"
+                                  ? "all"
+                                  : "admins",
+                            }),
+                          },
+                          {
+                            key: "sendMessagePermission" as const,
+                            label: "Only admins can send messages",
+                            checked:
+                              grp.settings?.sendMessagePermission === "admins",
+                            onToggle: () => ({
+                              sendMessagePermission:
+                                grp.settings?.sendMessagePermission === "admins"
+                                  ? "all"
+                                  : "admins",
+                            }),
+                          },
+                          {
+                            key: "addMemberPermission" as const,
+                            label: "Only admins can invite & share group link",
+                            checked:
+                              grp.settings?.addMemberPermission === "admins",
+                            onToggle: () => ({
+                              addMemberPermission:
+                                grp.settings?.addMemberPermission === "admins"
+                                  ? "all"
+                                  : "admins",
+                            }),
+                          },
+                          {
+                            key: "requireAdminApproval" as const,
+                            label: "Approve new members joining via link",
+                            checked: Boolean(
+                              grp.settings?.requireAdminApproval,
+                            ),
+                            onToggle: () => ({
+                              requireAdminApproval:
+                                !grp.settings?.requireAdminApproval,
+                            }),
+                          },
+                        ] as const
+                      ).map((item) => (
+                        <label
+                          key={item.key}
+                          className="flex items-center justify-between gap-3 text-xs text-slate-700 cursor-pointer"
+                        >
+                          <span>{item.label}</span>
+                          <input
+                            type="checkbox"
+                            checked={item.checked}
+                            onChange={async () => {
+                              try {
+                                const updated =
+                                  await communityService.updateGroupConversation(
                                     activeConv.id,
-                                    inv.id
+                                    { settings: item.onToggle() as any },
                                   );
-                                  setActiveConv(updated);
-                                  showToast('Invite cancelled.');
-                                } catch (err) {
-                                  showToast(extractApiError(err, 'Failed to cancel invite.'));
-                                }
-                              }}
-                              className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-red-600 hover:bg-red-50"
-                            >
-                              Cancel
-                            </button>
-                          )}
-                        </div>
+                                setActiveConv(updated);
+                                showToast("Group permissions updated.");
+                              } catch (err) {
+                                showToast(
+                                  extractApiError(
+                                    err,
+                                    "Failed to update permissions.",
+                                  ),
+                                );
+                              }
+                            }}
+                            className="w-4 h-4 accent-[#EA580C]"
+                          />
+                        </label>
                       ))}
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
-                {/* Group Permissions (Admins only) */}
-                {isAdmin && (
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                    <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <Shield className="w-3.5 h-3.5 text-[#EA580C]" />
-                      <span>Group Permissions</span>
-                    </p>
-                    {(
-                      [
-                        {
-                          key: 'editInfoPermission' as const,
-                          label: 'Only admins can edit group info',
-                          checked: grp.settings?.editInfoPermission === 'admins',
-                          onToggle: () => ({
-                            editInfoPermission:
-                              grp.settings?.editInfoPermission === 'admins' ? 'all' : 'admins',
-                          }),
-                        },
-                        {
-                          key: 'sendMessagePermission' as const,
-                          label: 'Only admins can send messages',
-                          checked: grp.settings?.sendMessagePermission === 'admins',
-                          onToggle: () => ({
-                            sendMessagePermission:
-                              grp.settings?.sendMessagePermission === 'admins' ? 'all' : 'admins',
-                          }),
-                        },
-                        {
-                          key: 'addMemberPermission' as const,
-                          label: 'Only admins can invite & share group link',
-                          checked: grp.settings?.addMemberPermission === 'admins',
-                          onToggle: () => ({
-                            addMemberPermission:
-                              grp.settings?.addMemberPermission === 'admins' ? 'all' : 'admins',
-                          }),
-                        },
-                        {
-                          key: 'requireAdminApproval' as const,
-                          label: 'Approve new members joining via link',
-                          checked: Boolean(grp.settings?.requireAdminApproval),
-                          onToggle: () => ({
-                            requireAdminApproval: !grp.settings?.requireAdminApproval,
-                          }),
-                        },
-                      ] as const
-                    ).map((item) => (
-                      <label
-                        key={item.key}
-                        className="flex items-center justify-between gap-3 text-xs text-slate-700 cursor-pointer"
-                      >
-                        <span>{item.label}</span>
-                        <input
-                          type="checkbox"
-                          checked={item.checked}
-                          onChange={async () => {
-                            try {
-                              const updated = await communityService.updateGroupConversation(
-                                activeConv.id,
-                                { settings: item.onToggle() as any }
-                              );
-                              setActiveConv(updated);
-                              showToast('Group permissions updated.');
-                            } catch (err) {
-                              showToast(extractApiError(err, 'Failed to update permissions.'));
-                            }
-                          }}
-                          className="w-4 h-4 accent-[#EA580C]"
-                        />
-                      </label>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0 pb-[max(12px,env(safe-area-inset-bottom))]">
-                <button
-                  type="button"
-                  onClick={() => promptLeaveGroup(activeConv)}
-                  className="min-h-[38px] px-3.5 rounded-xl border border-red-200 bg-white text-xs font-bold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Leave Group</span>
-                </button>
-                {isAdmin && (
+                <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0 pb-[max(12px,env(safe-area-inset-bottom))]">
                   <button
                     type="button"
-                    onClick={() => promptDisbandGroup(activeConv)}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 inline-flex items-center gap-1.5"
+                    onClick={() => promptLeaveGroup(activeConv)}
+                    className="min-h-[38px] px-3.5 rounded-xl border border-red-200 bg-white text-xs font-bold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Disband Group</span>
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Leave Group</span>
                   </button>
-                )}
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => promptDisbandGroup(activeConv)}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Disband Group</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
 
       {/* Add / Invite Members to Existing Group Modal */}
-      {addGroupMembersOpen && activeConv?.conversationType === 'group' && (
+      {addGroupMembersOpen && activeConv?.conversationType === "group" && (
         <div
           onClick={(e) => {
-            if (e.target === e.currentTarget && !addingMembersBusy) setAddGroupMembersOpen(false);
+            if (e.target === e.currentTarget && !addingMembersBusy)
+              setAddGroupMembersOpen(false);
           }}
           className="fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
         >
@@ -5998,7 +6847,9 @@ export function MessagesPage() {
                       key={u.id}
                       type="button"
                       onClick={() =>
-                        setSelectedAddUsers((prev) => prev.filter((item) => item.id !== u.id))
+                        setSelectedAddUsers((prev) =>
+                          prev.filter((item) => item.id !== u.id),
+                        )
                       }
                       className="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-1"
                     >
@@ -6023,7 +6874,9 @@ export function MessagesPage() {
                   <Loader2 className="w-5 h-5 animate-spin text-[#EA580C]" />
                 </div>
               ) : addMemberResults.length === 0 ? (
-                <p className="text-xs text-slate-500 text-center py-6">No matching users found.</p>
+                <p className="text-xs text-slate-500 text-center py-6">
+                  No matching users found.
+                </p>
               ) : (
                 addMemberResults.map((u) => {
                   const picked = selectedAddUsers.some((x) => x.id === u.id);
@@ -6033,7 +6886,9 @@ export function MessagesPage() {
                       type="button"
                       onClick={() =>
                         setSelectedAddUsers((prev) =>
-                          picked ? prev.filter((x) => x.id !== u.id) : [...prev, u]
+                          picked
+                            ? prev.filter((x) => x.id !== u.id)
+                            : [...prev, u],
                         )
                       }
                       className="w-full text-left flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-slate-50"
@@ -6048,7 +6903,9 @@ export function MessagesPage() {
                           className="w-9 h-9 rounded-full text-xs font-bold shrink-0"
                         />
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 truncate">{u.name}</p>
+                          <p className="text-xs font-bold text-slate-900 truncate">
+                            {u.name}
+                          </p>
                           {u.username && (
                             <p className="text-[11px] font-mono text-slate-500 truncate">
                               @{u.username}
@@ -6058,7 +6915,9 @@ export function MessagesPage() {
                       </div>
                       <span
                         className={`w-5 h-5 rounded-full flex items-center justify-center border ${
-                          picked ? 'bg-[#EA580C] border-[#EA580C] text-white' : 'border-slate-300'
+                          picked
+                            ? "bg-[#EA580C] border-[#EA580C] text-white"
+                            : "border-slate-300"
                         }`}
                       >
                         {picked && <Check className="w-3 h-3" />}
@@ -6085,21 +6944,25 @@ export function MessagesPage() {
                   try {
                     const res = await communityService.inviteUsersToGroup(
                       activeConv.id,
-                      selectedAddUsers.map((u) => u.id)
+                      selectedAddUsers.map((u) => u.id),
                     );
                     setActiveConv(res.conversation);
                     setAddGroupMembersOpen(false);
                     setSelectedAddUsers([]);
                     showToast(`Sent ${res.invitedCount} group invite(s)!`);
                   } catch (err) {
-                    showToast(extractApiError(err, 'Failed to send group invites.'));
+                    showToast(
+                      extractApiError(err, "Failed to send group invites."),
+                    );
                   } finally {
                     setAddingMembersBusy(false);
                   }
                 }}
                 className="min-h-[38px] px-4 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-1.5"
               >
-                {addingMembersBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {addingMembersBusy && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
                 <span>Send Invites ({selectedAddUsers.length})</span>
               </button>
             </div>
@@ -6113,9 +6976,10 @@ export function MessagesPage() {
         manageOverlayAttr={false}
         zIndexClass="z-[70]"
         payload={
-          activeConv?.conversationType === 'group' && activeConv.group?.inviteToken
+          activeConv?.conversationType === "group" &&
+          activeConv.group?.inviteToken
             ? {
-                mode: 'group_invite',
+                mode: "group_invite",
                 inviteToken: activeConv.group.inviteToken,
                 groupName: activeConv.group.name,
                 groupDescription: activeConv.group.description,
@@ -6126,9 +6990,9 @@ export function MessagesPage() {
         }
         onClose={() => setGroupInviteShareOpen(false)}
         onShared={(info) => {
-          if (info?.kind === 'chat') {
+          if (info?.kind === "chat") {
             loadConversations();
-            showToast('Group invite sent!');
+            showToast("Group invite sent!");
           }
         }}
       />
@@ -6149,11 +7013,13 @@ export function MessagesPage() {
               ? {
                   ...prev,
                   items: prev.items.map((it) =>
-                    it.id === hid ? { ...it, viewedByMe: true, viewsCount } : it
+                    it.id === hid
+                      ? { ...it, viewedByMe: true, viewsCount }
+                      : it,
                   ),
                   hasUnseen: false,
                 }
-              : prev
+              : prev,
           );
         }}
         onHuddleDeleted={() => {
@@ -6185,11 +7051,11 @@ export function MessagesPage() {
         onCancel={() => setPendingImageFile(null)}
         onSkipOriginal={(orig) => {
           setPendingImageFile(null);
-          uploadAndSendChatMedia(orig, 'image');
+          uploadAndSendChatMedia(orig, "image");
         }}
         onApply={(edited) => {
           setPendingImageFile(null);
-          uploadAndSendChatMedia(edited, 'image');
+          uploadAndSendChatMedia(edited, "image");
         }}
       />
 
@@ -6201,14 +7067,16 @@ export function MessagesPage() {
         onCancel={() => setPendingVideoFile(null)}
         onApply={(trimmed, dur) => {
           setPendingVideoFile(null);
-          uploadAndSendChatMedia(trimmed, 'video', dur);
+          uploadAndSendChatMedia(trimmed, "video", dur);
         }}
       />
 
       <MediaLightboxModal
         open={Boolean(lightboxUrl)}
         items={lightboxUrl ? [{ url: lightboxUrl }] : []}
-        title={activeConv?.group?.name || activeConv?.peer?.name || 'Chat Photo'}
+        title={
+          activeConv?.group?.name || activeConv?.peer?.name || "Chat Photo"
+        }
         onClose={() => setLightboxUrl(null)}
       />
 
@@ -6217,15 +7085,17 @@ export function MessagesPage() {
         onClose={() => setCreateHuddleOpen(false)}
         onCreated={() => {
           setCreateHuddleOpen(false);
-          void queryClient.invalidateQueries({ queryKey: queryKeys.huddles(customerScope) });
-          showToast(isHi ? 'आपका नोट साझा किया गया!' : 'Your note is live!');
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.huddles(customerScope),
+          });
+          showToast(isHi ? "आपका नोट साझा किया गया!" : "Your note is live!");
         }}
       />
 
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[85] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[85] px-4 py-3 rounded-2xl bg-slate-900/95 text-white text-xs font-semibold shadow-2xl ring-1 ring-white/10 backdrop-blur-xl flex items-center gap-2"
         >
           <Check className="w-4 h-4 text-emerald-400" />
           <span>{toastMsg}</span>
