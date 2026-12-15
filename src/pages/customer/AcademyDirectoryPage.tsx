@@ -42,7 +42,6 @@ import { OfflineState } from '../../components/common/OfflineState.tsx';
 import { ImagePlaceholder } from '../../components/common/ImagePlaceholder.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
-import { NearMeControl } from '../../components/common/NearMeControl.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { formatDistanceKm } from '../../utils/geoDistance.ts';
 import {
@@ -274,64 +273,81 @@ export function AcademyDirectoryPage() {
   };
 
   return (
-    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
+    <div className="relative w-full mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7 space-y-4 sm:space-y-5 pb-24">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-64 bg-gradient-to-b from-emerald-500/10 via-transparent to-transparent"
+      />
+
       {/* Header + CTAs */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-            {isHi ? 'स्पोर्ट्स अकादमी निर्देशिका' : 'Sports Academy Directory'}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {isHi
-              ? 'भारत भर की सत्यापित खेल अकादमियां — खेल, हॉस्टल, बैच और सुविधाओं के आधार पर खोजें व सीधे पूछताछ करें।'
-              : 'Verified sports academies across India — filter by sport, hostel, batches, facilities, and enquire directly.'}
-          </p>
+      <header className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-600">
+              <Building2 className="w-3.5 h-3.5" />
+              {isHi ? 'प्रशिक्षण केंद्र' : 'Training Centers'}
+            </span>
+            <h1 className="font-display text-[1.45rem] sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1">
+              {isHi ? 'स्पोर्ट्स अकादमी निर्देशिका' : 'Sports Academy Directory'}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-xl leading-relaxed">
+              {isHi
+                ? 'भारत भर की सत्यापित खेल अकादमियां — खेल, हॉस्टल, बैच और सुविधाओं के आधार पर खोजें व सीधे पूछताछ करें।'
+                : 'Verified sports academies across India — filter by sport, hostel, batches, facilities, and enquire directly.'}
+            </p>
+          </div>
+
+          {ownedSummary.ownedCount > 0 && (
+            <div className="flex items-center shrink-0">
+              <Link
+                to="/my-academy"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 text-white text-xs font-bold shadow-md shadow-emerald-600/20 whitespace-nowrap active:scale-[.97] transition-all"
+              >
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{isHi ? 'मेरी अकादमी' : 'My Academy'}</span>
+                {ownedSummary.unreadEnquiries > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-white text-emerald-800 text-[10px] font-bold tabular-nums leading-none">
+                    {ownedSummary.unreadEnquiries}
+                  </span>
+                )}
+              </Link>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Primary Search + Sort + Icon-only Filter & Saved */}
+      <section
+        aria-label="Search and filter academies"
+        className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3.5 shadow-sm space-y-2.5"
+      >
+        {/* Row 1: Search full width */}
+        <div className="relative w-full">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder={
+              isHi ? 'अकादमी का नाम, शहर या खेल खोजें...' : 'Search academy name, city, or sport...'
+            }
+            className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
+          />
         </div>
 
-        {ownedSummary.ownedCount > 0 && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              to="/my-academy"
-              className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold whitespace-nowrap shadow-sm"
-            >
-              <Building2 className="w-4 h-4" />
-              <span>{isHi ? 'मेरी अकादमी' : 'My Academy'}</span>
-              {ownedSummary.unreadEnquiries > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-white text-emerald-800 text-[11px] font-bold tabular-nums">
-                  {ownedSummary.unreadEnquiries}
-                </span>
-              )}
-            </Link>
-          </div>
-        )}
-      </div>
-
-      {/* Primary Search + Sort + Filter Trigger */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder={
-                isHi ? 'अकादमी का नाम, शहर या खेल खोजें...' : 'Search academy name, city, or sport...'
-              }
-              className="w-full min-h-[42px] pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-
+        {/* Row 2: Sport + Sort + icon-only More Filters + icon-only Saved */}
+        <div className="flex items-center gap-1.5">
           <select
             value={sport}
             onChange={(e) => {
               setSport(e.target.value);
               setPage(1);
             }}
-            className="min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+            aria-label={isHi ? 'खेल चुनें' : 'Select sport'}
+            className="flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
           >
             <option value="">{isHi ? 'सभी खेल' : 'All Sports'}</option>
             {SPORT_OPTIONS.map((sp) => (
@@ -344,53 +360,60 @@ export function AcademyDirectoryPage() {
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as any)}
-            className="min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+            aria-label={isHi ? 'क्रम चुनें' : 'Sort academies'}
+            className="flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
           >
-            <option value="recent">{isHi ? 'क्रम: हाल ही में जोड़े गए' : 'Sort: Recently Added'}</option>
-            <option value="alpha">{isHi ? 'क्रम: वर्णमाला (A–Z)' : 'Sort: Alphabetical (A–Z)'}</option>
-            <option value="location">{isHi ? 'क्रम: स्थान (शहर)' : 'Sort: Location (City)'}</option>
+            <option value="recent">{isHi ? 'हाल ही में' : 'Recently Added'}</option>
+            <option value="alpha">{isHi ? 'A–Z' : 'A–Z'}</option>
+            <option value="location">{isHi ? 'स्थान' : 'Location'}</option>
           </select>
 
+          {/* Icon-only More Filters button */}
           <button
             type="button"
+            aria-label={isHi ? 'और फ़िल्टर' : 'More Filters'}
             aria-pressed={showFilters}
+            title={isHi ? 'और फ़िल्टर' : 'More Filters'}
             onClick={() => setShowFilters((v) => !v)}
-            className={`inline-flex items-center gap-2 min-h-[42px] px-3.5 py-2 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors ${
+            className={`relative min-h-[38px] min-w-[38px] px-2 rounded-xl border inline-flex items-center justify-center shrink-0 transition-all active:scale-[.97] ${
               showFilters
-                ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
-                : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                ? 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white border-transparent shadow-md shadow-orange-600/20'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
             }`}
           >
             <SlidersHorizontal className="w-4 h-4" />
-            <span>{isHi ? 'और फ़िल्टर' : 'More Filters'}</span>
           </button>
 
+          {/* Icon-only Saved button */}
           {customerUser && (
             <button
               type="button"
+              aria-label={
+                isHi ? `सहेजी गई अकादमियां (${bookmarkedIds.length})` : `Saved academies (${bookmarkedIds.length})`
+              }
               aria-pressed={savedOnly}
+              title={isHi ? 'सहेजी गई' : 'Saved'}
               onClick={() => setSavedOnly((v) => !v)}
-              className={`inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors ${
+              className={`relative min-h-[38px] min-w-[38px] px-2 rounded-xl border inline-flex items-center justify-center shrink-0 transition-all active:scale-[.97] ${
                 savedOnly
-                  ? 'bg-amber-50 text-amber-800 border-amber-300'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  ? 'bg-amber-50 text-amber-700 border-amber-300 shadow-sm'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              <Bookmark className="w-4 h-4" />
-              <span>{isHi ? `सहेजी गई (${bookmarkedIds.length})` : `Saved (${bookmarkedIds.length})`}</span>
+              <Bookmark className={`w-4 h-4 ${savedOnly ? 'fill-current' : ''}`} />
+              {bookmarkedIds.length > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FF6B00] text-white text-[9px] font-bold leading-[15px] text-center tabular-nums">
+                  {bookmarkedIds.length}
+                </span>
+              )}
             </button>
           )}
-
-          <NearMeControl
-            defaultCityHint={customerUser?.city || ''}
-            onChange={() => setPage(1)}
-          />
         </div>
 
         {/* Expanded Filter Matrix */}
         {showFilters && (
-          <div className="pt-4 border-t border-slate-100 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="pt-3 border-t border-slate-100 space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-2">
               <input
                 type="text"
                 value={city}
@@ -401,7 +424,7 @@ export function AcademyDirectoryPage() {
                   setPage(1);
                 }}
                 placeholder={isHi ? 'शहर (जैसे पुणे)' : 'City (e.g., Pune)'}
-                className="min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+                className="min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
               />
               <input
                 type="text"
@@ -411,12 +434,12 @@ export function AcademyDirectoryPage() {
                   setPage(1);
                 }}
                 placeholder={isHi ? 'राज्य (जैसे हरियाणा)' : 'State (e.g., Haryana)'}
-                className="min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+                className="min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
               />
               <select
                 value={genderBatch}
                 onChange={(e) => setGenderBatch(e.target.value)}
-                className="min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                className="min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
               >
                 <option value="">{isHi ? 'सभी जेंडर बैच' : 'All Gender Batches'}</option>
                 <option value="Boys">{isHi ? 'लड़के (Boys)' : 'Boys'}</option>
@@ -425,7 +448,7 @@ export function AcademyDirectoryPage() {
               <select
                 value={level}
                 onChange={(e) => setLevel(e.target.value)}
-                className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                className="min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
               >
                 <option value="">{isHi ? 'सभी कौशल स्तर' : 'All Skill Levels'}</option>
                 <option value="Beginner">{isHi ? 'शुरुआती (Beginner)' : 'Beginner'}</option>
@@ -437,35 +460,37 @@ export function AcademyDirectoryPage() {
                 value={ageGroup}
                 onChange={(e) => setAgeGroup(e.target.value)}
                 placeholder={isHi ? 'आयु वर्ग (जैसे U-16)' : 'Age Group (e.g., U-16)'}
-                className="min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+                className="min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
               />
               <input
                 type="number"
                 value={maxFee}
                 onChange={(e) => setMaxFee(e.target.value)}
                 placeholder={isHi ? 'अधिकतम मासिक शुल्क (₹)' : 'Max Monthly Fee (₹)'}
-                className="min-h-[40px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+                className="min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
               />
-              <label className="flex items-center gap-2 text-sm text-slate-700 font-medium px-2">
+              <label className="flex items-center gap-2 text-xs text-slate-700 font-semibold px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl">
                 <input
                   type="checkbox"
                   checked={hostelOnly}
                   onChange={(e) => setHostelOnly(e.target.checked)}
+                  className="accent-[#FF6B00]"
                 />
                 <span>{isHi ? 'हॉस्टल उपलब्ध' : 'Hostel Available'}</span>
               </label>
-              <label className="flex items-center gap-2 text-sm text-slate-700 font-medium px-2">
+              <label className="flex items-center gap-2 text-xs text-slate-700 font-semibold px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl">
                 <input
                   type="checkbox"
                   checked={admissionOpenOnly}
                   onChange={(e) => setAdmissionOpenOnly(e.target.checked)}
+                  className="accent-[#FF6B00]"
                 />
                 <span>{isHi ? 'केवल प्रवेश खुले' : 'Admissions Open Only'}</span>
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-slate-500 mr-1 flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1 flex items-center gap-1">
                 <Filter className="w-3.5 h-3.5" />
                 {isHi ? 'सुविधाएं:' : 'Facilities:'}
               </span>
@@ -480,9 +505,9 @@ export function AcademyDirectoryPage() {
                         active ? prev.filter((k) => k !== fac.key) : [...prev, fac.key]
                       )
                     }
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all active:scale-[.97] ${
                       active
-                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white border-transparent shadow-sm shadow-emerald-600/20'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
@@ -494,20 +519,21 @@ export function AcademyDirectoryPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="ml-auto text-xs font-semibold text-red-600 hover:text-red-700"
+                className="ml-auto text-[11px] font-bold text-red-600 hover:text-red-700 inline-flex items-center gap-1"
               >
-                {isHi ? 'सभी फ़िल्टर रीसेट करें' : 'Reset All Filters'}
+                <X className="w-3.5 h-3.5" />
+                {isHi ? 'रीसेट करें' : 'Reset'}
               </button>
             </div>
           </div>
         )}
-      </div>
+      </section>
 
       {/* Compare Bar */}
       {compareIds.length > 0 && (
-        <div className="bg-slate-900 text-white rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md">
-          <div className="flex items-center gap-2 text-sm">
-            <GitCompare className="w-4 h-4 text-emerald-400" />
+        <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-2xl px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5 shadow-lg shadow-slate-950/20 border border-white/10">
+          <div className="flex items-center gap-2 text-xs sm:text-sm">
+            <GitCompare className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>
               {isHi ? (
                 <>
@@ -520,11 +546,11 @@ export function AcademyDirectoryPage() {
               )}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setCompareIds([])}
-              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold transition-all active:scale-[.97]"
             >
               {isHi ? 'हटाएं' : 'Clear'}
             </button>
@@ -532,9 +558,9 @@ export function AcademyDirectoryPage() {
               type="button"
               disabled={compareIds.length < 2}
               onClick={() => setCompareOpen(true)}
-              className="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-bold disabled:opacity-50"
+              className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-500 hover:opacity-95 text-slate-950 text-xs font-bold disabled:opacity-50 transition-all active:scale-[.97]"
             >
-              {isHi ? `तुलना करें (${compareIds.length})` : `Compare Now (${compareIds.length})`}
+              {isHi ? `तुलना करें (${compareIds.length})` : `Compare (${compareIds.length})`}
             </button>
           </div>
         </div>
@@ -557,36 +583,35 @@ export function AcademyDirectoryPage() {
           title={isHi ? 'कोई सत्यापित अकादमी नहीं मिली' : 'No verified academies found'}
           description={
             isHi
-              ? 'स्थान, मेरे पास सीमा या खेल फ़िल्टर बदलकर देखें।'
-              : 'Try broadening your location, Near Me radius, or sport filters.'
+              ? 'स्थान या खेल फ़िल्टर बदलकर देखें।'
+              : 'Try broadening your location or sport filters.'
           }
         />
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 font-medium">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-500 font-medium">
             <span>
               {isHi ? (
                 <>
                   कुल <span className="tabular-nums">{total}</span> में से{' '}
-                  <span className="font-bold text-slate-800 tabular-nums">{displayedEntries.length}</span>{' '}
-                  सत्यापित स्पोर्ट्स अकादमियां
+                  <span className="font-bold text-slate-800 tabular-nums">
+                    {displayedEntries.length}
+                  </span>{' '}
+                  सत्यापित अकादमियां
                 </>
               ) : (
                 <>
-                  Showing <span className="font-bold text-slate-800 tabular-nums">{displayedEntries.length}</span> of{' '}
-                  <span className="tabular-nums">{total}</span> verified sports academies
+                  Showing{' '}
+                  <span className="font-bold text-slate-800 tabular-nums">
+                    {displayedEntries.length}
+                  </span>{' '}
+                  of <span className="tabular-nums">{total}</span> verified academies
                 </>
               )}
             </span>
-            {isNearMeActive && (
-              <span>
-                {isHi ? 'पास से दूर क्रम में' : 'Sorted nearest to farthest'}
-                {nearMePref.radiusKm ? ` (${nearMePref.radiusKm} km)` : ''}
-              </span>
-            )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
             {displayedEntries.map(({ item: ac, distanceKm }) => {
               const coverSrc = resolveApiMediaUrl(
                 ac.coverImageUrl || ac.images?.[0]?.url || ac.logoUrl || ''
@@ -608,28 +633,32 @@ export function AcademyDirectoryPage() {
               return (
                 <article
                   key={ac.id}
-                  className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col hover:border-emerald-500 hover:shadow-md transition-all"
+                  className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden flex flex-col shadow-sm hover:border-emerald-400 hover:shadow-md transition-all duration-200"
                 >
-                  <Link to={`/academies/${ac.id}`} className="relative block h-44 bg-[#111827] overflow-hidden">
+                  <Link
+                    to={`/academies/${ac.id}`}
+                    className="relative block h-40 sm:h-44 bg-[#111827] overflow-hidden"
+                  >
                     <ImagePlaceholder
                       src={coverSrc}
                       alt={ac.name}
                       variant="tournament"
                       className="w-full h-full"
                     />
-                    <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+                    <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
                       {ac.approvalStatus === 'APPROVED' ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/95 text-emerald-800 text-[11px] font-bold shadow-sm">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/95 text-emerald-800 text-[10px] font-bold shadow-sm">
                           <ShieldCheck className="w-3 h-3 text-emerald-600" />
                           {isHi ? 'सत्यापित' : 'Verified'}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold shadow-sm">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold shadow-sm">
                           {isHi ? 'असत्यापित' : 'Unverified'}
                         </span>
                       )}
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-sm ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shadow-sm ${
                           ac.admissionOpen
                             ? 'bg-emerald-600 text-white'
                             : 'bg-slate-900/85 text-slate-200'
@@ -644,7 +673,7 @@ export function AcademyDirectoryPage() {
                             : 'Admission Closed'}
                       </span>
                       {ac.facilities?.hostelAvailable && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-600 text-white text-[11px] font-bold shadow-sm">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-bold shadow-sm">
                           <BedDouble className="w-3 h-3" />
                           {isHi ? 'हॉस्टल' : 'Hostel'}
                         </span>
@@ -652,11 +681,11 @@ export function AcademyDirectoryPage() {
                     </div>
                   </Link>
 
-                  <div className="p-4 flex-1 flex flex-col gap-3">
+                  <div className="p-3.5 sm:p-4 flex-1 flex flex-col gap-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <Link to={`/academies/${ac.id}`} className="block min-w-0">
-                          <h2 className="font-display text-lg font-bold text-slate-900 truncate hover:text-emerald-700">
+                          <h2 className="font-display text-[15px] sm:text-base font-bold text-slate-900 truncate hover:text-emerald-700 transition-colors">
                             {ac.name}
                           </h2>
                         </Link>
@@ -665,9 +694,9 @@ export function AcademyDirectoryPage() {
                           target="_blank"
                           rel="noopener noreferrer"
                           title="Open location in Google Maps"
-                          className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-[#EA580C] hover:underline mt-0.5 max-w-full truncate"
+                          className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-[#EA580C] hover:underline mt-0.5 max-w-full truncate"
                         >
-                          <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                          <MapPin className="w-3 h-3 shrink-0 text-slate-400" />
                           <span className="truncate">
                             {[ac.city, ac.state].filter(Boolean).join(', ')}
                           </span>
@@ -684,13 +713,15 @@ export function AcademyDirectoryPage() {
                           type="button"
                           onClick={() => handleToggleBookmark(ac.id)}
                           aria-label="Bookmark academy"
-                          className={`p-2 rounded-lg border transition-colors ${
+                          className={`p-1.5 rounded-lg border transition-all active:scale-[.95] ${
                             isBookmarked
                               ? 'bg-amber-50 border-amber-300 text-amber-600'
                               : 'bg-slate-50 border-slate-200 text-slate-500 hover:text-slate-900'
                           }`}
                         >
-                          <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
+                          <Bookmark
+                            className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}`}
+                          />
                         </button>
                         <button
                           type="button"
@@ -699,15 +730,15 @@ export function AcademyDirectoryPage() {
                             setShareAcademy(ac);
                           }}
                           aria-label="Share academy"
-                          className="p-2 rounded-lg border bg-slate-50 border-slate-200 text-slate-500 hover:text-slate-900"
+                          className="p-1.5 rounded-lg border bg-slate-50 border-slate-200 text-slate-500 hover:text-slate-900 transition-all active:scale-[.95]"
                         >
-                          <Share2 className="w-4 h-4" />
+                          <Share2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
 
-                    {/* Sports Summary (clean typographic line) */}
-                    <p className="text-xs font-medium text-slate-600 truncate">
+                    {/* Sports line */}
+                    <p className="text-[11px] font-semibold text-slate-600 truncate bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5">
                       {(ac.sports || []).length > 0
                         ? (ac.sports || [])
                             .slice(0, 4)
@@ -719,34 +750,42 @@ export function AcademyDirectoryPage() {
                           : 'Multi-Sport Training'}
                     </p>
 
-                    <div className="mt-auto pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1 font-bold text-slate-800 tabular-nums">
-                        <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
-                        {formatAcademyFeeSummary(ac, isHi)}
-                      </span>
+                    <div className="mt-auto pt-2.5 border-t border-slate-100 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-bold text-slate-800 text-xs tabular-nums">
+                          <IndianRupee className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="truncate">{formatAcademyFeeSummary(ac, isHi)}</span>
+                        </span>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <label className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-slate-600 cursor-pointer">
+                        <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 cursor-pointer shrink-0">
                           <input
                             type="checkbox"
                             checked={isCompared}
                             onChange={() => toggleCompare(ac.id)}
+                            className="accent-[#FF6B00]"
                           />
                           <span>{isHi ? 'तुलना' : 'Compare'}</span>
                         </label>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
                         {ac.approvalStatus === 'APPROVED' && ac.admissionOpen && (
                           <button
                             type="button"
                             onClick={() => setTrialAcademy(ac)}
-                            className="min-h-[44px] inline-flex items-center gap-1 px-3 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white font-semibold"
+                            className="flex-1 min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 rounded-lg bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-[11px] font-bold shadow-sm shadow-orange-600/20 active:scale-[.97] transition-all"
                           >
-                            <Calendar className="w-3.5 h-3.5" />
-                            <span>{isHi ? 'ट्रायल बुक करें' : 'Book Trial'}</span>
+                            <Calendar className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{isHi ? 'ट्रायल बुक करें' : 'Book Trial'}</span>
                           </button>
                         )}
                         <Link
                           to={`/academies/${ac.id}`}
-                          className="min-h-[44px] inline-flex items-center px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                          className={`min-h-[34px] inline-flex items-center justify-center px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold active:scale-[.97] transition-all ${
+                            ac.approvalStatus === 'APPROVED' && ac.admissionOpen
+                              ? 'shrink-0'
+                              : 'flex-1'
+                          }`}
                         >
                           {isHi ? 'विवरण' : 'Details'}
                         </Link>
@@ -764,18 +803,18 @@ export function AcademyDirectoryPage() {
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold disabled:opacity-40"
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold disabled:opacity-40 active:scale-[.97] transition-all"
               >
                 {isHi ? 'पिछला' : 'Previous'}
               </button>
-              <span className="text-sm font-medium text-slate-600 tabular-nums">
+              <span className="text-xs font-semibold text-slate-600 tabular-nums">
                 {isHi ? `पृष्ठ ${page} / ${totalPages}` : `Page ${page} of ${totalPages}`}
               </span>
               <button
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold disabled:opacity-40"
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold disabled:opacity-40 active:scale-[.97] transition-all"
               >
                 {isHi ? 'अगला' : 'Next'}
               </button>
@@ -784,7 +823,7 @@ export function AcademyDirectoryPage() {
         </>
       )}
 
-      {/* Side-by-Side Comparison Modal */}
+      {/* Compare Modal */}
       <Modal
         open={compareOpen}
         onClose={() => setCompareOpen(false)}
@@ -804,7 +843,10 @@ export function AcademyDirectoryPage() {
                   {isHi ? 'विवरण' : 'Attribute'}
                 </th>
                 {compareAcademies.map((ac) => (
-                  <th key={ac.id} className="text-left py-2 px-3 font-bold text-slate-900 min-w-[180px]">
+                  <th
+                    key={ac.id}
+                    className="text-left py-2 px-3 font-bold text-slate-900 min-w-[180px]"
+                  >
                     {ac.name}
                   </th>
                 ))}
@@ -812,13 +854,19 @@ export function AcademyDirectoryPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               <tr>
-                <td className="py-2.5 pr-4 font-semibold text-slate-600">{isHi ? 'स्थान' : 'Location'}</td>
+                <td className="py-2.5 pr-4 font-semibold text-slate-600">
+                  {isHi ? 'स्थान' : 'Location'}
+                </td>
                 {compareAcademies.map((ac) => (
-                  <td key={ac.id} className="py-2.5 px-3">{ac.city}, {ac.state}</td>
+                  <td key={ac.id} className="py-2.5 px-3">
+                    {ac.city}, {ac.state}
+                  </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-semibold text-slate-600">{isHi ? 'प्रवेश' : 'Admissions'}</td>
+                <td className="py-2.5 pr-4 font-semibold text-slate-600">
+                  {isHi ? 'प्रवेश' : 'Admissions'}
+                </td>
                 {compareAcademies.map((ac) => (
                   <td key={ac.id} className="py-2.5 px-3 font-semibold">
                     {ac.admissionOpen ? (isHi ? 'खुले' : 'Open') : isHi ? 'बंद' : 'Closed'}
@@ -826,7 +874,9 @@ export function AcademyDirectoryPage() {
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-semibold text-slate-600">{isHi ? 'खेल' : 'Sports'}</td>
+                <td className="py-2.5 pr-4 font-semibold text-slate-600">
+                  {isHi ? 'खेल' : 'Sports'}
+                </td>
                 {compareAcademies.map((ac) => (
                   <td key={ac.id} className="py-2.5 px-3">
                     {ac.sports?.map((s) => s.sportName).join(', ') || (isHi ? 'सामान्य' : 'General')}
@@ -834,17 +884,25 @@ export function AcademyDirectoryPage() {
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-semibold text-slate-600">{isHi ? 'फीस सारांश' : 'Fee Summary'}</td>
+                <td className="py-2.5 pr-4 font-semibold text-slate-600">
+                  {isHi ? 'फीस सारांश' : 'Fee Summary'}
+                </td>
                 {compareAcademies.map((ac) => (
-                  <td key={ac.id} className="py-2.5 px-3 font-bold">{formatAcademyFeeSummary(ac, isHi)}</td>
+                  <td key={ac.id} className="py-2.5 px-3 font-bold">
+                    {formatAcademyFeeSummary(ac, isHi)}
+                  </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-semibold text-slate-600">{isHi ? 'हॉस्टल' : 'Hostel'}</td>
+                <td className="py-2.5 pr-4 font-semibold text-slate-600">
+                  {isHi ? 'हॉस्टल' : 'Hostel'}
+                </td>
                 {compareAcademies.map((ac) => (
                   <td key={ac.id} className="py-2.5 px-3">
                     {ac.facilities?.hostelAvailable
-                      ? `${isHi ? 'हाँ' : 'Yes'}${ac.hostelDetails?.hostelFee ? ` (₹${ac.hostelDetails.hostelFee})` : ''}`
+                      ? `${isHi ? 'हाँ' : 'Yes'}${
+                          ac.hostelDetails?.hostelFee ? ` (₹${ac.hostelDetails.hostelFee})` : ''
+                        }`
                       : isHi
                         ? 'नहीं'
                         : 'No'}
@@ -856,11 +914,15 @@ export function AcademyDirectoryPage() {
                   {isHi ? 'कोच सूचीबद्ध' : 'Coaches Listed'}
                 </td>
                 {compareAcademies.map((ac) => (
-                  <td key={ac.id} className="py-2.5 px-3 tabular-nums">{ac.coaches?.length || 0}</td>
+                  <td key={ac.id} className="py-2.5 px-3 tabular-nums">
+                    {ac.coaches?.length || 0}
+                  </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-semibold text-slate-600">{isHi ? 'सुविधाएं' : 'Facilities'}</td>
+                <td className="py-2.5 pr-4 font-semibold text-slate-600">
+                  {isHi ? 'सुविधाएं' : 'Facilities'}
+                </td>
                 {compareAcademies.map((ac) => {
                   const facs = FACILITY_FILTERS.filter(
                     (f) => (ac.facilities as any)?.[f.key]
@@ -873,7 +935,9 @@ export function AcademyDirectoryPage() {
                 })}
               </tr>
               <tr>
-                <td className="py-3 pr-4 font-semibold text-slate-600">{isHi ? 'अगला कदम' : 'Trial'}</td>
+                <td className="py-3 pr-4 font-semibold text-slate-600">
+                  {isHi ? 'अगला कदम' : 'Trial'}
+                </td>
                 {compareAcademies.map((ac) => (
                   <td key={ac.id} className="py-3 px-3">
                     {ac.approvalStatus === 'APPROVED' ? (
@@ -883,7 +947,7 @@ export function AcademyDirectoryPage() {
                           setCompareOpen(false);
                           setTrialAcademy(ac);
                         }}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-xs font-bold active:scale-[.97] transition-all"
                       >
                         <Calendar className="w-3.5 h-3.5" />
                         <span>{isHi ? 'ट्रायल बुक करें' : 'Book Trial'}</span>
@@ -899,7 +963,7 @@ export function AcademyDirectoryPage() {
         </div>
       </Modal>
 
-      {/* Quick Share + QR Modal */}
+      {/* Share + QR Modal */}
       <Modal
         open={Boolean(shareAcademy)}
         onClose={() => setShareAcademy(null)}
@@ -937,9 +1001,13 @@ export function AcademyDirectoryPage() {
                   setCopiedLink(true);
                   setTimeout(() => setCopiedLink(false), 2000);
                 }}
-                className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold flex items-center justify-center gap-2"
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-[.97] transition-all"
               >
-                {copiedLink ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                {copiedLink ? (
+                  <Check className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
                 <span>
                   {copiedLink
                     ? isHi
@@ -952,11 +1020,13 @@ export function AcademyDirectoryPage() {
               </button>
               <a
                 href={`https://wa.me/?text=${encodeURIComponent(
-                  `Check out ${shareAcademy.name} (${shareAcademy.city}, ${shareAcademy.state}) on MaidanLive: ${buildAcademyUrl(shareAcademy.id)}`
+                  `Check out ${shareAcademy.name} (${shareAcademy.city}, ${shareAcademy.state}) on MaidanLive: ${buildAcademyUrl(
+                    shareAcademy.id
+                  )}`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center justify-center"
+                className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold inline-flex items-center justify-center active:scale-[.97] transition-all"
               >
                 {isHi ? 'WhatsApp पर शेयर करें' : 'Share on WhatsApp'}
               </a>

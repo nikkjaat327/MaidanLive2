@@ -1,49 +1,63 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Award, MapPin, Search, ShieldCheck, UserCheck, UserPlus, Users } from 'lucide-react';
-import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { useAuth } from '../../hooks/useAuth.ts';
-import { SPORT_OPTIONS } from '../../constants/sports.ts';
-import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
-import { EmptyState } from '../../components/common/EmptyState.tsx';
-import { ErrorState } from '../../components/common/ErrorState.tsx';
-import { OfflineState } from '../../components/common/OfflineState.tsx';
-import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
-import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
-import { NearMeControl } from '../../components/common/NearMeControl.tsx';
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Award,
+  MapPin,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import {
+  extractApiError,
+  resolveApiMediaUrl,
+} from "../../services/api/httpClient.ts";
+import { useAuth } from "../../hooks/useAuth.ts";
+import { SPORT_OPTIONS } from "../../constants/sports.ts";
+import { CardGridSkeleton } from "../../components/common/LoadingSkeleton.tsx";
+import { EmptyState } from "../../components/common/EmptyState.tsx";
+import { ErrorState } from "../../components/common/ErrorState.tsx";
+import { OfflineState } from "../../components/common/OfflineState.tsx";
+import { FeedbackBanner } from "../../components/common/FeedbackBanner.tsx";
+import { TeamAvatar } from "../../components/common/TeamAvatar.tsx";
 import {
   InvitePlayerToTeamModal,
   type InvitePlayerTarget,
-} from '../../components/players/InvitePlayerToTeamModal.tsx';
-import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
+} from "../../components/players/InvitePlayerToTeamModal.tsx";
+import { useOnlineStatus } from "../../hooks/useOnlineStatus.ts";
 import {
   useMyPlayerSummaryQuery,
   usePlayersListQuery,
   useVerifiedPlayersListQuery,
-} from '../../hooks/queries/usePlayersQueries.ts';
-import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
-import { formatDistanceKm } from '../../utils/geoDistance.ts';
+} from "../../hooks/queries/usePlayersQueries.ts";
+import { useScrollRestoration } from "../../hooks/useScrollRestoration.ts";
+import { formatDistanceKm } from "../../utils/geoDistance.ts";
 import {
   isNearMeActivePref,
   matchesPreferredCity,
   useNearMePreference,
   useNearMeRanked,
-} from '../../utils/locationPref.ts';
+} from "../../utils/locationPref.ts";
 
 export function PlayersPage() {
   const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
-  const [activeTab, setActiveTab] = useState<'verified' | 'rosters'>('verified');
+  const [activeTab, setActiveTab] = useState<"verified" | "rosters">(
+    "verified",
+  );
 
-  const [verifiedSearch, setVerifiedSearch] = useState('');
-  const [verifiedSport, setVerifiedSport] = useState('');
-  const [verifiedCity, setVerifiedCity] = useState('');
-  const [verifiedAvailability, setVerifiedAvailability] = useState('');
+  const [verifiedSearch, setVerifiedSearch] = useState("");
+  const [verifiedSport, setVerifiedSport] = useState("");
+  const [verifiedCity, setVerifiedCity] = useState("");
+  const [verifiedAvailability, setVerifiedAvailability] = useState("");
 
-  const [search, setSearch] = useState('');
-  const [sportFilter, setSportFilter] = useState('');
+  const [search, setSearch] = useState("");
+  const [sportFilter, setSportFilter] = useState("");
   const [dismissedError, setDismissedError] = useState(false);
-  const [inviteTarget, setInviteTarget] = useState<InvitePlayerTarget | null>(null);
+  const [inviteTarget, setInviteTarget] = useState<InvitePlayerTarget | null>(
+    null,
+  );
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const nearMePref = useNearMePreference();
   const isNearMeActive = isNearMeActivePref(nearMePref);
@@ -86,10 +100,17 @@ export function PlayersPage() {
     return true;
   });
   const removedSelfCount = rawVerifiedPlayers.length - verifiedPlayers.length;
-  const rankedVerifiedEntries = useNearMeRanked(verifiedPlayers, nearMePref, (vp) => ({
-    locationText: [vp.city, vp.state].filter(Boolean).join(', '),
-  })).ranked;
-  const verifiedTotal = Math.max(0, (verifiedQuery.data?.total || 0) - removedSelfCount);
+  const rankedVerifiedEntries = useNearMeRanked(
+    verifiedPlayers,
+    nearMePref,
+    (vp) => ({
+      locationText: [vp.city, vp.state].filter(Boolean).join(", "),
+    }),
+  ).ranked;
+  const verifiedTotal = Math.max(
+    0,
+    (verifiedQuery.data?.total || 0) - removedSelfCount,
+  );
   const verifiedLoading = verifiedQuery.isPending && !verifiedQuery.data;
   const players = rosterQuery.data || [];
   const loading = rosterQuery.isPending && !rosterQuery.data;
@@ -97,145 +118,185 @@ export function PlayersPage() {
   const error = dismissedError
     ? null
     : verifiedQuery.isError
-      ? extractApiError(verifiedQuery.error, 'Unable to load verified players.')
-      : rosterQuery.isError
-        ? extractApiError(rosterQuery.error, 'Unable to load players.')
-        : null;
+    ? extractApiError(verifiedQuery.error, "Unable to load verified players.")
+    : rosterQuery.isError
+    ? extractApiError(rosterQuery.error, "Unable to load players.")
+    : null;
   const setError = (val: string | null) => setDismissedError(val === null);
 
   useScrollRestoration(`players:${activeTab}:${verifiedSport}:${sportFilter}`, {
-    ready: activeTab === 'verified' ? !verifiedLoading : !loading,
+    ready: activeTab === "verified" ? !verifiedLoading : !loading,
   });
 
   return (
-    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
-      {/* Header + CTA */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div className="relative w-full mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7 space-y-4 sm:space-y-5 pb-24">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-64 bg-gradient-to-b from-emerald-500/10 via-transparent to-transparent"
+      />
+
+      {/* Header */}
+      <header className="space-y-3">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-600">
+            <UserCheck className="w-3.5 h-3.5" />
+            Athlete Directory
+          </span>
+          <h1 className="font-display text-[1.45rem] sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1">
             Players Directory
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Discover verified MaidanLive Player IDs and participating match roster athletes.
+          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-xl leading-relaxed">
+            Discover verified MaidanLive Player IDs and participating match
+            roster athletes.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex items-center">
           {mySummary?.isApproved && mySummary.uniquePlayerId ? (
             <Link
               to="/my-player-id"
-              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold whitespace-nowrap shadow-sm transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all active:scale-[.97] max-w-full"
             >
-              <ShieldCheck className="w-4 h-4" />
-              <span>My Player ID ({mySummary.uniquePlayerId})</span>
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                My Player ID ({mySummary.uniquePlayerId})
+              </span>
             </Link>
           ) : (
             <Link
               to="/players/register"
-              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold whitespace-nowrap shadow-sm transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-xs font-bold shadow-md shadow-orange-600/20 transition-all active:scale-[.97]"
             >
-              <UserPlus className="w-4 h-4" />
-              <span>{mySummary?.hasProfile ? 'Manage Player Registration' : 'Register as a Player'}</span>
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {mySummary?.hasProfile
+                  ? "Manage Player Registration"
+                  : "Register as a Player"}
+              </span>
             </Link>
           )}
         </div>
+      </header>
+
+      {/* Mode Tabs — 2 equal-width buttons in one row, equal padding & no cutoff on any screen */}
+      <div className="grid grid-cols-2 gap-2 w-full">
+        <button
+          type="button"
+          onClick={() => setActiveTab("verified")}
+          className={`min-h-[40px] w-full px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[.97] ${
+            activeTab === "verified"
+              ? "bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/20"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Verified Players</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold leading-none shrink-0 ${
+              activeTab === "verified"
+                ? "bg-white/20 text-white"
+                : "bg-slate-100 text-slate-700"
+            }`}
+          >
+            {verifiedTotal}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("rosters")}
+          className={`min-h-[40px] w-full px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[.97] ${
+            activeTab === "rosters"
+              ? "bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/20"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <Users className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Team Rosters</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold leading-none shrink-0 ${
+              activeTab === "rosters"
+                ? "bg-white/20 text-white"
+                : "bg-slate-100 text-slate-700"
+            }`}
+          >
+            {players.length}
+          </span>
+        </button>
       </div>
 
-      {/* Mode Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('verified')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-              activeTab === 'verified'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Verified Players</span>
-            <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 tabular-nums">
-              {verifiedTotal}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('rosters')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-              activeTab === 'rosters'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Users className="w-4 h-4 text-slate-500" />
-            <span>Match &amp; Team Rosters</span>
-            <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 tabular-nums">
-              {players.length}
-            </span>
-          </button>
-        </div>
-
-        {activeTab === 'verified' ? (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      {/* Filters panel */}
+      <section
+        aria-label="Player filters"
+        className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3.5 shadow-sm space-y-2.5"
+      >
+        {activeTab === "verified" ? (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="relative min-w-0">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={verifiedSearch}
+                  onChange={(e) => setVerifiedSearch(e.target.value)}
+                  placeholder="Name or MLP-ID..."
+                  className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
+                />
+              </div>
               <input
                 type="text"
-                value={verifiedSearch}
-                onChange={(e) => setVerifiedSearch(e.target.value)}
-                placeholder="Name or MLP-ID..."
-                className="min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-48 sm:w-56"
+                value={verifiedCity}
+                onChange={(e) => setVerifiedCity(e.target.value)}
+                placeholder="Filter by city..."
+                className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
             </div>
-            <input
-              type="text"
-              value={verifiedCity}
-              onChange={(e) => setVerifiedCity(e.target.value)}
-              placeholder="Filter by city..."
-              className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-36"
-            />
-            <select
-              value={verifiedSport}
-              onChange={(e) => setVerifiedSport(e.target.value)}
-              className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-            >
-              <option value="">All Sports</option>
-              {SPORT_OPTIONS.map((sp) => (
-                <option key={sp} value={sp}>
-                  {sp}
-                </option>
-              ))}
-            </select>
-            <select
-              value={verifiedAvailability}
-              onChange={(e) => setVerifiedAvailability(e.target.value)}
-              aria-label="Filter by player availability"
-              className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-            >
-              <option value="">All Availability</option>
-              <option value="AVAILABLE">Available (Teams / Trials)</option>
-              <option value="OPEN_TO_JOIN">Open to Join Team</option>
-              <option value="LOOKING_FOR_TRIALS">Looking for Trials</option>
-            </select>
-            <NearMeControl defaultCityHint={customerUser?.city || ''} />
-          </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={verifiedSport}
+                onChange={(e) => setVerifiedSport(e.target.value)}
+                aria-label="Filter by sport"
+                className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
+              >
+                <option value="">All Sports</option>
+                {SPORT_OPTIONS.map((sp) => (
+                  <option key={sp} value={sp}>
+                    {sp}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={verifiedAvailability}
+                onChange={(e) => setVerifiedAvailability(e.target.value)}
+                aria-label="Filter by player availability"
+                className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
+              >
+                <option value="">All Availability</option>
+                <option value="AVAILABLE">Available (Teams / Trials)</option>
+                <option value="OPEN_TO_JOIN">Open to Join Team</option>
+                <option value="LOOKING_FOR_TRIALS">Looking for Trials</option>
+              </select>
+            </div>
+          </>
         ) : (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="grid grid-cols-2 gap-2">
+            <div className="relative min-w-0">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search roster players..."
-                className="min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-48 sm:w-56"
+                className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
             </div>
             <select
               value={sportFilter}
               onChange={(e) => setSportFilter(e.target.value)}
-              className="min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+              aria-label="Filter by sport"
+              className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
             >
               <option value="">All Sports</option>
               {SPORT_OPTIONS.map((sp) => (
@@ -246,28 +307,39 @@ export function PlayersPage() {
             </select>
           </div>
         )}
-      </div>
+      </section>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
-      <FeedbackBanner type="success" message={inviteNotice} onDismiss={() => setInviteNotice(null)} />
+      <FeedbackBanner
+        type="error"
+        message={error}
+        onDismiss={() => setError(null)}
+      />
+      <FeedbackBanner
+        type="success"
+        message={inviteNotice}
+        onDismiss={() => setInviteNotice(null)}
+      />
 
-      {activeTab === 'verified' ? (
+      {activeTab === "verified" ? (
         verifiedLoading ? (
           <CardGridSkeleton count={6} />
         ) : !isOnline && rankedVerifiedEntries.length === 0 ? (
           <OfflineState onRetry={() => setVerifiedSearch((s) => s)} />
         ) : error && rankedVerifiedEntries.length === 0 ? (
-          <ErrorState message={error} onRetry={() => setVerifiedSearch((s) => s)} />
+          <ErrorState
+            message={error}
+            onRetry={() => setVerifiedSearch((s) => s)}
+          />
         ) : rankedVerifiedEntries.length === 0 ? (
           <EmptyState
             variant="teams"
             icon={<ShieldCheck className="w-6 h-6" />}
             title="No verified players matched"
-            description="Adjust your search, city, or Near Me radius filters — or register to earn an official MaidanLive Player ID."
+            description="Adjust your search or city filters — or register to earn an official MaidanLive Player ID."
             action={
               <Link
                 to="/players/register"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] text-white text-sm font-semibold hover:bg-[#DC4C04]"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-xs font-bold shadow-lg shadow-orange-600/20"
               >
                 <UserPlus className="w-4 h-4" />
                 Register as a Player
@@ -275,25 +347,26 @@ export function PlayersPage() {
             }
           />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
             {rankedVerifiedEntries.map(({ item: vp, distanceKm }) => {
               const playerTargetId = vp.uniquePlayerId || vp.id;
-              const locLabel = [vp.city, vp.state].filter(Boolean).join(', ');
+              const locLabel = [vp.city, vp.state].filter(Boolean).join(", ");
               const distanceBadge =
                 distanceKm !== null
                   ? `${formatDistanceKm(distanceKm)} away`
-                  : nearMePref.city && matchesPreferredCity(locLabel, nearMePref.city)
-                    ? 'Near You'
-                    : '';
-              const primarySportHint = vp.sports[0]?.sportName || '';
+                  : nearMePref.city &&
+                    matchesPreferredCity(locLabel, nearMePref.city)
+                  ? "Near You"
+                  : "";
+              const primarySportHint = vp.sports[0]?.sportName || "";
               return (
                 <div
                   key={vp.id}
-                  className="group bg-white border border-slate-200 rounded-2xl p-5 flex flex-col gap-3.5 hover:border-emerald-500 hover:shadow-sm transition-all"
+                  className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3 shadow-sm hover:shadow-md hover:border-emerald-400 transition-all duration-200"
                 >
                   <Link
                     to={`/players/id/${encodeURIComponent(playerTargetId)}`}
-                    className="flex items-start gap-4 min-w-0"
+                    className="flex items-start gap-3 min-w-0"
                   >
                     <TeamAvatar
                       name={vp.fullName}
@@ -302,11 +375,13 @@ export function PlayersPage() {
                       variant="player"
                       fallbackMode="initials"
                     />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-slate-600">
                         {vp.uniquePlayerId && (
                           <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700 tabular-nums">
-                            {vp.isIdentityVerified && <ShieldCheck className="w-3.5 h-3.5" />}
+                            {vp.isIdentityVerified && (
+                              <ShieldCheck className="w-3 h-3 shrink-0" />
+                            )}
                             <span>{vp.uniquePlayerId}</span>
                           </span>
                         )}
@@ -315,27 +390,27 @@ export function PlayersPage() {
                             · {vp.ageGroupLabel}
                           </span>
                         )}
-                        {vp.availabilityStatus && vp.availabilityStatus !== 'NONE' && (
-                          <span
-                            className={`font-bold ${
-                              vp.availabilityStatus === 'OPEN_TO_JOIN'
-                                ? 'text-emerald-700'
-                                : 'text-amber-700'
-                            }`}
-                          >
-                            ·{' '}
-                            {vp.availabilityStatus === 'OPEN_TO_JOIN'
-                              ? 'Open to Join Team'
-                              : 'Looking for Trials'}
-                          </span>
-                        )}
                       </div>
-                      <h2 className="font-display text-lg font-bold text-slate-900 truncate group-hover:text-emerald-700 transition-colors">
+                      <h2 className="font-display text-[15px] sm:text-base font-bold text-slate-900 truncate leading-snug">
                         {vp.fullName}
                       </h2>
+                      {vp.availabilityStatus &&
+                        vp.availabilityStatus !== "NONE" && (
+                          <span
+                            className={`inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded-md w-fit ${
+                              vp.availabilityStatus === "OPEN_TO_JOIN"
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : "bg-amber-50 text-amber-700 border border-amber-200"
+                            }`}
+                          >
+                            {vp.availabilityStatus === "OPEN_TO_JOIN"
+                              ? "Open to Join Team"
+                              : "Looking for Trials"}
+                          </span>
+                        )}
                       {(vp.city || vp.state) && (
-                        <p className="inline-flex items-center gap-1 text-xs text-slate-500 truncate max-w-full">
-                          <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                        <p className="inline-flex items-center gap-1 text-[11px] text-slate-500 truncate max-w-full pt-0.5">
+                          <MapPin className="w-3 h-3 shrink-0 text-slate-400" />
                           <span className="truncate">{locLabel}</span>
                           {distanceBadge && (
                             <span className="ml-1 font-mono font-bold text-emerald-700 tabular-nums shrink-0">
@@ -347,31 +422,38 @@ export function PlayersPage() {
                     </div>
                   </Link>
 
-                  {/* Clean sport roles line + optional availability note */}
-                  <div className="space-y-1 text-xs text-slate-600">
-                    {vp.sports.length > 0 && (
-                      <p className="truncate font-medium text-slate-700">
+                  <div className="space-y-0.5 text-[11px] text-slate-600 bg-slate-50/80 border border-slate-100 rounded-xl px-2.5 py-2">
+                    {vp.sports.length > 0 ? (
+                      <p className="truncate font-semibold text-slate-700">
                         {vp.sports
                           .slice(0, 3)
                           .map((sp) => {
                             const role = sp.playingRole || sp.playingPosition;
-                            return role ? `${sp.sportName} (${role})` : sp.sportName;
+                            return role
+                              ? `${sp.sportName} (${role})`
+                              : sp.sportName;
                           })
-                          .join(' · ')}
+                          .join(" · ")}
                       </p>
+                    ) : (
+                      <p className="text-slate-400">No sport roles listed</p>
                     )}
                     {vp.availabilityNote && (
-                      <p className="text-xs text-slate-500 line-clamp-1">{vp.availabilityNote}</p>
+                      <p className="text-[11px] text-slate-500 line-clamp-1">
+                        {vp.availabilityNote}
+                      </p>
                     )}
                   </div>
 
-                  <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 shrink-0">
+                  <div className="mt-auto pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1 font-semibold text-amber-700 shrink-0">
                       <Award className="w-3.5 h-3.5" />
-                      <span className="tabular-nums">{vp.verifiedAchievements.length}</span>{' '}
+                      <span className="tabular-nums">
+                        {vp.verifiedAchievements.length}
+                      </span>
                       <span>Achievements</span>
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       {(vp.userId || vp.uniquePlayerId) && (
                         <button
                           type="button"
@@ -385,15 +467,15 @@ export function PlayersPage() {
                               city: locLabel,
                             })
                           }
-                          className="min-h-[44px] inline-flex items-center gap-1 px-3 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-[#EA580C] font-semibold transition-colors"
+                          className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-[#EA580C] text-[11px] font-bold transition-all active:scale-[.97]"
                         >
-                          <UserPlus className="w-3.5 h-3.5" />
+                          <UserPlus className="w-3 h-3" />
                           <span>Invite</span>
                         </button>
                       )}
                       <Link
                         to={`/players/id/${encodeURIComponent(playerTargetId)}`}
-                        className="min-h-[44px] inline-flex items-center px-2 font-semibold text-emerald-700 hover:underline whitespace-nowrap"
+                        className="min-h-[34px] inline-flex items-center px-2.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 transition-all active:scale-[.97] whitespace-nowrap"
                       >
                         View ID →
                       </Link>
@@ -418,15 +500,17 @@ export function PlayersPage() {
           description="Try clearing your filter or check back once rosters are published."
         />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
           {players.map((player) => {
             const teamName =
-              typeof player.teamId === 'object' && player.teamId ? player.teamId.name : '';
+              typeof player.teamId === "object" && player.teamId
+                ? player.teamId.name
+                : "";
             return (
               <Link
                 key={player.id}
                 to={`/players/${player.id}`}
-                className="bg-white border border-slate-200 rounded-xl p-5 flex items-center gap-4 hover:border-emerald-400 transition-colors"
+                className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-sm hover:shadow-md hover:border-emerald-400 transition-all duration-200"
               >
                 <TeamAvatar
                   name={player.name}
@@ -435,27 +519,34 @@ export function PlayersPage() {
                   variant="player"
                   fallbackMode="initials"
                 />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-2 text-xs text-slate-500">
-                    <span>{player.sportType}</span>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                    <span className="font-semibold text-[#FF6B00]">
+                      {player.sportType}
+                    </span>
                     {player.role && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span>{player.role}</span>
                       </>
                     )}
-                    {player.jerseyNumber !== null && player.jerseyNumber !== undefined && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">#{player.jerseyNumber}</span>
-                      </>
-                    )}
+                    {player.jerseyNumber !== null &&
+                      player.jerseyNumber !== undefined && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums">
+                            #{player.jerseyNumber}
+                          </span>
+                        </>
+                      )}
                   </div>
-                  <h2 className="font-display text-lg font-bold text-slate-900 truncate">
+                  <h2 className="font-display text-base font-bold text-slate-900 truncate">
                     {player.name}
                   </h2>
                   {teamName && (
-                    <p className="text-xs font-medium text-emerald-700 truncate">{teamName}</p>
+                    <p className="text-[11px] font-semibold text-emerald-700 truncate">
+                      {teamName}
+                    </p>
                   )}
                 </div>
               </Link>
@@ -469,7 +560,11 @@ export function PlayersPage() {
         player={inviteTarget}
         onClose={() => setInviteTarget(null)}
         onInvited={(teamName) => {
-          setInviteNotice(`Squad invitation sent for ${inviteTarget?.name || 'player'} to join ${teamName}.`);
+          setInviteNotice(
+            `Squad invitation sent for ${
+              inviteTarget?.name || "player"
+            } to join ${teamName}.`,
+          );
         }}
       />
     </div>

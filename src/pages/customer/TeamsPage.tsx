@@ -217,99 +217,118 @@ export function TeamsPage() {
   const setError = setMutationError;
 
   return (
-    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">Teams</h1>
-          <p className="text-sm text-slate-500 mt-1">
+    <div className="relative w-full mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5 sm:space-y-6 pb-24">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 bg-gradient-to-b from-emerald-500/10 via-transparent to-transparent"
+      />
+
+      {/* Header */}
+      <header className="space-y-4">
+        <div className="min-w-0">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-600">
+            <Users className="w-3.5 h-3.5" />
+            Squads &amp; Clubs
+          </span>
+          <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.1rem] font-extrabold tracking-tight text-slate-900 mt-1">
+            Teams
+          </h1>
+          <p className="text-sm text-slate-500 mt-1 max-w-xl">
             Registered squads and clubs competing across MaidanLive broadcasts.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {activeTab === 'all' && (
-            <>
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search teams..."
-                  className="min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-48 sm:w-56"
-                />
-              </div>
-              <select
-                value={sportFilter}
-                onChange={(e) => setSportFilter(e.target.value)}
-                className="min-h-[44px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-              >
-                <option value="">All Sports</option>
-                {SPORT_OPTIONS.map((sp) => (
-                  <option key={sp} value={sp}>
-                    {sp}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                aria-pressed={recruitingOnly}
-                onClick={() => setRecruitingOnly((prev) => !prev)}
-                className={`min-h-[44px] px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
-                  recruitingOnly
-                    ? 'bg-emerald-600 border-emerald-600 text-white'
-                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                Open Trials Only
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Directory vs My Teams Switcher */}
-      {canOpenMyTeamsTab && (
-        <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+        {/* Single-row compact switcher: [All Teams] [My Teams] [+ filters on All] */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <button
             type="button"
             onClick={() => switchTab('all')}
-            className={`min-h-[44px] px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
+            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all active:scale-[.97] ${
               activeTab === 'all'
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/20'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            All Teams
+            <span>All Teams</span>
+            <span className="font-mono text-[10px] opacity-80">({teams.length})</span>
           </button>
-          <button
-            type="button"
-            onClick={() => switchTab('my-teams')}
-            className={`min-h-[44px] px-4 py-2 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-colors ${
-              activeTab === 'my-teams'
-                ? 'bg-[#EA580C] text-white'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <Shield className="w-4 h-4" />
-            <span>My Teams</span>
-            <span
-              className={`px-1.5 py-0.5 rounded text-[11px] font-bold tabular-nums ${
+
+          {canOpenMyTeamsTab && (
+            <button
+              type="button"
+              onClick={() => switchTab('my-teams')}
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all active:scale-[.97] ${
                 activeTab === 'my-teams'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-200 text-slate-800'
+                  ? 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/20'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
-              {myTeams.length}
-            </span>
-          </button>
+              <Shield className="w-3.5 h-3.5 shrink-0" />
+              <span>My Teams</span>
+              <span
+                className={`px-1 py-0.5 rounded font-mono text-[10px] font-bold leading-none ${
+                  activeTab === 'my-teams'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white text-slate-700'
+                }`}
+              >
+                {myTeams.length}
+              </span>
+            </button>
+          )}
         </div>
+      </header>
+
+      {/* Filters row (only on All Teams tab) */}
+      {activeTab === 'all' && (
+        <section
+          aria-label="Team filters"
+          className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3 shadow-sm"
+        >
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search teams..."
+              className="w-full min-h-[40px] pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
+            />
+          </div>
+
+          <select
+            value={sportFilter}
+            onChange={(e) => setSportFilter(e.target.value)}
+            className="min-h-[40px] px-3 py-2 text-xs sm:text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
+          >
+            <option value="">All Sports</option>
+            {SPORT_OPTIONS.map((sp) => (
+              <option key={sp} value={sp}>
+                {sp}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            aria-pressed={recruitingOnly}
+            onClick={() => setRecruitingOnly((prev) => !prev)}
+            className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all active:scale-[.97] ${
+              recruitingOnly
+                ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 border-transparent text-white shadow-md shadow-emerald-600/20'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" aria-hidden="true" />
+            <span>Open Trials Only</span>
+          </button>
+        </section>
       )}
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
       {activeTab === 'my-teams' && canOpenMyTeamsTab ? (
-        <div className="space-y-8">
+        <div className="space-y-6">
           {myTeamsLoading ? (
             <CardGridSkeleton count={3} />
           ) : !hasAnyMyTeams ? (
@@ -320,83 +339,93 @@ export function TeamsPage() {
               description="Tap + in the navigation bar to create your own squad, or accept a team invite once your Player ID is complete."
             />
           ) : (
-            <section className="space-y-3">
-              <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-5 h-5 text-emerald-600" />
-                <span>My Teams ({myTeams.length})</span>
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            <section className="space-y-3.5">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </span>
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                  My Teams{' '}
+                  <span className="text-xs font-semibold text-emerald-600">
+                    ({myTeams.length})
+                  </span>
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {myTeams.map((team) => (
-                      <Link
-                        key={team.id}
-                        to={`/teams/${team.id}`}
-                        className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-400 transition-colors"
-                      >
-                        <div className="flex items-start gap-4">
-                          <TeamAvatar
-                            name={team.name}
-                            logoUrl={team.logoUrl}
-                            size="lg"
-                            variant="team"
-                            fallbackMode="placeholder"
-                          />
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs text-slate-500 font-medium truncate">
-                                {team.sportType}
-                                {team.shortName ? ` · ${team.shortName}` : ''}
-                              </span>
-                              <span
-                                className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wide ${
-                                  team.myRoleInTeam === 'CAPTAIN'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : 'bg-emerald-100 text-emerald-800'
-                                }`}
-                              >
-                                {team.myRoleInTeam}
-                              </span>
-                            </div>
-                            <h3 className="font-display text-lg font-bold text-slate-900 truncate">
-                              {team.name}
-                            </h3>
-                            {team.city && <p className="text-xs text-slate-500">{team.city}</p>}
-                            {team.tournamentName && (
-                              <p className="text-xs text-emerald-700 font-medium truncate">
-                                {team.tournamentName}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                          <div className="flex -space-x-2 overflow-hidden">
-                            {team.membersPreview.slice(0, 4).map((m) => (
-                              <div
-                                key={m.userId}
-                                title={m.name}
-                                className="relative w-7 h-7 rounded-full ring-2 ring-white overflow-hidden shrink-0"
-                              >
-                                <AppImage
-                                  src={m.avatarUrl}
-                                  name={m.name || 'P'}
-                                  alt={m.name}
-                                  variant="avatar"
-                                  maxWidth={64}
-                                  showSkeleton={false}
-                                  className="w-full h-full rounded-full text-[10px] font-bold"
-                                  fallbackClassName="bg-[#111827] text-white"
-                                />
-                              </div>
-                            ))}
-                          </div>
-                          <span className="text-xs font-semibold text-[#EA580C]">
-                            {team.memberCount}/
-                            {team.maxSquadSize ??
-                              getSportSquadLimits(team.sportType).maxSquadSize}{' '}
-                            · Open Squad
+                  <Link
+                    key={team.id}
+                    to={`/teams/${team.id}`}
+                    className="group bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 shadow-sm hover:shadow-xl hover:border-emerald-400 hover:-translate-y-0.5 transition-all duration-200"
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <TeamAvatar
+                        name={team.name}
+                        logoUrl={team.logoUrl}
+                        size="lg"
+                        variant="team"
+                        fallbackMode="placeholder"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-500 font-semibold truncate">
+                            {team.sportType}
+                            {team.shortName ? ` · ${team.shortName}` : ''}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide shrink-0 ${
+                              team.myRoleInTeam === 'CAPTAIN'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {team.myRoleInTeam}
                           </span>
                         </div>
-                      </Link>
-                    ))}
+                        <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate group-hover:text-emerald-700 transition-colors">
+                          {team.name}
+                        </h3>
+                        {team.city && (
+                          <p className="text-xs text-slate-500 truncate">{team.city}</p>
+                        )}
+                        {team.tournamentName && (
+                          <p className="text-xs text-emerald-700 font-semibold truncate">
+                            {team.tournamentName}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                      <div className="flex -space-x-2 overflow-hidden">
+                        {team.membersPreview.slice(0, 4).map((m) => (
+                          <div
+                            key={m.userId}
+                            title={m.name}
+                            className="relative w-7 h-7 rounded-full ring-2 ring-white overflow-hidden shrink-0"
+                          >
+                            <AppImage
+                              src={m.avatarUrl}
+                              name={m.name || 'P'}
+                              alt={m.name}
+                              variant="avatar"
+                              maxWidth={64}
+                              showSkeleton={false}
+                              className="w-full h-full rounded-full text-[10px] font-bold"
+                              fallbackClassName="bg-[#111827] text-white"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <span className="text-[11px] font-bold text-[#FF6B00] tabular-nums">
+                        {team.memberCount}/
+                        {team.maxSquadSize ?? getSportSquadLimits(team.sportType).maxSquadSize}{' '}
+                        · Open Squad
+                      </span>
+                    </div>
+                  </Link>
+                ))}
               </div>
             </section>
           )}
@@ -415,7 +444,7 @@ export function TeamsPage() {
           description="Try clearing your search or filter to view registered squads."
         />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {teams.map((team) => {
             const tourName =
               typeof team.tournamentId === 'object' && team.tournamentId
@@ -431,7 +460,7 @@ export function TeamsPage() {
             return (
               <div
                 key={team.id}
-                className="bg-white border border-slate-200 rounded-xl p-5 flex items-start gap-4 hover:border-emerald-400 transition-colors"
+                className="group bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex items-start gap-3.5 hover:border-emerald-400 hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200"
               >
                 <Link to={`/teams/${team.id}`} className="shrink-0">
                   <TeamAvatar
@@ -442,29 +471,33 @@ export function TeamsPage() {
                     fallbackMode="placeholder"
                   />
                 </Link>
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs text-slate-500 min-w-0 truncate">
-                      <span>{team.sportType}</span>
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500 min-w-0 truncate font-semibold">
+                      <span className="truncate">{team.sportType}</span>
                       {team.shortName && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono">{team.shortName}</span>
+                          <span className="font-mono shrink-0">{team.shortName}</span>
                         </>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         disabled={busyId === team.id}
                         onClick={(e) => handleFollowToggle(e, team)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 transition-all active:scale-[.97] disabled:opacity-60 ${
                           isFollowed
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                         }`}
                       >
-                        {isFollowed ? <Check className="w-3 h-3" /> : <BellPlus className="w-3 h-3" />}
+                        {isFollowed ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <BellPlus className="w-3 h-3" />
+                        )}
                         <span>{isFollowed ? 'Following' : 'Follow'}</span>
                       </button>
                       <ShareButton
@@ -488,14 +521,20 @@ export function TeamsPage() {
                     </div>
                   </div>
                   <Link to={`/teams/${team.id}`} className="block space-y-1">
-                    <h2 className="font-display text-lg font-bold text-slate-900 truncate hover:text-[#EA580C] transition-colors">
+                    <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate group-hover:text-emerald-700 transition-colors">
                       {team.name}
                     </h2>
-                    {team.city && <p className="text-xs text-slate-500">{team.city}</p>}
-                    {team.captainName && (
-                      <p className="text-xs text-slate-600">Captain: {team.captainName}</p>
+                    {team.city && (
+                      <p className="text-xs text-slate-500 truncate">{team.city}</p>
                     )}
-                    {tourName && <p className="text-xs text-emerald-700 font-medium">{tourName}</p>}
+                    {team.captainName && (
+                      <p className="text-xs text-slate-600 truncate">
+                        Captain: {team.captainName}
+                      </p>
+                    )}
+                    {tourName && (
+                      <p className="text-xs text-emerald-700 font-semibold truncate">{tourName}</p>
+                    )}
                     {team.recruitingOpen && (
                       <p className="text-xs font-semibold text-emerald-700 truncate">
                         Open for Trials
@@ -506,7 +545,7 @@ export function TeamsPage() {
                             : ''}
                       </p>
                     )}
-                    <p className="text-xs font-semibold text-[#EA580C] pt-1 flex flex-wrap items-center gap-1.5 tabular-nums">
+                    <p className="text-xs font-bold text-[#FF6B00] pt-1 flex flex-wrap items-center gap-1.5 tabular-nums">
                       <Users className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {followedCount}/{maxSquad} Squad ·{' '}
@@ -536,7 +575,7 @@ export function TeamsPage() {
         <form onSubmit={handleCreateTeamSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Team Name *
               </label>
               <input
@@ -547,17 +586,17 @@ export function TeamsPage() {
                 value={createDraft.name}
                 onChange={(e) => setCreateDraft((d) => ({ ...d, name: e.target.value }))}
                 placeholder="e.g. Rampur Strikers"
-                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Sport *
               </label>
               <select
                 value={createDraft.sportType}
                 onChange={(e) => setCreateDraft((d) => ({ ...d, sportType: e.target.value }))}
-                className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                className="w-full min-h-[44px] px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
               >
                 {SPORT_OPTIONS.map((sp) => (
                   <option key={sp} value={sp}>
@@ -567,7 +606,7 @@ export function TeamsPage() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Short Code (Optional)
               </label>
               <input
@@ -578,11 +617,11 @@ export function TeamsPage() {
                   setCreateDraft((d) => ({ ...d, shortName: e.target.value.toUpperCase() }))
                 }
                 placeholder="e.g. RPS"
-                className="w-full min-h-[42px] px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 City / Village
               </label>
               <input
@@ -591,11 +630,11 @@ export function TeamsPage() {
                 value={createDraft.city}
                 onChange={(e) => setCreateDraft((d) => ({ ...d, city: e.target.value }))}
                 placeholder="e.g. Meerut"
-                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Captain Name
               </label>
               <input
@@ -604,11 +643,11 @@ export function TeamsPage() {
                 value={createDraft.captainName}
                 onChange={(e) => setCreateDraft((d) => ({ ...d, captainName: e.target.value }))}
                 placeholder="Captain full name"
-                className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Team Bio (Optional)
               </label>
               <textarea
@@ -617,7 +656,7 @@ export function TeamsPage() {
                 value={createDraft.bio}
                 onChange={(e) => setCreateDraft((d) => ({ ...d, bio: e.target.value }))}
                 placeholder="Tell players about your squad, home ground, or playing style..."
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
             </div>
           </div>
@@ -625,14 +664,14 @@ export function TeamsPage() {
             <button
               type="button"
               onClick={() => setCreateModalOpen(false)}
-              className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition-all active:scale-[.97]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={creatingTeam || createDraft.name.trim().length < 2}
-              className="min-h-[44px] px-5 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs sm:text-sm font-bold disabled:opacity-60"
+              className="min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] hover:opacity-95 text-white text-xs sm:text-sm font-bold shadow-lg shadow-orange-600/20 disabled:opacity-60 transition-all active:scale-[.97]"
             >
               {creatingTeam ? 'Creating...' : 'Create Team'}
             </button>

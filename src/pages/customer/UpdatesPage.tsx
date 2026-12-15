@@ -1409,4 +1409,3 @@ export function UpdatesPage() {
     </div>
   );
 }
- 
