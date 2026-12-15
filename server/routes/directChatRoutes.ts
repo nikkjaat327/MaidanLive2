@@ -338,9 +338,28 @@ function serializeConversation(
   const viewerIsInvited = isGroup && !viewerIsMember && isInvited(conv, viewerId);
 
   let peer: ReturnType<typeof serializeUserMini> = null;
+  let peerId: string | undefined;
   if (!isGroup) {
-    const peerId = participantIdList.find((id) => id !== viewerId);
+    peerId = participantIdList.find((id) => id !== viewerId);
     peer = peerId ? serializeUserMini(userMap.get(peerId)) : null;
+  }
+
+  const lastSenderIdStr = conv.lastMessageSenderId ? String(conv.lastMessageSenderId) : null;
+  const lastSenderDoc = lastSenderIdStr ? userMap.get(lastSenderIdStr) : null;
+  let lastMessageSeen = false;
+  if (!wasClearedAfterLast && lastSenderIdStr === viewerId && lastMsgTime > 0) {
+    if (!isGroup && peerId) {
+      const peerReadRaw = conv.lastReadAtByUser?.[peerId];
+      const peerReadMs = peerReadRaw ? new Date(peerReadRaw).getTime() : 0;
+      lastMessageSeen = Number.isFinite(peerReadMs) && peerReadMs >= lastMsgTime;
+    } else if (isGroup) {
+      lastMessageSeen = participantIdList.some((pid) => {
+        if (pid === viewerId) return false;
+        const readRaw = conv.lastReadAtByUser?.[pid];
+        const readMs = readRaw ? new Date(readRaw).getTime() : 0;
+        return Number.isFinite(readMs) && readMs >= lastMsgTime;
+      });
+    }
   }
 
   let groupPayload: Record<string, any> | null = null;
@@ -443,7 +462,9 @@ function serializeConversation(
     group: groupPayload,
     lastMessageText: wasClearedAfterLast ? '' : conv.lastMessageText || '',
     lastMessageType: conv.lastMessageType || 'text',
-    lastMessageSenderId: conv.lastMessageSenderId ? String(conv.lastMessageSenderId) : null,
+    lastMessageSenderId: lastSenderIdStr,
+    lastMessageSenderName: lastSenderDoc?.name || null,
+    lastMessageSeen,
     lastMessageAt: conv.lastMessageAt || conv.updatedAt || conv.createdAt,
     unreadCount: viewerIsInvited ? 1 : Number(conv.unreadByUser?.[viewerId] || 0),
     isMuted: muteState.isMuted,
@@ -457,6 +478,7 @@ function serializeConversation(
 async function loadConversationUserMap(convs: any[]): Promise<Map<string, any>> {
   const userIds = new Set<string>();
   for (const c of convs) {
+    if (c.lastMessageSenderId) userIds.add(String(c.lastMessageSenderId));
     for (const id of idStrings(c.participantIds)) userIds.add(id);
     for (const id of idStrings(c.invitedUserIds)) userIds.add(id);
     for (const id of idStrings(c.pendingApprovalUserIds)) userIds.add(id);

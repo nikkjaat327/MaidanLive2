@@ -1375,6 +1375,8 @@ export interface DirectConversationItem {
   lastMessageText: string;
   lastMessageType: DirectMessageType;
   lastMessageSenderId: string | null;
+  lastMessageSenderName?: string | null;
+  lastMessageSeen?: boolean;
   lastMessageAt: string;
   unreadCount: number;
   isMuted?: boolean;
