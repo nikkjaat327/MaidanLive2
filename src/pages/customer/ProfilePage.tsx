@@ -8,11 +8,15 @@ import {
   Building2,
   Check,
   ExternalLink,
+  Languages,
   LogOut,
+  Moon,
   Pencil,
   RefreshCw,
   Share2,
   ShieldCheck,
+  SlidersHorizontal,
+  Sun,
   Trash2,
   Trophy,
   UserCheck,
@@ -20,6 +24,8 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx';
@@ -50,6 +56,9 @@ import { AppPermissionsPanel } from '../../components/common/AppPermissionsPanel
 
 export function ProfilePage() {
   const { customerUser, customerLoading, refreshCustomer, logoutCustomer } = useAuth();
+  const { language, setLanguage } = useLanguage();
+  const { isDarkArena, setTheme } = useCustomerTheme();
+  const isHi = language === 'hi';
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -271,7 +280,11 @@ export function ProfilePage() {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             to={publicProfileLink}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-[#EA580C] bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100 transition"
+            className={`min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold border rounded-lg transition ${
+              isDarkArena
+                ? 'text-[#FF8A33] bg-[#FF6B00]/15 border-[#FF6B00]/35 hover:bg-[#FF6B00]/25'
+                : 'text-[#EA580C] bg-orange-50 border-orange-200 hover:bg-orange-100'
+            }`}
           >
             <span>My Profile</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -510,6 +523,149 @@ export function ProfilePage() {
         </div>
       </div>
 
+      {/* Appearance & Language Settings */}
+      <section
+        aria-label={isHi ? 'थीम और भाषा' : 'Appearance and Language'}
+        className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+      >
+        <div className="flex items-center gap-2">
+          <SlidersHorizontal className="w-4 h-4 text-[#EA580C]" />
+          <h2 className="font-display font-bold text-slate-900 text-base">
+            {isHi ? 'थीम और भाषा' : 'Appearance & Language'}
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Dark / Light Theme Toggle */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                  isDarkArena
+                    ? 'bg-[#FF6B00]/15 border-[#FF6B00]/30 text-[#FF6B00]'
+                    : 'bg-orange-50 border-orange-200 text-[#EA580C]'
+                }`}
+              >
+                {isDarkArena ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 truncate">
+                  {isHi ? 'थीम मोड' : 'Theme'}
+                </p>
+                <p className="text-xs text-slate-500 truncate">
+                  {isDarkArena
+                    ? isHi
+                      ? 'डार्क अरीना चालू'
+                      : 'Dark Arena'
+                    : isHi
+                      ? 'लाइट मोड चालू'
+                      : 'Light Mode'}
+                </p>
+              </div>
+            </div>
+
+            <div
+              role="group"
+              aria-label={isHi ? 'थीम चुनें' : 'Select theme'}
+              className={`inline-flex items-center p-1 rounded-xl border shrink-0 gap-1 ${
+                isDarkArena
+                  ? 'bg-[#080C16] border-white/10'
+                  : 'bg-white border-slate-200'
+              }`}
+            >
+              <button
+                type="button"
+                aria-pressed={!isDarkArena}
+                onClick={() => setTheme('light')}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  !isDarkArena
+                    ? 'bg-[#FF6B00] text-white shadow-xs'
+                    : 'text-slate-300 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>{isHi ? 'लाइट' : 'Light'}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={isDarkArena}
+                onClick={() => setTheme('dark')}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  isDarkArena
+                    ? 'bg-[#FF6B00] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                <span>{isHi ? 'डार्क' : 'Dark'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Hindi / English Language Toggle */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                  isDarkArena
+                    ? 'bg-sky-500/15 border-sky-400/30 text-sky-300'
+                    : 'bg-sky-50 border-sky-200 text-sky-700'
+                }`}
+              >
+                <Languages className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 truncate">
+                  {isHi ? 'भाषा' : 'Language'}
+                </p>
+                <p className="text-xs text-slate-500 truncate">
+                  {language === 'hi' ? 'हिन्दी (Hindi)' : 'English'}
+                </p>
+              </div>
+            </div>
+
+            <div
+              role="group"
+              aria-label={isHi ? 'भाषा चुनें' : 'Select language'}
+              className={`inline-flex items-center p-1 rounded-xl border shrink-0 gap-1 ${
+                isDarkArena
+                  ? 'bg-[#080C16] border-white/10'
+                  : 'bg-white border-slate-200'
+              }`}
+            >
+              <button
+                type="button"
+                aria-pressed={language === 'en'}
+                onClick={() => setLanguage('en')}
+                className={`min-h-[38px] inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  language === 'en'
+                    ? 'bg-[#FF6B00] text-white shadow-xs'
+                    : isDarkArena
+                      ? 'text-slate-300 hover:text-white hover:bg-white/10'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                aria-pressed={language === 'hi'}
+                onClick={() => setLanguage('hi')}
+                className={`min-h-[38px] inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  language === 'hi'
+                    ? 'bg-[#FF6B00] text-white shadow-xs'
+                    : isDarkArena
+                      ? 'text-slate-300 hover:text-white hover:bg-white/10'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                हिन्दी
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Blocked Users */}
       {blockedUsers.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
@@ -643,10 +799,14 @@ export function ProfilePage() {
         <button
           type="button"
           onClick={logoutCustomer}
-          className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 transition"
+          className={`w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold border rounded-xl transition cursor-pointer ${
+            isDarkArena
+              ? 'text-red-300 bg-red-500/15 border-red-500/30 hover:bg-red-500/25'
+              : 'text-red-600 bg-red-50 border-red-200 hover:bg-red-100'
+          }`}
         >
           <LogOut className="w-4 h-4" />
-          <span>Sign Out</span>
+          <span>{isHi ? 'साइन आउट' : 'Sign Out'}</span>
         </button>
       </div>
 

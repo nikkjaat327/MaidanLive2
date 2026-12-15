@@ -8,7 +8,6 @@ import {
   Camera,
   Film,
   Home,
-  Languages,
   MessageCircle,
   PlaySquare,
   Plus,
@@ -62,7 +61,7 @@ export function CustomerLayout() {
     hasUnseenUpdates,
     clearUnseenUpdates,
   } = useAuth();
-  const { language, toggleLanguage, t } = useLanguage();
+  const { t } = useLanguage();
   const { theme } = useCustomerTheme();
   const { lowDataMode } = useLowDataMode();
   const location = useLocation();
@@ -386,11 +385,19 @@ export function CustomerLayout() {
   }
 
   const desktopLinks = [
-    { to: '/', label: t('nav.home') },
-    { to: '/updates', label: t('nav.updates') },
-    { to: '/skills', label: t('nav.skills', 'Skills') },
-    ...(customerUser ? [{ to: '/messages', label: t('nav.messages') }] : []),
-    ...(customerUser ? [{ to: '/following', label: t('nav.following') }] : []),
+    { to: '/', route: '/', label: t('nav.home') },
+    { to: '/updates', route: '/updates', label: t('nav.updates') },
+    { to: '/skills', route: '/skills', label: t('nav.skills', 'Skills') },
+    {
+      to: customerUser ? '/messages' : '/login?next=/messages',
+      route: '/messages',
+      label: t('nav.messages'),
+    },
+    {
+      to: customerUser ? '/following' : '/login?next=/following',
+      route: '/following',
+      label: t('nav.following'),
+    },
   ];
 
   return (
@@ -480,34 +487,56 @@ export function CustomerLayout() {
               isReelsRoute || isDarkArena ? 'text-slate-300' : 'text-slate-600'
             }`}
           >
-            {desktopLinks.slice(1).map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onPointerEnter={() => prefetchRoute(item.to)}
-                onTouchStart={() => prefetchRoute(item.to)}
-                className={({ isActive }) =>
-                  `relative whitespace-nowrap shrink-0 py-1 transition-colors ${
-                    isReelsRoute || isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'
-                  } ${
-                    isActive
-                      ? `${isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-900'} font-semibold border-b-2 border-[#FF6B00]`
-                      : ''
-                  }`
-                }
-              >
-                {item.label}
-                {item.to === '/updates' && hasUnseenUpdates && !isUpdatesRoute && (
-                  <span
-                    aria-label="New updates available"
-                    className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#FF6B00] align-middle"
-                  />
-                )}
-              </NavLink>
-            ))}
+            {desktopLinks.slice(1).map((item) => {
+              const isItemActive =
+                item.route === '/updates'
+                  ? isUpdatesRoute
+                  : item.route === '/skills'
+                    ? isReelsRoute
+                    : item.route === '/messages'
+                      ? Boolean(customerUser) && isMessagesRoute
+                      : Boolean(customerUser) &&
+                        (location.pathname === '/following' ||
+                          location.pathname.startsWith('/following/'));
+              const canPrefetch =
+                item.route === '/updates' || item.route === '/skills' || Boolean(customerUser);
+
+              return (
+                <NavLink
+                  key={item.route}
+                  to={item.to}
+                  onClick={() => markInitialDefaultTabHandled()}
+                  onPointerEnter={() => canPrefetch && prefetchRoute(item.route)}
+                  onTouchStart={() => canPrefetch && prefetchRoute(item.route)}
+                  className={() =>
+                    `relative whitespace-nowrap shrink-0 py-1 transition-colors ${
+                      isReelsRoute || isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'
+                    } ${
+                      isItemActive
+                        ? `${isReelsRoute || isDarkArena ? 'text-white' : 'text-slate-900'} font-semibold border-b-2 border-[#FF6B00]`
+                        : ''
+                    }`
+                  }
+                >
+                  {item.label}
+                  {item.route === '/updates' && hasUnseenUpdates && !isUpdatesRoute && (
+                    <span
+                      aria-label="New updates available"
+                      className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#FF6B00] align-middle"
+                    />
+                  )}
+                  {item.route === '/messages' && unreadDmCount > 0 && !isMessagesRoute && (
+                    <span
+                      aria-label="Unread messages"
+                      className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#FF6B00] align-middle"
+                    />
+                  )}
+                </NavLink>
+              );
+            })}
           </nav>
 
-          {/* Right Zone: Location, Search, Live/Data Saver on Skills, Create +, Language Toggle, PWA Install, Notifications & Account */}
+          {/* Right Zone: Location, Search, Live/Data Saver on Skills, Create +, PWA Install, Notifications & Account */}
           <div className="flex items-center shrink-0 gap-1 sm:gap-1.5">
             <NearMeControl
               iconOnly
@@ -597,22 +626,6 @@ export function CustomerLayout() {
               className="hidden md:inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleLanguage}
-              title="Switch English / Hindi"
-              className={`${
-                isReelsRoute
-                  ? 'hidden md:inline-flex min-h-[34px] border-white/15 bg-white/10 text-white hover:bg-white/15'
-                  : isDarkArena
-                    ? 'hidden sm:inline-flex min-h-[34px] border-white/10 bg-white/[0.06] text-slate-100 hover:bg-white/10'
-                    : 'hidden sm:inline-flex min-h-[34px] border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              } items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold transition-colors`}
-            >
-              <Languages className="w-3.5 h-3.5 text-[#FF6B00]" />
-              <span>{language === 'en' ? 'EN' : 'हिन्दी'}</span>
             </button>
 
             <div className="hidden sm:block">
