@@ -53,6 +53,17 @@ export const BACKDROP_ASSETS = {
   emptyArena: arenaTurfEmptyImg,
 } as const;
 
+export const SPORT_SHORTCUT_ICON_ASSETS = {
+  cricket:
+    'https://res.cloudinary.com/dbexuvouv/image/upload/v1797422225/maidanlive/sportsLogo/Glossy_3D_Cricket_Icon_pbrk0d.png',
+  kabaddi:
+    'https://res.cloudinary.com/dbexuvouv/image/upload/v1797422224/maidanlive/sportsLogo/Dynamic_Kabaddi_Clash_Icon_jwsufl.png',
+  volleyball:
+    'https://res.cloudinary.com/dbexuvouv/image/upload/v1797422223/maidanlive/sportsLogo/Glossy_Volleyball_App_Icon_o4j8he.png',
+  football:
+    'https://res.cloudinary.com/dbexuvouv/image/upload/v1797422222/maidanlive/sportsLogo/Glossy_3D_Soccer_Goal_Icon_pg6ntj.png',
+} as const;
+
 export interface EnvAssetOverrides {
   brandLogo?: string;
   brandLogoWhite?: string;
@@ -78,6 +89,10 @@ export interface EnvAssetOverrides {
   emptyInternet?: string;
   heroBanner?: string;
   emptyArena?: string;
+  cricketSportIcon?: string;
+  kabaddiSportIcon?: string;
+  volleyballSportIcon?: string;
+  footballSportIcon?: string;
 }
 
 export interface ResolvedEnvAssets {
@@ -117,6 +132,12 @@ export interface ResolvedEnvAssets {
   backdrops: {
     heroBanner: string;
     emptyArena: string;
+  };
+  sportShortcutIcons: {
+    Cricket: string;
+    Kabaddi: string;
+    Volleyball: string;
+    Football: string;
   };
   rawOverrides: EnvAssetOverrides;
 }
@@ -265,6 +286,26 @@ export function readClientEnvAssetOverrides(): EnvAssetOverrides {
       'VITE_EMPTY_ARENA_IMAGE_URL',
       'EMPTY_ARENA_IMAGE_URL'
     ),
+    cricketSportIcon: readStaticEnvValue(
+      hasMetaEnv ? import.meta.env.VITE_SPORT_CRICKET_ICON_URL : undefined,
+      'VITE_SPORT_CRICKET_ICON_URL',
+      'SPORT_CRICKET_ICON_URL'
+    ),
+    kabaddiSportIcon: readStaticEnvValue(
+      hasMetaEnv ? import.meta.env.VITE_SPORT_KABADDI_ICON_URL : undefined,
+      'VITE_SPORT_KABADDI_ICON_URL',
+      'SPORT_KABADDI_ICON_URL'
+    ),
+    volleyballSportIcon: readStaticEnvValue(
+      hasMetaEnv ? import.meta.env.VITE_SPORT_VOLLEYBALL_ICON_URL : undefined,
+      'VITE_SPORT_VOLLEYBALL_ICON_URL',
+      'SPORT_VOLLEYBALL_ICON_URL'
+    ),
+    footballSportIcon: readStaticEnvValue(
+      hasMetaEnv ? import.meta.env.VITE_SPORT_FOOTBALL_ICON_URL : undefined,
+      'VITE_SPORT_FOOTBALL_ICON_URL',
+      'SPORT_FOOTBALL_ICON_URL'
+    ),
   };
 }
 
@@ -306,6 +347,10 @@ export function resolveEnvAssetsWithFallbacks(
     emptyInternet: pick('emptyInternet'),
     heroBanner: pick('heroBanner'),
     emptyArena: pick('emptyArena'),
+    cricketSportIcon: pick('cricketSportIcon'),
+    kabaddiSportIcon: pick('kabaddiSportIcon'),
+    volleyballSportIcon: pick('volleyballSportIcon'),
+    footballSportIcon: pick('footballSportIcon'),
   };
 
   return {
@@ -346,6 +391,12 @@ export function resolveEnvAssetsWithFallbacks(
     backdrops: {
       heroBanner: rawOverrides.heroBanner || BACKDROP_ASSETS.heroBanner,
       emptyArena: rawOverrides.emptyArena || BACKDROP_ASSETS.emptyArena,
+    },
+    sportShortcutIcons: {
+      Cricket: rawOverrides.cricketSportIcon || SPORT_SHORTCUT_ICON_ASSETS.cricket,
+      Kabaddi: rawOverrides.kabaddiSportIcon || SPORT_SHORTCUT_ICON_ASSETS.kabaddi,
+      Volleyball: rawOverrides.volleyballSportIcon || SPORT_SHORTCUT_ICON_ASSETS.volleyball,
+      Football: rawOverrides.footballSportIcon || SPORT_SHORTCUT_ICON_ASSETS.football,
     },
     rawOverrides,
   };

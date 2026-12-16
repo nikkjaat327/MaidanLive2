@@ -536,6 +536,10 @@ async function startServer() {
       emptyInternet: pick('VITE_EMPTY_INTERNET_URL', 'EMPTY_INTERNET_URL'),
       heroBanner: pick('VITE_HERO_BANNER_URL', 'HERO_BANNER_URL'),
       emptyArena: pick('VITE_EMPTY_ARENA_IMAGE_URL', 'EMPTY_ARENA_IMAGE_URL'),
+      cricketSportIcon: pick('VITE_SPORT_CRICKET_ICON_URL', 'SPORT_CRICKET_ICON_URL'),
+      kabaddiSportIcon: pick('VITE_SPORT_KABADDI_ICON_URL', 'SPORT_KABADDI_ICON_URL'),
+      volleyballSportIcon: pick('VITE_SPORT_VOLLEYBALL_ICON_URL', 'SPORT_VOLLEYBALL_ICON_URL'),
+      footballSportIcon: pick('VITE_SPORT_FOOTBALL_ICON_URL', 'SPORT_FOOTBALL_ICON_URL'),
     };
   };
 

@@ -242,7 +242,7 @@ export function HomePage() {
   const { t } = useLanguage();
   const { isDarkArena } = useCustomerTheme();
   const isOnline = useOnlineStatus();
-  const { backdrops } = useEnvAssets();
+  const { backdrops, sportShortcutIcons } = useEnvAssets();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   useEffect(() => {
@@ -1047,7 +1047,7 @@ export function HomePage() {
                     aria-label={`Filter by ${sp}`}
                     aria-pressed={active}
                     onClick={() => setSelectedSport(active ? "ALL" : sp)}
-                    className={`w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-2xl border flex items-center justify-center transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] focus-visible:ring-offset-2 ${
+                    className={`group relative w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-2xl border overflow-hidden p-0 flex items-center justify-center transition-all hover:scale-[1.04] active:scale-[0.97] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] focus-visible:ring-offset-2 ${
                       active
                         ? isDarkArena
                           ? "bg-[#FF6B00]/15 border-[#FF6B00] ring-1 ring-[#FF6B00]/50"
@@ -1057,7 +1057,13 @@ export function HomePage() {
                         : "bg-white border-slate-200 hover:border-slate-300 shadow-xs"
                     }`}
                   >
-                    <SportGlyph sport={sp} className="w-6 h-6 sm:w-7 sm:h-7" />
+                    <img
+                      src={sportShortcutIcons[sp]}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-110"
+                    />
                   </button>
                   <span
                     className={`text-[10px] sm:text-xs font-semibold truncate max-w-full pointer-events-none ${
