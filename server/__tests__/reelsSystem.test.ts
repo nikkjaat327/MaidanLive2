@@ -216,6 +216,17 @@ describe('MaidanLive Instagram-Style Reels System (Zero Additional Cost)', () =>
     assert.equal(sigOkRes.json.mode, 'cloudinary_direct');
     assert.ok(sigOkRes.json.signature);
 
+    const nativeSigRes = await apiJson('POST', '/reels/upload-signature', aliceToken, {
+      mimeType: 'video/mp4',
+      bytes: 2 * 1024 * 1024,
+      durationSeconds: 15,
+      fileName: 'native.mp4',
+      nativeUpload: true,
+    });
+    assert.equal(nativeSigRes.status, 200);
+    assert.equal(nativeSigRes.json.mode, 'cloudinary_server');
+    assert.equal(nativeSigRes.json.uploadUrl, '/api/reels/upload-local');
+
     const createCloudReel = await apiJson('POST', '/reels', aliceToken, {
       rawUrl,
       publicId: signed.publicId,

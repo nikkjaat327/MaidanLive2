@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -132,12 +133,11 @@ function readVideoFileMetadataAndPoster(file: File): Promise<{
 
 function normalizeMime(file: File): string {
   const clean = (file.type || '').split(';')[0].trim().toLowerCase();
-  if (clean) return clean;
   const lower = (file.name || '').toLowerCase();
   if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) return 'video/mp4';
   if (lower.endsWith('.webm')) return 'video/webm';
   if (lower.endsWith('.mov')) return 'video/quicktime';
-  return 'video/mp4';
+  return clean || 'video/mp4';
 }
 
 export function CreateReelModal({
@@ -298,6 +298,7 @@ export function CreateReelModal({
         bytes: selectedFile.size,
         durationSeconds: effectiveDuration,
         fileName: selectedFile.name,
+        nativeUpload: Capacitor.isNativePlatform(),
       });
 
       const uploaded = await uploadVideoWithProgress(selectedFile, signature, {

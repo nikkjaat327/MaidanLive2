@@ -42,6 +42,7 @@ import { DetailPageSkeleton } from "../../components/common/LoadingSkeleton.tsx"
 import { ErrorState } from "../../components/common/ErrorState.tsx";
 import { OfflineState } from "../../components/common/OfflineState.tsx";
 import { Modal } from "../../components/common/Modal.tsx";
+import { AppImage } from "../../components/common/AppImage.tsx";
 import { SharePlayerProfileModal } from "../../components/players/SharePlayerProfileModal.tsx";
 import { InvitePlayerToTeamModal } from "../../components/players/InvitePlayerToTeamModal.tsx";
 import { ShareContentModal } from "../../components/community/ShareContentModal.tsx";
@@ -53,6 +54,7 @@ import { useAuth } from "../../hooks/useAuth.ts";
 import { communityService } from "../../services/community/communityService.ts";
 import { reelService } from "../../services/community/reelService.ts";
 import { buildVerifiedPlayerUrl } from "../../utils/shareUrl.ts";
+import { deriveVideoPosterUrl } from "../../utils/mediaProcessing.ts";
 import type { PublicPlayerCardStats } from "../../types/index.ts";
 
 type CardTabId =
@@ -1361,25 +1363,36 @@ export function VerifiedPlayerProfilePage() {
                 ) : (
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                     {(playerReelsQuery.data?.reels || []).map((reel) => {
-                      const thumbSrc = resolveApiMediaUrl(reel.thumbnailUrl);
+                      const posterUrl = deriveVideoPosterUrl(
+                        reel.playbackUrl,
+                        reel.thumbnailUrl,
+                      );
                       return (
                         <Link
                           key={reel.id}
                           to={`/skills/${reel.id}`}
                           className="group relative aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200 hover:border-[#FF6B00] transition-all"
                         >
-                          {thumbSrc ? (
-                            <img
-                              src={thumbSrc}
+                          {posterUrl ? (
+                            <AppImage
+                              src={posterUrl}
                               alt={
                                 reel.caption || `${player.fullName} skill clip`
                               }
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              variant="video"
+                              maxWidth={480}
+                              className="w-full h-full"
+                              imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              fallbackClassName="bg-slate-900 text-slate-400"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center text-white/30">
-                              <Film className="w-6 h-6" />
-                            </div>
+                            <video
+                              src={resolveApiMediaUrl(reel.playbackUrl)}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-cover"
+                            />
                           )}
                           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
                           <div className="absolute inset-x-1.5 bottom-1.5 text-white">

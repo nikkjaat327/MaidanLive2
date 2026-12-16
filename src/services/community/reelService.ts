@@ -88,7 +88,7 @@ export interface ReelsUploadConfig {
 }
 
 export interface ReelUploadSignatureResponse {
-  mode: 'cloudinary_direct' | 'local_fallback';
+  mode: 'cloudinary_direct' | 'cloudinary_server' | 'local_fallback';
   cloudName?: string;
   apiKey?: string;
   timestamp?: number;
@@ -232,7 +232,7 @@ export function uploadVideoWithProgress(
         });
       } else {
         resolve({
-          storageProvider: 'local',
+          storageProvider: parsed.storageProvider === 'cloudinary' ? 'cloudinary' : 'local',
           rawUrl: String(parsed.rawUrl || parsed.playbackUrl || ''),
           playbackUrl: String(parsed.playbackUrl || ''),
           dataSaverUrl: String(parsed.dataSaverUrl || ''),
@@ -294,6 +294,7 @@ export const reelService = {
     bytes: number;
     durationSeconds?: number | null;
     fileName?: string;
+    nativeUpload?: boolean;
   }): Promise<ReelUploadSignatureResponse> {
     const { data } = await customerApi.post<ReelUploadSignatureResponse>(
       '/reels/upload-signature',

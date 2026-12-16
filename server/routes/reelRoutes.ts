@@ -21,6 +21,7 @@ import {
   getCloudinaryUsageStatus,
   getReelsUploadConfig,
   isTrustedCloudinaryVideoUrl,
+  uploadBufferToCloudinary,
 } from '../services/cloudinaryService.ts';
 import {
   deleteStoredCommunityMedia,
@@ -318,6 +319,27 @@ router.post(
           return;
         }
 
+        if (req.body?.nativeUpload === true) {
+          const safeUserSuffix = String(req.user!._id).slice(-8);
+          res.json({
+            mode: 'cloudinary_server',
+            uploadUrl: '/api/reels/upload-local',
+            publicId: `native_reel_${safeUserSuffix}_${Date.now()}`,
+            config: {
+              maxSizeMb: cfg.maxSizeMb,
+              maxSizeBytes: cfg.maxSizeBytes,
+              minDurationSeconds: cfg.minDurationSeconds,
+              maxDurationSeconds: cfg.maxDurationSeconds,
+            },
+            usage: {
+              plan: usage.plan,
+              maxUsedPercent: usage.maxUsedPercent,
+              thresholdPercent: usage.thresholdPercent,
+            },
+          });
+          return;
+        }
+
         const signed = createSignedReelUploadParams({
           userId: String(req.user!._id),
           fileName,
@@ -379,15 +401,21 @@ router.post(
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const cfg = getReelsUploadConfig();
-      if (cfg.cloudinaryConfigured) {
-        res.status(403).json({
-          message: 'Direct Cloudinary upload is enabled; local Reel uploads are disabled.',
-        });
-        return;
-      }
-      if (!cfg.allowLocalFallback) {
+      if (!cfg.cloudinaryConfigured && !cfg.allowLocalFallback) {
         res.status(503).json({ message: 'Local fallback Reel uploads are disabled.' });
         return;
+      }
+
+      if (cfg.cloudinaryConfigured) {
+        const usage = await getCloudinaryUsageStatus();
+        if (usage.limitReached) {
+          res.status(429).json({
+            code: 'CLOUDINARY_QUOTA_EXCEEDED',
+            message: `Cloudinary free-tier limit reached (${usage.maxUsedPercent}% used of ${usage.thresholdPercent}% cap). New uploads are paused to avoid extra charges.`,
+            usage,
+          });
+          return;
+        }
       }
 
       const files = (req.files || {}) as Record<string, Express.Multer.File[]>;
@@ -429,13 +457,20 @@ router.post(
         return;
       }
 
-      const storedVideo = await storeCommunityMediaBuffer({
-        buffer: videoFile.buffer,
-        fileName: videoFile.originalname || 'reel.mp4',
-        mimeType: mime,
-        folder: 'maidanlive/reels',
-        ownerUserId: String(req.user!._id),
-      });
+      const storedVideo = cfg.cloudinaryConfigured
+        ? await uploadBufferToCloudinary({
+            buffer: videoFile.buffer,
+            fileName: videoFile.originalname || 'reel.mp4',
+            mimeType: mime,
+            folder: 'maidanlive/reels',
+          })
+        : await storeCommunityMediaBuffer({
+            buffer: videoFile.buffer,
+            fileName: videoFile.originalname || 'reel.mp4',
+            mimeType: mime,
+            folder: 'maidanlive/reels',
+            ownerUserId: String(req.user!._id),
+          });
 
       let thumbnailUrl = storedVideo.thumbnailUrl || '';
       if (
@@ -480,7 +515,7 @@ router.post(
       const height = Number(req.body?.height) || storedVideo.height || null;
 
       res.status(201).json({
-        storageProvider: 'local',
+        storageProvider: cfg.cloudinaryConfigured ? 'cloudinary' : 'local',
         rawUrl: storedVideo.url,
         playbackUrl: storedVideo.url,
         dataSaverUrl: storedVideo.url,
@@ -493,7 +528,7 @@ router.post(
         height: Number.isFinite(height) && height! > 0 ? height : null,
       });
     } catch (err) {
-      console.error('[Reels] Local fallback upload error:', err);
+      console.error('[Reels] Video upload error:', err);
       res.status(500).json({ message: 'Failed to store Reel video.' });
     }
   }
