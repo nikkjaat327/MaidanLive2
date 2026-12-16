@@ -786,7 +786,9 @@ html[data-obs-overlay-view="true"] #root {
   .ml-score-pulse,
   .ml-player-change,
   .ml-cheer-float,
-  .ml-heart-burst {
+  .ml-heart-burst,
+  .ml-story-slide-next,
+  .ml-story-slide-prev {
     animation: none !important;
   }
 }
@@ -1056,4 +1058,34 @@ html[data-customer-theme="dark"] .text-blue-900 {
 
 .ml-heart-burst {
   animation: mlHeartBurst 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes mlStorySlideNext {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(28px, 0, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mlStorySlidePrev {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(-28px, 0, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ml-story-slide-next {
+  animation: mlStorySlideNext 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ml-story-slide-prev {
+  animation: mlStorySlidePrev 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }

@@ -24,7 +24,6 @@ import {
   Flag,
   Heart,
   Image as ImageIcon,
-  ImagePlus,
   Link2,
   Loader2,
   LogOut,
@@ -34,6 +33,7 @@ import {
   MessageCircle,
   Mic,
   MoreVertical,
+  Palette,
   Pause,
   Pin,
   PinOff,
@@ -48,6 +48,7 @@ import {
   Share2,
   Shield,
   ShieldCheck,
+  SmilePlus,
   Trash2,
   Trophy,
   User,
@@ -94,6 +95,15 @@ import {
   ChatInviteBanner,
   type ChatInviteBannerItem,
 } from '../../components/messages/ChatInviteBanner.tsx';
+import { ChatWaveformAudio } from '../../components/messages/ChatWaveformAudio.tsx';
+import { ChatAttachmentTray } from '../../components/messages/ChatAttachmentTray.tsx';
+import {
+  ChatWallpaperModal,
+  getChatWallpaperStyle,
+  readChatWallpaperPreference,
+  writeChatWallpaperPreference,
+  type ChatWallpaperId,
+} from '../../components/messages/ChatWallpaperModal.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
 import { buildGroupInviteUrl } from '../../utils/shareUrl.ts';
 import {
@@ -237,155 +247,6 @@ function formatDurationMmSs(seconds?: number | null): string {
 }
 
 const MAX_VOICE_SECONDS = 60;
-
-function AudioVoiceBubble({
-  src,
-  durationSeconds,
-  isMine,
-  allowTransientBlob,
-}: {
-  src: string;
-  durationSeconds?: number | null;
-  isMine: boolean;
-  allowTransientBlob?: boolean;
-}) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [currentSec, setCurrentSec] = useState(0);
-  const [totalSec, setTotalSec] = useState<number>(durationSeconds || 0);
-  const [playbackRate, setPlaybackRate] = useState<1 | 1.5>(1);
-  const resolvedSrc = allowTransientBlob || src.startsWith('blob:') ? src : resolveApiMediaUrl(src);
-
-  useEffect(() => {
-    setTotalSec(durationSeconds || 0);
-    setCurrentSec(0);
-    setPlaying(false);
-  }, [resolvedSrc, durationSeconds]);
-
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.playbackRate = playbackRate;
-    }
-  }, [playbackRate, resolvedSrc]);
-
-  function togglePlay(e: React.MouseEvent) {
-    e.stopPropagation();
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.playbackRate = playbackRate;
-    if (playing) {
-      audio.pause();
-      setPlaying(false);
-    } else {
-      audio
-        .play()
-        .then(() => setPlaying(true))
-        .catch(() => setPlaying(false));
-    }
-  }
-
-  function toggleSpeed(e: React.MouseEvent) {
-    e.stopPropagation();
-    setPlaybackRate((prev) => {
-      const next = prev === 1 ? 1.5 : 1;
-      if (audioRef.current) {
-        audioRef.current.playbackRate = next;
-      }
-      return next;
-    });
-  }
-
-  function handleSeek(e: React.MouseEvent<HTMLDivElement>) {
-    e.stopPropagation();
-    const audio = audioRef.current;
-    const dur = totalSec || audio?.duration || 0;
-    if (!audio || !Number.isFinite(dur) || dur <= 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) : 0;
-    audio.currentTime = ratio * dur;
-    setCurrentSec(audio.currentTime);
-  }
-
-  const effectiveTotal = totalSec > 0 ? totalSec : 1;
-  const pct = Math.min(100, Math.max(0, (currentSec / effectiveTotal) * 100));
-
-  return (
-    <div className="px-3 py-2.5 min-w-[228px] sm:min-w-[264px] flex items-center gap-2.5">
-      <audio
-        ref={audioRef}
-        src={resolvedSrc}
-        preload="metadata"
-        onLoadedMetadata={(e) => {
-          const d = e.currentTarget.duration;
-          if (Number.isFinite(d) && d > 0) setTotalSec(d);
-          e.currentTarget.playbackRate = playbackRate;
-        }}
-        onTimeUpdate={(e) => setCurrentSec(e.currentTarget.currentTime || 0)}
-        onEnded={() => {
-          setPlaying(false);
-          setCurrentSec(0);
-        }}
-        onPause={() => setPlaying(false)}
-      />
-      <button
-        type="button"
-        onClick={togglePlay}
-        aria-label={playing ? 'Pause voice note' : 'Play voice note'}
-        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition active:scale-95 cursor-pointer ${
-          isMine
-            ? 'bg-[#EA580C] text-white hover:bg-orange-600'
-            : 'bg-slate-900 text-white hover:bg-slate-800'
-        }`}
-      >
-        {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5 fill-current" />}
-      </button>
-      <div className="flex-1 min-w-0 space-y-1">
-        <div
-          onClick={handleSeek}
-          role="slider"
-          aria-label="Voice note progress"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(effectiveTotal)}
-          aria-valuenow={Math.round(currentSec)}
-          tabIndex={0}
-          className={`h-2 rounded-full overflow-hidden cursor-pointer ${
-            isMine ? 'bg-white/20' : 'bg-slate-200'
-          }`}
-        >
-          <div
-            className="h-full bg-[#EA580C] transition-[width] duration-75"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-        <div
-          className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${
-            isMine ? 'text-slate-300' : 'text-slate-500'
-          }`}
-        >
-          <span>{playing || currentSec > 0 ? formatDurationMmSs(currentSec) : 'Voice note'}</span>
-          <span>{formatDurationMmSs(totalSec)}</span>
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={toggleSpeed}
-        aria-label={`Playback speed ${playbackRate}x`}
-        title="Toggle 1x / 1.5x speed"
-        className={`min-w-[34px] h-7 px-1.5 rounded-lg text-[11px] font-mono font-bold tabular-nums shrink-0 transition cursor-pointer ${
-          isMine
-            ? playbackRate === 1.5
-              ? 'bg-[#EA580C] text-white'
-              : 'bg-white/15 text-slate-200 hover:bg-white/25'
-            : playbackRate === 1.5
-              ? 'bg-[#EA580C] text-white'
-              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-        }`}
-      >
-        {playbackRate}x
-      </button>
-    </div>
-  );
-}
 
 function formatPresenceStatus(
   peer: { isOnline?: boolean; lastSeenAt?: string | null; username?: string } | null | undefined,
@@ -590,6 +451,18 @@ export function MessagesPage() {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [, setPresenceTick] = useState(0);
 
+  // WhatsApp-style wallpaper, attachment tray, sticky scroll date & unread divider
+  const [chatWallpaper, setChatWallpaper] = useState<ChatWallpaperId>(() =>
+    readChatWallpaperPreference(customerUser?.id)
+  );
+  const [wallpaperModalOpen, setWallpaperModalOpen] = useState(false);
+  const [attachTrayOpen, setAttachTrayOpen] = useState(false);
+  const [activeStickyDate, setActiveStickyDate] = useState<string | null>(null);
+  const [unreadDividerInfo, setUnreadDividerInfo] = useState<{
+    firstUnreadId: string;
+    count: number;
+  } | null>(null);
+
   const headerMenuRef = useRef<HTMLDivElement>(null);
   const sidebarMenuRef = useRef<HTMLDivElement>(null);
   const sidebarSearchInputRef = useRef<HTMLInputElement>(null);
@@ -599,6 +472,11 @@ export function MessagesPage() {
   const stickToBottomRef = useRef(true);
   const textInputRef = useRef<HTMLInputElement>(null);
   const typingTimerRef = useRef<number | null>(null);
+  const stickyDateHideTimerRef = useRef<number | null>(null);
+  const capturedUnreadForConvRef = useRef<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
 
   // Long press state refs
   const longPressTimerRef = useRef<number | null>(null);
@@ -631,6 +509,11 @@ export function MessagesPage() {
     }, 2400);
   }
 
+  // Keep chat wallpaper synced to active user scope
+  useEffect(() => {
+    setChatWallpaper(readChatWallpaperPreference(customerUser?.id));
+  }, [customerUser?.id]);
+
   // Keep "Last seen Xm ago" relative labels fresh in real time
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -657,7 +540,8 @@ export function MessagesPage() {
         confirmDialog ||
         headerMenuOpen ||
         sidebarMenuOpen ||
-        createHuddleOpen
+        createHuddleOpen ||
+        wallpaperModalOpen
     );
     if (hasOverlay) {
       document.documentElement.dataset.modalOverlayOpen = 'true';
@@ -683,12 +567,14 @@ export function MessagesPage() {
     headerMenuOpen,
     sidebarMenuOpen,
     createHuddleOpen,
+    wallpaperModalOpen,
   ]);
 
   useEffect(() => {
     const onCloseOverlay = () => {
       if (confirmDialog && !confirmBusy) setConfirmDialog(null);
       else if (reportTarget) setReportTarget(null);
+      else if (wallpaperModalOpen) setWallpaperModalOpen(false);
       else if (groupInviteShareOpen) setGroupInviteShareOpen(false);
       else if (addGroupMembersOpen) setAddGroupMembersOpen(false);
       else if (groupInfoOpen) setGroupInfoOpen(false);
@@ -702,6 +588,7 @@ export function MessagesPage() {
       else if (headerMenuOpen) setHeaderMenuOpen(false);
       else if (sidebarMenuOpen) setSidebarMenuOpen(false);
       else if (newChatOpen) setNewChatOpen(false);
+      else if (attachTrayOpen) setAttachTrayOpen(false);
     };
     window.addEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
     return () => window.removeEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
@@ -709,6 +596,7 @@ export function MessagesPage() {
     confirmDialog,
     confirmBusy,
     reportTarget,
+    wallpaperModalOpen,
     groupInviteShareOpen,
     addGroupMembersOpen,
     groupInfoOpen,
@@ -722,6 +610,7 @@ export function MessagesPage() {
     headerMenuOpen,
     sidebarMenuOpen,
     newChatOpen,
+    attachTrayOpen,
   ]);
 
   // Track visualViewport height so opening the mobile keyboard keeps header & composer locked cleanly
@@ -838,6 +727,10 @@ export function MessagesPage() {
     setUnreadNewMsgsCount(0);
     setSwipeReplyOffset(null);
     bubbleSwipeRef.current = null;
+    setAttachTrayOpen(false);
+    setActiveStickyDate(null);
+    capturedUnreadForConvRef.current = null;
+    setUnreadDividerInfo(null);
 
     if (!conversationId || !customerUser) {
       initialThreadScrollPendingRef.current = false;
@@ -885,9 +778,31 @@ export function MessagesPage() {
   useEffect(() => {
     if (!conversationId || !customerUser) return;
     if (threadQuery.data) {
+      const serverList = threadQuery.data.messages || [];
+      if (capturedUnreadForConvRef.current !== conversationId) {
+        capturedUnreadForConvRef.current = conversationId;
+        const listedConv = conversations.find((c) => c.id === conversationId);
+        const initialUnread =
+          listedConv?.unreadCount || threadQuery.data.conversation?.unreadCount || 0;
+        if (initialUnread > 0) {
+          const incomingMsgs = serverList.filter(
+            (m) => m.senderUserId !== customerUser.id && m.messageType !== 'system'
+          );
+          if (incomingMsgs.length > 0) {
+            const firstUnread =
+              incomingMsgs[Math.max(0, incomingMsgs.length - initialUnread)];
+            if (firstUnread) {
+              setUnreadDividerInfo({
+                firstUnreadId: firstUnread.id,
+                count: Math.min(initialUnread, incomingMsgs.length),
+              });
+            }
+          }
+        }
+      }
+
       setActiveConv(threadQuery.data.conversation);
       setMessages((prev) => {
-        const serverList = threadQuery.data?.messages || [];
         const pendingLocal = prev.filter(
           (m) =>
             m._optimisticStatus &&
@@ -1549,6 +1464,41 @@ export function MessagesPage() {
       setError(errMsg);
     } finally {
       setUploadingMedia(false);
+    }
+  }
+
+  async function sendSharedAttachmentCard(
+    messageType: 'shared_match' | 'shared_tournament' | 'group_invite',
+    sharedPayload: Record<string, string>,
+    previewSummary: string
+  ) {
+    if (!conversationId || !customerUser) return;
+    const targetConvId = conversationId;
+    const clientTempId = makeClientTempId();
+    const nowIso = new Date().toISOString();
+    try {
+      const msg = await communityService.sendDirectMessage(targetConvId, {
+        messageType,
+        sharedPayload,
+        clientTempId,
+      });
+      setMessages((prev) => reconcileIncomingMessage(prev, msg));
+      queryClient.setQueryData<ConversationMessagesCache>(
+        queryKeys.conversationMessages(targetConvId, customerScope),
+        (curr) =>
+          curr
+            ? {
+                ...curr,
+                messages: reconcileIncomingMessage(curr.messages || [], msg),
+              }
+            : curr
+      );
+      applyOptimisticConversationPreview(targetConvId, previewSummary, messageType, nowIso);
+      loadConversations();
+      stickToBottomRef.current = true;
+      window.requestAnimationFrame(() => scrollToLatestMessage(false));
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not send item to chat.'));
     }
   }
 
@@ -3139,6 +3089,17 @@ export function MessagesPage() {
                         <div className="my-1 border-t border-slate-100" />
                         <button
                           type="button"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setWallpaperModalOpen(true);
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                        >
+                          <Palette className="w-4 h-4 text-[#EA580C]" />
+                          <span>Chat Wallpaper</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => promptClearChat(activeConv)}
                           className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
                         >
@@ -3303,7 +3264,24 @@ export function MessagesPage() {
               )}
 
               {/* Messages Feed */}
-              <div className="relative flex-1 min-h-0 flex flex-col">
+              <div
+                style={getChatWallpaperStyle(chatWallpaper, isDarkArena)}
+                className="relative flex-1 min-h-0 flex flex-col"
+              >
+                {activeStickyDate && !loadingMsgs && messages.length > 0 && (
+                  <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-20">
+                    <span
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold shadow-sm backdrop-blur-md ${
+                        isDarkArena
+                          ? 'bg-[#141923]/90 text-slate-200 border border-white/10'
+                          : 'bg-white/90 text-slate-700 border border-slate-200/80'
+                      }`}
+                    >
+                      {activeStickyDate}
+                    </span>
+                  </div>
+                )}
+
                 <div
                   ref={messagesListRef}
                   onScroll={() => {
@@ -3316,8 +3294,31 @@ export function MessagesPage() {
                     if (nearBottom) {
                       setUnreadNewMsgsCount(0);
                     }
+
+                    const dateEls = el.querySelectorAll<HTMLElement>('[data-msg-date]');
+                    const containerTop = el.getBoundingClientRect().top + 16;
+                    let topDate: string | null = null;
+                    for (let i = 0; i < dateEls.length; i += 1) {
+                      const node = dateEls[i];
+                      const rect = node.getBoundingClientRect();
+                      if (rect.top <= containerTop && rect.bottom >= containerTop - 48) {
+                        topDate = node.dataset.msgDate || null;
+                      } else if (rect.top > containerTop) {
+                        if (!topDate) topDate = node.dataset.msgDate || null;
+                        break;
+                      }
+                    }
+                    if (topDate) {
+                      setActiveStickyDate(topDate);
+                      if (stickyDateHideTimerRef.current) {
+                        window.clearTimeout(stickyDateHideTimerRef.current);
+                      }
+                      stickyDateHideTimerRef.current = window.setTimeout(() => {
+                        setActiveStickyDate(null);
+                      }, 1200);
+                    }
                   }}
-                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin p-3.5 sm:p-4 space-y-3"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin p-3.5 sm:p-4"
                 >
                   {loadingMsgs ? (
                     <div className="space-y-3 py-2 animate-pulse" aria-label="Loading messages">
@@ -3347,11 +3348,25 @@ export function MessagesPage() {
                     </p>
                   ) : (
                     messages.map((m, idx) => {
-                      const prevDateKey = idx > 0 ? getLocalDateKey(messages[idx - 1].createdAt) : '';
+                      const prevMsg = idx > 0 ? messages[idx - 1] : null;
+                      const prevDateKey = prevMsg ? getLocalDateKey(prevMsg.createdAt) : '';
                       const currDateKey = getLocalDateKey(m.createdAt);
                       const showDateSeparator =
                         Boolean(currDateKey) && (idx === 0 || prevDateKey !== currDateKey);
                       const datePillLabel = showDateSeparator ? formatDateSeparator(m.createdAt) : '';
+                      const rowDateLabel = formatDateSeparator(m.createdAt);
+
+                      const isSameSenderPrev =
+                        Boolean(prevMsg) &&
+                        prevMsg!.messageType !== 'system' &&
+                        prevMsg!.senderUserId === m.senderUserId &&
+                        prevDateKey === currDateKey &&
+                        Math.abs(
+                          new Date(m.createdAt).getTime() - new Date(prevMsg!.createdAt).getTime()
+                        ) < 180_000;
+                      const isFirstInGroup = !isSameSenderPrev;
+                      const showUnreadDivider =
+                        unreadDividerInfo?.firstUnreadId === m.id && unreadDividerInfo.count > 0;
 
                       if (m.messageType === 'system') {
                         return (
@@ -3444,20 +3459,47 @@ export function MessagesPage() {
                       return (
                         <React.Fragment key={m.id}>
                           {showDateSeparator && datePillLabel && (
-                            <div className="flex justify-center py-1.5">
+                            <div className="flex justify-center py-2">
                               <span
-                                className={`px-3 py-0.5 rounded-full text-[11px] font-semibold ${
+                                className={`px-3 py-0.5 rounded-full text-[11px] font-semibold shadow-2xs ${
                                   isDarkArena
-                                    ? 'bg-[#141923] text-slate-300 border border-white/[0.08]'
-                                    : 'bg-slate-200/85 text-slate-600'
+                                    ? 'bg-[#141923]/90 text-slate-300 border border-white/[0.08]'
+                                    : 'bg-white/85 text-slate-600 border border-slate-200/70'
                                 }`}
                               >
                                 {datePillLabel}
                               </span>
                             </div>
                           )}
+                          {showUnreadDivider && unreadDividerInfo && (
+                            <div className="my-2 flex items-center gap-2">
+                              <div
+                                className={`flex-1 h-px ${
+                                  isDarkArena ? 'bg-orange-500/35' : 'bg-orange-400/50'
+                                }`}
+                              />
+                              <span
+                                className={`px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                  isDarkArena
+                                    ? 'bg-[#EA580C]/20 text-orange-300 border border-[#EA580C]/35'
+                                    : 'bg-orange-50 text-[#EA580C] border border-orange-200'
+                                }`}
+                              >
+                                {unreadDividerInfo.count} Unread{' '}
+                                {unreadDividerInfo.count === 1 ? 'Message' : 'Messages'}
+                              </span>
+                              <div
+                                className={`flex-1 h-px ${
+                                  isDarkArena ? 'bg-orange-500/35' : 'bg-orange-400/50'
+                                }`}
+                              />
+                            </div>
+                          )}
                           <div
-                            className={`cv-chat-msg relative flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                            data-msg-date={rowDateLabel || undefined}
+                            className={`cv-chat-msg group/msg relative flex flex-col ${
+                              isMine ? 'items-end' : 'items-start'
+                            } ${idx === 0 ? '' : isFirstInGroup ? 'mt-3' : 'mt-0.5'}`}
                           >
                             {swipeDx > 8 && (
                               <span
@@ -3540,15 +3582,19 @@ export function MessagesPage() {
                               }
                               className={`max-w-[82%] sm:max-w-[70%] rounded-2xl overflow-hidden shadow-xs select-none transition ${
                                 isMine
-                                  ? isDarkArena
-                                    ? 'bg-[#1D2433] text-white rounded-br-sm border border-white/[0.08]'
-                                    : 'bg-slate-900 text-white rounded-br-sm'
-                                  : isDarkArena
-                                    ? 'bg-[#131822] border border-white/[0.08] text-slate-100 rounded-bl-sm'
-                                    : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'
+                                  ? `${isFirstInGroup ? 'rounded-tr-sm' : ''} ${
+                                      isDarkArena
+                                        ? 'bg-[#1D2433] text-white border border-white/[0.08]'
+                                        : 'bg-slate-900 text-white'
+                                    }`
+                                  : `${isFirstInGroup ? 'rounded-tl-sm' : ''} ${
+                                      isDarkArena
+                                        ? 'bg-[#131822] border border-white/[0.08] text-slate-100'
+                                        : 'bg-white border border-slate-200 text-slate-900'
+                                    }`
                               } ${m._optimisticStatus === 'failed' ? 'ring-1 ring-red-400' : ''}`}
                             >
-                          {isGroupMsg && !isMine && m.sender?.name && (
+                          {isGroupMsg && !isMine && isFirstInGroup && m.sender?.name && (
                             <p className="px-3 pt-2 text-[11px] font-bold text-[#EA580C] truncate">
                               {m.sender.name}
                             </p>
@@ -4203,10 +4249,11 @@ export function MessagesPage() {
                           )}
                           {m.messageType === 'audio' && m.mediaUrl && (
                             <div className="relative">
-                              <AudioVoiceBubble
+                              <ChatWaveformAudio
                                 src={m.mediaUrl}
                                 durationSeconds={m.durationSeconds}
                                 isMine={isMine}
+                                isDarkArena={isDarkArena}
                                 allowTransientBlob={Boolean(m._optimisticStatus)}
                               />
                               {m._optimisticStatus === 'sending' &&
@@ -4279,22 +4326,78 @@ export function MessagesPage() {
                             <button
                               type="button"
                               onClick={() => setMsgActionTarget(m)}
-                              className="-mt-2 mx-2 px-2 py-0.5 rounded-full bg-white border border-slate-200 shadow-xs text-xs flex items-center gap-1 z-10"
+                              className={`-mt-2 mx-2 px-2 py-0.5 rounded-full border shadow-xs text-xs flex items-center gap-1 z-10 cursor-pointer ${
+                                isDarkArena
+                                  ? 'bg-[#1B2232] border-white/15 text-white'
+                                  : 'bg-white border-slate-200 text-slate-900'
+                              }`}
                             >
                               {Array.from(new Set(reactions.map((r) => r.emoji))).map((em) => (
                                 <span key={em}>{em}</span>
                               ))}
                               {reactions.length > 1 && (
-                                <span className="text-[10px] font-bold text-slate-600">
+                                <span
+                                  className={`text-[10px] font-bold ${
+                                    isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                                  }`}
+                                >
                                   {reactions.length}
                                 </span>
                               )}
+                            </button>
+                          )}
+
+                          {!m._optimisticStatus && (
+                            <button
+                              type="button"
+                              onClick={() => setMsgActionTarget(m)}
+                              aria-label="React or reply"
+                              className={`hidden md:group-hover/msg:flex absolute top-1/2 -translate-y-1/2 ${
+                                isMine ? '-left-8' : '-right-8'
+                              } w-7 h-7 rounded-full items-center justify-center border shadow-xs transition cursor-pointer ${
+                                isDarkArena
+                                  ? 'bg-[#141923] border-white/15 text-slate-300 hover:text-white'
+                                  : 'bg-white border-slate-200 text-slate-500 hover:text-[#EA580C]'
+                              }`}
+                            >
+                              <SmilePlus className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
                         </React.Fragment>
                       );
                     })
+                  )}
+                  {peerTyping && (
+                    <div className="mt-3 flex flex-col items-start">
+                      <div
+                        className={`px-3.5 py-2.5 rounded-2xl rounded-tl-sm border shadow-xs inline-flex flex-col gap-1 ${
+                          isDarkArena
+                            ? 'bg-[#131822] border-white/[0.08] text-slate-200'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {typingUserName && (
+                          <span className="text-[10px] font-bold text-[#EA580C]">
+                            {typingUserName}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1 h-3" aria-label="Typing">
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce"
+                            style={{ animationDelay: '0ms' }}
+                          />
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce"
+                            style={{ animationDelay: '150ms' }}
+                          />
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce"
+                            style={{ animationDelay: '300ms' }}
+                          />
+                        </span>
+                      </div>
+                    </div>
                   )}
                   <div ref={messagesEndRef} />
                 </div>
@@ -4426,119 +4529,200 @@ export function MessagesPage() {
                       </button>
                     </div>
                   ) : (
-                    <form
-                      onSubmit={handleSendText}
-                      className="px-3 pt-2.5 flex items-center gap-2"
-                    >
-                      {Capacitor.isNativePlatform() ? (
-                        <button
-                          type="button"
-                          title="Send photo (Camera or Gallery)"
-                          disabled={uploadingMedia}
-                          onClick={() => void handleNativeChatPhoto('PROMPT')}
-                          className={`min-h-[44px] min-w-[44px] rounded-2xl border flex items-center justify-center shrink-0 transition-all duration-200 hover:-translate-y-0.5 disabled:opacity-50 cursor-pointer ${
-                            isDarkArena
-                              ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
-                              : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          <ImagePlus className="w-4 h-4 text-[#FF6B00]" />
-                        </button>
-                      ) : (
-                        <label
-                          title="Send photo"
-                          className={`min-h-[42px] min-w-[42px] rounded-xl border flex items-center justify-center cursor-pointer shrink-0 ${
-                            isDarkArena
-                              ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
-                              : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          <ImagePlus className="w-4 h-4 text-[#FF6B00]" />
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={uploadingMedia}
-                            onChange={(e) => handleSendMedia(e, 'image')}
-                            className="hidden"
-                          />
-                        </label>
-                      )}
-
-                      <label
-                        title="Send short video (≤ 15s)"
-                        className={`min-h-[42px] min-w-[42px] rounded-xl border flex items-center justify-center cursor-pointer shrink-0 ${
-                          isDarkArena
-                            ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
-                            : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        <Film className="w-4 h-4 text-[#FF6B00]" />
-                        <input
-                          type="file"
-                          accept="video/mp4,video/webm,video/quicktime"
-                          disabled={uploadingMedia}
-                          onChange={(e) => handleSendMedia(e, 'video')}
-                          className="hidden"
-                        />
-                      </label>
-
-                      <input
-                        ref={textInputRef}
-                        type="text"
-                        value={textInput}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setTextInput(val);
-                          if (conversationId) {
-                            try {
-                              if (val.trim()) {
-                                localStorage.setItem(`maidanlive_chat_draft:${conversationId}`, val);
-                              } else {
-                                localStorage.removeItem(`maidanlive_chat_draft:${conversationId}`);
-                              }
-                            } catch {
-                              // ignore
-                            }
+                    <>
+                      <ChatAttachmentTray
+                        open={attachTrayOpen}
+                        isDarkArena={isDarkArena}
+                        isGroup={activeConv?.conversationType === 'group'}
+                        canShareGroupInvite={Boolean(
+                          activeConv?.conversationType === 'group' &&
+                            !activeConv.isGroupInvitePending &&
+                            activeConv.group?.inviteToken &&
+                            (activeConv.group.myRole === 'ADMIN' ||
+                              activeConv.group.settings?.addMemberPermission === 'all')
+                        )}
+                        tournaments={rawTournaments}
+                        uploadingMedia={uploadingMedia}
+                        onClose={() => setAttachTrayOpen(false)}
+                        onPickPhoto={() => {
+                          if (Capacitor.isNativePlatform()) {
+                            void handleNativeChatPhoto('PHOTOS');
+                          } else {
+                            photoInputRef.current?.click();
                           }
-                          emitTyping(true);
-                          if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
-                          typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
                         }}
-                        maxLength={2000}
-                        placeholder="Message..."
-                        className={`flex-1 min-h-[46px] px-4 py-2.5 text-sm border rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/60 shadow-inner ${
-                          isDarkArena
-                            ? 'bg-[#141923] border-white/10 text-white placeholder:text-slate-500'
-                            : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
-                        }`}
+                        onPickCamera={() => {
+                          if (Capacitor.isNativePlatform()) {
+                            void handleNativeChatPhoto('CAMERA');
+                          } else {
+                            cameraInputRef.current?.click();
+                          }
+                        }}
+                        onPickVideo={() => videoInputRef.current?.click()}
+                        onSendMatch={async (matchId) => {
+                          await sendSharedAttachmentCard(
+                            'shared_match',
+                            { matchId },
+                            'Shared live match'
+                          );
+                        }}
+                        onSendTournament={async (tournamentId) => {
+                          await sendSharedAttachmentCard(
+                            'shared_tournament',
+                            { tournamentId },
+                            'Shared tournament'
+                          );
+                        }}
+                        onSendGroupInvite={
+                          activeConv?.group?.inviteToken
+                            ? async () => {
+                                await sendSharedAttachmentCard(
+                                  'group_invite',
+                                  { inviteToken: activeConv.group!.inviteToken! },
+                                  `Group invite · ${activeConv.group!.name}`
+                                );
+                              }
+                            : undefined
+                        }
+                        onOpenCreateHuddle={() => setCreateHuddleOpen(true)}
                       />
 
-                      {textInput.trim() || typeof MediaRecorder === 'undefined' ? (
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingMedia}
+                        onChange={(e) => handleSendMedia(e, 'image')}
+                        className="hidden"
+                      />
+                      <input
+                        ref={cameraInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        disabled={uploadingMedia}
+                        onChange={(e) => handleSendMedia(e, 'image')}
+                        className="hidden"
+                      />
+                      <input
+                        ref={videoInputRef}
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime"
+                        disabled={uploadingMedia}
+                        onChange={(e) => handleSendMedia(e, 'video')}
+                        className="hidden"
+                      />
+
+                      <form
+                        onSubmit={handleSendText}
+                        className="px-3 pt-2.5 flex items-center gap-2"
+                      >
                         <button
-                          type="submit"
-                          disabled={!textInput.trim()}
-                          aria-label="Send message"
-                          className="min-h-[46px] min-w-[48px] px-4 rounded-2xl bg-gradient-to-r from-[#FF7A18] to-[#F45B00] text-white font-bold inline-flex items-center justify-center shadow-lg shadow-orange-500/20 hover:brightness-110 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                          type="button"
+                          onClick={() => setAttachTrayOpen((p) => !p)}
+                          disabled={uploadingMedia}
+                          aria-label={attachTrayOpen ? 'Close attachment tray' : 'Open attachment tray'}
+                          aria-expanded={attachTrayOpen}
+                          title="Share photos, videos, matches & more"
+                          className={`min-h-[44px] min-w-[44px] rounded-2xl border flex items-center justify-center shrink-0 transition-all duration-200 disabled:opacity-50 cursor-pointer ${
+                            attachTrayOpen
+                              ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                              : isDarkArena
+                                ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
+                                : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                          }`}
                         >
-                          <Send className="w-4 h-4" />
+                          <Plus
+                            className={`w-5 h-5 transition-transform duration-200 ${
+                              attachTrayOpen ? 'rotate-45' : ''
+                            }`}
+                          />
                         </button>
-                      ) : (
+
                         <button
                           type="button"
                           disabled={uploadingMedia}
-                          onClick={startVoiceRecording}
-                          aria-label="Record voice note"
-                          title="Record voice note"
-                          className={`min-h-[42px] min-w-[44px] px-3.5 rounded-xl border inline-flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer ${
+                          onClick={() => {
+                            setAttachTrayOpen(false);
+                            if (Capacitor.isNativePlatform()) {
+                              void handleNativeChatPhoto('CAMERA');
+                            } else {
+                              cameraInputRef.current?.click();
+                            }
+                          }}
+                          aria-label="Take photo with camera"
+                          title="Camera"
+                          className={`min-h-[44px] min-w-[44px] rounded-2xl border flex items-center justify-center shrink-0 transition disabled:opacity-50 cursor-pointer ${
                             isDarkArena
-                              ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200 hover:text-[#FF6B00]'
-                              : 'border-slate-200 bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-[#EA580C]'
+                              ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
+                              : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
                           }`}
                         >
-                          <Mic className="w-4 h-4" />
+                          <Camera className="w-4 h-4 text-[#FF6B00]" />
                         </button>
-                      )}
-                    </form>
+
+                        <input
+                          ref={textInputRef}
+                          type="text"
+                          value={textInput}
+                          onFocus={() => setAttachTrayOpen(false)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTextInput(val);
+                            if (conversationId) {
+                              try {
+                                if (val.trim()) {
+                                  localStorage.setItem(`maidanlive_chat_draft:${conversationId}`, val);
+                                } else {
+                                  localStorage.removeItem(`maidanlive_chat_draft:${conversationId}`);
+                                }
+                              } catch {
+                                // ignore
+                              }
+                            }
+                            emitTyping(true);
+                            if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+                            typingTimerRef.current = window.setTimeout(() => emitTyping(false), 1600);
+                          }}
+                          maxLength={2000}
+                          placeholder="Message..."
+                          className={`flex-1 min-h-[46px] px-4 py-2.5 text-sm border rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/60 shadow-inner ${
+                            isDarkArena
+                              ? 'bg-[#141923] border-white/10 text-white placeholder:text-slate-500'
+                              : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
+                          }`}
+                        />
+
+                        {textInput.trim() || typeof MediaRecorder === 'undefined' ? (
+                          <button
+                            type="submit"
+                            disabled={!textInput.trim()}
+                            aria-label="Send message"
+                            className="min-h-[46px] min-w-[48px] px-4 rounded-2xl bg-gradient-to-r from-[#FF7A18] to-[#F45B00] text-white font-bold inline-flex items-center justify-center shadow-lg shadow-orange-500/20 hover:brightness-110 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                          >
+                            <Send className="w-4 h-4" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={uploadingMedia}
+                            onClick={() => {
+                              setAttachTrayOpen(false);
+                              startVoiceRecording();
+                            }}
+                            aria-label="Record voice note"
+                            title="Record voice note"
+                            className={`min-h-[44px] min-w-[44px] px-3.5 rounded-2xl border inline-flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer ${
+                              isDarkArena
+                                ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200 hover:text-[#FF6B00]'
+                                : 'border-slate-200 bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-[#EA580C]'
+                            }`}
+                          >
+                            <Mic className="w-4 h-4" />
+                          </button>
+                        )}
+                      </form>
+                    </>
                   )}
                 </div>
               )}
@@ -6218,8 +6402,20 @@ export function MessagesPage() {
         onCreated={() => {
           setCreateHuddleOpen(false);
           void queryClient.invalidateQueries({ queryKey: queryKeys.huddles(customerScope) });
-          showToast(isHi ? 'आपका नोट साझा किया गया!' : 'Your note is live!');
+          showToast(isHi ? 'आपकी स्टोरी साझा की गई!' : 'Your story is live!');
         }}
+      />
+
+      <ChatWallpaperModal
+        open={wallpaperModalOpen}
+        current={chatWallpaper}
+        isDarkArena={isDarkArena}
+        onSelect={(wp) => {
+          setChatWallpaper(wp);
+          writeChatWallpaperPreference(customerUser?.id, wp);
+          showToast('Chat wallpaper updated.');
+        }}
+        onClose={() => setWallpaperModalOpen(false)}
       />
 
       {toastMsg && (

@@ -580,6 +580,70 @@ export function ShareContentModal({
                 </div>
               )}
 
+              {/* Instagram-style Quick Send horizontal avatar strip */}
+              {!searchTerm.trim() && chats.length > 0 && (
+                <div className="space-y-1.5 pb-1">
+                  <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Quick Send
+                  </p>
+                  <div className="flex items-start gap-3 overflow-x-auto no-scrollbar px-1 pb-1">
+                    {chats.slice(0, 8).map((conv) => {
+                      const isGroup = conv.conversationType === 'group';
+                      const label = isGroup
+                        ? conv.group?.name || 'Group'
+                        : conv.peer?.name || 'Athlete';
+                      const avatar = isGroup ? conv.group?.avatarUrl : conv.peer?.avatarUrl;
+                      const key = `conv:${conv.id}`;
+                      const isSending = Boolean(sendingTargets[key]);
+                      const isSent = Boolean(sentTargets[key]);
+
+                      return (
+                        <button
+                          key={`quick-${conv.id}`}
+                          type="button"
+                          disabled={isSending || isSent}
+                          onClick={() => void sendToExistingChat(conv)}
+                          className="flex flex-col items-center gap-1 w-14 shrink-0 group cursor-pointer disabled:cursor-default"
+                        >
+                          <div className="relative w-12 h-12">
+                            {isGroup && !avatar ? (
+                              <div className="w-12 h-12 rounded-full bg-slate-900 text-white flex items-center justify-center ring-2 ring-slate-200 group-hover:ring-[#EA580C] transition">
+                                <Users className="w-4 h-4 text-orange-300" />
+                              </div>
+                            ) : (
+                              <AppImage
+                                src={avatar}
+                                name={label}
+                                alt={label}
+                                variant={isGroup ? 'team' : 'avatar'}
+                                maxWidth={96}
+                                showSkeleton={false}
+                                className="w-12 h-12 rounded-full text-xs font-bold ring-2 ring-slate-200 group-hover:ring-[#EA580C] transition"
+                                fallbackClassName="bg-slate-900 text-white"
+                              />
+                            )}
+                            {isSending ? (
+                              <span className="absolute inset-0 rounded-full bg-black/55 flex items-center justify-center">
+                                <Loader2 className="w-4 h-4 text-white animate-spin" />
+                              </span>
+                            ) : isSent ? (
+                              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center border-2 border-white">
+                                <Check className="w-3 h-3" />
+                              </span>
+                            ) : !isGroup && conv.peer?.isOnline ? (
+                              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white" />
+                            ) : null}
+                          </div>
+                          <span className="text-[11px] font-medium text-slate-700 truncate w-full text-center">
+                            {isSent ? 'Sent' : label.split(' ')[0]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Connected Chats First (DMs + Groups) */}
               {filteredChats.length > 0 && (
                 <div className="space-y-1">

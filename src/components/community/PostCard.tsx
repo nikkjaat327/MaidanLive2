@@ -110,6 +110,7 @@ export function PostCard({
   const [unfollowConfirmOpen, setUnfollowConfirmOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
+  const [heartBurstPoint, setHeartBurstPoint] = useState<{ xPct: number; yPct: number } | null>(null);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -139,9 +140,10 @@ export function PostCard({
     }
   }, [mediaIdx, mediaList.length]);
 
-  function triggerHeartLike() {
+  function triggerHeartLike(point?: { xPct: number; yPct: number }) {
     if (isPreview) return;
     hapticLight();
+    setHeartBurstPoint(point || null);
     setShowHeartBurst(true);
     window.setTimeout(() => setShowHeartBurst(false), 680);
     if (!post.likedByMe) {
@@ -153,10 +155,10 @@ export function PostCard({
     <article
       className={`${
         isPreview ? '' : 'cv-auto '
-      }bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs`}
+      }-mx-3 sm:mx-0 bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-2xl overflow-hidden shadow-xs`}
     >
       {/* Header */}
-      <div className="px-4 py-3 flex items-center justify-between gap-3">
+      <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             to={isPreview ? '#' : profileHref}
@@ -347,7 +349,7 @@ export function PostCard({
 
       {/* Caption above media with expandable ...more & highlighted #hashtags */}
       {post.caption && (
-        <div className="px-4 pb-2.5 text-sm text-slate-800 whitespace-pre-line break-words leading-relaxed">
+        <div className="px-3.5 sm:px-4 pb-2.5 text-sm text-slate-800 whitespace-pre-line break-words leading-relaxed">
           {(() => {
             const shouldTruncate = !captionExpanded && post.caption.length > 140;
             const visibleText = shouldTruncate
@@ -371,9 +373,9 @@ export function PostCard({
         </div>
       )}
 
-      {/* Swipeable Media Carousel (Images + <=15s Short Videos) */}
+      {/* Swipeable Media Carousel (Images + <=15s Short Videos) — Edge-to-edge on mobile */}
       {mediaList.length > 0 && (
-        <div className="px-3 sm:px-4">
+        <div className="px-0 sm:px-4">
           <MediaGalleryCarousel
             items={mediaList.map((m) => ({
               type: m.type,
@@ -389,18 +391,20 @@ export function PostCard({
             isPreview={isPreview}
             variant="post"
             imageVariant="post"
-            containerClassName="bg-slate-950 rounded-xl overflow-hidden border border-slate-200"
+            dotsBelow={mediaList.length > 1}
+            containerClassName="bg-slate-950 rounded-none sm:rounded-xl overflow-hidden border-y sm:border border-slate-200"
             slideClassName="max-h-[540px] bg-slate-950"
             imageClassName="w-full max-h-[540px] object-contain"
             imageMaxWidth={960}
             autoPlayVideoWhenVisible={!isPreview}
             showHeartBurst={showHeartBurst}
+            heartBurstPoint={heartBurstPoint}
             onImageTap={(idx) => {
               setMediaIdx(idx);
               setLightboxOpen(true);
             }}
-            onImageDoubleTap={() => triggerHeartLike()}
-            onVideoDoubleTap={() => triggerHeartLike()}
+            onImageDoubleTap={(_idx, pt) => triggerHeartLike(pt)}
+            onVideoDoubleTap={(_idx, _item, pt) => triggerHeartLike(pt)}
             onVideoTap={(_idx, item) => {
               if (isPreview) return;
               const postVideoState = {
@@ -434,6 +438,21 @@ export function PostCard({
               }
             }}
           />
+          {mediaList.length > 1 && (
+            <div className="flex items-center justify-center gap-1.5 pt-2.5">
+              {mediaList.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  aria-label={`View media ${idx + 1}`}
+                  onClick={() => setMediaIdx(idx)}
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    idx === mediaIdx ? 'bg-[#EA580C] w-3.5' : 'bg-slate-300 w-1.5 hover:bg-slate-400'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -626,42 +645,45 @@ export function PostCard({
         </Link>
       )}
 
-      {/* Engagement Actions */}
-      <div className="px-4 pt-2.5 pb-2 flex items-center justify-between">
-        <div className="flex items-center gap-5">
+      {/* Clean Instagram-Style Engagement Actions */}
+      <div className="px-3.5 sm:px-4 pt-2 pb-1 flex items-center justify-between">
+        <div className="flex items-center gap-4">
           <button
             type="button"
             disabled={isPreview}
+            aria-label={post.likedByMe ? 'Unlike post' : 'Like post'}
             onClick={() => {
               hapticLight();
               onToggleLike(post.id);
             }}
-            className={`min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums transition ${
-              post.likedByMe ? 'text-red-600' : 'text-slate-700 hover:text-red-600'
+            className={`min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums transition active:scale-95 ${
+              post.likedByMe ? 'text-red-600' : 'text-slate-800 hover:text-red-600'
             }`}
           >
-            <Heart className={`w-5 h-5 ${post.likedByMe ? 'fill-red-600' : ''}`} />
-            <span>{post.likesCount}</span>
+            <Heart className={`w-[22px] h-[22px] ${post.likedByMe ? 'fill-red-600' : ''}`} />
+            {post.likesCount > 0 && <span className="text-xs sm:text-sm">{post.likesCount}</span>}
           </button>
 
           <button
             type="button"
             disabled={isPreview}
+            aria-label="Comments"
             onClick={() => onOpenComments(post)}
-            className="min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums text-slate-700 hover:text-slate-900 transition"
+            className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums text-slate-800 hover:text-slate-900 transition active:scale-95"
           >
-            <MessageCircle className="w-5 h-5" />
-            <span>{post.commentsCount}</span>
+            <MessageCircle className="w-[22px] h-[22px]" />
+            {post.commentsCount > 0 && <span className="text-xs sm:text-sm">{post.commentsCount}</span>}
           </button>
 
           <button
             type="button"
             disabled={isPreview}
+            aria-label="Share post"
             onClick={() => onShare(post)}
-            className="min-h-[36px] inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums text-slate-700 hover:text-[#EA580C] transition"
+            className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums text-slate-800 hover:text-[#EA580C] transition active:scale-95"
           >
-            <Share2 className="w-5 h-5" />
-            <span>{post.sharesCount}</span>
+            <Share2 className="w-[22px] h-[22px]" />
+            {post.sharesCount > 0 && <span className="text-xs sm:text-sm">{post.sharesCount}</span>}
           </button>
         </div>
 
@@ -673,26 +695,33 @@ export function PostCard({
             onToggleBookmark(post.id);
           }}
           aria-label={post.bookmarkedByMe ? 'Remove bookmark' : 'Save post'}
-          className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg transition ${
-            post.bookmarkedByMe ? 'text-[#EA580C]' : 'text-slate-600 hover:text-slate-900'
+          className={`min-h-[44px] min-w-[44px] -mr-2 inline-flex items-center justify-center rounded-lg transition active:scale-95 ${
+            post.bookmarkedByMe ? 'text-[#EA580C]' : 'text-slate-700 hover:text-slate-900'
           }`}
         >
-          <Bookmark className={`w-5 h-5 ${post.bookmarkedByMe ? 'fill-[#EA580C]' : ''}`} />
+          <Bookmark className={`w-[22px] h-[22px] ${post.bookmarkedByMe ? 'fill-[#EA580C]' : ''}`} />
         </button>
       </div>
 
-      {post.commentsCount > 0 && !isPreview && (
-        <div className="px-4 pb-3.5">
-          <button
-            type="button"
-            onClick={() => onOpenComments(post)}
-            className="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
-          >
-            View all {post.commentsCount} comments
-          </button>
+      {!isPreview && (post.likesCount > 0 || post.commentsCount > 0) && (
+        <div className="px-3.5 sm:px-4 pb-3 space-y-0.5">
+          {post.likesCount > 0 && (
+            <p className="text-xs font-bold text-slate-900 tabular-nums">
+              {post.likesCount.toLocaleString()} {post.likesCount === 1 ? 'like' : 'likes'}
+            </p>
+          )}
+          {post.commentsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenComments(post)}
+              className="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer block"
+            >
+              View all {post.commentsCount} comments
+            </button>
+          )}
         </div>
       )}
-      {(post.commentsCount === 0 || isPreview) && <div className="pb-1.5" />}
+      {((post.likesCount === 0 && post.commentsCount === 0) || isPreview) && <div className="pb-2" />}
 
       {!isPreview && (
         <MediaLightboxModal

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
+import { useFeedAudioMuted } from '../../utils/viewerPreferences.ts';
 
 interface ShortVideoPlayerProps {
   src: string;
@@ -26,7 +27,7 @@ export function ShortVideoPlayer({
   const [buffering, setBuffering] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [posterError, setPosterError] = useState(false);
-  const [muted, setMuted] = useState(true);
+  const { feedMuted: muted, toggleFeedMuted } = useFeedAudioMuted();
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState<number>(durationSeconds || 0);
 
@@ -36,6 +37,12 @@ export function ShortVideoPlayer({
     setPosterError(false);
     setVideoReady(false);
   }, [src, poster]);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = muted;
+    }
+  }, [muted]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -78,10 +85,11 @@ export function ShortVideoPlayer({
 
   function toggleMute(e: React.MouseEvent) {
     e.stopPropagation();
-    const video = videoRef.current;
-    if (!video) return;
-    video.muted = !video.muted;
-    setMuted(video.muted);
+    const nextMuted = !muted;
+    if (videoRef.current) {
+      videoRef.current.muted = nextMuted;
+    }
+    toggleFeedMuted();
   }
 
   const totalSeconds = Math.max(0, Math.round(duration || durationSeconds || 0));

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   FastForward,
   Maximize2,
@@ -8,9 +9,11 @@ import {
   Radio,
   Rewind,
   Settings,
+  Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import type { MatchHighlightData } from '../../types/index.ts';
 import type {
   LiveStreamPlayerController,
   PlayerPlaybackState,
@@ -23,6 +26,7 @@ interface BroadcastPlayerControlsBarProps {
   useNativeControls: boolean;
   playbackState: PlayerPlaybackState;
   controller: LiveStreamPlayerController | null;
+  highlights?: MatchHighlightData[];
   hasScoreboardBottomOverlay?: boolean;
   onToggleNativeControls: () => void;
   onToggleFullscreen: () => void;
@@ -49,12 +53,15 @@ export function BroadcastPlayerControlsBar({
   useNativeControls,
   playbackState,
   controller,
+  highlights = [],
   hasScoreboardBottomOverlay = false,
   onToggleNativeControls,
   onToggleFullscreen,
   onOpenStatsDrawer,
   onUserInteraction,
 }: BroadcastPlayerControlsBarProps) {
+  const [hoveredHighlightId, setHoveredHighlightId] = useState<string | null>(null);
+
   if (useNativeControls) return null;
 
   const progressPct =
@@ -65,6 +72,16 @@ export function BroadcastPlayerControlsBar({
     isLiveStream &&
     !playbackState.atLiveEdge &&
     playbackState.liveEdgeOffsetSeconds > 5;
+
+  const keyMoments =
+    !isLiveStream && playbackState.duration > 0
+      ? highlights.filter(
+          (h) =>
+            typeof h.videoTimestampSeconds === 'number' &&
+            h.videoTimestampSeconds >= 0 &&
+            h.videoTimestampSeconds <= playbackState.duration
+        )
+      : [];
 
   return (
     <div
@@ -84,9 +101,48 @@ export function BroadcastPlayerControlsBar({
           isFullscreenActive ? 'safe-pb safe-px' : ''
         } space-y-1.5`}
       >
-        {/* Scrubbing progress bar strictly for VOD / Replay */}
+        {/* Scrubbing progress bar & Key Moment marker pins strictly for VOD / Replay */}
         {!isLiveStream && playbackState.duration > 0 && (
-          <div className="w-full flex items-center gap-2">
+          <div className="relative w-full flex items-center py-1">
+            {keyMoments.map((moment) => {
+              const pct = Math.min(
+                98.5,
+                Math.max(1.5, (moment.videoTimestampSeconds / playbackState.duration) * 100)
+              );
+              const momentId = moment.id || `${moment.videoTimestampSeconds}-${moment.eventType}`;
+              const hovered = hoveredHighlightId === momentId;
+              return (
+                <button
+                  key={momentId}
+                  type="button"
+                  onMouseEnter={() => setHoveredHighlightId(momentId)}
+                  onMouseLeave={() => setHoveredHighlightId((cur) => (cur === momentId ? null : cur))}
+                  onFocus={() => setHoveredHighlightId(momentId)}
+                  onBlur={() => setHoveredHighlightId((cur) => (cur === momentId ? null : cur))}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    controller?.seekTo(moment.videoTimestampSeconds);
+                    onUserInteraction();
+                  }}
+                  aria-label={`Jump to key moment: ${moment.description || moment.eventType} at ${formatClockTime(moment.videoTimestampSeconds)}`}
+                  style={{ left: `${pct}%` }}
+                  className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-5 h-5 flex items-center justify-center group cursor-pointer"
+                >
+                  <span className="w-2.5 h-2.5 rotate-45 rounded-[2px] bg-amber-400 border border-slate-950 shadow-sm group-hover:scale-125 group-hover:bg-white transition-transform" />
+                  {hovered && (
+                    <span className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-1 rounded-lg bg-slate-950/95 border border-white/15 text-white text-[10px] font-semibold shadow-xl inline-flex items-center gap-1">
+                      <Sparkles className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                      <span className="max-w-[140px] truncate">
+                        {moment.description || moment.eventType}
+                      </span>
+                      <span className="font-mono tabular-nums text-amber-300">
+                        {formatClockTime(moment.videoTimestampSeconds)}
+                      </span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
             <input
               type="range"
               aria-label="Seek video timeline"

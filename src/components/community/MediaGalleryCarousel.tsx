@@ -30,10 +30,12 @@ interface MediaGalleryCarouselProps {
   showCounterBadge?: boolean;
   counterBadgePositionClassName?: string;
   showHeartBurst?: boolean;
+  heartBurstPoint?: { xPct: number; yPct: number } | null;
+  dotsBelow?: boolean;
   onImageTap?: (index: number) => void;
-  onImageDoubleTap?: (index: number) => void;
+  onImageDoubleTap?: (index: number, point?: { xPct: number; yPct: number }) => void;
   onVideoTap?: (index: number, item: CarouselMediaItem) => void;
-  onVideoDoubleTap?: (index: number, item: CarouselMediaItem) => void;
+  onVideoDoubleTap?: (index: number, item: CarouselMediaItem, point?: { xPct: number; yPct: number }) => void;
   allowWrapChevrons?: boolean;
   disableSwipe?: boolean;
 }
@@ -54,6 +56,8 @@ export function MediaGalleryCarousel({
   showCounterBadge = true,
   counterBadgePositionClassName = 'top-3 right-3',
   showHeartBurst = false,
+  heartBurstPoint = null,
+  dotsBelow = false,
   onImageTap,
   onImageDoubleTap,
   onVideoTap,
@@ -234,7 +238,15 @@ export function MediaGalleryCarousel({
     }
   }
 
-  function handleSlideClick(idx: number) {
+  function extractTapPoint(e: React.MouseEvent<HTMLDivElement>): { xPct: number; yPct: number } {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { xPct: 50, yPct: 50 };
+    const xPct = Math.max(12, Math.min(88, ((e.clientX - rect.left) / rect.width) * 100));
+    const yPct = Math.max(15, Math.min(85, ((e.clientY - rect.top) / rect.height) * 100));
+    return { xPct, yPct };
+  }
+
+  function handleSlideClick(idx: number, e: React.MouseEvent<HTMLDivElement>) {
     if (pointerStateRef.current.moved) {
       pointerStateRef.current.moved = false;
       return;
@@ -250,7 +262,7 @@ export function MediaGalleryCarousel({
           singleTapTimerRef.current = null;
         }
         lastTapAtRef.current = 0;
-        onVideoDoubleTap(idx, item);
+        onVideoDoubleTap(idx, item, extractTapPoint(e));
         return;
       }
       lastTapAtRef.current = now;
@@ -274,7 +286,7 @@ export function MediaGalleryCarousel({
         singleTapTimerRef.current = null;
       }
       lastTapAtRef.current = 0;
-      onImageDoubleTap(idx);
+      onImageDoubleTap(idx, extractTapPoint(e));
       return;
     }
 
@@ -341,7 +353,7 @@ export function MediaGalleryCarousel({
           return (
             <div
               key={`${item.url}_${idx}`}
-              onClick={() => handleSlideClick(idx)}
+              onClick={(e) => handleSlideClick(idx, e)}
               className={`w-full shrink-0 flex items-center justify-center relative ${slideClassName} ${
                 (isVideo && !isPreview && (onVideoTap || onVideoDoubleTap)) ||
                 (!isVideo && !isPreview && (onImageTap || onImageDoubleTap))
@@ -383,8 +395,25 @@ export function MediaGalleryCarousel({
       </div>
 
       {showHeartBurst && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
-          <Heart className="w-20 h-20 text-rose-500 fill-rose-500 drop-shadow-2xl ml-heart-burst" />
+        <div className="pointer-events-none absolute inset-0 z-20">
+          <Heart
+            style={
+              heartBurstPoint
+                ? {
+                    position: 'absolute',
+                    left: `${heartBurstPoint.xPct}%`,
+                    top: `${heartBurstPoint.yPct}%`,
+                    transform: 'translate(-50%, -50%)',
+                  }
+                : {
+                    position: 'absolute',
+                    left: '50%',
+                    top: '50%',
+                    transform: 'translate(-50%, -50%)',
+                  }
+            }
+            className="w-20 h-20 text-rose-500 fill-rose-500 drop-shadow-2xl ml-heart-burst"
+          />
         </div>
       )}
 
@@ -404,7 +433,7 @@ export function MediaGalleryCarousel({
               type="button"
               aria-label="Previous media"
               onClick={stepPrev}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-opacity"
+              className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 text-white items-center justify-center hover:bg-black/80 transition-opacity"
             >
               <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
@@ -414,28 +443,30 @@ export function MediaGalleryCarousel({
               type="button"
               aria-label="Next media"
               onClick={stepNext}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-opacity"
+              className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 text-white items-center justify-center hover:bg-black/80 transition-opacity"
             >
               <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           )}
 
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-xs">
-            {items.map((_, idx) => (
-              <button
-                key={idx}
-                type="button"
-                aria-label={`Slide ${idx + 1}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  commitIndex(idx);
-                }}
-                className={`h-1.5 rounded-full transition-all ${
-                  idx === currentIdx ? 'bg-[#EA580C] w-3.5' : 'bg-white/50 w-1.5 hover:bg-white/80'
-                }`}
-              />
-            ))}
-          </div>
+          {!dotsBelow && (
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-xs">
+              {items.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  aria-label={`Slide ${idx + 1}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    commitIndex(idx);
+                  }}
+                  className={`h-1.5 rounded-full transition-all ${
+                    idx === currentIdx ? 'bg-[#EA580C] w-3.5' : 'bg-white/50 w-1.5 hover:bg-white/80'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>

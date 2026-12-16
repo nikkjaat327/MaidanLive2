@@ -80,6 +80,7 @@ export function HuddleViewerModal({
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDraggingY, setIsDraggingY] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
+  const [storySlideDir, setStorySlideDir] = useState<'next' | 'prev' | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const recordedViewsRef = useRef<Set<string>>(new Set());
@@ -334,6 +335,7 @@ export function HuddleViewerModal({
       nextIdx += 1;
     }
     if (nextIdx < activeGroups.length) {
+      setStorySlideDir('next');
       setGroupIdx(nextIdx);
       setItemIdx(0);
       setProgress(0);
@@ -353,6 +355,7 @@ export function HuddleViewerModal({
       setShareOpen(false);
     } else if (safeGroupIndex > 0) {
       const prevGroup = activeGroups[safeGroupIndex - 1];
+      setStorySlideDir('prev');
       setGroupIdx(safeGroupIndex - 1);
       setItemIdx(Math.max(0, prevGroup.items.length - 1));
       setProgress(0);
@@ -516,6 +519,7 @@ export function HuddleViewerModal({
           nextIdx += 1;
         }
         if (nextIdx < activeGroups.length) {
+          setStorySlideDir('next');
           setGroupIdx(nextIdx);
           setItemIdx(0);
           setProgress(0);
@@ -525,6 +529,7 @@ export function HuddleViewerModal({
       } else if (g.lastDx > 60) {
         if (safeGroupIndex > 0) {
           hapticLight();
+          setStorySlideDir('prev');
           setGroupIdx(safeGroupIndex - 1);
           setItemIdx(0);
           setProgress(0);
@@ -608,6 +613,7 @@ export function HuddleViewerModal({
       className="fixed inset-0 z-[70] flex items-center justify-center sm:p-4 overflow-hidden overscroll-none"
     >
       <div
+        key={`story-group-${currentGroup.author.id}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointerGesture(e, false)}
@@ -643,6 +649,12 @@ export function HuddleViewerModal({
         }}
         className={`relative w-full h-full sm:max-w-md sm:max-h-[860px] overflow-hidden bg-slate-950 flex flex-col select-none ${
           dragOffsetY > 4 ? 'rounded-2xl shadow-2xl' : 'sm:rounded-2xl'
+        } ${
+          storySlideDir === 'next'
+            ? 'ml-story-slide-next'
+            : storySlideDir === 'prev'
+              ? 'ml-story-slide-prev'
+              : ''
         }`}
       >
         {/* Top segmented progress bars */}

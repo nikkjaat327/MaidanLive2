@@ -9,12 +9,14 @@ import {
   BellRing,
   Calendar,
   Check,
+  ChevronDown,
   Clock,
   ExternalLink,
   Eye,
   EyeOff,
   FastForward,
   Flag,
+  Flame,
   Loader2,
   Lock,
   MapPin,
@@ -31,6 +33,8 @@ import {
   Users,
   Video,
   VideoOff,
+  Volume2,
+  VolumeX,
   Wifi,
   X,
 } from 'lucide-react';
@@ -82,6 +86,11 @@ import { SponsorOverlayBanner } from '../streaming/SponsorOverlayBanner.tsx';
 import { MatchPredictionCard } from '../streaming/MatchPredictionCard.tsx';
 import { LiveChatAndPollsPanel } from '../engagement/LiveChatAndPollsPanel.tsx';
 import { LiveFanCheerBar } from '../engagement/LiveFanCheerBar.tsx';
+import {
+  getSportReactionMeta,
+  type FanCheerReaction,
+} from '../engagement/fanReactionMeta.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { ShareButton } from '../common/ShareButton.tsx';
 import { TeamAvatar } from '../common/TeamAvatar.tsx';
 import { formatTimestamp } from '../scoreboard/MatchHighlightsManager.tsx';
@@ -212,6 +221,7 @@ export function LiveBroadcastView({
   const [playbackState, setPlaybackState] = useState<PlayerPlaybackState>({
     playing: false,
     muted: false,
+    volume: 100,
     currentTime: 0,
     duration: 0,
     ready: false,
@@ -225,6 +235,29 @@ export function LiveBroadcastView({
   const lastStageTapRef = useRef<{ time: number; side: 'left' | 'center' | 'right' } | null>(null);
   const seekBurstTimerRef = useRef<number | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
+
+  // JioHotstar-style stage brightness/volume swipe gestures + floating match cheers overlay
+  const [stageBrightnessPct, setStageBrightnessPct] = useState(100);
+  const [stageVolumePct, setStageVolumePct] = useState(100);
+  const [gestureHud, setGestureHud] = useState<{
+    kind: 'brightness' | 'volume';
+    value: number;
+  } | null>(null);
+  const [cheersOverlayEnabled, setCheersOverlayEnabled] = useState(true);
+  const [stageCheerParticles, setStageCheerParticles] = useState<
+    Array<{ id: string; emoji: string; offsetX: number }>
+  >([]);
+  const gestureHudTimerRef = useRef<number | null>(null);
+  const suppressGestureClickRef = useRef(false);
+  const stageDragRef = useRef<{
+    active: boolean;
+    side: 'brightness' | 'volume';
+    startX: number;
+    startY: number;
+    startVal: number;
+    stageHeight: number;
+    triggered: boolean;
+  } | null>(null);
 
   const {
     stageRef,
@@ -276,6 +309,9 @@ export function LiveBroadcastView({
       }
       if (seekBurstTimerRef.current) {
         window.clearTimeout(seekBurstTimerRef.current);
+      }
+      if (gestureHudTimerRef.current) {
+        window.clearTimeout(gestureHudTimerRef.current);
       }
     };
   }, []);
@@ -929,6 +965,47 @@ export function LiveBroadcastView({
     };
   }, [broadcast.id]);
 
+  // Keep stage volume indicator synced when player state updates
+  useEffect(() => {
+    if (typeof playbackState.volume === 'number') {
+      setStageVolumePct(playbackState.muted ? 0 : playbackState.volume);
+    }
+  }, [playbackState.volume, playbackState.muted]);
+
+  // Real-time Socket.IO Floating Match Cheers inside the video stage (never simulated)
+  const stageReactionMeta = useMemo(
+    () => getSportReactionMeta(broadcast.sport, isHi),
+    [broadcast.sport, isHi]
+  );
+  const stageReactionMetaRef = useRef(stageReactionMeta);
+  stageReactionMetaRef.current = stageReactionMeta;
+
+  useEffect(() => {
+    if (!broadcast.id || !cheersOverlayEnabled || broadcast.status !== 'LIVE') {
+      setStageCheerParticles([]);
+      return;
+    }
+    const socket = getSocketClient();
+    const onStageCheerBurst = (payload: {
+      streamId?: string;
+      reaction?: FanCheerReaction;
+    }) => {
+      if (payload?.streamId !== broadcast.id || !payload.reaction) return;
+      const meta = stageReactionMetaRef.current.find((r) => r.key === payload.reaction);
+      if (!meta) return;
+      const pid = `st_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const offsetX = Math.round((Math.random() - 0.5) * 44);
+      setStageCheerParticles((prev) => [...prev.slice(-17), { id: pid, emoji: meta.emoji, offsetX }]);
+      window.setTimeout(() => {
+        setStageCheerParticles((prev) => prev.filter((p) => p.id !== pid));
+      }, 1300);
+    };
+    socket.on('match:cheer_burst', onStageCheerBurst);
+    return () => {
+      socket.off('match:cheer_burst', onStageCheerBurst);
+    };
+  }, [broadcast.id, cheersOverlayEnabled, broadcast.status]);
+
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem(storageKey);
@@ -1157,9 +1234,106 @@ export function LiveBroadcastView({
     return { name: undefined, summary: undefined };
   }, [broadcast.sport, cricketPlayerStatRows, kabaddiStatRows, generalSportStatRows]);
 
+  const showGestureHudTemporarily = useCallback(
+    (kind: 'brightness' | 'volume', value: number) => {
+      setGestureHud({ kind, value });
+      if (gestureHudTimerRef.current) {
+        window.clearTimeout(gestureHudTimerRef.current);
+      }
+      gestureHudTimerRef.current = window.setTimeout(() => {
+        setGestureHud(null);
+      }, 850);
+    },
+    []
+  );
+
+  const handleStagePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (touchLocked || useNativeYtControls || videoDisabled || showDockedMiniPlayer) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const xRatio = (e.clientX - rect.left) / rect.width;
+      if (xRatio >= 0.35 && xRatio <= 0.65) {
+        stageDragRef.current = null;
+        return;
+      }
+      const side: 'brightness' | 'volume' = xRatio < 0.35 ? 'brightness' : 'volume';
+      stageDragRef.current = {
+        active: true,
+        side,
+        startX: e.clientX,
+        startY: e.clientY,
+        startVal: side === 'brightness' ? stageBrightnessPct : stageVolumePct,
+        stageHeight: Math.max(140, rect.height),
+        triggered: false,
+      };
+    },
+    [
+      touchLocked,
+      useNativeYtControls,
+      videoDisabled,
+      showDockedMiniPlayer,
+      stageBrightnessPct,
+      stageVolumePct,
+    ]
+  );
+
+  const handleStagePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const drag = stageDragRef.current;
+      if (!drag || !drag.active) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if (!drag.triggered) {
+        if (Math.abs(dy) < 12 || Math.abs(dy) < Math.abs(dx) * 1.35) return;
+        drag.triggered = true;
+        suppressGestureClickRef.current = true;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      const deltaPct = Math.round((-dy / (drag.stageHeight * 0.7)) * 100);
+      if (drag.side === 'brightness') {
+        const nextBrightness = Math.max(35, Math.min(100, drag.startVal + deltaPct));
+        setStageBrightnessPct(nextBrightness);
+        showGestureHudTemporarily('brightness', nextBrightness);
+      } else {
+        const nextVolume = Math.max(0, Math.min(100, drag.startVal + deltaPct));
+        setStageVolumePct(nextVolume);
+        playerControllerRef.current?.setVolume(nextVolume);
+        showGestureHudTemporarily('volume', nextVolume);
+      }
+    },
+    [showGestureHudTemporarily]
+  );
+
+  const handleStagePointerEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = stageDragRef.current;
+    stageDragRef.current = null;
+    if (drag?.triggered) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+      window.setTimeout(() => {
+        suppressGestureClickRef.current = false;
+      }, 220);
+    }
+  }, []);
+
   const handleStageGestureClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       e.stopPropagation();
+      if (suppressGestureClickRef.current) {
+        suppressGestureClickRef.current = false;
+        return;
+      }
       if (touchLocked) {
         showLockedHintBriefly();
         return;
@@ -1385,7 +1559,47 @@ export function LiveBroadcastView({
               </div>
             )}
 
-            {/* Interactive Tap & Double-Tap ±10s Seek Layer (active when custom HUD controller is enabled) */}
+            {/* Software Brightness Dim Layer (Controlled via left-edge swipe gesture) */}
+            {canPlayVideo && !videoDisabled && stageBrightnessPct < 100 && (
+              <div
+                aria-hidden="true"
+                style={{ opacity: (100 - stageBrightnessPct) / 100 }}
+                className="pointer-events-none absolute inset-0 z-14 bg-black"
+              />
+            )}
+
+            {/* Vertical Swipe Brightness & Volume HUD Pill */}
+            {gestureHud && canPlayVideo && !videoDisabled && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-35 ${
+                  gestureHud.kind === 'brightness' ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
+                }`}
+              >
+                <div className="px-2.5 py-3 rounded-2xl bg-slate-950/90 border border-white/20 backdrop-blur-md text-white shadow-2xl flex flex-col items-center gap-2">
+                  {gestureHud.kind === 'brightness' ? (
+                    <Sun className="w-4 h-4 text-amber-400" />
+                  ) : gestureHud.value === 0 ? (
+                    <VolumeX className="w-4 h-4 text-red-400" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-[#EA580C]" />
+                  )}
+                  <div className="w-1.5 h-20 rounded-full bg-white/20 overflow-hidden flex flex-col justify-end">
+                    <div
+                      style={{ height: `${gestureHud.value}%` }}
+                      className={`w-full rounded-full ${
+                        gestureHud.kind === 'brightness' ? 'bg-amber-400' : 'bg-[#EA580C]'
+                      }`}
+                    />
+                  </div>
+                  <span className="font-mono text-[10px] font-bold tabular-nums">
+                    {gestureHud.value}%
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Interactive Tap, Double-Tap ±10s Seek & Vertical Edge Swipe Gesture Layer */}
             {canPlayVideo &&
               !touchLocked &&
               !videoDisabled &&
@@ -1395,8 +1609,14 @@ export function LiveBroadcastView({
                 <div
                   data-player-gesture-layer="true"
                   aria-hidden="true"
+                  onPointerDown={handleStagePointerDown}
+                  onPointerMove={handleStagePointerMove}
+                  onPointerUp={handleStagePointerEnd}
+                  onPointerCancel={handleStagePointerEnd}
                   onClick={handleStageGestureClick}
-                  className="absolute inset-0 z-15 cursor-pointer select-none"
+                  className={`absolute inset-0 z-15 cursor-pointer select-none ${
+                    isFullscreenActive ? 'touch-none' : ''
+                  }`}
                 >
                   {!isLiveStream && seekPulseSide === 'left' && (
                     <div className="pointer-events-none absolute inset-y-0 left-0 w-1/3 flex items-center justify-center bg-white/10 animate-pulse">
@@ -1414,6 +1634,30 @@ export function LiveBroadcastView({
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+
+            {/* Toggleable Real-Time Socket.IO Floating Match Cheers Overlay */}
+            {canPlayVideo &&
+              !videoDisabled &&
+              !showDockedMiniPlayer &&
+              cheersOverlayEnabled &&
+              stageCheerParticles.length > 0 && (
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute right-4 sm:right-6 z-29 h-32 w-24 overflow-visible ${
+                    hasBottomScoreboardOverlay ? 'bottom-16' : 'bottom-12'
+                  }`}
+                >
+                  {stageCheerParticles.map((p) => (
+                    <span
+                      key={p.id}
+                      style={{ left: `calc(50% + ${p.offsetX}px)` }}
+                      className="absolute bottom-0 text-xl sm:text-2xl ml-cheer-float select-none drop-shadow-md"
+                    >
+                      {p.emoji}
+                    </span>
+                  ))}
                 </div>
               )}
 
@@ -1514,7 +1758,7 @@ export function LiveBroadcastView({
                   isFullscreenActive ? 'safe-pt safe-px' : ''
                 } flex flex-wrap items-start justify-between gap-2`}
               >
-                {/* Top-Left Live / Viewer / Stream Connectivity Indicator */}
+                {/* Top-Left Minimize-to-PiP + Live / Viewer / Stream Connectivity Indicator */}
                 <div
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1524,6 +1768,21 @@ export function LiveBroadcastView({
                     showHud ? 'pointer-events-auto' : 'pointer-events-none'
                   } flex flex-wrap items-center gap-1.5`}
                 >
+                  {canPlayVideo && !videoDisabled && floatingPayload && !isFullscreenActive && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openFloatingPlayer(floatingPayload);
+                        navigate('/streams');
+                      }}
+                      aria-label="Minimize broadcast to mini player"
+                      title="Minimize to mini player"
+                      className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-slate-950/85 hover:bg-slate-900 text-white border border-white/15 backdrop-blur-md transition cursor-pointer"
+                    >
+                      <ChevronDown className="w-4 h-4" />
+                    </button>
+                  )}
                   <MatchStatusBadge stream={stream} score={score} dark compact />
                   {canSeeViewers && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950/85 border border-white/15 text-white font-mono text-[10px] font-semibold tabular-nums backdrop-blur-md">
@@ -1542,6 +1801,27 @@ export function LiveBroadcastView({
                   )}
                 </div>
 
+                {/* Landscape Fullscreen Compact Live Score Strip (when scoreboard overlay isn't already embedded) */}
+                {isFullscreenActive &&
+                  layout.stageOrientation === 'landscape' &&
+                  (!scoreboardVisible || broadcast.showScoreboardOnYoutube) && (
+                    <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-950/85 border border-white/15 backdrop-blur-md text-white text-xs font-semibold shadow-lg">
+                      <span className="truncate max-w-[110px]">
+                        {broadcast.teamA.shortName || broadcast.teamA.name}
+                      </span>
+                      <span className="font-mono tabular-nums text-orange-300 font-bold">
+                        {broadcast.teamA.primaryText}
+                      </span>
+                      <span className="text-slate-500">vs</span>
+                      <span className="font-mono tabular-nums text-orange-300 font-bold">
+                        {broadcast.teamB.primaryText}
+                      </span>
+                      <span className="truncate max-w-[110px]">
+                        {broadcast.teamB.shortName || broadcast.teamB.name}
+                      </span>
+                    </div>
+                  )}
+
                 {/* Top-Right Unified Controls */}
                 {canPlayVideo && (
                   <div
@@ -1550,6 +1830,32 @@ export function LiveBroadcastView({
                       showHud ? 'pointer-events-auto' : 'pointer-events-none'
                     } flex flex-wrap items-center justify-end gap-1.5`}
                   >
+                    {broadcast.status === 'LIVE' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCheersOverlayEnabled((v) => !v);
+                          notifyUserInteraction();
+                        }}
+                        title={
+                          cheersOverlayEnabled
+                            ? 'Hide floating crowd cheers'
+                            : 'Show floating crowd cheers'
+                        }
+                        aria-label="Toggle floating crowd cheers"
+                        aria-pressed={cheersOverlayEnabled}
+                        className={`min-h-[40px] sm:min-h-[36px] min-w-[40px] sm:min-w-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-md transition cursor-pointer ${
+                          cheersOverlayEnabled
+                            ? 'bg-[#EA580C]/90 text-white border-orange-400/70'
+                            : 'bg-slate-950/85 text-slate-300 border-white/15 hover:bg-slate-900'
+                        }`}
+                      >
+                        <Flame className="w-3.5 h-3.5" />
+                        <span className="hidden lg:inline">Cheers</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={(e) => {
@@ -1974,6 +2280,7 @@ export function LiveBroadcastView({
                 useNativeControls={useNativeYtControls}
                 playbackState={playbackState}
                 controller={playerControllerRef.current}
+                highlights={highlights}
                 hasScoreboardBottomOverlay={hasBottomScoreboardOverlay}
                 onToggleNativeControls={handleToggleNativeYtControls}
                 onToggleFullscreen={toggleFullscreen}

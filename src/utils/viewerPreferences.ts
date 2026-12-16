@@ -5,10 +5,12 @@ import { requestPermission } from '../services/native/permissionService.ts';
 const SPOILER_FREE_STORAGE_KEY = 'maidanlive_spoiler_free_mode';
 const LOW_DATA_STORAGE_KEY = 'maidanlive_low_data_mode';
 const REMINDERS_STORAGE_KEY = 'maidanlive_match_reminders_v1';
+const FEED_AUDIO_MUTED_STORAGE_KEY = 'maidanlive_feed_audio_muted';
 
 export const SPOILER_FREE_EVENT = 'maidanlive:spoiler-free-changed';
 export const LOW_DATA_EVENT = 'maidanlive:low-data-changed';
 export const MATCH_REMINDERS_EVENT = 'maidanlive:match-reminders-changed';
+export const FEED_AUDIO_MUTED_EVENT = 'maidanlive:feed-audio-muted-changed';
 
 export interface StoredMatchReminder {
   matchId: string;
@@ -281,4 +283,49 @@ export function useMatchReminders() {
     toggleTournamentReminder,
     removeReminder,
   };
+}
+
+export function getFeedAudioMutedPreference(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const val = window.localStorage.getItem(FEED_AUDIO_MUTED_STORAGE_KEY);
+    return val === null ? true : val !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setFeedAudioMutedPreference(muted: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(FEED_AUDIO_MUTED_STORAGE_KEY, muted ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors
+  }
+  window.dispatchEvent(new CustomEvent(FEED_AUDIO_MUTED_EVENT, { detail: { muted } }));
+}
+
+export function useFeedAudioMuted() {
+  const [muted, setMutedState] = useState<boolean>(() => getFeedAudioMutedPreference());
+
+  useEffect(() => {
+    const sync = () => setMutedState(getFeedAudioMutedPreference());
+    window.addEventListener(FEED_AUDIO_MUTED_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(FEED_AUDIO_MUTED_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const setFeedMuted = useCallback((next: boolean) => {
+    setFeedAudioMutedPreference(next);
+    setMutedState(next);
+  }, []);
+
+  const toggleFeedMuted = useCallback(() => {
+    setFeedAudioMutedPreference(!getFeedAudioMutedPreference());
+  }, []);
+
+  return { feedMuted: muted, setFeedMuted, toggleFeedMuted };
 }

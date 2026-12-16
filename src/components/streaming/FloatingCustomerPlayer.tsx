@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowUpRight, GripHorizontal, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowUpRight, GripHorizontal, Pause, Play, Volume2, VolumeX, X } from 'lucide-react';
 import { useFloatingCustomerPlayer } from '../../context/FloatingCustomerPlayerContext.tsx';
 import {
   LiveStreamPlayer,
@@ -17,6 +17,7 @@ export function FloatingCustomerPlayer() {
   const [playback, setPlayback] = useState<PlayerPlaybackState>({
     playing: true,
     muted: false,
+    volume: 100,
     currentTime: 0,
     duration: 0,
     ready: false,
@@ -66,6 +67,15 @@ export function FloatingCustomerPlayer() {
     const handleUp = () => {
       dragRef.current.active = false;
       setIsDragging(false);
+      const vw = window.innerWidth || 1024;
+      const vh = window.innerHeight || 768;
+      const cardW = vw < 640 ? 240 : 300;
+      const snapLeftX = Math.min(-12, -(vw - cardW - 24));
+      const snapTopY = Math.min(-24, -(vh - 240));
+      setOffset((prev) => ({
+        x: prev.x < snapLeftX / 2 ? snapLeftX : 0,
+        y: prev.y < snapTopY / 2 ? snapTopY : 0,
+      }));
     };
 
     window.addEventListener('pointermove', handleMove);
@@ -122,7 +132,9 @@ export function FloatingCustomerPlayer() {
       style={{
         transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
       }}
-      className="fixed bottom-20 md:bottom-5 right-3 md:right-5 z-[85] w-[240px] sm:w-[300px] rounded-2xl overflow-hidden bg-slate-950 text-white border border-slate-700/90 shadow-2xl select-none transition-shadow"
+      className={`fixed bottom-20 md:bottom-5 right-3 md:right-5 z-[85] w-[240px] sm:w-[300px] rounded-2xl overflow-hidden bg-slate-950 text-white border border-slate-700/90 shadow-2xl select-none ${
+        isDragging ? '' : 'transition-transform duration-200 ease-out'
+      }`}
     >
       {/* Drag Bar */}
       <div
@@ -138,7 +150,20 @@ export function FloatingCustomerPlayer() {
           </span>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => controllerRef.current?.togglePlay()}
+            aria-label={playback.playing ? 'Pause mini player' : 'Play mini player'}
+            title={playback.playing ? 'Pause' : 'Play'}
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            {playback.playing ? (
+              <Pause className="w-3.5 h-3.5 fill-current" />
+            ) : (
+              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+            )}
+          </button>
           <button
             type="button"
             onClick={() => controllerRef.current?.toggleMute()}
@@ -179,8 +204,13 @@ export function FloatingCustomerPlayer() {
 
       {/* Footer Return Bar */}
       <div className="px-2.5 py-2 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-slate-300 truncate tabular-nums">
-          {floatingStream.scoreSummary || (floatingStream.status === 'LIVE' ? 'LIVE Match' : 'Match Replay')}
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 truncate tabular-nums">
+          {floatingStream.status === 'LIVE' && (
+            <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse shrink-0" />
+          )}
+          <span className="truncate">
+            {floatingStream.scoreSummary || (floatingStream.status === 'LIVE' ? 'LIVE Match' : 'Match Replay')}
+          </span>
         </span>
         <Link
           to={`/live/${floatingStream.id}`}

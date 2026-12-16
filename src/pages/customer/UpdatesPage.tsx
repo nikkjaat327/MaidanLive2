@@ -53,6 +53,11 @@ import { prefetchRouteChunks } from "../../utils/routePrefetch.ts";
 import { hapticLight } from "../../utils/haptics.ts";
 import { useUndoToast } from "../../context/UndoToastContext.tsx";
 import { useLanguage } from "../../context/LanguageContext.tsx";
+import {
+  SAVED_COLLECTION_CATEGORIES,
+  type SavedCollectionName,
+  useSavedCollections,
+} from "../../utils/savedCollections.ts";
 
 type FeedTab =
   | "all"
@@ -107,6 +112,11 @@ export function UpdatesPage() {
   }, [searchParams, navigate]);
 
   const [tab, setTab] = useState<FeedTab>("all");
+  const [savedCollection, setSavedCollection] =
+    useState<SavedCollectionName>("All Saved");
+  const [lastSavedPostId, setLastSavedPostId] = useState<string | null>(null);
+  const { collections: savedCollectionMap, assignCollection } =
+    useSavedCollections(customerUser?.id);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [sportFilter, setSportFilter] = useState("");
   const [sort, setSort] = useState<"recent" | "popular">("recent");
@@ -159,21 +169,25 @@ export function UpdatesPage() {
   }, [postsQuery.data, hiddenPostIds]);
 
   const filteredPosts = useMemo(() => {
-    if (mediaFilter === "all") return posts;
+    let base = posts;
+    if (tab === "saved" && savedCollection !== "All Saved") {
+      base = base.filter((p) => savedCollectionMap[p.id] === savedCollection);
+    }
+    if (mediaFilter === "all") return base;
     if (mediaFilter === "videos") {
-      return posts.filter((p) =>
+      return base.filter((p) =>
         (p.mediaItems || []).some((m) => m.type === "video"),
       );
     }
     if (mediaFilter === "photos") {
-      return posts.filter((p) =>
+      return base.filter((p) =>
         (p.mediaItems || []).some((m) => m.type === "image"),
       );
     }
-    return posts.filter(
+    return base.filter(
       (p) => !(p.mediaItems || []).some((m) => m.type === "video"),
     );
-  }, [posts, mediaFilter]);
+  }, [posts, mediaFilter, tab, savedCollection, savedCollectionMap]);
 
   const loadingPosts = postsQuery.isLoading && !postsQuery.data;
   const loadingMore = postsQuery.isFetchingNextPage;
@@ -786,8 +800,14 @@ export function UpdatesPage() {
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       if (res.bookmarked) {
+        setLastSavedPostId(postId);
+        window.setTimeout(() => {
+          setLastSavedPostId((curr) => (curr === postId ? null : curr));
+        }, 4200);
         showToast("Saved to bookmarks.");
       } else {
+        assignCollection(postId, null);
+        setLastSavedPostId((curr) => (curr === postId ? null : curr));
         showUndoToast({
           message: "Removed from bookmarks.",
           onUndo: async () => {
@@ -979,6 +999,35 @@ export function UpdatesPage() {
           setCreateHuddleOpen(true);
         }}
       />
+
+      {/* Saved Collections Organizer Strip (visible when viewing Saved tab) */}
+      {tab === "saved" && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {(["All Saved", ...SAVED_COLLECTION_CATEGORIES] as SavedCollectionName[]).map((col) => {
+            const active = savedCollection === col;
+            const count =
+              col === "All Saved"
+                ? posts.length
+                : posts.filter((p) => savedCollectionMap[p.id] === col).length;
+            return (
+              <button
+                key={col}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSavedCollection(col)}
+                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                  active
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <span>{col}</span>
+                {count > 0 && <span className="ml-1.5 opacity-75 tabular-nums">{count}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <>
         {/* Feed Error */}
@@ -1403,8 +1452,49 @@ export function UpdatesPage() {
         </div>
       )}
 
+      {/* Quick Collection Picker Toast after bookmarking */}
+      {lastSavedPostId && (
+        <div
+          role="region"
+          aria-label="Organize saved post"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[94vw] px-3 py-2 rounded-2xl bg-slate-900 text-white text-xs shadow-2xl border border-slate-700 flex flex-wrap items-center gap-1.5"
+        >
+          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="font-semibold mr-1">Save to:</span>
+          {SAVED_COLLECTION_CATEGORIES.map((col) => {
+            const chosen = savedCollectionMap[lastSavedPostId] === col;
+            return (
+              <button
+                key={col}
+                type="button"
+                onClick={() => {
+                  assignCollection(lastSavedPostId, chosen ? null : col);
+                  setLastSavedPostId(null);
+                  showToast(chosen ? "Moved to All Saved." : `Saved to ${col}!`);
+                }}
+                className={`min-h-[30px] px-2.5 py-0.5 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                  chosen
+                    ? "bg-[#EA580C] text-white"
+                    : "bg-white/15 hover:bg-white/25 text-white"
+                }`}
+              >
+                {col}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            aria-label="Dismiss save collection prompt"
+            onClick={() => setLastSavedPostId(null)}
+            className="p-1 text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Floating Feedback Toast */}
-      {toastMsg && (
+      {toastMsg && !lastSavedPostId && (
         <div
           role="status"
           className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2"

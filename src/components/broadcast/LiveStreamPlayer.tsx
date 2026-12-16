@@ -22,6 +22,7 @@ export type PlayerPlaybackSignal = 'ok' | 'buffering' | 'reconnecting' | 'error'
 export interface PlayerPlaybackState {
   playing: boolean;
   muted: boolean;
+  volume: number;
   currentTime: number;
   duration: number;
   ready: boolean;
@@ -36,6 +37,7 @@ export interface LiveStreamPlayerController {
   mute: () => void;
   unMute: () => void;
   toggleMute: () => void;
+  setVolume: (volPct: number) => void;
   seekBy: (deltaSeconds: number) => void;
   seekTo: (seconds: number) => void;
   jumpToLive: () => void;
@@ -95,6 +97,7 @@ export const LiveStreamPlayer = React.memo(
     const [mtxMode, setMtxMode] = useState<'hls' | 'webrtc'>('hls');
     const [mtxRetrySeed, setMtxRetrySeed] = useState(0);
     const [muted, setMuted] = useState(false);
+    const [volume, setVolumeState] = useState(100);
     const [playing, setPlaying] = useState(Boolean(autoplay));
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
@@ -111,8 +114,14 @@ export const LiveStreamPlayer = React.memo(
     const widgetIdRef = useRef<number>(Math.floor(Math.random() * 100000) + 1);
     const autoRetryCountRef = useRef(0);
     const mediaRecoverCountRef = useRef(0);
-    const playbackRef = useRef({ playing: Boolean(autoplay), muted: false, currentTime: 0, duration: 0 });
-    playbackRef.current = { playing, muted, currentTime, duration };
+    const playbackRef = useRef({
+      playing: Boolean(autoplay),
+      muted: false,
+      volume: 100,
+      currentTime: 0,
+      duration: 0,
+    });
+    playbackRef.current = { playing, muted, volume, currentTime, duration };
 
     const onHealthChangeRef = useRef(onPlaybackHealthChange);
     onHealthChangeRef.current = onPlaybackHealthChange;
@@ -125,13 +134,14 @@ export const LiveStreamPlayer = React.memo(
       onStateChangeRef.current?.({
         playing,
         muted,
+        volume,
         currentTime,
         duration,
         ready: provider === 'mediamtx' ? Boolean(videoRef.current) : ytLoaded,
         liveEdgeOffsetSeconds,
         atLiveEdge,
       });
-    }, [playing, muted, currentTime, duration, provider, ytLoaded, liveEdgeOffsetSeconds, atLiveEdge]);
+    }, [playing, muted, volume, currentTime, duration, provider, ytLoaded, liveEdgeOffsetSeconds, atLiveEdge]);
 
     useEffect(() => {
       const onOnline = () => {
@@ -245,6 +255,9 @@ export const LiveStreamPlayer = React.memo(
         if (typeof info.muted === 'boolean') {
           setMuted(info.muted);
         }
+        if (typeof info.volume === 'number' && Number.isFinite(info.volume)) {
+          setVolumeState(Math.max(0, Math.min(100, Math.round(info.volume))));
+        }
         const nextCur =
           typeof info.currentTime === 'number' && Number.isFinite(info.currentTime)
             ? info.currentTime
@@ -344,6 +357,24 @@ export const LiveStreamPlayer = React.memo(
             postYouTubeCommand(next ? 'mute' : 'unMute');
           }
           setMuted(next);
+        },
+        setVolume: (volPct: number) => {
+          const clamped = Math.max(0, Math.min(100, Math.round(volPct)));
+          setVolumeState(clamped);
+          if (provider === 'mediamtx' && videoRef.current) {
+            videoRef.current.volume = clamped / 100;
+            videoRef.current.muted = clamped === 0;
+            setMuted(clamped === 0);
+          } else {
+            postYouTubeCommand('setVolume', [clamped]);
+            if (clamped === 0) {
+              postYouTubeCommand('mute');
+              setMuted(true);
+            } else {
+              postYouTubeCommand('unMute');
+              setMuted(false);
+            }
+          }
         },
         seekBy: (deltaSeconds: number) => {
           if (provider === 'mediamtx') {
