@@ -23,7 +23,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
+import { resolveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { hapticLight } from '../../utils/haptics.ts';
 import { prefetchImage } from '../../utils/imageCache.ts';
 import { AppImage } from '../common/AppImage.tsx';
@@ -788,7 +788,7 @@ export function HuddleViewerModal({
             </div>
           ) : currentItem.mediaType === 'video' ? (
             (() => {
-              const huddlePoster = deriveVideoPosterUrl(
+              const huddlePoster = resolveVideoPosterUrl(
                 currentItem.mediaUrl,
                 currentItem.thumbnailUrl
               );
@@ -797,7 +797,7 @@ export function HuddleViewerModal({
                   key={currentItem.id}
                   ref={videoRef}
                   src={resolveApiMediaUrl(currentItem.mediaUrl)}
-                  poster={huddlePoster ? resolveApiMediaUrl(huddlePoster) : undefined}
+                  poster={huddlePoster || undefined}
                   preload="auto"
                   muted={videoMuted}
                   playsInline

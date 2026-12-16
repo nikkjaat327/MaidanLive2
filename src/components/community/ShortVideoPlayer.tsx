@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
+import { resolveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useFeedAudioMuted } from '../../utils/viewerPreferences.ts';
+import { VideoThumbnail } from '../common/VideoThumbnail.tsx';
 
 interface ShortVideoPlayerProps {
   src: string;
@@ -27,18 +28,16 @@ export function ShortVideoPlayer({
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
-  const [posterError, setPosterError] = useState(false);
   const { feedMuted: muted, toggleFeedMuted } = useFeedAudioMuted();
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState<number>(durationSeconds || 0);
 
   const resolvedSrc = resolveApiMediaUrl(src, { allowTransientBlob: true }) || src;
-  const resolvedPoster = resolveApiMediaUrl(deriveVideoPosterUrl(src, poster), {
+  const resolvedPoster = resolveVideoPosterUrl(src, poster, {
     allowTransientBlob: true,
   });
 
   useEffect(() => {
-    setPosterError(false);
     setVideoReady(false);
   }, [src, poster]);
 
@@ -108,22 +107,25 @@ export function ShortVideoPlayer({
       onClick={disableInternalClickToggle ? undefined : togglePlay}
       className={`relative bg-slate-950 overflow-hidden select-none cursor-pointer group ${className}`}
     >
-      {/* Thumbnail poster displayed immediately while video loads or on slow internet */}
-      {resolvedPoster && !posterError && !videoReady && (
-        <img
-          src={resolvedPoster}
+      {/* Thumbnail poster (with automatic mobile video frame recovery) */}
+      {!videoReady && !playing && (
+        <VideoThumbnail
+          videoUrl={resolvedSrc}
+          thumbnailUrl={resolvedPoster || poster}
           alt="Video thumbnail"
+          maxWidth={720}
           loading="eager"
-          decoding="async"
-          onError={() => setPosterError(true)}
-          className="pointer-events-none absolute inset-0 w-full h-full object-contain bg-black"
+          allowTransientBlob
+          className="pointer-events-none absolute inset-0 w-full h-full"
+          imgClassName="w-full h-full object-contain bg-black"
+          fallbackClassName="bg-black"
         />
       )}
 
       <video
         ref={videoRef}
         src={inView ? resolvedSrc : undefined}
-        poster={resolvedPoster && !posterError ? resolvedPoster : undefined}
+        poster={resolvedPoster || undefined}
         muted={muted}
         playsInline
         loop
@@ -166,7 +168,7 @@ export function ShortVideoPlayer({
         className={`w-full h-full max-h-[540px] object-contain mx-auto bg-black transition-opacity duration-200 ${
           disableInternalClickToggle ? 'pointer-events-none ' : ''
         }${
-          resolvedPoster && !posterError && !videoReady && !playing ? 'opacity-0' : 'opacity-100'
+          !videoReady && !playing ? 'opacity-0' : 'opacity-100'
         }`}
       />
 

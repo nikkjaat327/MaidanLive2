@@ -61,7 +61,7 @@ import { engagementService } from '../../services/engagement/engagementService.t
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getEntityId } from '../../utils/dedupe.ts';
-import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainFeedRoom, retainStreamRoom } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
@@ -801,15 +801,10 @@ export function TournamentDetailPage() {
   // Join stream rooms so score:updated delivers full untrimmed sportSpecificDetails for real-time scorecards
   useEffect(() => {
     if (!tournamentStreamIdsKey) return;
-    const socket = getSocketClient();
     const ids = tournamentStreamIdsKey.split(',').filter(Boolean);
-    const joinAll = () => {
-      ids.forEach((sid) => socket.emit('stream:join', sid));
-    };
-    if (socket.connected) joinAll();
-    socket.on('connect', joinAll);
+    const releases = ids.map((sid) => retainStreamRoom(sid));
     return () => {
-      socket.off('connect', joinAll);
+      releases.forEach((release) => release());
     };
   }, [tournamentStreamIdsKey]);
 

@@ -86,6 +86,7 @@ import {
   extractVideoPosterBlob,
   getVideoDurationSeconds,
   normalizeImageFileForUpload,
+  resolveVideoPosterUrl,
 } from '../../utils/mediaProcessing.ts';
 import { ShortVideoPlayer } from '../../components/community/ShortVideoPlayer.tsx';
 import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
@@ -110,6 +111,7 @@ import {
   type ChatWallpaperId,
 } from '../../components/messages/ChatWallpaperModal.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
+import { VideoThumbnail } from '../../components/common/VideoThumbnail.tsx';
 import { buildGroupInviteUrl } from '../../utils/shareUrl.ts';
 import {
   ReportContentModal,
@@ -1434,7 +1436,9 @@ export function MessagesPage() {
         videoPosterBlob
       );
       const resolvedThumbnailUrl =
-        uploaded.thumbnailUrl || (expected === 'video' ? deriveVideoPosterUrl(uploaded.url) : '');
+        expected === 'video'
+          ? resolveVideoPosterUrl(uploaded.url, uploaded.thumbnailUrl)
+          : uploaded.thumbnailUrl || '';
       const sendPayload: Parameters<typeof communityService.sendDirectMessage>[1] = {
         messageType: expected,
         mediaUrl: uploaded.url,
@@ -3645,15 +3649,10 @@ export function MessagesPage() {
                                 </div>
                               ) : huddlePayload.mediaType === 'video' ? (
                                 <>
-                                  <AppImage
-                                    src={
-                                      deriveVideoPosterUrl(
-                                        huddlePayload.mediaUrl,
-                                        huddlePayload.thumbnailUrl
-                                      ) || undefined
-                                    }
+                                  <VideoThumbnail
+                                    videoUrl={huddlePayload.mediaUrl}
+                                    thumbnailUrl={huddlePayload.thumbnailUrl}
                                     alt={huddlePayload.authorName || 'Huddle video'}
-                                    variant="video"
                                     maxWidth={480}
                                     className="w-full h-full"
                                     imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
@@ -3762,15 +3761,10 @@ export function MessagesPage() {
                                 <div className="relative w-full aspect-[4/5] bg-slate-950 overflow-hidden">
                                   {postLeadMedia.type === 'video' ? (
                                     <>
-                                      <AppImage
-                                        src={
-                                          deriveVideoPosterUrl(
-                                            postLeadMedia.url,
-                                            postLeadMedia.thumbnailUrl
-                                          ) || undefined
-                                        }
+                                      <VideoThumbnail
+                                        videoUrl={postLeadMedia.url}
+                                        thumbnailUrl={postLeadMedia.thumbnailUrl}
                                         alt="Shared post video"
-                                        variant="video"
                                         maxWidth={540}
                                         className="w-full h-full"
                                         imgClassName="w-full h-full object-cover"
@@ -3834,26 +3828,15 @@ export function MessagesPage() {
                               className="block text-left w-[200px] sm:w-[224px] overflow-hidden"
                             >
                               <div className="relative aspect-[9/16] max-h-[280px] w-full bg-slate-950 overflow-hidden">
-                                {(() => {
-                                  const skillPoster = deriveVideoPosterUrl(
-                                    reelPayload.playbackUrl,
-                                    reelPayload.thumbnailUrl
-                                  );
-                                  return skillPoster ? (
-                                    <AppImage
-                                      src={skillPoster}
-                                      alt={reelPayload.caption || `${reelPayload.sportType} Skill`}
-                                      variant="video"
-                                      maxWidth={480}
-                                      className="w-full h-full"
-                                      imgClassName="w-full h-full object-cover"
-                                    />
-                                  ) : (
-                                    <div className="w-full h-full flex items-center justify-center bg-slate-900">
-                                      <Film className="w-8 h-8 text-[#EA580C]" />
-                                    </div>
-                                  );
-                                })()}
+                                <VideoThumbnail
+                                  videoUrl={reelPayload.playbackUrl}
+                                  thumbnailUrl={reelPayload.thumbnailUrl}
+                                  alt={reelPayload.caption || `${reelPayload.sportType} Skill`}
+                                  maxWidth={480}
+                                  className="w-full h-full"
+                                  imgClassName="w-full h-full object-cover"
+                                  fallbackClassName="bg-slate-900"
+                                />
                                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/35 flex flex-col justify-between p-2.5">
                                   <div className="flex items-center justify-between gap-2">
                                     <span className="px-2 py-0.5 rounded-full bg-black/60 text-white text-[10px] font-bold inline-flex items-center gap-1">
@@ -4228,19 +4211,18 @@ export function MessagesPage() {
                           {m.messageType === 'video' && m.mediaUrl && (
                             <div className="relative">
                               {(() => {
-                                const directPoster = deriveVideoPosterUrl(m.mediaUrl, m.thumbnailUrl);
+                                const allowBlob = Boolean(m._optimisticStatus);
+                                const directPoster = resolveVideoPosterUrl(
+                                  m.mediaUrl,
+                                  m.thumbnailUrl,
+                                  { allowTransientBlob: allowBlob }
+                                );
                                 return (
                                   <ShortVideoPlayer
                                     src={resolveApiMediaUrl(m.mediaUrl, {
-                                      allowTransientBlob: Boolean(m._optimisticStatus),
+                                      allowTransientBlob: allowBlob,
                                     })}
-                                    poster={
-                                      directPoster
-                                        ? resolveApiMediaUrl(directPoster, {
-                                            allowTransientBlob: Boolean(m._optimisticStatus),
-                                          })
-                                        : undefined
-                                    }
+                                    poster={directPoster || undefined}
                                     durationSeconds={m.durationSeconds}
                                     autoPlayWhenVisible={false}
                                     className="w-64 sm:w-72 aspect-video"

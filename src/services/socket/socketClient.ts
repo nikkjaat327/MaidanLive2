@@ -1,5 +1,6 @@
 import { io, Socket } from 'socket.io-client';
 import { API_ORIGIN, markServerAwake } from '../api/httpClient.ts';
+import { getSocketOrigin } from '../../utils/appOrigin.ts';
 import { updateSocketDiagState } from '../../utils/realtimeDiagnostics.ts';
 import { syncStreamLifecycleInViewerCache } from '../../utils/viewerCache.ts';
 
@@ -8,6 +9,26 @@ let lifecycleListenersAttached = false;
 let feedRoomRefCount = 0;
 let communityRoomRefCount = 0;
 let dmPresenceRoomRefCount = 0;
+const matchRoomRefCounts = new Map<string, number>();
+const streamRoomRefCounts = new Map<string, number>();
+
+function emitRoomJoinWithAck(
+  sock: Socket,
+  event: 'match:join' | 'stream:join',
+  cleanId: string,
+  refMap: Map<string, number>,
+  attempt = 0
+): void {
+  if (!sock.connected || (refMap.get(cleanId) || 0) <= 0) return;
+  sock.emit(event, cleanId, (res?: { ok?: boolean }) => {
+    if (res?.ok) return;
+    if (attempt < 2 && sock.connected && (refMap.get(cleanId) || 0) > 0 && typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        emitRoomJoinWithAck(sock, event, cleanId, refMap, attempt + 1);
+      }, 350 * (attempt + 1));
+    }
+  });
+}
 
 export function getSocketTransportName(socket: Socket | null = socketInstance): string {
   try {
@@ -17,6 +38,65 @@ export function getSocketTransportName(socket: Socket | null = socketInstance): 
   } catch {
     return socket?.connected ? 'connected' : 'disconnected';
   }
+}
+
+export function retainMatchRoom(matchId?: string | null): () => void {
+  const cleanId = typeof matchId === 'string' ? matchId.trim() : '';
+  if (!cleanId) return () => {};
+
+  const sock = getSocketClient();
+  const nextCount = (matchRoomRefCounts.get(cleanId) || 0) + 1;
+  matchRoomRefCounts.set(cleanId, nextCount);
+  if (nextCount === 1 && sock.connected) {
+    emitRoomJoinWithAck(sock, 'match:join', cleanId, matchRoomRefCounts);
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const prev = matchRoomRefCounts.get(cleanId) || 0;
+    const remaining = Math.max(0, prev - 1);
+    if (remaining === 0) {
+      matchRoomRefCounts.delete(cleanId);
+      if (socketInstance?.connected && (streamRoomRefCounts.get(cleanId) || 0) === 0) {
+        socketInstance.emit('match:leave', cleanId);
+      }
+    } else {
+      matchRoomRefCounts.set(cleanId, remaining);
+    }
+  };
+}
+
+export function retainStreamRoom(streamId?: string | null): () => void {
+  const cleanId = typeof streamId === 'string' ? streamId.trim() : '';
+  if (!cleanId) return () => {};
+
+  const sock = getSocketClient();
+  const nextCount = (streamRoomRefCounts.get(cleanId) || 0) + 1;
+  streamRoomRefCounts.set(cleanId, nextCount);
+  if (nextCount === 1 && sock.connected) {
+    emitRoomJoinWithAck(sock, 'stream:join', cleanId, streamRoomRefCounts);
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const prev = streamRoomRefCounts.get(cleanId) || 0;
+    const remaining = Math.max(0, prev - 1);
+    if (remaining === 0) {
+      streamRoomRefCounts.delete(cleanId);
+      if (socketInstance?.connected) {
+        socketInstance.emit('stream:leave', cleanId);
+        if ((matchRoomRefCounts.get(cleanId) || 0) > 0) {
+          emitRoomJoinWithAck(socketInstance, 'match:join', cleanId, matchRoomRefCounts);
+        }
+      }
+    } else {
+      streamRoomRefCounts.set(cleanId, remaining);
+    }
+  };
 }
 
 export function retainFeedRoom(): () => void {
@@ -72,9 +152,7 @@ export function retainDmPresenceRoom(): () => void {
 
 export function getSocketClient(): Socket {
   if (!socketInstance) {
-    const socketOrigin =
-      (import.meta.env.VITE_SOCKET_URL as string | undefined)?.trim().replace(/\/+$/, '') ||
-      API_ORIGIN;
+    const socketOrigin = getSocketOrigin() || API_ORIGIN;
     const opts = {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
@@ -112,6 +190,16 @@ export function getSocketClient(): Socket {
         }
         if (dmPresenceRoomRefCount > 0) {
           sock.emit('dm:presence:join');
+        }
+        for (const [cleanId, count] of matchRoomRefCounts.entries()) {
+          if (count > 0) {
+            emitRoomJoinWithAck(sock, 'match:join', cleanId, matchRoomRefCounts);
+          }
+        }
+        for (const [cleanId, count] of streamRoomRefCounts.entries()) {
+          if (count > 0) {
+            emitRoomJoinWithAck(sock, 'stream:join', cleanId, streamRoomRefCounts);
+          }
         }
         try {
           const engine = (sock as unknown as {

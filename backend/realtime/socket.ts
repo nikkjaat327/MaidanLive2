@@ -481,12 +481,16 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       socket.leave(`tournament:${tournamentId.trim()}`);
     });
 
+    const joinedMatchRooms = new Set<string>();
+    const joinedStreamRooms = new Set<string>();
+
     socket.on('match:join', (matchId: string, ack?: (res: any) => void) => {
       if (typeof matchId !== 'string' || !matchId.trim()) {
         if (typeof ack === 'function') ack({ ok: false });
         return;
       }
       const cleanId = matchId.trim();
+      joinedMatchRooms.add(cleanId);
       socket.join(`match:${cleanId}`);
       socket.join(`stream:${cleanId}`);
       if (typeof ack === 'function') {
@@ -497,8 +501,11 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     socket.on('match:leave', (matchId: string) => {
       if (typeof matchId !== 'string' || !matchId.trim()) return;
       const cleanId = matchId.trim();
-      socket.leave(`match:${cleanId}`);
-      socket.leave(`stream:${cleanId}`);
+      joinedMatchRooms.delete(cleanId);
+      if (!joinedStreamRooms.has(cleanId)) {
+        socket.leave(`match:${cleanId}`);
+        socket.leave(`stream:${cleanId}`);
+      }
     });
 
     socket.on(
@@ -567,6 +574,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         return;
       }
       const cleanId = streamId.trim();
+      joinedStreamRooms.add(cleanId);
       socket.join(`stream:${cleanId}`);
       socket.join(`match:${cleanId}`);
       const sessionId = `sock_${socket.id}`;
@@ -590,8 +598,11 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     socket.on('stream:leave', (streamId: string) => {
       if (typeof streamId !== 'string' || !streamId.trim()) return;
       const cleanId = streamId.trim();
-      socket.leave(`stream:${cleanId}`);
-      socket.leave(`match:${cleanId}`);
+      joinedStreamRooms.delete(cleanId);
+      if (!joinedMatchRooms.has(cleanId)) {
+        socket.leave(`stream:${cleanId}`);
+        socket.leave(`match:${cleanId}`);
+      }
       const bucketKey = getSessionBucketKey('stream', cleanId);
       const bucket = activeViewerSessions.get(bucketKey);
       if (bucket) {

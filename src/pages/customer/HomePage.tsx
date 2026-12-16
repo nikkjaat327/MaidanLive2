@@ -44,7 +44,6 @@ import { useCustomerTheme } from "../../context/CustomerThemeContext.tsx";
 import { usePullToRefresh } from "../../context/PullToRefreshContext.tsx";
 import { useSpoilerFreeMode } from "../../utils/viewerPreferences.ts";
 import { formatCricketOvers } from "../../utils/cricketScoring.ts";
-import { deriveVideoPosterUrl } from "../../utils/mediaProcessing.ts";
 import {
   getNextYouTubeThumbnailFallback,
   resolveStreamThumbnailUrl,
@@ -56,6 +55,7 @@ import { ErrorState } from "../../components/common/ErrorState.tsx";
 import { OfflineState } from "../../components/common/OfflineState.tsx";
 import { ImagePlaceholder } from "../../components/common/ImagePlaceholder.tsx";
 import { AppImage } from "../../components/common/AppImage.tsx";
+import { VideoThumbnail } from "../../components/common/VideoThumbnail.tsx";
 import { TeamAvatar } from "../../components/common/TeamAvatar.tsx";
 import { FeedbackBanner } from "../../components/common/FeedbackBanner.tsx";
 import { PWAInstallButton } from "../../components/common/PWAInstallButton.tsx";
@@ -1708,10 +1708,6 @@ export function HomePage() {
               return (
                 <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
                   {items.map((reel) => {
-                    const poster = deriveVideoPosterUrl(
-                      reel.playbackUrl,
-                      reel.thumbnailUrl,
-                    );
                     const metric =
                       reel.viewsCount > 0 ? reel.viewsCount : reel.likesCount;
                     return (
@@ -1720,13 +1716,13 @@ export function HomePage() {
                         to={`/skills/${encodeURIComponent(reel.id)}`}
                         className="w-[29vw] min-w-[106px] max-w-[144px] sm:w-[152px] shrink-0 aspect-[9/14] rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative group"
                       >
-                        <AppImage
-                          src={poster || undefined}
+                        <VideoThumbnail
+                          videoUrl={reel.playbackUrl || reel.dataSaverUrl}
+                          thumbnailUrl={reel.thumbnailUrl}
                           alt={
                             reel.caption ||
                             `${reel.sportType || "Sports"} skill clip`
                           }
-                          variant="video"
                           maxWidth={480}
                           loading="lazy"
                           className="w-full h-full"

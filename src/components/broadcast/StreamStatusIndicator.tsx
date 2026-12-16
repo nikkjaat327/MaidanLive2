@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { LiveStreamData, StreamHealthData } from '../../types/index.ts';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainStreamRoom } from '../../services/socket/socketClient.ts';
 import type { PlayerPlaybackSignal } from './LiveStreamPlayer.tsx';
 
 export type StreamConnectivityStatus = 'Healthy' | 'Degraded' | 'Offline';
@@ -224,7 +224,7 @@ export const StreamStatusIndicator = memo(function StreamStatusIndicator({
     let mounted = true;
     const socket = getSocketClient();
     setInternalSocketConnected(socket.connected);
-    socket.emit('stream:join', streamId);
+    const releaseStream = retainStreamRoom(streamId);
 
     const onConnect = () => {
       if (mounted) setInternalSocketConnected(true);
@@ -258,6 +258,7 @@ export const StreamStatusIndicator = memo(function StreamStatusIndicator({
 
     return () => {
       mounted = false;
+      releaseStream();
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('mediamtx:status_changed', onMediaMTXStatus);

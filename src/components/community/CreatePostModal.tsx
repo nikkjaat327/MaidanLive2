@@ -21,7 +21,6 @@ import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import {
-  deriveVideoPosterUrl,
   extractVideoPosterBlob,
   getVideoDurationSeconds,
   normalizeImageFileForUpload,
@@ -30,6 +29,7 @@ import {
   pickNativeGalleryImagesAsFiles,
   pickNativeImageAsFile,
 } from '../../services/native/cameraMediaService.ts';
+import { VideoThumbnail } from '../common/VideoThumbnail.tsx';
 import { PostCard } from './PostCard.tsx';
 import { ImageCropEditModal } from './ImageCropEditModal.tsx';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
@@ -433,6 +433,10 @@ export function CreatePostModal({
       const uploadedItems: SocialMediaItem[] = [];
       for (let i = 0; i < pendingMedia.length; i += 1) {
         const item = pendingMedia[i];
+        const videoPosterBlob =
+          item.type === 'video'
+            ? item.posterBlob || (await extractVideoPosterBlob(item.file).catch(() => null))
+            : null;
         const uploaded = await communityService.uploadMedia(
           item.file,
           'post',
@@ -441,7 +445,7 @@ export function CreatePostModal({
             const overall = Math.round(((i + pct / 100) / pendingMedia.length) * 100);
             setUploadProgress(overall);
           },
-          item.type === 'video' ? item.posterBlob : null
+          videoPosterBlob
         );
         uploadedItems.push(uploaded);
       }
@@ -795,29 +799,21 @@ export function CreatePostModal({
 
                 {(mediaItems.length > 0 || pendingMedia.length > 0) && (
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                    {mediaItems.map((item, idx) => {
-                      const existingThumb =
-                        item.type === 'video'
-                          ? deriveVideoPosterUrl(item.url, item.thumbnailUrl)
-                          : item.url;
-                      return (
+                    {mediaItems.map((item, idx) => (
                       <div
                         key={`${item.url}_${idx}`}
                         className="relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200"
                       >
                         {item.type === 'video' ? (
-                          existingThumb ? (
-                            <img
-                              src={resolveApiMediaUrl(existingThumb)}
-                              alt={`Video ${idx + 1}`}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-300 gap-1">
-                              <Film className="w-6 h-6 text-[#EA580C]" />
-                              <span className="text-[10px] font-semibold">Video</span>
-                            </div>
-                          )
+                          <VideoThumbnail
+                            videoUrl={item.url}
+                            thumbnailUrl={item.thumbnailUrl}
+                            alt={`Video ${idx + 1}`}
+                            maxWidth={360}
+                            className="w-full h-full"
+                            imgClassName="w-full h-full object-cover"
+                            fallbackClassName="bg-slate-900 text-slate-300"
+                          />
                         ) : (
                           <img
                             src={resolveApiMediaUrl(item.url)}
@@ -840,8 +836,7 @@ export function CreatePostModal({
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                      );
-                    })}
+                    ))}
                     {pendingMedia.map((item, idx) => (
                       <div
                         key={item.id}

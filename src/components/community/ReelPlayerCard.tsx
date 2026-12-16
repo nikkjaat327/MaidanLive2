@@ -30,7 +30,7 @@ import {
   resolveApiMediaUrl,
 } from '../../services/api/httpClient.ts';
 import { saveBlobDownload } from '../../services/native/fileAndShareService.ts';
-import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
+import { resolveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { AppImage } from '../common/AppImage.tsx';
 
@@ -153,8 +153,9 @@ export function ReelPlayerCard({
     retrySeed > 0
       ? `${resolvedVideoBase}${resolvedVideoBase.includes('?') ? '&' : '?'}r=${retrySeed}`
       : resolvedVideoBase;
-  const derivedPosterRaw = deriveVideoPosterUrl(primaryRawUrl, reel.thumbnailUrl);
-  const resolvedPoster = !posterError && derivedPosterRaw ? resolveApiMediaUrl(derivedPosterRaw) : '';
+  const resolvedPoster = !posterError
+    ? resolveVideoPosterUrl(primaryRawUrl, reel.thumbnailUrl)
+    : '';
 
   const creatorProfilePath = reel.author?.username
     ? `/u/${encodeURIComponent(reel.author.username)}`

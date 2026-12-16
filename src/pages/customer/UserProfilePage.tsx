@@ -45,7 +45,6 @@ import {
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
@@ -61,6 +60,7 @@ import { PostViewerModal } from '../../components/community/PostViewerModal.tsx'
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
 import { EditAccountProfileModal } from '../../components/profile/EditAccountProfileModal.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
+import { VideoThumbnail } from '../../components/common/VideoThumbnail.tsx';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { usePostsFeedInfiniteQuery } from '../../hooks/queries/useCommunityQueries.ts';
@@ -1078,9 +1078,7 @@ export function UserProfilePage() {
             ) : (
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-                  {skills.map((reel) => {
-                    const posterUrl = deriveVideoPosterUrl(reel.playbackUrl, reel.thumbnailUrl);
-                    return (
+                  {skills.map((reel) => (
                       <div
                         key={reel.id}
                         role="button"
@@ -1094,10 +1092,10 @@ export function UserProfilePage() {
                         }}
                         className="group relative aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200/90 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FF6B00] transition-all"
                       >
-                        <AppImage
-                          src={posterUrl || undefined}
+                        <VideoThumbnail
+                          videoUrl={reel.playbackUrl || reel.dataSaverUrl}
+                          thumbnailUrl={reel.thumbnailUrl}
                           alt={reel.caption || `${reel.sportType} skill`}
-                          variant="video"
                           maxWidth={480}
                           className="w-full h-full"
                           imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
@@ -1136,8 +1134,7 @@ export function UserProfilePage() {
                           </span>
                         </div>
                       </div>
-                    );
-                  })}
+                  ))}
                 </div>
 
                 {skillsQuery.hasNextPage && (
@@ -1183,10 +1180,6 @@ export function UserProfilePage() {
               {posts.map((post) => {
                 const firstMedia = post.mediaItems?.[0];
                 const hasMultiple = (post.mediaItems?.length || 0) > 1;
-                const videoPoster =
-                  firstMedia?.type === 'video'
-                    ? deriveVideoPosterUrl(firstMedia.url, firstMedia.thumbnailUrl)
-                    : '';
                 return (
                   <div
                     key={post.id}
@@ -1203,10 +1196,10 @@ export function UserProfilePage() {
                   >
                     {firstMedia ? (
                       firstMedia.type === 'video' ? (
-                        <AppImage
-                          src={videoPoster || undefined}
+                        <VideoThumbnail
+                          videoUrl={firstMedia.url}
+                          thumbnailUrl={firstMedia.thumbnailUrl}
                           alt={post.caption || 'Video update thumbnail'}
-                          variant="video"
                           maxWidth={480}
                           className="w-full h-full"
                           imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"

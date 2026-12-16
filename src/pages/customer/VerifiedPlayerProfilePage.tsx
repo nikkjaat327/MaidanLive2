@@ -43,6 +43,7 @@ import { ErrorState } from "../../components/common/ErrorState.tsx";
 import { OfflineState } from "../../components/common/OfflineState.tsx";
 import { Modal } from "../../components/common/Modal.tsx";
 import { AppImage } from "../../components/common/AppImage.tsx";
+import { VideoThumbnail } from "../../components/common/VideoThumbnail.tsx";
 import { SharePlayerProfileModal } from "../../components/players/SharePlayerProfileModal.tsx";
 import { InvitePlayerToTeamModal } from "../../components/players/InvitePlayerToTeamModal.tsx";
 import { ShareContentModal } from "../../components/community/ShareContentModal.tsx";
@@ -54,7 +55,6 @@ import { useAuth } from "../../hooks/useAuth.ts";
 import { communityService } from "../../services/community/communityService.ts";
 import { reelService } from "../../services/community/reelService.ts";
 import { buildVerifiedPlayerUrl } from "../../utils/shareUrl.ts";
-import { deriveVideoPosterUrl } from "../../utils/mediaProcessing.ts";
 import type { PublicPlayerCardStats } from "../../types/index.ts";
 
 type CardTabId =
@@ -1362,23 +1362,18 @@ export function VerifiedPlayerProfilePage() {
                   </p>
                 ) : (
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                    {(playerReelsQuery.data?.reels || []).map((reel) => {
-                      const posterUrl = deriveVideoPosterUrl(
-                        reel.playbackUrl,
-                        reel.thumbnailUrl,
-                      );
-                      return (
+                    {(playerReelsQuery.data?.reels || []).map((reel) => (
                         <Link
                           key={reel.id}
                           to={`/skills/${reel.id}`}
                           className="group relative aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200 hover:border-[#FF6B00] transition-all"
                         >
-                          <AppImage
-                            src={posterUrl || undefined}
+                          <VideoThumbnail
+                            videoUrl={reel.playbackUrl || reel.dataSaverUrl}
+                            thumbnailUrl={reel.thumbnailUrl}
                             alt={
                               reel.caption || `${player.fullName} skill clip`
                             }
-                            variant="video"
                             maxWidth={480}
                             className="w-full h-full"
                             imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -1391,8 +1386,7 @@ export function VerifiedPlayerProfilePage() {
                             </p>
                           </div>
                         </Link>
-                      );
-                    })}
+                    ))}
                   </div>
                 )}
               </div>

@@ -244,6 +244,7 @@ export function BroadcastOverlayConfigPage() {
   const [selectedEventKey, setSelectedEventKey] = useState<BroadcastEventKey>('SUPER_RAID');
   const [stagePickActive, setStagePickActive] = useState<boolean>(false);
   const [pinPreview, setPinPreview] = useState<boolean>(true);
+  const [stageDataSource, setStageDataSource] = useState<'live' | 'mock'>('live');
   const [previewSport, setPreviewSport] = useState<SportOption>('Cricket');
   const previewSportInitStreamIdRef = useRef<string | null>(null);
   const [eventAnimationsDraft, setEventAnimationsDraft] = useState<EventAnimationConfigMap | null>(
@@ -815,9 +816,13 @@ export function BroadcastOverlayConfigPage() {
     () => computeOverlayMetrics(previewOverlayConfig, isPreviewPortrait),
     [previewOverlayConfig, isPreviewPortrait]
   );
-  const mockTimeoutDecision = useMemo(
-    () => resolveTimeoutOverlayDecision(previewOverlayConfig, mockTimeoutInfo),
-    [previewOverlayConfig, mockTimeoutInfo]
+  const stageUsingLive = stageDataSource === 'live' && Boolean(stream);
+  const stageStream = stageUsingLive && stream ? stream : mockPreview.stream;
+  const stageScore = stageUsingLive && stream ? score : mockPreview.score;
+  const stageTimeoutInfo = stageUsingLive && stream ? timeoutInfo : mockTimeoutInfo;
+  const stageTimeoutDecision = useMemo(
+    () => resolveTimeoutOverlayDecision(previewOverlayConfig, stageTimeoutInfo),
+    [previewOverlayConfig, stageTimeoutInfo]
   );
 
   // Match summary helpers
@@ -1146,21 +1151,35 @@ export function BroadcastOverlayConfigPage() {
                           ? 'Live 9:16 Portrait Stage Preview (1080 x 1920)'
                           : 'Live 16:9 OBS Stage Preview (1920 x 1080)'}
                       </h2>
-                      <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono font-semibold text-amber-300">
-                        Mock {previewSport} Data
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold ${
+                          stageUsingLive
+                            ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                            : 'bg-slate-800 border-slate-700 text-amber-300'
+                        }`}
+                      >
+                        {stageUsingLive ? `Live ${sport} Data` : `Mock ${previewSport} Data`}
                       </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       <select
-                        value={previewSport}
-                        onChange={(e) => setPreviewSport(e.target.value as SportOption)}
-                        aria-label="Mock preview sport"
+                        value={stageDataSource === 'live' ? '__live__' : previewSport}
+                        onChange={(e) => {
+                          if (e.target.value === '__live__') {
+                            setStageDataSource('live');
+                          } else {
+                            setStageDataSource('mock');
+                            setPreviewSport(e.target.value as SportOption);
+                          }
+                        }}
+                        aria-label="Stage preview data source"
                         className="px-2 py-1 rounded border border-slate-700 bg-slate-950 text-[11px] font-semibold text-slate-200"
                       >
+                        <option value="__live__">Live Match Data</option>
                         {SPORT_OPTIONS.map((sp) => (
                           <option key={sp} value={sp}>
-                            Preview: {sp}
+                            Mock: {sp}
                           </option>
                         ))}
                       </select>
@@ -1323,12 +1342,12 @@ export function BroadcastOverlayConfigPage() {
                           config={previewOverlayConfig}
                           variant="canvas"
                           zIndex={26}
-                          suppress={mockTimeoutDecision.isAnyTakeoverActive}
+                          suppress={stageTimeoutDecision.isAnyTakeoverActive}
                         />
-                        {!mockTimeoutDecision.isAnyTakeoverActive && (
+                        {!stageTimeoutDecision.isAnyTakeoverActive && (
                           <HotstarBroadcastOverlay
-                            stream={mockPreview.stream}
-                            score={mockPreview.score}
+                            stream={stageStream}
+                            score={stageScore}
                             config={previewOverlayConfig}
                             isPortrait={isPreviewPortrait}
                             serverClockOffsetMs={serverClockOffsetMs}
@@ -1337,25 +1356,25 @@ export function BroadcastOverlayConfigPage() {
                           />
                         )}
                         <JioHotstarFullScoreboard
-                          stream={mockPreview.stream}
-                          score={mockPreview.score}
+                          stream={stageStream}
+                          score={stageScore}
                           config={previewOverlayConfig}
-                          timeoutInfo={mockTimeoutInfo}
+                          timeoutInfo={stageTimeoutInfo}
                           isPortrait={isPreviewPortrait}
                           variant="canvas"
                           serverClockOffsetMs={serverClockOffsetMs}
                           zIndex={31}
-                          visible={mockTimeoutDecision.showFullScoreboard}
+                          visible={stageTimeoutDecision.showFullScoreboard}
                         />
                         <TimeoutFullscreenSponsorAd
-                          stream={mockPreview.stream}
-                          score={mockPreview.score}
+                          stream={stageStream}
+                          score={stageScore}
                           config={previewOverlayConfig}
-                          timeoutInfo={mockTimeoutInfo}
+                          timeoutInfo={stageTimeoutInfo}
                           variant="canvas"
                           isPortrait={isPreviewPortrait}
                           zIndex={32}
-                          visible={mockTimeoutDecision.showFullscreenSponsorAd}
+                          visible={stageTimeoutDecision.showFullscreenSponsorAd}
                         />
                         <BroadcastEventAnimationLayer
                           activeItem={activeEventItem}

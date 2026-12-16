@@ -21,7 +21,7 @@ import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { getSkillDrillTags } from '../../constants/skillsDrills.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
-import { extractVideoPosterBlob } from '../../utils/mediaProcessing.ts';
+import { deriveVideoPosterUrl, extractVideoPosterBlob } from '../../utils/mediaProcessing.ts';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 
 interface CreateReelModalProps {
@@ -80,15 +80,30 @@ function readVideoFileMetadataAndPoster(file: File): Promise<{
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
-    video.preload = 'metadata';
+    video.preload = 'auto';
     video.muted = true;
+    video.defaultMuted = true;
     video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
 
     let finished = false;
+    let fallbackTimer = 0;
     const cleanup = () => {
-      video.removeAttribute('src');
-      video.load();
-      URL.revokeObjectURL(url);
+      window.clearTimeout(fallbackTimer);
+      video.onloadedmetadata = null;
+      video.onloadeddata = null;
+      video.oncanplay = null;
+      video.onseeked = null;
+      video.onerror = null;
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
     };
 
     const done = (posterBlob: Blob | null) => {
@@ -99,25 +114,64 @@ function readVideoFileMetadataAndPoster(file: File): Promise<{
       const width = video.videoWidth || 0;
       const height = video.videoHeight || 0;
       cleanup();
-      resolve({ durationSeconds, width, height, posterBlob });
-    };
-
-    const timeout = window.setTimeout(() => {
-      done(null);
-    }, 6000);
-
-    video.onloadedmetadata = () => {
-      const targetTime =
-        Number.isFinite(video.duration) && video.duration > 0.6 ? 0.5 : 0;
-      try {
-        video.currentTime = targetTime;
-      } catch {
-        done(null);
+      if (posterBlob) {
+        resolve({ durationSeconds, width, height, posterBlob });
+      } else {
+        void extractVideoPosterBlob(file)
+          .catch(() => null)
+          .then((fallbackBlob) =>
+            resolve({ durationSeconds, width, height, posterBlob: fallbackBlob })
+          );
       }
     };
 
-    video.onseeked = () => {
+    const timeout = window.setTimeout(() => {
       void captureVideoFrameBlob(video).then((blob) => done(blob));
+    }, 5500);
+
+    const tryCaptureOrSchedule = () => {
+      if (finished) return;
+      if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+        void captureVideoFrameBlob(video).then((blob) => {
+          if (blob) {
+            done(blob);
+          } else if (!fallbackTimer) {
+            fallbackTimer = window.setTimeout(() => {
+              void captureVideoFrameBlob(video).then((b) => done(b));
+            }, 900);
+          }
+        });
+      } else if (!fallbackTimer) {
+        fallbackTimer = window.setTimeout(() => {
+          void captureVideoFrameBlob(video).then((b) => done(b));
+        }, 1200);
+      }
+    };
+
+    video.onloadedmetadata = () => {
+      const targetTime =
+        Number.isFinite(video.duration) && video.duration > 0.7 ? 0.45 : 0;
+      try {
+        video.currentTime = targetTime;
+      } catch {
+        // wait for data/canplay
+      }
+      void video.play().catch(() => {});
+      tryCaptureOrSchedule();
+    };
+
+    video.onloadeddata = () => {
+      tryCaptureOrSchedule();
+    };
+
+    video.oncanplay = () => {
+      tryCaptureOrSchedule();
+    };
+
+    video.onseeked = () => {
+      void captureVideoFrameBlob(video).then((blob) => {
+        if (blob) done(blob);
+      });
     };
 
     video.onerror = () => {
@@ -258,7 +312,7 @@ export function CreateReelModal({
       setSelectedFile(file);
       setPosterBlob(meta.posterBlob);
       const initialCover =
-        meta.durationSeconds > 0.6 ? 0.5 : Math.max(0, Number((meta.durationSeconds / 2).toFixed(1)));
+        meta.durationSeconds > 0.7 ? 0.45 : 0;
       setCoverTimestampSeconds(initialCover);
       setDurationSeconds(meta.durationSeconds > 0 ? Number(meta.durationSeconds.toFixed(1)) : 2);
       setVideoWidth(meta.width || null);
@@ -270,6 +324,9 @@ export function CreateReelModal({
       setCoverTimestampSeconds(0);
       setDurationSeconds(2);
       setErrorMsg(null);
+      void extractVideoPosterBlob(file).then((blob) => {
+        if (blob) setPosterBlob(blob);
+      });
     }
   }
 
@@ -306,6 +363,10 @@ export function CreateReelModal({
           ? durationSeconds
           : 2;
 
+      const safeCoverSeconds = Number(
+        Math.max(0, Math.min(coverTimestampSeconds, Math.max(0, effectiveDuration - 0.1))).toFixed(1)
+      );
+
       const signature = await reelService.requestUploadSignature({
         mimeType,
         bytes: selectedFile.size,
@@ -314,12 +375,17 @@ export function CreateReelModal({
         nativeUpload: Capacitor.isNativePlatform(),
       });
 
+      let effectivePosterBlob = posterBlob;
+      if (!effectivePosterBlob && signature.mode !== 'cloudinary_direct') {
+        effectivePosterBlob = await extractVideoPosterBlob(selectedFile).catch(() => null);
+      }
+
       const uploaded = await uploadVideoWithProgress(selectedFile, signature, {
         durationSeconds: effectiveDuration,
         width: videoWidth,
         height: videoHeight,
-        thumbnailBlob: signature.mode === 'cloudinary_direct' ? null : posterBlob,
-        coverTimestampSeconds: Number(coverTimestampSeconds.toFixed(1)),
+        thumbnailBlob: signature.mode === 'cloudinary_direct' ? null : effectivePosterBlob,
+        coverTimestampSeconds: safeCoverSeconds,
         signal: controller.signal,
         onProgress: (pct) => setUploadPct(pct),
       });
@@ -331,7 +397,7 @@ export function CreateReelModal({
         rawUrl: uploaded.rawUrl,
         publicId: uploaded.publicId,
         storageProvider: uploaded.storageProvider,
-        thumbnailUrl: uploaded.thumbnailUrl,
+        thumbnailUrl: uploaded.thumbnailUrl || deriveVideoPosterUrl(uploaded.rawUrl) || undefined,
         durationSeconds: uploaded.durationSeconds ?? effectiveDuration,
         width: uploaded.width ?? videoWidth,
         height: uploaded.height ?? videoHeight,
@@ -340,7 +406,7 @@ export function CreateReelModal({
         caption: caption.trim(),
         sportType,
         skillTag: skillTag.trim() || undefined,
-        coverTimestampSeconds: Number(coverTimestampSeconds.toFixed(1)),
+        coverTimestampSeconds: safeCoverSeconds,
       });
 
       setStage('done');

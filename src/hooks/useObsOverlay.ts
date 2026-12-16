@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../types/index.ts';
 import { liveStreamService } from '../services/liveStream/liveStreamService.ts';
 import { extractApiError } from '../services/api/httpClient.ts';
-import { getSocketClient } from '../services/socket/socketClient.ts';
+import { getSocketClient, retainMatchRoom } from '../services/socket/socketClient.ts';
 import { DEFAULT_OVERLAY_CONFIG, normalizeOverlayConfig } from '../utils/overlayConfig.ts';
+import { pickFresherScore } from '../utils/viewerCache.ts';
 import {
   recordSocketDiagEvent,
   type ScoreDiagTraceServer,
@@ -18,6 +19,17 @@ export interface ObsOverlayLayoutState {
   activePipPosition: PipPosition;
   activePipSize: PipSize;
   activeObsScene: string;
+}
+
+function matchesOverlayTarget(payload: any, targetMatchId: string): boolean {
+  const candidate =
+    payload?.streamId ||
+    payload?.matchId ||
+    payload?.score?.liveStreamId ||
+    payload?.id ||
+    payload?._id ||
+    '';
+  return Boolean(candidate && String(candidate) === String(targetMatchId));
 }
 
 export function useObsOverlay(matchId?: string) {
@@ -67,7 +79,13 @@ export function useObsOverlay(matchId?: string) {
       const res = await liveStreamService.getOverlayData(matchId);
       syncServerClock(res.serverNowIso);
       setStream(res.stream);
-      setScore(res.score);
+      setScore((prev) => {
+        if (!res.score) return null;
+        if (prev && String(prev.liveStreamId || '') !== String(res.score.liveStreamId || '')) {
+          return res.score;
+        }
+        return pickFresherScore(prev, res.score);
+      });
       setOverlayConfig(normalizeOverlayConfig(res.overlayConfig));
       if (res.graphicsState) {
         setGraphicsState(res.graphicsState);
@@ -121,6 +139,7 @@ export function useObsOverlay(matchId?: string) {
   useEffect(() => {
     if (!matchId) return;
     const socket = getSocketClient();
+    const releaseMatch = retainMatchRoom(matchId);
 
     const shouldAcceptEvent = (payload: any, enforceOrder = true): boolean => {
       const dedupeId = payload?.logicalEventId || payload?.eventId;
@@ -146,8 +165,7 @@ export function useObsOverlay(matchId?: string) {
     const handleConnect = () => {
       setConnected(true);
       lastSequenceRef.current = 0;
-      socket.emit('match:join', matchId);
-      fetchOverlay();
+      void fetchOverlay();
     };
 
     const handleDisconnect = () => {
@@ -156,11 +174,50 @@ export function useObsOverlay(matchId?: string) {
 
     if (socket.connected) {
       setConnected(true);
-      socket.emit('match:join', matchId);
     }
+
+    const applyIncomingScore = (
+      payload: {
+        streamId?: string;
+        matchId?: string;
+        score?: LiveScoreData;
+        eventId?: string;
+        sequence?: number;
+        serverNowIso?: string;
+        emittedAt?: string;
+        diag?: ScoreDiagTraceServer;
+      },
+      allowOlder = false
+    ) => {
+      if (!matchesOverlayTarget(payload, matchId)) return;
+      if (!shouldAcceptEvent(payload, !allowOlder)) return;
+      recordSocketDiagEvent(payload, 'obs');
+      syncServerClock(payload.serverNowIso || payload.emittedAt);
+      if (payload.score) {
+        setScore((prev) =>
+          pickFresherScore(prev, payload.score!, {
+            allowOlder: allowOlder && !payload.score?.version,
+          })
+        );
+      } else {
+        void fetchOverlay();
+      }
+    };
 
     const handleScorePayload = (payload: {
       streamId?: string;
+      matchId?: string;
+      score?: LiveScoreData;
+      eventId?: string;
+      sequence?: number;
+      serverNowIso?: string;
+      emittedAt?: string;
+      diag?: ScoreDiagTraceServer;
+    }) => applyIncomingScore(payload, false);
+
+    const handleScoreResetOrUndo = (payload: {
+      streamId?: string;
+      matchId?: string;
       score?: LiveScoreData;
       eventId?: string;
       sequence?: number;
@@ -168,27 +225,21 @@ export function useObsOverlay(matchId?: string) {
       emittedAt?: string;
       diag?: ScoreDiagTraceServer;
     }) => {
-      if (payload?.streamId !== matchId) return;
-      if (!shouldAcceptEvent(payload, true)) return;
-      recordSocketDiagEvent(payload, 'obs');
-      syncServerClock(payload.serverNowIso || payload.emittedAt);
-      if (payload.score) {
-        setScore(payload.score);
-      }
+      applyIncomingScore(payload, true);
     };
 
     const handleStreamUpdated = (
       updated: LiveStreamData & { eventId?: string; serverNowIso?: string; emittedAt?: string }
     ) => {
       const id = updated?.id || updated?._id;
-      if (id !== matchId) return;
+      if (!id || String(id) !== String(matchId)) return;
       if (!shouldAcceptEvent(updated, false)) return;
       syncServerClock(updated.serverNowIso || updated.emittedAt);
       setStream((prev) =>
         prev ? { ...prev, ...updated, score: updated.score ?? prev.score } : updated
       );
       if (updated.score) {
-        setScore(updated.score);
+        setScore((prev) => pickFresherScore(prev, updated.score!));
       }
       if (updated.overlayConfig) {
         setOverlayConfig(normalizeOverlayConfig(updated.overlayConfig));
@@ -197,11 +248,11 @@ export function useObsOverlay(matchId?: string) {
 
     const handleStreamEnded = (ended: LiveStreamData & { eventId?: string }) => {
       const id = ended?.id || ended?._id;
-      if (id !== matchId) return;
+      if (!id || String(id) !== String(matchId)) return;
       if (!shouldAcceptEvent(ended, false)) return;
       setStream((prev) => (prev ? { ...prev, ...ended, status: 'ENDED' } : ended));
       if (ended.score) {
-        setScore(ended.score);
+        setScore((prev) => pickFresherScore(prev, ended.score!));
       }
     };
 
@@ -213,7 +264,7 @@ export function useObsOverlay(matchId?: string) {
       serverNowIso?: string;
       emittedAt?: string;
     }) => {
-      if (payload?.streamId !== matchId) return;
+      if (!matchesOverlayTarget(payload, matchId)) return;
       if (!shouldAcceptEvent(payload, false)) return;
       syncServerClock(payload.serverNowIso || payload.emittedAt);
       if (payload.overlayConfig) {
@@ -235,7 +286,7 @@ export function useObsOverlay(matchId?: string) {
       emittedAt?: string;
     }) => {
       const targetId = payload?.matchId || payload?.streamId;
-      if (targetId !== matchId) return;
+      if (!targetId || String(targetId) !== String(matchId)) return;
       if (!shouldAcceptEvent(payload, false)) return;
       syncServerClock(payload.serverNowIso || payload.emittedAt);
       if (payload.graphicsState) {
@@ -259,7 +310,7 @@ export function useObsOverlay(matchId?: string) {
       serverNowIso?: string;
       emittedAt?: string;
     }) => {
-      if (payload?.matchId !== matchId) return;
+      if (!payload?.matchId || String(payload.matchId) !== String(matchId)) return;
       if (!shouldAcceptEvent(payload, false)) return;
       syncServerClock(payload.serverNowIso || payload.emittedAt);
       const nextLayout = payload.layoutType || payload.activeLayoutType || 'SINGLE';
@@ -294,11 +345,11 @@ export function useObsOverlay(matchId?: string) {
     socket.on('cricket:match_completed', handleScorePayload);
     socket.on('volleyball:rules_updated', handleScorePayload);
     socket.on('volleyball:match_completed', handleScorePayload);
-    socket.on('volleyball:match_reopened', handleScorePayload);
-    socket.on('score:undo', handleScorePayload);
-    socket.on('score:reset', handleScorePayload);
+    socket.on('volleyball:match_reopened', handleScoreResetOrUndo);
+    socket.on('score:undo', handleScoreResetOrUndo);
+    socket.on('score:reset', handleScoreResetOrUndo);
     socket.on('match:result:declared', handleScorePayload);
-    socket.on('match:result:updated', handleScorePayload);
+    socket.on('match:result:updated', handleScoreResetOrUndo);
     socket.on('live:updated', handleStreamUpdated);
     socket.on('live:started', handleStreamUpdated);
     socket.on('live:ended', handleStreamEnded);
@@ -307,6 +358,7 @@ export function useObsOverlay(matchId?: string) {
     socket.on('obs:layout_updated', handleObsLayoutUpdated);
 
     return () => {
+      releaseMatch();
       socket.off('connect', handleConnect);
       socket.off('disconnect', handleDisconnect);
       socket.off('score:updated', handleScorePayload);
@@ -321,18 +373,17 @@ export function useObsOverlay(matchId?: string) {
       socket.off('cricket:match_completed', handleScorePayload);
       socket.off('volleyball:rules_updated', handleScorePayload);
       socket.off('volleyball:match_completed', handleScorePayload);
-      socket.off('volleyball:match_reopened', handleScorePayload);
-      socket.off('score:undo', handleScorePayload);
-      socket.off('score:reset', handleScorePayload);
+      socket.off('volleyball:match_reopened', handleScoreResetOrUndo);
+      socket.off('score:undo', handleScoreResetOrUndo);
+      socket.off('score:reset', handleScoreResetOrUndo);
       socket.off('match:result:declared', handleScorePayload);
-      socket.off('match:result:updated', handleScorePayload);
+      socket.off('match:result:updated', handleScoreResetOrUndo);
       socket.off('live:updated', handleStreamUpdated);
       socket.off('live:started', handleStreamUpdated);
       socket.off('live:ended', handleStreamEnded);
       socket.off('overlay:config_updated', handleOverlayConfigUpdated);
       socket.off('graphics:state_updated', handleGraphicsStateUpdated);
       socket.off('obs:layout_updated', handleObsLayoutUpdated);
-      socket.emit('match:leave', matchId);
     };
   }, [matchId, fetchOverlay, syncServerClock]);
 

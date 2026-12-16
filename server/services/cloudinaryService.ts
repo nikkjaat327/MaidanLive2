@@ -145,8 +145,11 @@ export function buildCloudinaryVideoThumbnail(rawUrl: string): string {
   if (!httpsUrl || !httpsUrl.includes('res.cloudinary.com') || !httpsUrl.includes('/upload/')) {
     return '';
   }
-  const withTransform = httpsUrl.replace('/upload/', '/upload/so_0.5,f_jpg,q_auto/');
-  return withTransform.replace(/\.(mp4|mov|webm|m4v)(\?.*)?$/i, '.jpg$2');
+  return replaceCloudinaryVideoTransform(
+    httpsUrl,
+    'so_0.5,f_jpg,q_auto:good,w_720,c_limit',
+    'jpg'
+  );
 }
 
 export async function uploadBufferToCloudinary(params: {

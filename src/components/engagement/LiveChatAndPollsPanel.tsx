@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { ChatMessageData, PollData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
-import { getSocketClient } from '../../services/socket/socketClient.ts';
+import { getSocketClient, retainStreamRoom } from '../../services/socket/socketClient.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
@@ -88,7 +88,7 @@ export const LiveChatAndPollsPanel = memo(function LiveChatAndPollsPanel({
       });
 
     const socket = getSocketClient();
-    socket.emit('stream:join', streamId);
+    const releaseStream = retainStreamRoom(streamId);
 
     const syncCheers = () => {
       socket.emit('match:get_cheers', { streamId }, (res?: { ok?: boolean; counts?: FanCheerCounts }) => {
@@ -138,6 +138,7 @@ export const LiveChatAndPollsPanel = memo(function LiveChatAndPollsPanel({
 
     return () => {
       active = false;
+      releaseStream();
       socket.off('chat:message', onChatMessage);
       socket.off('chat:deleted', onChatDeleted);
       socket.off('poll:updated', onPollUpdated);

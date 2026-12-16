@@ -269,12 +269,16 @@ export function CreateHuddleModal({
       let uploadedHeight: number | null = mediaDimensions.height;
 
       if (mode !== 'text' && pendingFile) {
+        const videoPosterBlob =
+          mode === 'video'
+            ? pendingPosterBlob || (await extractVideoPosterBlob(pendingFile).catch(() => null))
+            : null;
         const uploaded = await communityService.uploadMedia(
           pendingFile,
           'huddle',
           mode === 'video' ? (durationSeconds ?? undefined) : undefined,
           (pct) => setUploadProgress(pct),
-          mode === 'video' ? pendingPosterBlob : null
+          videoPosterBlob
         );
         uploadedUrl = uploaded.url;
         uploadedPublicId = uploaded.publicId || '';

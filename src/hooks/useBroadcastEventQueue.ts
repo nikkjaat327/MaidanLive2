@@ -6,7 +6,7 @@ import {
   BroadcastEventTriggerPayload,
   normalizeEventAnimationsConfig,
 } from '../utils/eventAnimations.ts';
-import { getSocketClient } from '../services/socket/socketClient.ts';
+import { getSocketClient, retainMatchRoom } from '../services/socket/socketClient.ts';
 
 export interface ActiveBroadcastEventItem {
   payload: BroadcastEventTriggerPayload;
@@ -73,26 +73,18 @@ export function useBroadcastEventQueue({
   useEffect(() => {
     if (!allowLiveSocket || !matchId) return;
     const socket = getSocketClient();
-
-    const handleConnect = () => {
-      socket.emit('match:join', matchId);
-    };
-
-    if (socket.connected) {
-      socket.emit('match:join', matchId);
-    }
+    const releaseMatch = retainMatchRoom(matchId);
 
     const handleEventAnimation = (payload: BroadcastEventTriggerPayload) => {
       if (!payload) return;
-      if (payload.streamId && payload.streamId !== matchId) return;
+      if (payload.streamId && String(payload.streamId) !== String(matchId)) return;
       enqueuePayload(payload);
     };
 
-    socket.on('connect', handleConnect);
     socket.on('broadcast:event_animation', handleEventAnimation);
 
     return () => {
-      socket.off('connect', handleConnect);
+      releaseMatch();
       socket.off('broadcast:event_animation', handleEventAnimation);
     };
   }, [allowLiveSocket, matchId, enqueuePayload]);
