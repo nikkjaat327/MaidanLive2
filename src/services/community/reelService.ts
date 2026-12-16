@@ -1,9 +1,12 @@
 import {
-  API_BASE_URL,
+  CUSTOMER_REFRESH_KEY,
   CUSTOMER_TOKEN_KEY,
   customerApi,
+  ensureFreshPortalToken,
+  performSingleFlightRefresh,
   publicApi,
 } from '../api/httpClient.ts';
+import { resolveApiUrl } from '../../utils/appOrigin.ts';
 
 export interface ReelAuthor {
   id: string;
@@ -138,12 +141,10 @@ function authClientOrPublic(isLoggedIn: boolean) {
 
 function resolveAbsoluteApiUrl(urlOrPath: string): string {
   if (/^https?:\/\//i.test(urlOrPath)) return urlOrPath;
-  const baseOrigin = API_BASE_URL.replace(/\/api\/?$/, '');
-  const cleanPath = urlOrPath.startsWith('/') ? urlOrPath : `/${urlOrPath}`;
-  return `${baseOrigin}${cleanPath}`;
+  return resolveApiUrl(urlOrPath);
 }
 
-export function uploadVideoWithProgress(
+export async function uploadVideoWithProgress(
   file: File,
   signaturePayload: ReelUploadSignatureResponse,
   options: {
@@ -151,135 +152,161 @@ export function uploadVideoWithProgress(
     width?: number | null;
     height?: number | null;
     thumbnailBlob?: Blob | null;
+    coverTimestampSeconds?: number | null;
     onProgress?: (pct: number) => void;
     signal?: AbortSignal;
   } = {}
 ): Promise<DirectReelUploadResult> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const isCloudinary = signaturePayload.mode === 'cloudinary_direct';
-    const targetUrl = isCloudinary
-      ? signaturePayload.uploadUrl
-      : resolveAbsoluteApiUrl(signaturePayload.uploadUrl);
+  const isCloudinary = signaturePayload.mode === 'cloudinary_direct';
+  const targetUrl = isCloudinary
+    ? signaturePayload.uploadUrl
+    : resolveAbsoluteApiUrl(signaturePayload.uploadUrl);
 
-    const onAbort = () => {
-      try {
-        xhr.abort();
-      } catch {
-        // ignore
-      }
-      reject(new DOMException('Upload cancelled', 'AbortError'));
-    };
+  const initialToken = !isCloudinary
+    ? (await ensureFreshPortalToken('customer')) || undefined
+    : undefined;
 
-    if (options.signal) {
-      if (options.signal.aborted) {
-        onAbort();
-        return;
-      }
-      options.signal.addEventListener('abort', onAbort, { once: true });
-    }
+  const sendAttempt = (authToken?: string): Promise<{ status: number; parsed: Record<string, any> }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
 
-    xhr.open('POST', targetUrl, true);
-    if (!isCloudinary) {
-      try {
-        const token = window.localStorage.getItem(CUSTOMER_TOKEN_KEY);
-        if (token) {
-          xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      const onAbort = () => {
+        try {
+          xhr.abort();
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore storage errors
-      }
-    }
+        reject(new DOMException('Upload cancelled', 'AbortError'));
+      };
 
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && ev.total > 0) {
-        const pct = Math.min(99, Math.max(1, Math.round((ev.loaded / ev.total) * 100)));
-        options.onProgress?.(pct);
-      }
-    };
-
-    xhr.onload = () => {
-      options.signal?.removeEventListener('abort', onAbort);
-      let parsed: Record<string, any> = {};
-      try {
-        parsed = JSON.parse(xhr.responseText || '{}');
-      } catch {
-        parsed = {};
-      }
-      if (xhr.status < 200 || xhr.status >= 300) {
-        const msg =
-          parsed?.error?.message ||
-          parsed?.message ||
-          `Video upload failed (${xhr.status}).`;
-        reject(new Error(msg));
-        return;
+      if (options.signal) {
+        if (options.signal.aborted) {
+          onAbort();
+          return;
+        }
+        options.signal.addEventListener('abort', onAbort, { once: true });
       }
 
-      options.onProgress?.(100);
+      xhr.open('POST', targetUrl, true);
+      xhr.timeout = 180_000;
+      if (!isCloudinary && authToken) {
+        xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
+      }
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          const pct = Math.min(99, Math.max(1, Math.round((ev.loaded / ev.total) * 100)));
+          options.onProgress?.(pct);
+        }
+      };
+
+      xhr.onload = () => {
+        options.signal?.removeEventListener('abort', onAbort);
+        let parsed: Record<string, any> = {};
+        try {
+          parsed = JSON.parse(xhr.responseText || '{}');
+        } catch {
+          parsed = {};
+        }
+        resolve({ status: xhr.status, parsed });
+      };
+
+      xhr.onerror = () => {
+        options.signal?.removeEventListener('abort', onAbort);
+        reject(new Error('Network error while uploading video. Please try again.'));
+      };
+
+      xhr.ontimeout = () => {
+        options.signal?.removeEventListener('abort', onAbort);
+        reject(new Error('Video upload timed out. Please check your connection and try again.'));
+      };
+
+      const form = new FormData();
       if (isCloudinary) {
-        resolve({
-          storageProvider: 'cloudinary',
-          rawUrl: String(parsed.secure_url || parsed.url || ''),
-          publicId: String(parsed.public_id || signaturePayload.publicId || ''),
-          mimeType: file.type || 'video/mp4',
-          bytes: typeof parsed.bytes === 'number' ? parsed.bytes : file.size,
-          durationSeconds:
-            typeof parsed.duration === 'number'
-              ? parsed.duration
-              : options.durationSeconds ?? null,
-          width: typeof parsed.width === 'number' ? parsed.width : options.width ?? null,
-          height: typeof parsed.height === 'number' ? parsed.height : options.height ?? null,
-        });
+        form.append('file', file);
+        form.append('api_key', String(signaturePayload.apiKey || ''));
+        form.append('timestamp', String(signaturePayload.timestamp || ''));
+        form.append('signature', String(signaturePayload.signature || ''));
+        form.append('folder', String(signaturePayload.folder || 'maidanlive/reels'));
+        form.append('public_id', String(signaturePayload.publicId || ''));
       } else {
-        resolve({
-          storageProvider: parsed.storageProvider === 'cloudinary' ? 'cloudinary' : 'local',
-          rawUrl: String(parsed.rawUrl || parsed.playbackUrl || ''),
-          playbackUrl: String(parsed.playbackUrl || ''),
-          dataSaverUrl: String(parsed.dataSaverUrl || ''),
-          thumbnailUrl: String(parsed.thumbnailUrl || ''),
-          publicId: String(parsed.publicId || signaturePayload.publicId || ''),
-          mimeType: String(parsed.mimeType || file.type || 'video/mp4'),
-          bytes: typeof parsed.bytes === 'number' ? parsed.bytes : file.size,
-          durationSeconds:
-            typeof parsed.durationSeconds === 'number'
-              ? parsed.durationSeconds
-              : options.durationSeconds ?? null,
-          width: typeof parsed.width === 'number' ? parsed.width : options.width ?? null,
-          height: typeof parsed.height === 'number' ? parsed.height : options.height ?? null,
-        });
+        form.append('file', file, file.name || 'skill-video.mp4');
+        if (options.thumbnailBlob) {
+          form.append('thumbnail', options.thumbnailBlob, 'reel-thumb.jpg');
+        }
+        if (typeof options.durationSeconds === 'number' && options.durationSeconds > 0) {
+          form.append('durationSeconds', String(options.durationSeconds));
+        }
+        if (typeof options.coverTimestampSeconds === 'number' && options.coverTimestampSeconds >= 0) {
+          form.append('coverTimestampSeconds', String(options.coverTimestampSeconds));
+        }
+        if (typeof options.width === 'number' && options.width > 0) {
+          form.append('width', String(options.width));
+        }
+        if (typeof options.height === 'number' && options.height > 0) {
+          form.append('height', String(options.height));
+        }
       }
-    };
+      xhr.send(form);
+    });
 
-    xhr.onerror = () => {
-      options.signal?.removeEventListener('abort', onAbort);
-      reject(new Error('Network error while uploading video. Please try again.'));
-    };
+  let { status, parsed } = await sendAttempt(initialToken);
 
-    const form = new FormData();
-    if (isCloudinary) {
-      form.append('file', file);
-      form.append('api_key', String(signaturePayload.apiKey || ''));
-      form.append('timestamp', String(signaturePayload.timestamp || ''));
-      form.append('signature', String(signaturePayload.signature || ''));
-      form.append('folder', String(signaturePayload.folder || 'maidanlive/reels'));
-      form.append('public_id', String(signaturePayload.publicId || ''));
-    } else {
-      form.append('file', file);
-      if (options.thumbnailBlob) {
-        form.append('thumbnail', options.thumbnailBlob, 'reel-thumb.jpg');
-      }
-      if (typeof options.durationSeconds === 'number' && options.durationSeconds > 0) {
-        form.append('durationSeconds', String(options.durationSeconds));
-      }
-      if (typeof options.width === 'number' && options.width > 0) {
-        form.append('width', String(options.width));
-      }
-      if (typeof options.height === 'number' && options.height > 0) {
-        form.append('height', String(options.height));
-      }
+  if (!isCloudinary && status === 401) {
+    const refreshed = await performSingleFlightRefresh(
+      CUSTOMER_TOKEN_KEY,
+      CUSTOMER_REFRESH_KEY,
+      'customer',
+      { force: true }
+    );
+    if (refreshed?.token) {
+      const retryRes = await sendAttempt(refreshed.token);
+      status = retryRes.status;
+      parsed = retryRes.parsed;
     }
-    xhr.send(form);
-  });
+  }
+
+  if (status < 200 || status >= 300) {
+    const msg =
+      parsed?.error?.message ||
+      parsed?.message ||
+      `Video upload failed (${status}).`;
+    throw new Error(msg);
+  }
+
+  options.onProgress?.(100);
+  if (isCloudinary) {
+    return {
+      storageProvider: 'cloudinary',
+      rawUrl: String(parsed.secure_url || parsed.url || ''),
+      publicId: String(parsed.public_id || signaturePayload.publicId || ''),
+      mimeType: file.type || 'video/mp4',
+      bytes: typeof parsed.bytes === 'number' ? parsed.bytes : file.size,
+      durationSeconds:
+        typeof parsed.duration === 'number'
+          ? parsed.duration
+          : options.durationSeconds ?? null,
+      width: typeof parsed.width === 'number' ? parsed.width : options.width ?? null,
+      height: typeof parsed.height === 'number' ? parsed.height : options.height ?? null,
+    };
+  }
+
+  return {
+    storageProvider: parsed.storageProvider === 'cloudinary' ? 'cloudinary' : 'local',
+    rawUrl: String(parsed.rawUrl || parsed.playbackUrl || ''),
+    playbackUrl: String(parsed.playbackUrl || ''),
+    dataSaverUrl: String(parsed.dataSaverUrl || ''),
+    thumbnailUrl: String(parsed.thumbnailUrl || ''),
+    publicId: String(parsed.publicId || signaturePayload.publicId || ''),
+    mimeType: String(parsed.mimeType || file.type || 'video/mp4'),
+    bytes: typeof parsed.bytes === 'number' ? parsed.bytes : file.size,
+    durationSeconds:
+      typeof parsed.durationSeconds === 'number'
+        ? parsed.durationSeconds
+        : options.durationSeconds ?? null,
+    width: typeof parsed.width === 'number' ? parsed.width : options.width ?? null,
+    height: typeof parsed.height === 'number' ? parsed.height : options.height ?? null,
+  };
 }
 
 export const reelService = {

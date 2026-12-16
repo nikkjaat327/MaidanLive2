@@ -1094,25 +1094,15 @@ export function UserProfilePage() {
                         }}
                         className="group relative aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200/90 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FF6B00] transition-all"
                       >
-                        {posterUrl ? (
-                          <AppImage
-                            src={posterUrl}
-                            alt={reel.caption || `${reel.sportType} skill`}
-                            variant="post"
-                            maxWidth={480}
-                            className="w-full h-full"
-                            imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
-                            fallbackClassName="bg-slate-900 text-slate-400"
-                          />
-                        ) : (
-                          <video
-                            src={resolveApiMediaUrl(reel.playbackUrl)}
-                            muted
-                            playsInline
-                            preload="metadata"
-                            className="w-full h-full object-cover"
-                          />
-                        )}
+                        <AppImage
+                          src={posterUrl || undefined}
+                          alt={reel.caption || `${reel.sportType} skill`}
+                          variant="video"
+                          maxWidth={480}
+                          className="w-full h-full"
+                          imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                          fallbackClassName="bg-slate-900 text-slate-400"
+                        />
 
                         <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white flex items-center gap-1 pointer-events-none">
                           <Play className="w-3 h-3 fill-white" />
@@ -1213,23 +1203,15 @@ export function UserProfilePage() {
                   >
                     {firstMedia ? (
                       firstMedia.type === 'video' ? (
-                        videoPoster ? (
-                          <img
-                            src={resolveApiMediaUrl(videoPoster)}
-                            alt={post.caption || 'Video update thumbnail'}
-                            loading="lazy"
-                            decoding="async"
-                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
-                          />
-                        ) : (
-                          <video
-                            src={resolveApiMediaUrl(firstMedia.url)}
-                            muted
-                            playsInline
-                            preload="metadata"
-                            className="w-full h-full object-cover"
-                          />
-                        )
+                        <AppImage
+                          src={videoPoster || undefined}
+                          alt={post.caption || 'Video update thumbnail'}
+                          variant="video"
+                          maxWidth={480}
+                          className="w-full h-full"
+                          imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                          fallbackClassName="bg-slate-900 text-slate-400"
+                        />
                       ) : (
                         <AppImage
                           src={firstMedia.url}

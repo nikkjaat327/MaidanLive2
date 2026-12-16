@@ -152,20 +152,23 @@ export const communityService = {
     file: File,
     context: 'post' | 'huddle' | 'chat' | 'chat_audio' | 'avatar' = 'post',
     durationSeconds?: number,
-    onUploadProgress?: (percent: number) => void
+    onUploadProgress?: (percent: number) => void,
+    thumbnailBlob?: Blob | null
   ): Promise<SocialMediaItem> {
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('file', file, file.name || 'media-upload');
     formData.append('context', context);
     if (typeof durationSeconds === 'number' && Number.isFinite(durationSeconds)) {
       formData.append('durationSeconds', String(durationSeconds));
+    }
+    if (thumbnailBlob && thumbnailBlob.size > 0) {
+      formData.append('thumbnail', thumbnailBlob, 'video-thumb.jpg');
     }
     const { data } = await customerApi.post<{ media: SocialMediaItem }>(
       '/community/media/upload',
       formData,
       {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 90000,
+        timeout: 180000,
         onUploadProgress: onUploadProgress
           ? (ev) => {
               const total = ev.total || file.size || 0;
@@ -179,6 +182,48 @@ export const communityService = {
     );
     onUploadProgress?.(100);
     return data.media;
+  },
+
+  async trimVideo(
+    file: File,
+    startSec: number,
+    durationSec: number,
+    maxDurationSeconds = 15,
+    onUploadProgress?: (percent: number) => void
+  ): Promise<{ file: File; durationSeconds: number }> {
+    const formData = new FormData();
+    formData.append('file', file, file.name || 'video.mp4');
+    formData.append('startSec', String(Math.max(0, startSec)));
+    formData.append('durationSec', String(Math.max(1, durationSec)));
+    formData.append('maxDurationSeconds', String(maxDurationSeconds));
+
+    const response = await customerApi.post<Blob>('/community/media/trim', formData, {
+      responseType: 'blob',
+      timeout: 180000,
+      onUploadProgress: onUploadProgress
+        ? (ev) => {
+            const total = ev.total || file.size || 0;
+            if (total > 0) {
+              const pct = Math.min(99, Math.max(1, Math.round((ev.loaded / total) * 100)));
+              onUploadProgress(pct);
+            }
+          }
+        : undefined,
+    });
+
+    const headerDur = Number(response.headers?.['x-trimmed-duration']);
+    const resolvedDuration =
+      Number.isFinite(headerDur) && headerDur > 0 ? Number(headerDur.toFixed(1)) : durationSec;
+    const baseName =
+      (file.name || 'trimmed_clip')
+        .replace(/\.[^/.]+$/, '')
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .slice(0, 48) || 'trimmed_clip';
+    const trimmedFile = new File([response.data], `${baseName}_trimmed.mp4`, {
+      type: 'video/mp4',
+      lastModified: Date.now(),
+    });
+    return { file: trimmedFile, durationSeconds: resolvedDuration };
   },
 
   async getEntityOptions(q = ''): Promise<EntityTagOptionsPayload> {

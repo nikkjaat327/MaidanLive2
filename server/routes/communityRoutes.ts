@@ -19,6 +19,7 @@ import { PlayerProfile } from '../models/PlayerProfile.ts';
 import {
   cleanupRemovedOrReplacedMediaItems,
   deleteStoredCommunityMedia,
+  deriveServerVideoThumbnailUrl,
 } from '../services/communityMediaStorage.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { notifyUser } from '../utils/notifications.ts';
@@ -104,7 +105,11 @@ function sanitizeMediaItems(rawItems: unknown): {
       url,
       publicId: sanitizeText(raw.publicId, 200),
       resourceType: type === 'video' ? 'video' : 'image',
-      thumbnailUrl: raw.thumbnailUrl ? sanitizeImageUrl(raw.thumbnailUrl) : '',
+      thumbnailUrl: raw.thumbnailUrl
+        ? sanitizeImageUrl(raw.thumbnailUrl)
+        : type === 'video'
+          ? deriveServerVideoThumbnailUrl(url)
+          : '',
       durationSeconds: type === 'video' ? dur : null,
       width: typeof raw.width === 'number' ? raw.width : null,
       height: typeof raw.height === 'number' ? raw.height : null,
@@ -296,7 +301,13 @@ export async function hydratePosts(posts: any[], viewerUserId: string) {
       sportType: p.sportType || '',
       caption: p.caption || '',
       location: p.location || '',
-      mediaItems: Array.isArray(p.mediaItems) ? p.mediaItems : [],
+      mediaItems: Array.isArray(p.mediaItems)
+        ? p.mediaItems.map((m: any) =>
+            m?.type === 'video'
+              ? { ...m, thumbnailUrl: m.thumbnailUrl || deriveServerVideoThumbnailUrl(m.url) }
+              : m
+          )
+        : [],
       linkedTournament: tour
         ? {
             id: String(tour._id),

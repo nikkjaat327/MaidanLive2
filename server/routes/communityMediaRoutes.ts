@@ -1,5 +1,7 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import crypto from 'crypto';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import multer from 'multer';
@@ -7,16 +9,25 @@ import rateLimit from 'express-rate-limit';
 import { authenticate, type AuthenticatedRequest } from '../middleware/auth.ts';
 import {
   deleteStoredCommunityMedia,
+  deriveServerVideoThumbnailUrl,
   loadCommunityMediaFallbackFromDb,
+  loadOrExtractCommunityVideoThumbnail,
   resolveSafeCommunityMediaPath,
   storeCommunityMediaBuffer,
 } from '../services/communityMediaStorage.ts';
 import {
+  ALLOWED_VIDEO_MIMES,
   MAX_SHORT_VIDEO_SECONDS,
   MAX_SHORT_VIDEO_TOLERANCE_SECONDS,
+  needsMobileVideoTranscode,
+  normalizeMobileVideoMime,
   validateShortVideoDuration,
 } from '../utils/videoDuration.ts';
-import { extractVideoThumbnailBuffer } from '../utils/videoThumbnail.ts';
+import {
+  extractVideoThumbnailBuffer,
+  probeVideoWithFfmpeg,
+  transcodeOrTrimVideoWithFfmpeg,
+} from '../utils/videoThumbnail.ts';
 
 const router = Router();
 
@@ -29,7 +40,12 @@ const ALLOWED_IMAGE_MIMES = new Set([
   'image/heif',
   'image/avif',
 ]);
-const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const ALLOWED_THUMB_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+]);
 const ALLOWED_AUDIO_MIMES = new Set([
   'audio/webm',
   'audio/ogg',
@@ -45,7 +61,9 @@ const ALLOWED_AUDIO_MIMES = new Set([
 ]);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 35 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 60 * 1024 * 1024;
+const MAX_TRIM_INPUT_BYTES = 150 * 1024 * 1024;
+const AUTO_TRANSCODE_VIDEO_THRESHOLD_BYTES = 12 * 1024 * 1024;
 
 const uploadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -60,6 +78,18 @@ const upload = multer({
   limits: { fileSize: MAX_VIDEO_BYTES },
 });
 
+const trimUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.mp4';
+      const safeExt = /^[a-z0-9.]+$/i.test(ext) ? ext : '.mp4';
+      cb(null, `ml-trim-raw-${crypto.randomBytes(8).toString('hex')}${safeExt}`);
+    },
+  }),
+  limits: { fileSize: MAX_TRIM_INPUT_BYTES },
+});
+
 function resolveCommunityMime(file: Express.Multer.File, rawContext = 'post'): string {
   const raw = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
   if (rawContext === 'chat_audio') {
@@ -68,7 +98,7 @@ function resolveCommunityMime(file: Express.Multer.File, rawContext = 'post'): s
   }
   if (raw === 'image/pjpeg' || raw === 'image/jpg') return 'image/jpeg';
   if (raw === 'image/x-png') return 'image/png';
-  if (ALLOWED_IMAGE_MIMES.has(raw) || ALLOWED_VIDEO_MIMES.has(raw) || ALLOWED_AUDIO_MIMES.has(raw)) {
+  if (ALLOWED_IMAGE_MIMES.has(raw) || ALLOWED_AUDIO_MIMES.has(raw)) {
     return raw;
   }
 
@@ -85,13 +115,17 @@ function resolveCommunityMime(file: Express.Multer.File, rawContext = 'post'): s
   if (lowerName.endsWith('.ogg')) return 'audio/ogg';
   if (lowerName.endsWith('.wav')) return 'audio/wav';
   if (lowerName.endsWith('.weba')) return 'audio/webm';
-  if (lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v')) {
-    return rawContext === 'chat_audio' ? 'audio/mp4' : 'video/mp4';
+  if (rawContext === 'chat_audio' && (lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v'))) {
+    return 'audio/mp4';
   }
-  if (lowerName.endsWith('.webm')) {
-    return rawContext === 'chat_audio' ? 'audio/webm' : 'video/webm';
+  if (rawContext === 'chat_audio' && lowerName.endsWith('.webm')) {
+    return 'audio/webm';
   }
-  if (lowerName.endsWith('.mov')) return 'video/quicktime';
+
+  const normalizedVideo = normalizeMobileVideoMime(raw, file.originalname || '', file.buffer);
+  if (ALLOWED_VIDEO_MIMES.has(normalizedVideo)) {
+    return normalizedVideo;
+  }
   return raw;
 }
 
@@ -130,6 +164,20 @@ function getContentTypeForFile(fileName: string): string {
       return 'audio/wav';
     case '.mov':
       return 'video/quicktime';
+    case '.3gp':
+      return 'video/3gpp';
+    case '.3g2':
+      return 'video/3gpp2';
+    case '.mkv':
+      return 'video/x-matroska';
+    case '.avi':
+      return 'video/x-msvideo';
+    case '.ts':
+    case '.mts':
+    case '.m2ts':
+      return 'video/mp2t';
+    case '.flv':
+      return 'video/x-flv';
     default:
       return 'application/octet-stream';
   }
@@ -139,10 +187,15 @@ router.post(
   '/community/media/upload',
   authenticate,
   uploadLimiter,
-  upload.single('file'),
+  upload.fields([
+    { name: 'file', maxCount: 1 },
+    { name: 'thumbnail', maxCount: 1 },
+  ]),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const file = req.file;
+      const files = (req.files || {}) as Record<string, Express.Multer.File[]>;
+      const file = req.file || files.file?.[0];
+      const thumbFile = files.thumbnail?.[0];
       if (!file || !file.buffer || file.buffer.length === 0) {
         res.status(400).json({ message: 'Media file is required.' });
         return;
@@ -157,7 +210,7 @@ router.post(
       if (!isImage && !isVideo && !isAudio) {
         res.status(400).json({
           message:
-            'Unsupported format. Allowed: JPG, PNG, WEBP images, MP4, WEBM, MOV videos, or WEBM/M4A/MP3/OGG voice audio.',
+            'Unsupported format. Allowed: JPG, PNG, WEBP images, MP4, WEBM, MOV, 3GP, MKV videos, or WEBM/M4A/MP3/OGG voice audio.',
         });
         return;
       }
@@ -173,7 +226,7 @@ router.post(
       }
 
       if (isVideo && file.buffer.length > MAX_VIDEO_BYTES) {
-        res.status(400).json({ message: 'Video size must be 35 MB or smaller.' });
+        res.status(400).json({ message: 'Video size must be 60 MB or smaller.' });
         return;
       }
 
@@ -193,14 +246,21 @@ router.post(
                   : 'maidanlive/community/posts/images';
 
       let verifiedDurationSeconds: number | null = null;
+      let uploadBuffer = file.buffer;
+      let uploadMime = mime;
+      let uploadName =
+        file.originalname || (isAudio ? 'voice-note.webm' : isVideo ? 'clip.mp4' : 'photo.jpg');
+      let probedWidth: number | null = null;
+      let probedHeight: number | null = null;
+
       if (isVideo) {
         const clientDurRaw = req.body.durationSeconds;
         const clientDurationSeconds =
           clientDurRaw !== undefined && clientDurRaw !== '' ? Number(clientDurRaw) : undefined;
         const durationCheck = validateShortVideoDuration({
-          buffer: file.buffer,
-          mimeType: mime,
-          fileName: file.originalname,
+          buffer: uploadBuffer,
+          mimeType: uploadMime,
+          fileName: uploadName,
           clientDurationSeconds,
         });
         if (!durationCheck.ok) {
@@ -212,6 +272,47 @@ router.post(
           return;
         }
         verifiedDurationSeconds = durationCheck.durationSeconds;
+
+        if (verifiedDurationSeconds === null) {
+          const probed = await probeVideoWithFfmpeg({
+            buffer: uploadBuffer,
+            fileNameOrMime: uploadName || uploadMime,
+          }).catch(() => null);
+          if (probed) {
+            probedWidth = probed.width;
+            probedHeight = probed.height;
+            if (typeof probed.durationSeconds === 'number') {
+              if (probed.durationSeconds > MAX_SHORT_VIDEO_TOLERANCE_SECONDS) {
+                res.status(400).json({
+                  message: `Short videos cannot exceed ${MAX_SHORT_VIDEO_SECONDS} seconds (detected ${probed.durationSeconds.toFixed(1)}s).`,
+                });
+                return;
+              }
+              verifiedDurationSeconds = probed.durationSeconds;
+            }
+          }
+        }
+
+        const shouldTranscode =
+          needsMobileVideoTranscode(uploadMime, uploadName) ||
+          uploadBuffer.length > AUTO_TRANSCODE_VIDEO_THRESHOLD_BYTES;
+        if (shouldTranscode) {
+          const transcoded = await transcodeOrTrimVideoWithFfmpeg({
+            inputBuffer: uploadBuffer,
+            fileNameOrMime: uploadName || uploadMime,
+            maxDimension: 1280,
+          }).catch(() => null);
+          if (transcoded && transcoded.buffer.length > 0) {
+            uploadBuffer = transcoded.buffer;
+            uploadMime = 'video/mp4';
+            uploadName = `${path.basename(uploadName, path.extname(uploadName)) || 'clip'}.mp4`;
+            if (typeof transcoded.durationSeconds === 'number') {
+              verifiedDurationSeconds = transcoded.durationSeconds;
+            }
+            if (transcoded.width) probedWidth = transcoded.width;
+            if (transcoded.height) probedHeight = transcoded.height;
+          }
+        }
       } else if (isAudio) {
         const clientDurRaw = req.body.durationSeconds;
         const parsedDur =
@@ -226,10 +327,9 @@ router.post(
       }
 
       const stored = await storeCommunityMediaBuffer({
-        buffer: file.buffer,
-        fileName:
-          file.originalname || (isAudio ? 'voice-note.webm' : isVideo ? 'clip.mp4' : 'photo.jpg'),
-        mimeType: mime,
+        buffer: uploadBuffer,
+        fileName: uploadName,
+        mimeType: uploadMime,
         folder,
         ownerUserId: req.user?._id ? String(req.user._id) : null,
       });
@@ -252,10 +352,33 @@ router.post(
       }
 
       let generatedThumbnailUrl = isAudio ? '' : stored.thumbnailUrl || '';
+      if (
+        isVideo &&
+        !generatedThumbnailUrl &&
+        thumbFile &&
+        thumbFile.buffer &&
+        thumbFile.buffer.length > 0 &&
+        thumbFile.buffer.length <= 2 * 1024 * 1024
+      ) {
+        const thumbMime = String(thumbFile.mimetype || '').split(';')[0].trim().toLowerCase();
+        if (ALLOWED_THUMB_IMAGE_MIMES.has(thumbMime)) {
+          const storedThumb = await storeCommunityMediaBuffer({
+            buffer: thumbFile.buffer,
+            fileName: thumbFile.originalname || 'video-thumb.jpg',
+            mimeType: thumbMime,
+            folder: `${folder}/thumbs`,
+            ownerUserId: req.user?._id ? String(req.user._id) : null,
+          }).catch(() => null);
+          if (storedThumb?.url) {
+            generatedThumbnailUrl = storedThumb.url;
+          }
+        }
+      }
+
       if (isVideo && !generatedThumbnailUrl) {
         const thumbBuf = await extractVideoThumbnailBuffer(
-          file.buffer,
-          file.originalname || mime
+          uploadBuffer,
+          uploadName || uploadMime
         );
         if (thumbBuf && thumbBuf.length > 0) {
           const storedThumb = await storeCommunityMediaBuffer({
@@ -271,6 +394,10 @@ router.post(
         }
       }
 
+      if (isVideo && !generatedThumbnailUrl) {
+        generatedThumbnailUrl = deriveServerVideoThumbnailUrl(stored.url);
+      }
+
       const finalDuration =
         typeof stored.duration === 'number'
           ? Number(stored.duration.toFixed(2))
@@ -284,14 +411,14 @@ router.post(
           resourceType: isAudio ? 'audio' : stored.resourceType,
           thumbnailUrl: generatedThumbnailUrl,
           durationSeconds: isVideo || isAudio ? finalDuration : null,
-          width: stored.width ?? null,
-          height: stored.height ?? null,
+          width: stored.width ?? probedWidth ?? null,
+          height: stored.height ?? probedHeight ?? null,
           version: Date.now(),
         },
       });
     } catch (err: any) {
       if (err?.code === 'LIMIT_FILE_SIZE') {
-        res.status(400).json({ message: 'Uploaded file exceeds the 35 MB maximum size.' });
+        res.status(400).json({ message: 'Uploaded file exceeds the 60 MB maximum size.' });
         return;
       }
       console.error('[CommunityMedia] Upload error:', err);
@@ -299,6 +426,109 @@ router.post(
     }
   }
 );
+
+router.post(
+  '/community/media/trim',
+  authenticate,
+  uploadLimiter,
+  trimUpload.single('file'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const tempPath = req.file?.path || '';
+    try {
+      const file = req.file;
+      if (!file || !file.path) {
+        res.status(400).json({ message: 'Video file is required for trimming.' });
+        return;
+      }
+
+      const rawStart = Number(req.body.startSec ?? 0);
+      const startSec = Number.isFinite(rawStart) && rawStart >= 0 ? rawStart : 0;
+      const rawDuration = Number(req.body.durationSec ?? MAX_SHORT_VIDEO_SECONDS);
+      const maxRequested = Number(req.body.maxDurationSeconds ?? MAX_SHORT_VIDEO_SECONDS);
+      const capDuration = Number.isFinite(maxRequested) && maxRequested > 0 ? Math.min(60, maxRequested) : MAX_SHORT_VIDEO_SECONDS;
+      const durationSec =
+        Number.isFinite(rawDuration) && rawDuration >= 0.5
+          ? Math.min(capDuration, rawDuration)
+          : capDuration;
+
+      const mime = normalizeMobileVideoMime(file.mimetype || '', file.originalname || '');
+      if (!ALLOWED_VIDEO_MIMES.has(mime) && !file.mimetype?.startsWith('video/')) {
+        res.status(400).json({ message: 'Unsupported video file for trimming.' });
+        return;
+      }
+
+      const result = await transcodeOrTrimVideoWithFfmpeg({
+        inputPath: file.path,
+        fileNameOrMime: file.originalname || mime,
+        startSec,
+        durationSec,
+        maxDimension: 1280,
+      });
+
+      if (!result || !result.buffer || result.buffer.length === 0) {
+        res.status(422).json({ message: 'Unable to process or trim this video file.' });
+        return;
+      }
+
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', result.buffer.length);
+      if (result.durationSeconds !== null) {
+        res.setHeader('X-Trimmed-Duration', String(result.durationSeconds));
+      }
+      res.setHeader('Access-Control-Expose-Headers', 'X-Trimmed-Duration');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).end(result.buffer);
+    } catch (err: any) {
+      if (err?.code === 'LIMIT_FILE_SIZE') {
+        res.status(400).json({ message: 'Video file exceeds the 150 MB trimming limit.' });
+        return;
+      }
+      console.error('[CommunityMedia] Trim error:', err);
+      res.status(500).json({ message: 'Failed to trim video.' });
+    } finally {
+      if (tempPath) {
+        try {
+          if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+);
+
+router.get('/community/media/thumbnail/:fileName', async (req: Request, res: Response) => {
+  try {
+    const fileName = String(req.params.fileName || '').trim();
+    const resolved = await loadOrExtractCommunityVideoThumbnail(fileName);
+    if (!resolved) {
+      res.status(404).json({ message: 'Video thumbnail not found.' });
+      return;
+    }
+
+    const total = resolved.buffer.length;
+    const etag = `"ml-thumb-${total}-${Math.floor(resolved.updatedAt.getTime())}"`;
+
+    res.setHeader('Content-Type', resolved.mimeType || 'image/jpeg');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('ETag', etag);
+    res.setHeader('Last-Modified', resolved.updatedAt.toUTCString());
+
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+
+    res.setHeader('Content-Length', total);
+    res.end(resolved.buffer);
+  } catch (err) {
+    console.error('[CommunityMedia] Thumbnail extract error:', err);
+    res.status(500).json({ message: 'Failed to load video thumbnail.' });
+  }
+});
 
 // Range-supporting media stream endpoint with DB fallback & immutable cache headers
 router.get('/community/media/files/:fileName', async (req: Request, res: Response) => {
@@ -405,3 +635,4 @@ router.get('/community/media/files/:fileName', async (req: Request, res: Respons
 });
 
 export default router;
+

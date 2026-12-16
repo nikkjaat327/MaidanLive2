@@ -81,7 +81,12 @@ import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { authService } from '../../services/auth/authService.ts';
 import { getSocketClient, retainDmPresenceRoom } from '../../services/socket/socketClient.ts';
-import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import {
+  deriveVideoPosterUrl,
+  extractVideoPosterBlob,
+  getVideoDurationSeconds,
+  normalizeImageFileForUpload,
+} from '../../utils/mediaProcessing.ts';
 import { ShortVideoPlayer } from '../../components/community/ShortVideoPlayer.tsx';
 import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
 import { VideoTrimmerModal } from '../../components/community/VideoTrimmerModal.tsx';
@@ -1411,6 +1416,8 @@ export function MessagesPage() {
     try {
       const finalFile =
         expected === 'image' ? await normalizeImageFileForUpload(file, 1440, 0.86) : file;
+      const videoPosterBlob =
+        expected === 'video' ? await extractVideoPosterBlob(finalFile).catch(() => null) : null;
       const uploaded = await communityService.uploadMedia(
         finalFile,
         'chat',
@@ -1423,13 +1430,16 @@ export function MessagesPage() {
                 : m
             )
           );
-        }
+        },
+        videoPosterBlob
       );
+      const resolvedThumbnailUrl =
+        uploaded.thumbnailUrl || (expected === 'video' ? deriveVideoPosterUrl(uploaded.url) : '');
       const sendPayload: Parameters<typeof communityService.sendDirectMessage>[1] = {
         messageType: expected,
         mediaUrl: uploaded.url,
         mediaPublicId: uploaded.publicId || '',
-        thumbnailUrl: uploaded.thumbnailUrl || '',
+        thumbnailUrl: resolvedThumbnailUrl,
         durationSeconds: expected === 'video' ? (uploaded.durationSeconds ?? duration ?? null) : null,
         replyToMessageId: replyTarget && !replyTarget._optimisticStatus ? replyTarget.id : null,
         clientTempId,
@@ -3635,24 +3645,19 @@ export function MessagesPage() {
                                 </div>
                               ) : huddlePayload.mediaType === 'video' ? (
                                 <>
-                                  {huddlePayload.thumbnailUrl ? (
-                                    <AppImage
-                                      src={huddlePayload.thumbnailUrl}
-                                      alt={huddlePayload.authorName || 'Huddle video'}
-                                      variant="video"
-                                      maxWidth={480}
-                                      className="w-full h-full"
-                                      imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
-                                    />
-                                  ) : (
-                                    <video
-                                      src={resolveApiMediaUrl(huddlePayload.mediaUrl)}
-                                      muted
-                                      playsInline
-                                      preload="metadata"
-                                      className="w-full h-full object-cover"
-                                    />
-                                  )}
+                                  <AppImage
+                                    src={
+                                      deriveVideoPosterUrl(
+                                        huddlePayload.mediaUrl,
+                                        huddlePayload.thumbnailUrl
+                                      ) || undefined
+                                    }
+                                    alt={huddlePayload.authorName || 'Huddle video'}
+                                    variant="video"
+                                    maxWidth={480}
+                                    className="w-full h-full"
+                                    imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                                  />
                                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                                     <span className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center border border-white/25">
                                       <Play className="w-4 h-4 fill-white ml-0.5" />
@@ -3757,24 +3762,19 @@ export function MessagesPage() {
                                 <div className="relative w-full aspect-[4/5] bg-slate-950 overflow-hidden">
                                   {postLeadMedia.type === 'video' ? (
                                     <>
-                                      {postLeadMedia.thumbnailUrl ? (
-                                        <AppImage
-                                          src={postLeadMedia.thumbnailUrl}
-                                          alt="Shared post video"
-                                          variant="video"
-                                          maxWidth={540}
-                                          className="w-full h-full"
-                                          imgClassName="w-full h-full object-cover"
-                                        />
-                                      ) : (
-                                        <video
-                                          src={resolveApiMediaUrl(postLeadMedia.url)}
-                                          muted
-                                          playsInline
-                                          preload="metadata"
-                                          className="w-full h-full object-cover"
-                                        />
-                                      )}
+                                      <AppImage
+                                        src={
+                                          deriveVideoPosterUrl(
+                                            postLeadMedia.url,
+                                            postLeadMedia.thumbnailUrl
+                                          ) || undefined
+                                        }
+                                        alt="Shared post video"
+                                        variant="video"
+                                        maxWidth={540}
+                                        className="w-full h-full"
+                                        imgClassName="w-full h-full object-cover"
+                                      />
                                       <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/55 text-white flex items-center justify-center">
                                         <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
                                       </span>
@@ -3834,17 +3834,26 @@ export function MessagesPage() {
                               className="block text-left w-[200px] sm:w-[224px] overflow-hidden"
                             >
                               <div className="relative aspect-[9/16] max-h-[280px] w-full bg-slate-950 overflow-hidden">
-                                {reelPayload.thumbnailUrl ? (
-                                  <img
-                                    src={resolveApiMediaUrl(reelPayload.thumbnailUrl)}
-                                    alt={reelPayload.caption || `${reelPayload.sportType} Skill`}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center bg-slate-900">
-                                    <Film className="w-8 h-8 text-[#EA580C]" />
-                                  </div>
-                                )}
+                                {(() => {
+                                  const skillPoster = deriveVideoPosterUrl(
+                                    reelPayload.playbackUrl,
+                                    reelPayload.thumbnailUrl
+                                  );
+                                  return skillPoster ? (
+                                    <AppImage
+                                      src={skillPoster}
+                                      alt={reelPayload.caption || `${reelPayload.sportType} Skill`}
+                                      variant="video"
+                                      maxWidth={480}
+                                      className="w-full h-full"
+                                      imgClassName="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-full flex items-center justify-center bg-slate-900">
+                                      <Film className="w-8 h-8 text-[#EA580C]" />
+                                    </div>
+                                  );
+                                })()}
                                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/35 flex flex-col justify-between p-2.5">
                                   <div className="flex items-center justify-between gap-2">
                                     <span className="px-2 py-0.5 rounded-full bg-black/60 text-white text-[10px] font-bold inline-flex items-center gap-1">
@@ -4218,13 +4227,26 @@ export function MessagesPage() {
                           )}
                           {m.messageType === 'video' && m.mediaUrl && (
                             <div className="relative">
-                              <ShortVideoPlayer
-                                src={resolveApiMediaUrl(m.mediaUrl)}
-                                poster={m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined}
-                                durationSeconds={m.durationSeconds}
-                                autoPlayWhenVisible={false}
-                                className="w-64 sm:w-72 aspect-video"
-                              />
+                              {(() => {
+                                const directPoster = deriveVideoPosterUrl(m.mediaUrl, m.thumbnailUrl);
+                                return (
+                                  <ShortVideoPlayer
+                                    src={resolveApiMediaUrl(m.mediaUrl, {
+                                      allowTransientBlob: Boolean(m._optimisticStatus),
+                                    })}
+                                    poster={
+                                      directPoster
+                                        ? resolveApiMediaUrl(directPoster, {
+                                            allowTransientBlob: Boolean(m._optimisticStatus),
+                                          })
+                                        : undefined
+                                    }
+                                    durationSeconds={m.durationSeconds}
+                                    autoPlayWhenVisible={false}
+                                    className="w-64 sm:w-72 aspect-video"
+                                  />
+                                );
+                              })()}
                               {m._optimisticStatus === 'sending' && (
                                 <>
                                   <span className="pointer-events-none absolute bottom-3 right-2 z-10 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-semibold inline-flex items-center gap-1 tabular-nums">
@@ -4607,7 +4629,7 @@ export function MessagesPage() {
                       <input
                         ref={videoInputRef}
                         type="file"
-                        accept="video/mp4,video/webm,video/quicktime"
+                        accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
                         disabled={uploadingMedia}
                         onChange={(e) => handleSendMedia(e, 'video')}
                         className="hidden"

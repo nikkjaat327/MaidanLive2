@@ -38,6 +38,7 @@ import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
 import {
   cleanupReplacedMediaUrl,
   deleteStoredCommunityMedia,
+  deriveServerVideoThumbnailUrl,
 } from '../services/communityMediaStorage.ts';
 
 const router = Router();
@@ -304,7 +305,8 @@ function serializeMessage(m: any, userMap?: Map<string, any>) {
     messageType: m.messageType || 'text',
     text: m.text || '',
     mediaUrl: m.mediaUrl || '',
-    thumbnailUrl: m.thumbnailUrl || '',
+    thumbnailUrl:
+      m.thumbnailUrl || (m.messageType === 'video' ? deriveServerVideoThumbnailUrl(m.mediaUrl) : ''),
     durationSeconds: m.durationSeconds ?? null,
     sharedPayload: m.sharedPayload || null,
     replyTo: m.replyToSnapshot || null,
@@ -2216,7 +2218,8 @@ async function buildVerifiedSharedPayload(
         authorAvatarUrl: author.avatarUrl || '',
         mediaType: h.mediaType,
         mediaUrl: h.mediaUrl || '',
-        thumbnailUrl: h.thumbnailUrl || '',
+        thumbnailUrl:
+          h.thumbnailUrl || (h.mediaType === 'video' ? deriveServerVideoThumbnailUrl(h.mediaUrl) : ''),
         caption: h.caption || '',
         textCard: h.textCard || null,
         sportType: h.sportType || '',
@@ -2294,7 +2297,8 @@ async function buildVerifiedSharedPayload(
           ? postDoc.mediaItems.slice(0, 4).map((m: any) => ({
               type: m.type === 'video' ? 'video' : 'image',
               url: m.url || '',
-              thumbnailUrl: m.thumbnailUrl || '',
+              thumbnailUrl:
+                m.thumbnailUrl || (m.type === 'video' ? deriveServerVideoThumbnailUrl(m.url) : ''),
               durationSeconds: m.durationSeconds ?? null,
               width: m.width ?? null,
               height: m.height ?? null,
@@ -2357,7 +2361,9 @@ async function buildVerifiedSharedPayload(
         caption: String(reelDoc.caption || '').slice(0, 500),
         sportType: reelDoc.sportType || '',
         playbackUrl: reelDoc.playbackUrl || '',
-        thumbnailUrl: reelDoc.thumbnailUrl || '',
+        thumbnailUrl:
+          reelDoc.thumbnailUrl ||
+          deriveServerVideoThumbnailUrl(reelDoc.playbackUrl || reelDoc.rawUrl),
         durationSeconds: Number(reelDoc.durationSeconds || 0),
         likesCount: Number(reelDoc.likesCount || 0),
         commentsCount: Number(reelDoc.commentsCount || 0),
@@ -2610,7 +2616,12 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
 
     const mediaUrl = isMediaType ? sanitizeImageUrl(req.body.mediaUrl) : '';
     const mediaPublicId = isMediaType ? sanitizeText(req.body.mediaPublicId, 200) : '';
-    const thumbnailUrl = isMediaType ? sanitizeImageUrl(req.body.thumbnailUrl || '') : '';
+    const explicitThumb = isMediaType ? sanitizeImageUrl(req.body.thumbnailUrl || '') : '';
+    const thumbnailUrl = isMediaType
+      ? messageType === 'video'
+        ? deriveServerVideoThumbnailUrl(mediaUrl, explicitThumb)
+        : explicitThumb
+      : '';
     const durationSeconds =
       isMediaType && typeof req.body.durationSeconds === 'number' && Number.isFinite(req.body.durationSeconds)
         ? Number(req.body.durationSeconds)

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Heart } from 'lucide-react';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { prefetchGalleryAdjacentSlides } from '../../utils/imageCache.ts';
 import { AppImage, type AppImageVariant } from '../common/AppImage.tsx';
 import { ShortVideoPlayer } from './ShortVideoPlayer.tsx';
@@ -364,16 +365,21 @@ export function MediaGalleryCarousel({
               {!isNear ? (
                 <div className="w-full h-64 bg-slate-900" aria-hidden="true" />
               ) : isVideo ? (
-                <ShortVideoPlayer
-                  src={resolveApiMediaUrl(item.url)}
-                  poster={item.thumbnailUrl ? resolveApiMediaUrl(item.thumbnailUrl) : undefined}
-                  durationSeconds={item.durationSeconds}
-                  autoPlayWhenVisible={autoPlayVideoWhenVisible && idx === currentIdx && !isPreview}
-                  disableInternalClickToggle={Boolean(!isPreview && (onVideoTap || onVideoDoubleTap))}
-                  className={
-                    variant === 'post' ? 'aspect-[4/5] sm:aspect-video w-full' : 'w-full h-full'
-                  }
-                />
+                (() => {
+                  const derivedPoster = deriveVideoPosterUrl(item.url, item.thumbnailUrl);
+                  return (
+                    <ShortVideoPlayer
+                      src={resolveApiMediaUrl(item.url)}
+                      poster={derivedPoster ? resolveApiMediaUrl(derivedPoster) : undefined}
+                      durationSeconds={item.durationSeconds}
+                      autoPlayWhenVisible={autoPlayVideoWhenVisible && idx === currentIdx && !isPreview}
+                      disableInternalClickToggle={Boolean(!isPreview && (onVideoTap || onVideoDoubleTap))}
+                      className={
+                        variant === 'post' ? 'aspect-[4/5] sm:aspect-video w-full' : 'w-full h-full'
+                      }
+                    />
+                  );
+                })()
               ) : (
                 <AppImage
                   src={item.url}

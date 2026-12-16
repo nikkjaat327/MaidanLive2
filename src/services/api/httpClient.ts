@@ -1,5 +1,11 @@
 import axios, { AxiosHeaders } from 'axios';
 import { Capacitor } from '@capacitor/core';
+import {
+  getBackendOrigin,
+  getConfiguredApiBaseUrl,
+  getPublicWebOrigin,
+  isCapacitorNative,
+} from '../../utils/appOrigin.ts';
 
 export const ADMIN_TOKEN_KEY = 'maidanlive_admin_token';
 export const CUSTOMER_TOKEN_KEY = 'maidanlive_customer_token';
@@ -8,21 +14,20 @@ export const ADMIN_REFRESH_KEY = 'maidanlive_admin_refresh_token';
 export const CUSTOMER_USER_CACHE_KEY = 'maidanlive_customer_user_cache';
 export const ADMIN_USER_CACHE_KEY = 'maidanlive_admin_user_cache';
 
-const CONFIGURED_API_BASE = (
-  (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_URL
-)?.trim().replace(/\/+$/, '');
-export const API_BASE_URL = CONFIGURED_API_BASE
-  ? (CONFIGURED_API_BASE.endsWith('/api') ? CONFIGURED_API_BASE : `${CONFIGURED_API_BASE}/api`)
-  : '/api';
-export const API_ORIGIN = CONFIGURED_API_BASE
-  ? (() => {
-      try {
-        return new URL(CONFIGURED_API_BASE).origin;
-      } catch {
-        return undefined;
-      }
-    })()
-  : undefined;
+export const API_BASE_URL = getConfiguredApiBaseUrl();
+export const API_ORIGIN = (() => {
+  if (API_BASE_URL.startsWith('http://') || API_BASE_URL.startsWith('https://')) {
+    try {
+      return new URL(API_BASE_URL).origin;
+    } catch {
+      return undefined;
+    }
+  }
+  if (isCapacitorNative()) {
+    return getBackendOrigin() || getPublicWebOrigin();
+  }
+  return undefined;
+})();
 
 export const publicApi = axios.create({
   baseURL: API_BASE_URL,
@@ -188,6 +193,11 @@ function attachAuthInterceptors(
       if (refreshed?.token) {
         token = refreshed.token;
       }
+    }
+
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      config.headers = AxiosHeaders.from(config.headers);
+      config.headers.delete('Content-Type');
     }
 
     if (token) {
@@ -420,8 +430,11 @@ export function resolveApiMediaUrl(
   if (raw.startsWith('http://') || raw.startsWith('https://')) {
     return raw;
   }
-  if (raw.startsWith('/api') && API_ORIGIN) {
-    return `${API_ORIGIN}${raw}`;
+  if (raw.startsWith('/api')) {
+    const origin = API_ORIGIN || (isCapacitorNative() ? getBackendOrigin() || getPublicWebOrigin() : '');
+    if (origin) {
+      return `${origin}${raw}`;
+    }
   }
   return raw;
 }

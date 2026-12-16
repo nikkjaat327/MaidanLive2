@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Check, Pause, Play, Scissors, X } from 'lucide-react';
+import { communityService } from '../../services/community/communityService.ts';
+import { extractApiError } from '../../services/api/httpClient.ts';
 
 interface VideoTrimmerModalProps {
   open: boolean;
@@ -34,6 +37,7 @@ export function VideoTrimmerModal({
   const [exporting, setExporting] = useState(false);
   const [exportPct, setExportPct] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [metadataTimedOut, setMetadataTimedOut] = useState(false);
 
   const previewRef = useRef<HTMLVideoElement | null>(null);
   const abortExportRef = useRef(false);
@@ -48,6 +52,7 @@ export function VideoTrimmerModal({
     }
     const url = URL.createObjectURL(file);
     setVideoUrl(url);
+    setTotalDuration(0);
     setStartSec(0);
     setClipLength(maxDurationSeconds);
     setCurrentSec(0);
@@ -55,9 +60,15 @@ export function VideoTrimmerModal({
     setExporting(false);
     setExportPct(0);
     setErrorMsg(null);
+    setMetadataTimedOut(false);
+
+    const timer = window.setTimeout(() => {
+      setMetadataTimedOut(true);
+    }, 4000);
 
     return () => {
       abortExportRef.current = true;
+      window.clearTimeout(timer);
       URL.revokeObjectURL(url);
     };
   }, [open, file, maxDurationSeconds]);
@@ -117,20 +128,59 @@ export function VideoTrimmerModal({
     }
   };
 
+  const handleServerTrimFallback = async (targetStart: number, targetDur: number) => {
+    if (!file) return;
+    setExporting(true);
+    setExportPct(5);
+    setErrorMsg(null);
+    try {
+      const result = await communityService.trimVideo(
+        file,
+        targetStart,
+        targetDur,
+        maxDurationSeconds,
+        (pct) => {
+          if (!abortExportRef.current) {
+            setExportPct(Math.max(10, Math.min(92, Math.round(pct * 0.85))));
+          }
+        }
+      );
+      if (abortExportRef.current) return;
+      setExportPct(100);
+      onApply(result.file, result.durationSeconds);
+    } catch (serverErr) {
+      setErrorMsg(
+        extractApiError(serverErr, 'Unable to trim this video. Try selecting a shorter clip.')
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleTrimExport = async () => {
     if (!file || !videoUrl) return;
-    if (typeof MediaRecorder === 'undefined') {
-      setErrorMsg('Video trimming is not supported in this browser. Please upload a clip under 15s.');
+
+    const targetStart = startSec;
+    const targetDur = Math.max(1, Math.min(maxDurationSeconds, endSec - startSec));
+
+    if (previewRef.current) {
+      previewRef.current.pause();
+      setPlaying(false);
+    }
+
+    const canCaptureCanvas =
+      typeof MediaRecorder !== 'undefined' &&
+      typeof HTMLCanvasElement !== 'undefined' &&
+      typeof HTMLCanvasElement.prototype.captureStream === 'function';
+
+    if (Capacitor.isNativePlatform() || totalDuration <= 0 || !canCaptureCanvas) {
+      await handleServerTrimFallback(targetStart, targetDur);
       return;
     }
 
     setExporting(true);
     setExportPct(2);
     setErrorMsg(null);
-    if (previewRef.current) {
-      previewRef.current.pause();
-      setPlaying(false);
-    }
 
     const workVideo = document.createElement('video');
     workVideo.src = videoUrl;
@@ -268,10 +318,11 @@ export function VideoTrimmerModal({
         lastModified: Date.now(),
       });
       onApply(outFile, Number(targetDur.toFixed(1)));
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to trim this video. Try selecting a shorter clip.');
-    } finally {
       setExporting(false);
+    } catch {
+      workVideo.src = '';
+      await handleServerTrimFallback(targetStart, targetDur);
+    } finally {
       workVideo.src = '';
     }
   };
@@ -425,7 +476,7 @@ export function VideoTrimmerModal({
           </button>
           <button
             type="button"
-            disabled={exporting || totalDuration <= 0}
+            disabled={exporting || (totalDuration <= 0 && !metadataTimedOut)}
             onClick={handleTrimExport}
             className="min-h-[42px] px-5 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
           >

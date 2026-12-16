@@ -20,7 +20,12 @@ import {
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
-import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import {
+  deriveVideoPosterUrl,
+  extractVideoPosterBlob,
+  getVideoDurationSeconds,
+  normalizeImageFileForUpload,
+} from '../../utils/mediaProcessing.ts';
 import {
   pickNativeGalleryImagesAsFiles,
   pickNativeImageAsFile,
@@ -53,6 +58,8 @@ interface PendingPostMediaItem {
   type: 'image' | 'video';
   file: File;
   previewUrl: string;
+  posterBlob?: Blob | null;
+  posterUrl?: string;
   durationSeconds?: number;
 }
 
@@ -108,6 +115,9 @@ export function CreatePostModal({
     for (const item of items) {
       if (item.previewUrl.startsWith('blob:')) {
         URL.revokeObjectURL(item.previewUrl);
+      }
+      if (item.posterUrl && item.posterUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(item.posterUrl);
       }
     }
   };
@@ -287,22 +297,39 @@ export function CreatePostModal({
 
   function stagePostVideo(file: File, duration: number) {
     setError(null);
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const previewUrl = URL.createObjectURL(file);
+    let accepted = false;
     setPendingMedia((prev) => {
       if (mediaItems.length + prev.length >= 10) {
         URL.revokeObjectURL(previewUrl);
         return prev;
       }
+      accepted = true;
       return [
         ...prev,
         {
-          id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          id,
           type: 'video',
           file,
           previewUrl,
           durationSeconds: duration,
         },
       ];
+    });
+    void extractVideoPosterBlob(file).then((blob) => {
+      if (!blob) return;
+      const posterObjectUrl = URL.createObjectURL(blob);
+      setPendingMedia((prev) => {
+        const exists = prev.some((item) => item.id === id);
+        if (!exists && accepted) {
+          URL.revokeObjectURL(posterObjectUrl);
+          return prev;
+        }
+        return prev.map((item) =>
+          item.id === id ? { ...item, posterBlob: blob, posterUrl: posterObjectUrl } : item
+        );
+      });
     });
   }
 
@@ -315,6 +342,9 @@ export function CreatePostModal({
       const target = prev.find((m) => m.id === id);
       if (target && target.previewUrl.startsWith('blob:')) {
         URL.revokeObjectURL(target.previewUrl);
+      }
+      if (target && target.posterUrl && target.posterUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(target.posterUrl);
       }
       return prev.filter((m) => m.id !== id);
     });
@@ -410,7 +440,8 @@ export function CreatePostModal({
           (pct) => {
             const overall = Math.round(((i + pct / 100) / pendingMedia.length) * 100);
             setUploadProgress(overall);
-          }
+          },
+          item.type === 'video' ? item.posterBlob : null
         );
         uploadedItems.push(uploaded);
       }
@@ -471,6 +502,7 @@ export function CreatePostModal({
     ...pendingMedia.map((m) => ({
       type: m.type,
       url: m.previewUrl,
+      thumbnailUrl: m.posterUrl || undefined,
       durationSeconds: m.durationSeconds ?? null,
     })),
   ];
@@ -747,7 +779,7 @@ export function CreatePostModal({
                     <span>Add Short Video (≤ 15s)</span>
                     <input
                       type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
+                      accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
                       disabled={preparingMedia || submitting}
                       onChange={(e) => handleFilesSelected(e, 'video')}
                       className="hidden"
@@ -763,17 +795,29 @@ export function CreatePostModal({
 
                 {(mediaItems.length > 0 || pendingMedia.length > 0) && (
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                    {mediaItems.map((item, idx) => (
+                    {mediaItems.map((item, idx) => {
+                      const existingThumb =
+                        item.type === 'video'
+                          ? deriveVideoPosterUrl(item.url, item.thumbnailUrl)
+                          : item.url;
+                      return (
                       <div
                         key={`${item.url}_${idx}`}
                         className="relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200"
                       >
                         {item.type === 'video' ? (
-                          <video
-                            src={resolveApiMediaUrl(item.url)}
-                            muted
-                            className="w-full h-full object-cover"
-                          />
+                          existingThumb ? (
+                            <img
+                              src={resolveApiMediaUrl(existingThumb)}
+                              alt={`Video ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-300 gap-1">
+                              <Film className="w-6 h-6 text-[#EA580C]" />
+                              <span className="text-[10px] font-semibold">Video</span>
+                            </div>
+                          )
                         ) : (
                           <img
                             src={resolveApiMediaUrl(item.url)}
@@ -796,18 +840,26 @@ export function CreatePostModal({
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    ))}
+                      );
+                    })}
                     {pendingMedia.map((item, idx) => (
                       <div
                         key={item.id}
                         className="relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200"
                       >
                         {item.type === 'video' ? (
-                          <video
-                            src={item.previewUrl}
-                            muted
-                            className="w-full h-full object-cover"
-                          />
+                          item.posterUrl ? (
+                            <img
+                              src={item.posterUrl}
+                              alt={`Selected video ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-300 gap-1">
+                              <Film className="w-6 h-6 text-[#EA580C]" />
+                              <span className="text-[10px] font-semibold">Video ready</span>
+                            </div>
+                          )
                         ) : (
                           <img
                             src={item.previewUrl}

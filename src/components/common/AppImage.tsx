@@ -164,7 +164,9 @@ export function AppImage({
   }, [optimizedUrl]);
 
   const isLocalBackendMedia = Boolean(
-    optimizedUrl && optimizedUrl.includes('/api/community/media/files/')
+    optimizedUrl &&
+      (optimizedUrl.includes('/api/community/media/files/') ||
+        optimizedUrl.includes('/api/community/media/thumbnail/'))
   );
   const effectiveMaxRetries = isLocalBackendMedia ? 0 : maxRetries;
 

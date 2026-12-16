@@ -55,6 +55,7 @@ import { EmptyState } from "../../components/common/EmptyState.tsx";
 import { ErrorState } from "../../components/common/ErrorState.tsx";
 import { OfflineState } from "../../components/common/OfflineState.tsx";
 import { ImagePlaceholder } from "../../components/common/ImagePlaceholder.tsx";
+import { AppImage } from "../../components/common/AppImage.tsx";
 import { TeamAvatar } from "../../components/common/TeamAvatar.tsx";
 import { FeedbackBanner } from "../../components/common/FeedbackBanner.tsx";
 import { PWAInstallButton } from "../../components/common/PWAInstallButton.tsx";
@@ -1713,22 +1714,19 @@ export function HomePage() {
                         to={`/skills/${encodeURIComponent(reel.id)}`}
                         className="w-[29vw] min-w-[106px] max-w-[144px] sm:w-[152px] shrink-0 aspect-[9/14] rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative group"
                       >
-                        {poster ? (
-                          <img
-                            src={poster}
-                            alt={
-                              reel.caption ||
-                              `${reel.sportType || "Sports"} skill clip`
-                            }
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
-                        ) : (
-                          <div className="w-full h-full bg-[#121927] flex items-center justify-center">
-                            <Film className="w-6 h-6 text-slate-500" />
-                          </div>
-                        )}
+                        <AppImage
+                          src={poster || undefined}
+                          alt={
+                            reel.caption ||
+                            `${reel.sportType || "Sports"} skill clip`
+                          }
+                          variant="video"
+                          maxWidth={480}
+                          loading="lazy"
+                          className="w-full h-full"
+                          imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          fallbackClassName="bg-[#121927]"
+                        />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
                         <div className="absolute bottom-2 left-2.5 right-2 flex items-center justify-between gap-1 text-white">
                           <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold tabular-nums">

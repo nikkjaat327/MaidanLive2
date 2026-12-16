@@ -13,6 +13,7 @@ import { User } from '../models/User.ts';
 import { Team } from '../models/Team.ts';
 import { TeamMembership } from '../models/TeamSocial.ts';
 import { deleteHuddleWithMedia } from '../services/huddleCleanupWorker.ts';
+import { deriveServerVideoThumbnailUrl } from '../services/communityMediaStorage.ts';
 import { emitCommunityEvent } from '../socket/index.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
@@ -54,7 +55,8 @@ function serializeHuddleItem(h: any, viewedByMe: boolean) {
     authorUserId: String(h.authorUserId),
     mediaType: h.mediaType,
     mediaUrl: h.mediaUrl || '',
-    thumbnailUrl: h.thumbnailUrl || '',
+    thumbnailUrl:
+      h.thumbnailUrl || (h.mediaType === 'video' ? deriveServerVideoThumbnailUrl(h.mediaUrl) : ''),
     durationSeconds: h.durationSeconds ?? null,
     mediaWidth: h.mediaWidth ?? null,
     mediaHeight: h.mediaHeight ?? null,
@@ -433,7 +435,10 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       // Keep mediaPublicId empty on reshared Skill Huddles so 24h cleanup never deletes the source Skill media
       mediaPublicId = '';
       mediaResourceType = 'video';
-      thumbnailUrl = sourceReel.thumbnailUrl ? sanitizeImageUrl(sourceReel.thumbnailUrl) : '';
+      thumbnailUrl = deriveServerVideoThumbnailUrl(
+        mediaUrl,
+        sourceReel.thumbnailUrl ? sanitizeImageUrl(sourceReel.thumbnailUrl) : ''
+      );
       durationSeconds =
         typeof sourceReel.durationSeconds === 'number' && Number.isFinite(sourceReel.durationSeconds)
           ? Number(sourceReel.durationSeconds)
@@ -453,7 +458,11 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       }
       mediaPublicId = sanitizeText(req.body.mediaPublicId, 200);
       mediaResourceType = mediaType === 'video' ? 'video' : 'image';
-      thumbnailUrl = req.body.thumbnailUrl ? sanitizeImageUrl(req.body.thumbnailUrl) : '';
+      const explicitThumb = req.body.thumbnailUrl ? sanitizeImageUrl(req.body.thumbnailUrl) : '';
+      thumbnailUrl =
+        mediaType === 'video'
+          ? deriveServerVideoThumbnailUrl(mediaUrl, explicitThumb)
+          : explicitThumb;
       durationSeconds =
         typeof req.body.durationSeconds === 'number' && Number.isFinite(req.body.durationSeconds)
           ? Number(req.body.durationSeconds)

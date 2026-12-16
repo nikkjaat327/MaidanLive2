@@ -21,6 +21,7 @@ import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { getSkillDrillTags } from '../../constants/skillsDrills.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { extractVideoPosterBlob } from '../../utils/mediaProcessing.ts';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 
 interface CreateReelModalProps {
@@ -137,7 +138,15 @@ function normalizeMime(file: File): string {
   if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) return 'video/mp4';
   if (lower.endsWith('.webm')) return 'video/webm';
   if (lower.endsWith('.mov')) return 'video/quicktime';
-  return clean || 'video/mp4';
+  if (lower.endsWith('.3gp')) return 'video/3gpp';
+  if (lower.endsWith('.3g2')) return 'video/3gpp2';
+  if (lower.endsWith('.mkv')) return 'video/x-matroska';
+  if (lower.endsWith('.avi')) return 'video/x-msvideo';
+  if (clean === 'video/3gp') return 'video/3gpp';
+  if (clean === 'video/mkv') return 'video/x-matroska';
+  if (clean === 'video/hevc' || clean === 'video/h264' || clean === 'video/mp4v-es') return 'video/mp4';
+  if (!clean || clean === 'application/octet-stream') return 'video/mp4';
+  return clean;
 }
 
 export function CreateReelModal({
@@ -222,8 +231,12 @@ export function CreateReelModal({
     if (!file) return;
     setErrorMsg(null);
     const mime = normalizeMime(file);
-    if (!config.allowedMimeTypes.includes(mime)) {
-      setErrorMsg('Unsupported format. Please choose an MP4, WebM, or MOV video.');
+    const looksLikeVideo =
+      config.allowedMimeTypes.includes(mime) ||
+      mime.startsWith('video/') ||
+      /\.(mp4|m4v|mov|webm|3gp|3g2|mkv|avi)$/i.test(file.name || '');
+    if (!looksLikeVideo) {
+      setErrorMsg('Unsupported format. Please choose an MP4, WebM, MOV, 3GP, or MKV video.');
       return;
     }
     if (file.size > config.maxSizeBytes) {
@@ -305,7 +318,8 @@ export function CreateReelModal({
         durationSeconds: effectiveDuration,
         width: videoWidth,
         height: videoHeight,
-        thumbnailBlob: signature.mode === 'local_fallback' ? posterBlob : null,
+        thumbnailBlob: signature.mode === 'cloudinary_direct' ? null : posterBlob,
+        coverTimestampSeconds: Number(coverTimestampSeconds.toFixed(1)),
         signal: controller.signal,
         onProgress: (pct) => setUploadPct(pct),
       });
@@ -410,7 +424,7 @@ export function CreateReelModal({
             <input
               ref={fileInputRef}
               type="file"
-              accept="video/mp4,video/webm,video/quicktime"
+              accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
               onChange={(e) => {
                 void handleFilePicked(e.target.files?.[0]);
                 e.currentTarget.value = '';
@@ -681,6 +695,10 @@ export function CreateReelModal({
             setPendingTrimFile(null);
             setSelectedFile(trimmedFile);
             setDurationSeconds(Number(dur.toFixed(1)));
+            setPosterBlob(null);
+            void extractVideoPosterBlob(trimmedFile).then((blob) => {
+              if (blob) setPosterBlob(blob);
+            });
           }}
         />
       )}

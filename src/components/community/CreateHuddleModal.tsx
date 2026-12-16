@@ -8,7 +8,11 @@ import {
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { extractApiError, customerApi } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
-import { getVideoDurationSeconds, normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import {
+  extractVideoPosterBlob,
+  getVideoDurationSeconds,
+  normalizeImageFileForUpload,
+} from '../../utils/mediaProcessing.ts';
 import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import { ImageCropEditModal } from './ImageCropEditModal.tsx';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
@@ -38,6 +42,7 @@ export function CreateHuddleModal({
   const [mode, setMode] = useState<'image' | 'video' | 'text'>(initialMode === 'text' ? 'text' : 'image');
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState('');
+  const [pendingPosterBlob, setPendingPosterBlob] = useState<Blob | null>(null);
   const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
   const [mediaDimensions, setMediaDimensions] = useState<{ width: number | null; height: number | null }>({
     width: null,
@@ -80,6 +85,7 @@ export function CreateHuddleModal({
       revokePreview();
       setPendingFile(null);
       setPendingPreviewUrl('');
+      setPendingPosterBlob(null);
       return;
     }
     revokePreview();
@@ -87,6 +93,7 @@ export function CreateHuddleModal({
     setMode(initialMode === 'text' ? 'text' : 'image');
     setPendingFile(null);
     setPendingPreviewUrl('');
+    setPendingPosterBlob(null);
     setDurationSeconds(null);
     setMediaDimensions({ width: null, height: null });
     setCaption('');
@@ -171,6 +178,7 @@ export function CreateHuddleModal({
       setMode('image');
       setPendingFile(normalized);
       setPendingPreviewUrl(nextUrl);
+      setPendingPosterBlob(null);
       setDurationSeconds(null);
       setMediaDimensions(dims);
       setPhase('compose');
@@ -188,9 +196,13 @@ export function CreateHuddleModal({
     setMode('video');
     setPendingFile(videoFile);
     setPendingPreviewUrl(nextUrl);
+    setPendingPosterBlob(null);
     setDurationSeconds(dur ?? null);
     setMediaDimensions({ width: null, height: null });
     setPhase('compose');
+    void extractVideoPosterBlob(videoFile).then((blob) => {
+      if (blob) setPendingPosterBlob(blob);
+    });
     const dims = await readVideoDimensions(nextUrl);
     setMediaDimensions((prev) => (prev.width ? prev : dims));
   }
@@ -261,7 +273,8 @@ export function CreateHuddleModal({
           pendingFile,
           'huddle',
           mode === 'video' ? (durationSeconds ?? undefined) : undefined,
-          (pct) => setUploadProgress(pct)
+          (pct) => setUploadProgress(pct),
+          mode === 'video' ? pendingPosterBlob : null
         );
         uploadedUrl = uploaded.url;
         uploadedPublicId = uploaded.publicId || '';
@@ -451,7 +464,7 @@ export function CreateHuddleModal({
                     </div>
                     <input
                       type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
+                      accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
                       disabled={preparing || submitting}
                       onChange={(e) => handleFileSelect(e, 'video')}
                       className="hidden"
@@ -465,6 +478,7 @@ export function CreateHuddleModal({
                     revokePreview();
                     setPendingFile(null);
                     setPendingPreviewUrl('');
+                    setPendingPosterBlob(null);
                     setMediaDimensions({ width: null, height: null });
                     setMode('text');
                     setPhase('compose');
@@ -529,7 +543,11 @@ export function CreateHuddleModal({
                       <span>{mode === 'video' ? 'Replace / Re-trim Video' : 'Change / Re-edit Photo'}</span>
                       <input
                         type="file"
-                        accept={mode === 'video' ? 'video/mp4,video/webm,video/quicktime' : 'image/*'}
+                        accept={
+                          mode === 'video'
+                            ? 'video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv'
+                            : 'image/*'
+                        }
                         disabled={preparing || submitting}
                         onChange={(e) => handleFileSelect(e, mode)}
                         className="hidden"

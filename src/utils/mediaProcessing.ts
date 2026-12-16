@@ -126,22 +126,31 @@ export function getVideoDurationSeconds(file: File): Promise<number> {
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
     video.preload = 'metadata';
+    let settled = false;
     const cleanup = () => {
+      video.onloadedmetadata = null;
+      video.onerror = null;
       try {
+        video.removeAttribute('src');
+        video.load();
         URL.revokeObjectURL(url);
       } catch {
         // ignore
       }
     };
-    video.onloadedmetadata = () => {
-      const dur = Number.isFinite(video.duration) ? video.duration : 0;
+    const finish = (dur: number) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
       cleanup();
       resolve(dur);
     };
-    video.onerror = () => {
-      cleanup();
-      resolve(0);
+    const timer = window.setTimeout(() => finish(0), 5000);
+    video.onloadedmetadata = () => {
+      const dur = Number.isFinite(video.duration) ? video.duration : 0;
+      finish(dur);
     };
+    video.onerror = () => finish(0);
     video.src = url;
   });
 }
@@ -154,12 +163,18 @@ export function extractVideoPosterBlob(file: File): Promise<Blob | null> {
     }
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
-    video.preload = 'metadata';
+    video.preload = 'auto';
     video.muted = true;
     video.playsInline = true;
 
     let done = false;
+    let seekFallbackTimer = 0;
     const cleanup = () => {
+      window.clearTimeout(seekFallbackTimer);
+      video.onloadedmetadata = null;
+      video.onloadeddata = null;
+      video.onseeked = null;
+      video.onerror = null;
       try {
         video.removeAttribute('src');
         video.load();
@@ -176,16 +191,7 @@ export function extractVideoPosterBlob(file: File): Promise<Blob | null> {
       resolve(blob);
     };
 
-    const timer = window.setTimeout(() => finish(null), 5000);
-    video.onloadedmetadata = () => {
-      const target = Number.isFinite(video.duration) && video.duration > 0.6 ? 0.5 : 0;
-      try {
-        video.currentTime = target;
-      } catch {
-        finish(null);
-      }
-    };
-    video.onseeked = () => {
+    const drawCurrentFrame = () => {
       try {
         if (video.videoWidth > 0 && video.videoHeight > 0) {
           const canvas = document.createElement('canvas');
@@ -196,13 +202,35 @@ export function extractVideoPosterBlob(file: File): Promise<Blob | null> {
           if (ctx) {
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             canvas.toBlob((blob) => finish(blob), 'image/jpeg', 0.8);
-            return;
+            return true;
           }
         }
       } catch {
         // ignore
       }
-      finish(null);
+      return false;
+    };
+
+    const timer = window.setTimeout(() => finish(null), 5000);
+    video.onloadedmetadata = () => {
+      const target = Number.isFinite(video.duration) && video.duration > 0.6 ? 0.5 : 0;
+      try {
+        video.currentTime = target;
+      } catch {
+        if (!drawCurrentFrame()) finish(null);
+      }
+    };
+    video.onloadeddata = () => {
+      if (!seekFallbackTimer) {
+        seekFallbackTimer = window.setTimeout(() => {
+          if (!done && !drawCurrentFrame()) {
+            finish(null);
+          }
+        }, 1400);
+      }
+    };
+    video.onseeked = () => {
+      if (!drawCurrentFrame()) finish(null);
     };
     video.onerror = () => finish(null);
     video.src = url;
@@ -214,9 +242,15 @@ export function deriveVideoPosterUrl(videoUrl?: string | null, explicitPoster?: 
   if (cleanExplicit) return cleanExplicit;
   const cleanVideo = String(videoUrl || '').trim();
   if (!cleanVideo) return '';
+  const localMatch = cleanVideo.match(
+    /\/api\/community\/media\/files\/([a-zA-Z0-9._-]+\.(?:mp4|webm|mov|m4v|3gp|3g2|mkv|avi|ts|mts|m2ts|flv))(?:\?.*)?$/i
+  );
+  if (localMatch && localMatch[1]) {
+    return `/api/community/media/thumbnail/${localMatch[1]}`;
+  }
   if (cleanVideo.includes('res.cloudinary.com/') && cleanVideo.includes('/video/upload/')) {
     const withTransform = cleanVideo.replace('/video/upload/', '/video/upload/so_0.5,w_640,c_limit/');
-    return withTransform.replace(/\.(mp4|webm|mov|m4v)(\?.*)?$/i, '.jpg');
+    return withTransform.replace(/\.(mp4|webm|mov|m4v|3gp|3g2|mkv|avi|ts|mts|m2ts|flv)(\?.*)?$/i, '.jpg');
   }
   return '';
 }

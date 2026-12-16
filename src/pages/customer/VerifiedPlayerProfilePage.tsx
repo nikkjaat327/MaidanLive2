@@ -1373,27 +1373,17 @@ export function VerifiedPlayerProfilePage() {
                           to={`/skills/${reel.id}`}
                           className="group relative aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200 hover:border-[#FF6B00] transition-all"
                         >
-                          {posterUrl ? (
-                            <AppImage
-                              src={posterUrl}
-                              alt={
-                                reel.caption || `${player.fullName} skill clip`
-                              }
-                              variant="video"
-                              maxWidth={480}
-                              className="w-full h-full"
-                              imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              fallbackClassName="bg-slate-900 text-slate-400"
-                            />
-                          ) : (
-                            <video
-                              src={resolveApiMediaUrl(reel.playbackUrl)}
-                              muted
-                              playsInline
-                              preload="metadata"
-                              className="w-full h-full object-cover"
-                            />
-                          )}
+                          <AppImage
+                            src={posterUrl || undefined}
+                            alt={
+                              reel.caption || `${player.fullName} skill clip`
+                            }
+                            variant="video"
+                            maxWidth={480}
+                            className="w-full h-full"
+                            imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            fallbackClassName="bg-slate-900 text-slate-400"
+                          />
                           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
                           <div className="absolute inset-x-1.5 bottom-1.5 text-white">
                             <p className="text-[10px] font-bold truncate">

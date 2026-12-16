@@ -25,15 +25,23 @@ import {
 } from '../services/cloudinaryService.ts';
 import {
   deleteStoredCommunityMedia,
+  deriveServerVideoThumbnailUrl,
   loadCommunityMediaFallbackFromDb,
   resolveSafeCommunityMediaPath,
   storeCommunityMediaBuffer,
 } from '../services/communityMediaStorage.ts';
 import { isMediaUrlStillReferenced } from '../services/mediaReferenceService.ts';
-import { validateVideoDurationLimit } from '../utils/videoDuration.ts';
+import {
+  ALLOWED_VIDEO_MIMES,
+  needsMobileVideoTranscode,
+  normalizeMobileVideoMime,
+  validateVideoDurationLimit,
+} from '../utils/videoDuration.ts';
 import {
   createWatermarkedVideoFile,
   extractVideoThumbnailBuffer,
+  probeVideoWithFfmpeg,
+  transcodeOrTrimVideoWithFfmpeg,
 } from '../utils/videoThumbnail.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { notifyUser } from '../utils/notifications.ts';
@@ -41,7 +49,7 @@ import { emitCommunityEvent } from '../socket/index.ts';
 
 const router = Router();
 
-const ALLOWED_REEL_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const ALLOWED_REEL_VIDEO_MIMES = ALLOWED_VIDEO_MIMES;
 const ALLOWED_THUMB_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 
 const signatureLimiter = rateLimit({
@@ -73,14 +81,8 @@ function recordViewAllowed(key: string): boolean {
   return true;
 }
 
-function normalizeVideoMime(rawMime: string, fileName = ''): string {
-  const clean = String(rawMime || '').split(';')[0].trim().toLowerCase();
-  if (ALLOWED_REEL_VIDEO_MIMES.has(clean)) return clean;
-  const lower = String(fileName || '').toLowerCase();
-  if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) return 'video/mp4';
-  if (lower.endsWith('.webm')) return 'video/webm';
-  if (lower.endsWith('.mov')) return 'video/quicktime';
-  return clean;
+function normalizeVideoMime(rawMime: string, fileName = '', buffer?: Buffer | null): string {
+  return normalizeMobileVideoMime(rawMime, fileName, buffer);
 }
 
 function computeAspectRatioLabel(width: number | null, height: number | null): string {
@@ -93,7 +95,7 @@ function computeAspectRatioLabel(width: number | null, height: number | null): s
 
 function isValidLocalMediaUrl(rawUrl: string): boolean {
   const trimmed = String(rawUrl || '').trim();
-  return /^\/api\/community\/media\/files\/[a-zA-Z0-9._-]+$/.test(trimmed);
+  return /^\/api\/community\/media\/(?:files|thumbnail)\/[a-zA-Z0-9._-]+$/.test(trimmed);
 }
 
 function isAdminViewer(user: any): boolean {
@@ -213,7 +215,8 @@ export async function hydrateReels(reels: any[], viewerUserId: string) {
         typeof r.coverTimestampSeconds === 'number' ? r.coverTimestampSeconds : null,
       playbackUrl: r.playbackUrl || '',
       dataSaverUrl: r.dataSaverUrl || r.playbackUrl || '',
-      thumbnailUrl: r.thumbnailUrl || '',
+      thumbnailUrl:
+        r.thumbnailUrl || deriveServerVideoThumbnailUrl(r.playbackUrl || r.rawUrl),
       cloudinaryPublicId: r.cloudinaryPublicId || '',
       storageProvider: r.storageProvider || 'cloudinary',
       mimeType: r.mimeType || 'video/mp4',
@@ -426,10 +429,10 @@ router.post(
         return;
       }
 
-      const mime = normalizeVideoMime(videoFile.mimetype, videoFile.originalname);
+      const mime = normalizeVideoMime(videoFile.mimetype, videoFile.originalname, videoFile.buffer);
       if (!ALLOWED_REEL_VIDEO_MIMES.has(mime)) {
         res.status(400).json({
-          message: 'Unsupported video format. Please upload MP4, WEBM, or MOV.',
+          message: 'Unsupported video format. Please upload MP4, WEBM, MOV, 3GP, or MKV.',
         });
         return;
       }
@@ -457,20 +460,99 @@ router.post(
         return;
       }
 
-      const storedVideo = cfg.cloudinaryConfigured
-        ? await uploadBufferToCloudinary({
-            buffer: videoFile.buffer,
-            fileName: videoFile.originalname || 'reel.mp4',
-            mimeType: mime,
+      let finalBuffer = videoFile.buffer;
+      let finalMime = mime;
+      let finalName = videoFile.originalname || 'reel.mp4';
+      let detectedDuration = durCheck.durationSeconds;
+      let probedWidth: number | null = null;
+      let probedHeight: number | null = null;
+
+      if (detectedDuration === null) {
+        const probed = await probeVideoWithFfmpeg({
+          buffer: finalBuffer,
+          fileNameOrMime: finalName || finalMime,
+        }).catch(() => null);
+        if (probed) {
+          probedWidth = probed.width;
+          probedHeight = probed.height;
+          if (typeof probed.durationSeconds === 'number') {
+            if (probed.durationSeconds < cfg.minDurationSeconds - 0.25) {
+              res.status(400).json({
+                message: `Skill video must be at least ${cfg.minDurationSeconds} second${cfg.minDurationSeconds === 1 ? '' : 's'} long.`,
+              });
+              return;
+            }
+            if (probed.durationSeconds > cfg.maxDurationSeconds + 0.5) {
+              res.status(400).json({
+                message: `Skill video cannot exceed ${cfg.maxDurationSeconds} seconds (detected ${probed.durationSeconds.toFixed(1)}s).`,
+              });
+              return;
+            }
+            detectedDuration = probed.durationSeconds;
+          }
+        }
+      }
+
+      if (needsMobileVideoTranscode(finalMime, finalName) || finalBuffer.length > 12 * 1024 * 1024) {
+        const transcoded = await transcodeOrTrimVideoWithFfmpeg({
+          inputBuffer: finalBuffer,
+          fileNameOrMime: finalName || finalMime,
+          maxDimension: 1280,
+        }).catch(() => null);
+        if (transcoded && transcoded.buffer.length > 0) {
+          finalBuffer = transcoded.buffer;
+          finalMime = 'video/mp4';
+          finalName = `${finalName.replace(/\.[^/.]+$/, '') || 'reel'}.mp4`;
+          if (typeof transcoded.durationSeconds === 'number') {
+            detectedDuration = transcoded.durationSeconds;
+          }
+          if (transcoded.width) probedWidth = transcoded.width;
+          if (transcoded.height) probedHeight = transcoded.height;
+        }
+      }
+
+      let storageProviderUsed: 'cloudinary' | 'local' = cfg.cloudinaryConfigured
+        ? 'cloudinary'
+        : 'local';
+      let storedVideo: {
+        url: string;
+        publicId?: string;
+        thumbnailUrl?: string;
+        width?: number;
+        height?: number;
+      };
+
+      if (cfg.cloudinaryConfigured) {
+        try {
+          storedVideo = await uploadBufferToCloudinary({
+            buffer: finalBuffer,
+            fileName: finalName,
+            mimeType: finalMime,
             folder: 'maidanlive/reels',
-          })
-        : await storeCommunityMediaBuffer({
-            buffer: videoFile.buffer,
-            fileName: videoFile.originalname || 'reel.mp4',
-            mimeType: mime,
+          });
+        } catch (cloudErr) {
+          if (!cfg.allowLocalFallback) {
+            throw cloudErr;
+          }
+          console.warn('[Reels] Cloudinary upload failed, falling back to local store:', cloudErr);
+          storageProviderUsed = 'local';
+          storedVideo = await storeCommunityMediaBuffer({
+            buffer: finalBuffer,
+            fileName: finalName,
+            mimeType: finalMime,
             folder: 'maidanlive/reels',
             ownerUserId: String(req.user!._id),
           });
+        }
+      } else {
+        storedVideo = await storeCommunityMediaBuffer({
+          buffer: finalBuffer,
+          fileName: finalName,
+          mimeType: finalMime,
+          folder: 'maidanlive/reels',
+          ownerUserId: String(req.user!._id),
+        });
+      }
 
       let thumbnailUrl = storedVideo.thumbnailUrl || '';
       if (
@@ -487,15 +569,24 @@ router.post(
             mimeType: thumbMime,
             folder: 'maidanlive/reels/thumbs',
             ownerUserId: String(req.user!._id),
-          });
-          thumbnailUrl = storedThumb.url;
+          }).catch(() => null);
+          if (storedThumb?.url) {
+            thumbnailUrl = storedThumb.url;
+          }
         }
       }
 
+      const rawCoverTs =
+        req.body?.coverTimestampSeconds !== undefined && req.body?.coverTimestampSeconds !== ''
+          ? Number(req.body.coverTimestampSeconds)
+          : 0.5;
+      const coverSeek = Number.isFinite(rawCoverTs) && rawCoverTs >= 0 ? rawCoverTs : 0.5;
+
       if (!thumbnailUrl) {
         const extractedThumb = await extractVideoThumbnailBuffer(
-          videoFile.buffer,
-          videoFile.originalname || mime
+          finalBuffer,
+          finalName || finalMime,
+          coverSeek
         );
         if (extractedThumb && extractedThumb.length > 0) {
           const storedThumb = await storeCommunityMediaBuffer({
@@ -511,19 +602,23 @@ router.post(
         }
       }
 
-      const width = Number(req.body?.width) || storedVideo.width || null;
-      const height = Number(req.body?.height) || storedVideo.height || null;
+      if (!thumbnailUrl) {
+        thumbnailUrl = deriveServerVideoThumbnailUrl(storedVideo.url);
+      }
+
+      const width = Number(req.body?.width) || storedVideo.width || probedWidth || null;
+      const height = Number(req.body?.height) || storedVideo.height || probedHeight || null;
 
       res.status(201).json({
-        storageProvider: cfg.cloudinaryConfigured ? 'cloudinary' : 'local',
+        storageProvider: storageProviderUsed,
         rawUrl: storedVideo.url,
         playbackUrl: storedVideo.url,
         dataSaverUrl: storedVideo.url,
         thumbnailUrl,
         publicId: storedVideo.publicId || '',
-        bytes: videoFile.buffer.length,
-        mimeType: mime,
-        durationSeconds: durCheck.durationSeconds ?? 0,
+        bytes: finalBuffer.length,
+        mimeType: finalMime,
+        durationSeconds: detectedDuration ?? 0,
         width: Number.isFinite(width) && width! > 0 ? width : null,
         height: Number.isFinite(height) && height! > 0 ? height : null,
       });
@@ -589,7 +684,6 @@ router.post('/reels', authenticate, async (req: AuthenticatedRequest, res: Respo
       thumbnailUrl = buildCloudinaryReelThumbnailUrl(rawUrl, coverTimestampSeconds);
     } else if (
       (requestedProvider === 'local' || isValidLocalMediaUrl(rawUrl)) &&
-      !cfg.cloudinaryConfigured &&
       cfg.allowLocalFallback &&
       isValidLocalMediaUrl(rawUrl)
     ) {
@@ -597,7 +691,8 @@ router.post('/reels', authenticate, async (req: AuthenticatedRequest, res: Respo
       playbackUrl = rawUrl;
       dataSaverUrl = rawUrl;
       const rawThumb = String(req.body?.thumbnailUrl || '').trim();
-      thumbnailUrl = isValidLocalMediaUrl(rawThumb) ? rawThumb : sanitizeImageUrl(rawThumb) || '';
+      const cleanThumb = isValidLocalMediaUrl(rawThumb) ? rawThumb : sanitizeImageUrl(rawThumb) || '';
+      thumbnailUrl = deriveServerVideoThumbnailUrl(rawUrl, cleanThumb);
     } else {
       res.status(400).json({
         message: 'Untrusted or invalid Reel video URL. Upload directly via MaidanLive.',

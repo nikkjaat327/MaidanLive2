@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { deriveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
+import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useFeedAudioMuted } from '../../utils/viewerPreferences.ts';
 
 interface ShortVideoPlayerProps {
@@ -31,7 +32,10 @@ export function ShortVideoPlayer({
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState<number>(durationSeconds || 0);
 
-  const resolvedPoster = deriveVideoPosterUrl(src, poster);
+  const resolvedSrc = resolveApiMediaUrl(src, { allowTransientBlob: true }) || src;
+  const resolvedPoster = resolveApiMediaUrl(deriveVideoPosterUrl(src, poster), {
+    allowTransientBlob: true,
+  });
 
   useEffect(() => {
     setPosterError(false);
@@ -118,12 +122,12 @@ export function ShortVideoPlayer({
 
       <video
         ref={videoRef}
-        src={inView ? src : undefined}
+        src={inView ? resolvedSrc : undefined}
         poster={resolvedPoster && !posterError ? resolvedPoster : undefined}
         muted={muted}
         playsInline
         loop
-        preload={inView ? 'auto' : 'metadata'}
+        preload={inView ? 'auto' : resolvedPoster ? 'none' : 'metadata'}
         onLoadStart={() => {
           if (inView) setBuffering(true);
         }}

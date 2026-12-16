@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import {
+  buildCloudinaryVideoThumbnail,
   deleteFromCloudinary,
   isCloudinaryConfigured,
   normalizeCloudinaryHttps,
@@ -9,8 +10,11 @@ import {
 } from '../services/cloudinaryService.ts';
 import { isMediaUrlStillReferenced } from './mediaReferenceService.ts';
 import { StoredFile } from '../models/StoredFile.ts';
+import { extractVideoThumbnailBuffer } from '../utils/videoThumbnail.ts';
 
 const MAX_DB_MEDIA_FALLBACK_BYTES = 14 * 1024 * 1024;
+const LOCAL_VIDEO_FILE_RE =
+  /\/api\/community\/media\/files\/([a-zA-Z0-9._-]+\.(?:mp4|webm|mov|m4v|3gp|3g2|mkv|avi|ts|mts|m2ts|flv))(?:\?.*)?$/i;
 
 let resolvedMediaDir: string | null = null;
 
@@ -64,6 +68,12 @@ function extForMime(mime: string, fallbackName = ''): string {
   if (lower.includes('webm') && lower.startsWith('audio/')) return '.weba';
   if (lower.includes('webm')) return '.webm';
   if (lower.includes('quicktime')) return '.mov';
+  if (lower.includes('3g2') || lower.includes('3gpp2')) return '.3g2';
+  if (lower.includes('3gp')) return '.3gp';
+  if (lower.includes('matroska')) return '.mkv';
+  if (lower.includes('avi')) return '.avi';
+  if (lower.includes('mp2t')) return '.ts';
+  if (lower.includes('flv')) return '.flv';
   if (lower.includes('mpeg') || lower.includes('mp3')) return '.mp3';
   if (lower.includes('m4a')) return '.m4a';
   if (lower.includes('aac')) return '.aac';
@@ -71,13 +81,47 @@ function extForMime(mime: string, fallbackName = ''): string {
   if (lower.includes('wav')) return '.wav';
   const ext = path.extname(fallbackName || '').toLowerCase();
   if (
-    ['.jpg', '.jpeg', '.png', '.webp', '.mp4', '.webm', '.mov', '.mp3', '.m4a', '.aac', '.ogg', '.wav', '.weba'].includes(
-      ext
-    )
+    [
+      '.jpg',
+      '.jpeg',
+      '.png',
+      '.webp',
+      '.mp4',
+      '.m4v',
+      '.webm',
+      '.mov',
+      '.3gp',
+      '.3g2',
+      '.mkv',
+      '.avi',
+      '.ts',
+      '.flv',
+      '.mp3',
+      '.m4a',
+      '.aac',
+      '.ogg',
+      '.wav',
+      '.weba',
+    ].includes(ext)
   ) {
     return ext;
   }
   return '.bin';
+}
+
+export function deriveServerVideoThumbnailUrl(videoUrl = '', explicitThumb = ''): string {
+  const cleanThumb = String(explicitThumb || '').trim();
+  if (cleanThumb) return cleanThumb;
+  const cleanVideo = String(videoUrl || '').trim();
+  if (!cleanVideo) return '';
+  const localMatch = cleanVideo.match(LOCAL_VIDEO_FILE_RE);
+  if (localMatch && localMatch[1]) {
+    return `/api/community/media/thumbnail/${localMatch[1]}`;
+  }
+  if (cleanVideo.includes('res.cloudinary.com') && cleanVideo.includes('/upload/')) {
+    return buildCloudinaryVideoThumbnail(cleanVideo);
+  }
+  return '';
 }
 
 export async function storeCommunityMediaBuffer(params: {
@@ -208,6 +252,91 @@ export async function loadCommunityMediaFallbackFromDb(fileName: string): Promis
   };
 }
 
+export async function loadOrExtractCommunityVideoThumbnail(fileName: string): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+  updatedAt: Date;
+} | null> {
+  const cleanName = String(fileName || '').trim();
+  if (!cleanName || !/^[a-zA-Z0-9._-]+$/.test(cleanName) || cleanName.includes('..')) {
+    return null;
+  }
+
+  const thumbFileName = `${cleanName}.thumb.jpg`;
+  const cachedThumbPath = resolveSafeCommunityMediaPath(thumbFileName);
+  if (cachedThumbPath && fs.existsSync(cachedThumbPath)) {
+    try {
+      const stat = fs.statSync(cachedThumbPath);
+      const buf = fs.readFileSync(cachedThumbPath);
+      if (buf.length > 0) {
+        return { buffer: buf, mimeType: 'image/jpeg', updatedAt: stat.mtime };
+      }
+    } catch {
+      // fallback to DB / extraction
+    }
+  }
+
+  const dbThumb = await loadCommunityMediaFallbackFromDb(thumbFileName).catch(() => null);
+  if (dbThumb?.buffer?.length) {
+    return {
+      buffer: dbThumb.buffer,
+      mimeType: 'image/jpeg',
+      updatedAt: dbThumb.updatedAt,
+    };
+  }
+
+  let videoBuffer: Buffer | null = null;
+  const videoPath = resolveSafeCommunityMediaPath(cleanName);
+  if (videoPath && fs.existsSync(videoPath)) {
+    try {
+      const buf = fs.readFileSync(videoPath);
+      if (buf.length > 0) videoBuffer = buf;
+    } catch {
+      // try DB fallback
+    }
+  }
+  if (!videoBuffer) {
+    const dbVideo = await loadCommunityMediaFallbackFromDb(cleanName).catch(() => null);
+    if (dbVideo?.buffer?.length) {
+      videoBuffer = dbVideo.buffer;
+    }
+  }
+  if (!videoBuffer || videoBuffer.length === 0) {
+    return null;
+  }
+
+  const extracted = await extractVideoThumbnailBuffer(videoBuffer, cleanName);
+  if (!extracted || extracted.length === 0) {
+    return null;
+  }
+
+  if (cachedThumbPath) {
+    try {
+      fs.writeFileSync(cachedThumbPath, extracted);
+    } catch {
+      // non-fatal disk cache write
+    }
+  }
+  if (extracted.length <= MAX_DB_MEDIA_FALLBACK_BYTES) {
+    await StoredFile.create({
+      ownerUserId: null,
+      purpose: 'COMMUNITY_MEDIA',
+      source: 'DEVICE',
+      isRestricted: false,
+      fileName: thumbFileName,
+      mimeType: 'image/jpeg',
+      sizeBytes: extracted.length,
+      dataBase64: extracted.toString('base64'),
+    }).catch(() => {});
+  }
+
+  return {
+    buffer: extracted,
+    mimeType: 'image/jpeg',
+    updatedAt: new Date(),
+  };
+}
+
 export function extractCloudinaryMetaFromUrl(rawUrl: string): {
   publicId: string;
   resourceType: 'image' | 'video';
@@ -270,18 +399,25 @@ export async function deleteStoredCommunityMedia(params: {
   }
 
   const cleanPathOnly = url.split('?')[0].trim();
-  const localUrlMatch = cleanPathOnly.match(/\/api\/community\/media\/files\/([a-zA-Z0-9._-]+)$/);
+  const localUrlMatch = cleanPathOnly.match(/\/api\/community\/media\/(?:files|thumbnail)\/([a-zA-Z0-9._-]+)$/);
   if (publicId.startsWith('local:') || localUrlMatch) {
     const fileName = publicId.startsWith('local:')
       ? publicId.slice(6)
       : localUrlMatch![1];
     const targetPath = resolveSafeCommunityMediaPath(fileName);
+    const thumbPath = resolveSafeCommunityMediaPath(`${fileName}.thumb.jpg`);
     if (!targetPath) return true;
     try {
       if (fs.existsSync(targetPath)) {
         fs.unlinkSync(targetPath);
       }
-      await StoredFile.deleteMany({ fileName, purpose: 'COMMUNITY_MEDIA' }).catch(() => {});
+      if (thumbPath && fs.existsSync(thumbPath)) {
+        fs.unlinkSync(thumbPath);
+      }
+      await StoredFile.deleteMany({
+        fileName: { $in: [fileName, `${fileName}.thumb.jpg`] },
+        purpose: 'COMMUNITY_MEDIA',
+      }).catch(() => {});
       return true;
     } catch (err) {
       console.warn('[CommunityMedia] Local file delete error:', err);

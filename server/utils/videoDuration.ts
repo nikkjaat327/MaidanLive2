@@ -8,6 +8,140 @@
 export const MAX_SHORT_VIDEO_SECONDS = 15;
 export const MAX_SHORT_VIDEO_TOLERANCE_SECONDS = 15.2;
 
+export const ALLOWED_VIDEO_MIMES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/3gpp',
+  'video/3gpp2',
+  'video/x-matroska',
+  'video/x-m4v',
+  'video/mp4v-es',
+  'video/hevc',
+  'video/h264',
+  'video/x-msvideo',
+  'video/avi',
+  'video/mp2t',
+  'video/x-flv',
+]);
+
+export const WEB_PLAYABLE_VIDEO_MIMES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+]);
+
+export function sniffVideoMimeFromBuffer(buf?: Buffer | null): string {
+  if (!buf || buf.length < 12) return '';
+
+  // ISO BMFF (`ftyp` at offset 4): mp4, mov, 3gp, 3g2, m4v
+  if (buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii').toLowerCase();
+    if (brand.startsWith('3g2')) return 'video/3gpp2';
+    if (brand.startsWith('3gp') || brand.startsWith('3gr')) return 'video/3gpp';
+    if (brand.startsWith('qt')) return 'video/quicktime';
+    return 'video/mp4';
+  }
+
+  // EBML (`0x1A 0x45 0xDF 0xA3`): WebM or Matroska (MKV)
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
+    const headerSample = buf.subarray(0, Math.min(buf.length, 128)).toString('ascii').toLowerCase();
+    if (headerSample.includes('matroska')) return 'video/x-matroska';
+    return 'video/webm';
+  }
+
+  // RIFF AVI
+  if (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'AVI '
+  ) {
+    return 'video/x-msvideo';
+  }
+
+  // Flash Video
+  if (buf.subarray(0, 3).toString('ascii') === 'FLV') {
+    return 'video/x-flv';
+  }
+
+  // MPEG-TS sync byte 0x47 every 188 bytes
+  if (buf.length >= 377 && buf[0] === 0x47 && buf[188] === 0x47 && buf[376] === 0x47) {
+    return 'video/mp2t';
+  }
+
+  return '';
+}
+
+export function normalizeMobileVideoMime(
+  rawMime = '',
+  fileName = '',
+  buffer?: Buffer | null
+): string {
+  const clean = String(rawMime || '').split(';')[0].trim().toLowerCase();
+
+  if (clean === 'video/3gp' || clean === 'video/3gpp') return 'video/3gpp';
+  if (clean === 'video/3g2' || clean === 'video/3gpp2') return 'video/3gpp2';
+  if (clean === 'video/mkv' || clean === 'video/matroska' || clean === 'video/x-matroska') {
+    return 'video/x-matroska';
+  }
+  if (clean === 'video/x-m4v') return 'video/mp4';
+  if (clean === 'video/mov' || clean === 'video/quicktime') return 'video/quicktime';
+  if (clean === 'video/avi' || clean === 'video/msvideo' || clean === 'video/x-msvideo') {
+    return 'video/x-msvideo';
+  }
+  if (clean === 'video/hevc' || clean === 'video/h264' || clean === 'video/mp4v-es') {
+    return clean;
+  }
+  if (ALLOWED_VIDEO_MIMES.has(clean)) return clean;
+
+  const lowerName = String(fileName || '').toLowerCase();
+  if (lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v')) return 'video/mp4';
+  if (lowerName.endsWith('.webm')) return 'video/webm';
+  if (lowerName.endsWith('.mov')) return 'video/quicktime';
+  if (lowerName.endsWith('.3gp')) return 'video/3gpp';
+  if (lowerName.endsWith('.3g2')) return 'video/3gpp2';
+  if (lowerName.endsWith('.mkv')) return 'video/x-matroska';
+  if (lowerName.endsWith('.avi')) return 'video/x-msvideo';
+  if (lowerName.endsWith('.ts') || lowerName.endsWith('.mts') || lowerName.endsWith('.m2ts')) {
+    return 'video/mp2t';
+  }
+  if (lowerName.endsWith('.flv')) return 'video/x-flv';
+
+  const sniffed = sniffVideoMimeFromBuffer(buffer);
+  if (sniffed) return sniffed;
+
+  return clean;
+}
+
+export function needsMobileVideoTranscode(mimeType = '', fileName = ''): boolean {
+  const clean = String(mimeType || '').split(';')[0].trim().toLowerCase();
+  const lower = String(fileName || '').toLowerCase();
+  if (
+    clean.includes('3gp') ||
+    clean.includes('matroska') ||
+    clean.includes('avi') ||
+    clean.includes('mp2t') ||
+    clean.includes('flv') ||
+    clean.includes('hevc') ||
+    clean.includes('h265') ||
+    clean.includes('mp4v-es')
+  ) {
+    return true;
+  }
+  if (
+    lower.endsWith('.3gp') ||
+    lower.endsWith('.3g2') ||
+    lower.endsWith('.mkv') ||
+    lower.endsWith('.avi') ||
+    lower.endsWith('.flv') ||
+    lower.endsWith('.ts') ||
+    lower.endsWith('.mts') ||
+    lower.endsWith('.m2ts')
+  ) {
+    return true;
+  }
+  return clean ? !WEB_PLAYABLE_VIDEO_MIMES.has(clean) : false;
+}
+
 function readUint64BigEndian(buf: Buffer, offset: number): number {
   const high = buf.readUInt32BE(offset);
   const low = buf.readUInt32BE(offset + 4);
@@ -155,13 +289,16 @@ export function extractVideoDurationSeconds(
   const lowerMime = mimeType.toLowerCase();
   const lowerName = fileName.toLowerCase();
 
-  // Check ISO BMFF (MP4 / QuickTime MOV)
+  // Check ISO BMFF (MP4 / QuickTime MOV / 3GP)
   if (
     lowerMime.includes('mp4') ||
     lowerMime.includes('quicktime') ||
+    lowerMime.includes('3gp') ||
     lowerName.endsWith('.mp4') ||
     lowerName.endsWith('.mov') ||
     lowerName.endsWith('.m4v') ||
+    lowerName.endsWith('.3gp') ||
+    lowerName.endsWith('.3g2') ||
     (buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp')
   ) {
     const mp4Duration = findIsoBmffBox(buffer, new Set(['moov']), 0, buffer.length);
@@ -173,7 +310,9 @@ export function extractVideoDurationSeconds(
   // Check WebM / MKV
   if (
     lowerMime.includes('webm') ||
+    lowerMime.includes('matroska') ||
     lowerName.endsWith('.webm') ||
+    lowerName.endsWith('.mkv') ||
     (buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3)
   ) {
     const webmDuration = extractWebmDuration(buffer);

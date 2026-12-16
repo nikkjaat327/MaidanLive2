@@ -5,6 +5,7 @@ import {
   buildCloudinaryReelThumbnailUrl,
   isTrustedCloudinaryVideoUrl,
 } from '../services/cloudinaryService.ts';
+import { deriveServerVideoThumbnailUrl } from '../services/communityMediaStorage.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from './videoDuration.ts';
 
 export function computeSkillAspectRatioLabel(width: number | null, height: number | null): string {
@@ -19,6 +20,9 @@ function inferVideoMimeFromUrl(url: string): string {
   const clean = String(url || '').split('?')[0].toLowerCase();
   if (clean.endsWith('.webm')) return 'video/webm';
   if (clean.endsWith('.mov')) return 'video/quicktime';
+  if (clean.endsWith('.3gp')) return 'video/3gpp';
+  if (clean.endsWith('.3g2')) return 'video/3gpp2';
+  if (clean.endsWith('.mkv')) return 'video/x-matroska';
   return 'video/mp4';
 }
 
@@ -89,7 +93,8 @@ export async function promotePostVideosToSkills<T extends PromotablePostMediaIte
       ? buildCloudinaryReelPlaybackUrl(item.url, 'data_saver')
       : item.url;
     const thumbnailUrl =
-      item.thumbnailUrl || (isCloud ? buildCloudinaryReelThumbnailUrl(item.url) : '');
+      deriveServerVideoThumbnailUrl(item.url, item.thumbnailUrl) ||
+      (isCloud ? buildCloudinaryReelThumbnailUrl(item.url) : '');
     const width = typeof item.width === 'number' && item.width > 0 ? Math.round(item.width) : null;
     const height =
       typeof item.height === 'number' && item.height > 0 ? Math.round(item.height) : null;
