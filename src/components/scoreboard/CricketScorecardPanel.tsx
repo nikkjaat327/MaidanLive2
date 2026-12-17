@@ -18,6 +18,7 @@ interface CricketScorecardPanelProps {
     teamB: Array<PlayerData | UnifiedMatchPlayer>;
   };
   compact?: boolean;
+  fullWidthMobile?: boolean;
 }
 
 export const CricketScorecardPanel = memo(function CricketScorecardPanel({
@@ -26,6 +27,7 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
   players = [],
   lineupPlayers,
   compact = false,
+  fullWidthMobile = false,
 }: CricketScorecardPanelProps) {
   const details = normalizeCricketDetails(
     (score?.sportSpecificDetails || {}) as Partial<CricketDetails>
@@ -107,11 +109,19 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
     details.matchPhase !== 'COMPLETED' &&
     !(activeCard.innings === 1 && details.innings1Completed);
 
+  const cardShellClass = fullWidthMobile
+    ? 'bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-xl overflow-hidden'
+    : 'bg-white border border-slate-200 rounded-xl overflow-hidden';
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5 sm:space-y-4">
       {/* Summary Header & Chase / Result Status */}
       <div
-        className={`rounded-lg border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+        className={`${
+          fullWidthMobile
+            ? 'rounded-none sm:rounded-lg border-y sm:border'
+            : 'rounded-lg border'
+        } px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
           chase.isInningsBreak
             ? 'bg-orange-50 border-orange-200 text-orange-950'
             : chase.isMatchCompleted
@@ -130,30 +140,30 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
       </div>
 
       {/* Innings Segmented Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+      <div className={`flex flex-wrap items-center justify-between gap-2 ${fullWidthMobile ? 'px-3 sm:px-0' : ''}`}>
+        <div className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5">
           <button
             type="button"
             onClick={() => setSelectedInnings(1)}
-            className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+            className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold transition-colors text-center truncate ${
               selectedInnings === 1
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            1st Innings · {card1.battingTeamName} ({card1.runs}/{card1.wickets})
+            1st · {card1.battingTeamName} ({card1.runs}/{card1.wickets})
           </button>
           <button
             type="button"
             disabled={!hasSecondInningsData}
             onClick={() => setSelectedInnings(2)}
-            className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors disabled:opacity-50 ${
+            className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold transition-colors disabled:opacity-50 text-center truncate ${
               selectedInnings === 2
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            2nd Innings · {card2.battingTeamName}{' '}
+            2nd · {card2.battingTeamName}{' '}
             {hasSecondInningsData ? `(${card2.runs}/${card2.wickets})` : '(Yet to start)'}
           </button>
         </div>
@@ -170,12 +180,12 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
       </div>
 
       {/* Batting Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className={cardShellClass}>
         <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+          <div className="text-xs font-bold text-slate-900 uppercase tracking-wide truncate">
             {activeCard.battingTeamName} Batting
           </div>
-          <div className="text-xs font-mono font-bold tabular-nums text-slate-900">
+          <div className="text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 shrink-0">
             {activeCard.runs}/{activeCard.wickets}{' '}
             <span className="text-slate-500 font-normal">
               ({activeCard.oversText} ov · RR {activeCard.runRate})
@@ -189,46 +199,46 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="w-full text-[13px] sm:text-xs text-left">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase bg-white">
-                  <th className="py-2 px-3 font-semibold">Batter</th>
-                  <th className="py-2 px-2 text-right font-semibold">R</th>
-                  <th className="py-2 px-2 text-right font-semibold">B</th>
-                  {!compact && <th className="py-2 px-2 text-right font-semibold">4s</th>}
-                  {!compact && <th className="py-2 px-2 text-right font-semibold">6s</th>}
-                  <th className="py-2 px-3 text-right font-semibold">SR</th>
+                  <th className="py-2.5 pl-3 pr-1.5 sm:px-3 font-semibold">Batter</th>
+                  <th className="py-2.5 px-1.5 sm:px-2 text-right font-semibold whitespace-nowrap">R</th>
+                  <th className="py-2.5 px-1.5 sm:px-2 text-right font-semibold whitespace-nowrap">B</th>
+                  {!compact && <th className="py-2.5 px-1.5 sm:px-2 text-right font-semibold whitespace-nowrap">4s</th>}
+                  {!compact && <th className="py-2.5 px-1.5 sm:px-2 text-right font-semibold whitespace-nowrap">6s</th>}
+                  <th className="py-2.5 pl-1.5 pr-3 sm:px-3 text-right font-semibold whitespace-nowrap">SR</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {activeCard.batting.map((b) => (
                   <tr key={b.name} className={b.onStrike ? 'bg-orange-50/40' : ''}>
-                    <td className="py-2 px-3">
-                      <div className="font-semibold text-slate-900">
+                    <td className="py-2.5 pl-3 pr-1.5 sm:px-3 min-w-0">
+                      <div className="font-semibold text-slate-900 leading-snug">
                         {b.name}
                         {b.onStrike && !b.isOut && (
                           <span className="text-orange-600 font-bold ml-0.5">*</span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500">{b.dismissalText}</div>
+                      <div className="text-[11px] text-slate-500 leading-snug">{b.dismissalText}</div>
                     </td>
-                    <td className="py-2 px-2 text-right font-mono font-bold tabular-nums text-slate-900">
+                    <td className="py-2.5 px-1.5 sm:px-2 text-right font-mono font-bold tabular-nums text-slate-900 whitespace-nowrap">
                       {b.runs}
                     </td>
-                    <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-600">
+                    <td className="py-2.5 px-1.5 sm:px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
                       {b.balls}
                     </td>
                     {!compact && (
-                      <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-600">
+                      <td className="py-2.5 px-1.5 sm:px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
                         {b.fours}
                       </td>
                     )}
                     {!compact && (
-                      <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-600">
+                      <td className="py-2.5 px-1.5 sm:px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
                         {b.sixes}
                       </td>
                     )}
-                    <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
+                    <td className="py-2.5 pl-1.5 pr-3 sm:px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
                       {b.strikeRate}
                     </td>
                   </tr>
@@ -279,7 +289,13 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
 
       {/* Fall of Wickets */}
       {activeCard.fallOfWickets.length > 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2">
+        <div
+          className={`${
+            fullWidthMobile
+              ? 'bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-xl'
+              : 'bg-white border border-slate-200 rounded-xl'
+          } p-3.5 space-y-2`}
+        >
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
             Fall of Wickets
           </p>
@@ -300,7 +316,7 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
       )}
 
       {/* Bowling Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className={cardShellClass}>
         <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-900 uppercase tracking-wide">
           {activeCard.bowlingTeamName} Bowling
         </div>
@@ -311,18 +327,18 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="w-full text-[13px] sm:text-xs text-left">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500 uppercase bg-white">
-                  <th className="py-2 px-3 font-semibold">Bowler</th>
-                  <th className="py-2 px-2 text-right font-semibold">O</th>
-                  <th className="py-2 px-2 text-right font-semibold">M</th>
-                  <th className="py-2 px-2 text-right font-semibold">R</th>
-                  <th className="py-2 px-2 text-right font-semibold">W</th>
-                  <th className="py-2 px-3 text-right font-semibold">Econ</th>
-                  {!compact && <th className="py-2 px-2 text-right font-semibold">0s</th>}
-                  {!compact && <th className="py-2 px-2 text-right font-semibold">4s</th>}
-                  {!compact && <th className="py-2 px-3 text-right font-semibold">6s</th>}
+                  <th className="py-2.5 pl-3 pr-1.5 sm:px-3 font-semibold">Bowler</th>
+                  <th className="py-2.5 px-1.5 sm:px-2 text-right font-semibold whitespace-nowrap">O</th>
+                  <th className="py-2.5 px-1.5 sm:px-2 text-right font-semibold whitespace-nowrap">M</th>
+                  <th className="py-2.5 px-1.5 sm:px-2 text-right font-semibold whitespace-nowrap">R</th>
+                  <th className="py-2.5 px-1.5 sm:px-2 text-right font-semibold whitespace-nowrap">W</th>
+                  <th className="py-2.5 pl-1.5 pr-3 sm:px-3 text-right font-semibold whitespace-nowrap">Econ</th>
+                  {!compact && <th className="hidden sm:table-cell py-2 px-2 text-right font-semibold whitespace-nowrap">0s</th>}
+                  {!compact && <th className="hidden sm:table-cell py-2 px-2 text-right font-semibold whitespace-nowrap">4s</th>}
+                  {!compact && <th className="hidden sm:table-cell py-2 px-3 text-right font-semibold whitespace-nowrap">6s</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -333,41 +349,48 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
                     bw.name.trim().toLowerCase() === currentBowlerLower;
                   return (
                     <tr key={bw.name} className={isActiveBowler ? 'bg-sky-50/60' : ''}>
-                      <td className="py-2 px-3 font-semibold text-slate-900">
-                        {bw.name}
-                        {isActiveBowler && (
-                          <span className="ml-1 text-[10px] font-bold uppercase text-sky-700">
-                            (Bowling)
-                          </span>
+                      <td className="py-2.5 pl-3 pr-1.5 sm:px-3 font-semibold text-slate-900 min-w-0">
+                        <div className="leading-snug">
+                          {bw.name}
+                          {isActiveBowler && (
+                            <span className="ml-1 text-[10px] font-bold uppercase text-sky-700">
+                              (Bowling)
+                            </span>
+                          )}
+                        </div>
+                        {!compact && (bw.dotBalls > 0 || bw.foursConceded > 0 || bw.sixesConceded > 0) && (
+                          <div className="sm:hidden text-[10px] font-mono font-normal text-slate-500 mt-0.5">
+                            0s:{bw.dotBalls} · 4s:{bw.foursConceded} · 6s:{bw.sixesConceded}
+                          </div>
                         )}
                       </td>
-                      <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-700">
+                      <td className="py-2.5 px-1.5 sm:px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
                         {bw.overs}
                       </td>
-                      <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-600">
+                      <td className="py-2.5 px-1.5 sm:px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
                         {bw.maidens}
                       </td>
-                      <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-700">
+                      <td className="py-2.5 px-1.5 sm:px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
                         {bw.runsConceded}
                       </td>
-                      <td className="py-2 px-2 text-right font-mono font-bold tabular-nums text-slate-900">
+                      <td className="py-2.5 px-1.5 sm:px-2 text-right font-mono font-bold tabular-nums text-slate-900 whitespace-nowrap">
                         {bw.wickets}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
+                      <td className="py-2.5 pl-1.5 pr-3 sm:px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
                         {bw.economy}
                       </td>
                       {!compact && (
-                        <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-500">
+                        <td className="hidden sm:table-cell py-2 px-2 text-right font-mono tabular-nums text-slate-500">
                           {bw.dotBalls}
                         </td>
                       )}
                       {!compact && (
-                        <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-500">
+                        <td className="hidden sm:table-cell py-2 px-2 text-right font-mono tabular-nums text-slate-500">
                           {bw.foursConceded}
                         </td>
                       )}
                       {!compact && (
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-500">
+                        <td className="hidden sm:table-cell py-2 px-3 text-right font-mono tabular-nums text-slate-500">
                           {bw.sixesConceded}
                         </td>
                       )}
@@ -404,7 +427,13 @@ export const CricketScorecardPanel = memo(function CricketScorecardPanel({
 
       {/* Over-by-Over Breakdown */}
       {showOversBreakdown && (
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+        <div
+          className={`${
+            fullWidthMobile
+              ? 'bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-xl'
+              : 'bg-white border border-slate-200 rounded-xl'
+          } p-3.5 space-y-2.5`}
+        >
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
             Over-by-Over Breakdown
           </p>

@@ -14,6 +14,7 @@ export interface ActivePlayersCardProps {
   matchId: string;
   stream?: Pick<LiveStreamData, 'teamAName' | 'teamBName' | 'gameName' | 'status'>;
   score?: LiveScoreData | null;
+  fullWidthMobile?: boolean;
   className?: string;
 }
 
@@ -23,6 +24,7 @@ export function ActivePlayersCard({
   matchId,
   stream,
   score: externalScore,
+  fullWidthMobile = false,
   className = '',
 }: ActivePlayersCardProps) {
   const [fetchedScore, setFetchedScore] = useState<LiveScoreData | null>(
@@ -119,7 +121,9 @@ export function ActivePlayersCard({
     return (
       <section
         aria-label="Active Players"
-        className={`bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-white animate-pulse ${className}`}
+        className={`bg-slate-950 border-slate-800 ${
+          fullWidthMobile ? 'border-y sm:border rounded-none sm:rounded-xl' : 'border rounded-xl'
+        } p-3.5 text-white animate-pulse ${className}`}
       >
         <div className="h-4 w-32 bg-slate-800 rounded mb-3" />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -165,7 +169,9 @@ export function ActivePlayersCard({
   return (
     <section
       aria-label="Active Players"
-      className={`bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-white shadow-sm space-y-2.5 ${className}`}
+      className={`bg-slate-950 border-slate-800 ${
+        fullWidthMobile ? 'border-y sm:border rounded-none sm:rounded-xl' : 'border rounded-xl'
+      } p-3.5 text-white shadow-sm space-y-2.5 ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

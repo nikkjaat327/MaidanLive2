@@ -8,10 +8,12 @@ import { usePlayerChangeFlash } from '../../hooks/usePlayerChangeFlash.ts';
 
 interface BroadcastSportStripProps {
   broadcast: NormalizedBroadcast;
+  className?: string;
 }
 
 export const BroadcastSportStrip = memo(function BroadcastSportStrip({
   broadcast,
+  className = '',
 }: BroadcastSportStripProps) {
   const isCricket = broadcast.sport === 'Cricket';
   const recentBalls =
@@ -56,7 +58,9 @@ export const BroadcastSportStrip = memo(function BroadcastSportStrip({
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-300 space-y-2.5">
+    <div
+      className={`bg-slate-900 border-y sm:border border-slate-800 rounded-none sm:rounded-xl px-3.5 py-3 text-xs text-slate-300 space-y-2.5 ${className}`}
+    >
       {displayStripItems.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           {displayStripItems.map((item, idx) => (

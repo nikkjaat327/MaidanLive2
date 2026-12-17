@@ -103,7 +103,7 @@ export const RecentEventsStrip = memo(function RecentEventsStrip({
     return (
       <div
         data-recent-strip="true"
-        className="rounded-xl bg-slate-900 border border-slate-800 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-white"
+        className="rounded-none sm:rounded-xl bg-slate-900 border-y sm:border border-slate-800 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-white"
       >
         <div className="flex items-center gap-2 overflow-x-auto min-w-0">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
@@ -148,7 +148,7 @@ export const RecentEventsStrip = memo(function RecentEventsStrip({
   return (
     <div
       data-recent-strip="true"
-      className="rounded-xl bg-slate-900 border border-slate-800 px-3.5 py-2.5 flex items-center gap-2 overflow-x-auto text-xs text-white"
+      className="rounded-none sm:rounded-xl bg-slate-900 border-y sm:border border-slate-800 px-3.5 py-2.5 flex items-center gap-2 overflow-x-auto text-xs text-white"
     >
       <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
         <Activity className="w-3.5 h-3.5 text-[#EA580C]" />

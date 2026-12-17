@@ -11,6 +11,7 @@ export interface MatchStatisticsWidgetProps {
   stream?: Pick<LiveStreamData, 'teamAName' | 'teamBName' | 'gameName' | 'status'>;
   score?: LiveScoreData | null;
   history?: ScoreHistoryItem[];
+  fullWidthMobile?: boolean;
   className?: string;
 }
 
@@ -19,6 +20,7 @@ export const MatchStatisticsWidget = memo(function MatchStatisticsWidget({
   stream,
   score: externalScore,
   history = [],
+  fullWidthMobile = false,
   className = '',
 }: MatchStatisticsWidgetProps) {
   const [fetchedScore, setFetchedScore] = useState<LiveScoreData | null>(
@@ -105,7 +107,9 @@ export const MatchStatisticsWidget = memo(function MatchStatisticsWidget({
     return (
       <section
         aria-label="Match Statistics"
-        className={`bg-slate-950 border border-slate-800 rounded-xl p-3.5 sm:p-4 text-white animate-pulse space-y-3 ${className}`}
+        className={`bg-slate-950 border-slate-800 ${
+          fullWidthMobile ? 'border-y sm:border rounded-none sm:rounded-xl' : 'border rounded-xl'
+        } p-3.5 sm:p-4 text-white animate-pulse space-y-3 ${className}`}
       >
         <div className="h-4 w-36 bg-slate-800 rounded" />
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -120,7 +124,9 @@ export const MatchStatisticsWidget = memo(function MatchStatisticsWidget({
   return (
     <section
       aria-label="Match Statistics"
-      className={`bg-slate-950 border border-slate-800 rounded-xl p-3.5 sm:p-4 text-white shadow-sm space-y-3 ${className}`}
+      className={`bg-slate-950 border-slate-800 ${
+        fullWidthMobile ? 'border-y sm:border rounded-none sm:rounded-xl' : 'border rounded-xl'
+      } p-3.5 sm:p-4 text-white shadow-sm space-y-3 ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

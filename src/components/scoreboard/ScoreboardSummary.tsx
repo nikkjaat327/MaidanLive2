@@ -34,6 +34,7 @@ export interface ScoreboardSummaryProps {
   >;
   score: LiveScoreData | null;
   variant?: 'detail' | 'compact';
+  fullWidthMobile?: boolean;
   className?: string;
 }
 
@@ -47,6 +48,7 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
   stream,
   score,
   variant = 'detail',
+  fullWidthMobile = false,
   className = '',
 }: ScoreboardSummaryProps) {
   const sportType: SportOption =
@@ -113,25 +115,25 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
     return (
       <div className="space-y-3">
         {/* Team Scores Comparison */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
           <div
-            className={`rounded-lg border p-3 ${
+            className={`rounded-lg border p-3 sm:p-3.5 flex sm:block items-center justify-between gap-3 ${
               isBattingA && !chase.isInningsBreak && !chase.isMatchCompleted
                 ? 'bg-slate-900 text-white border-slate-900'
                 : 'bg-slate-50 text-slate-900 border-slate-200'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold truncate">
+            <div className="flex items-center justify-between gap-2 text-xs sm:text-xs min-w-0">
+              <span className="font-semibold text-sm sm:text-xs truncate">
                 {teamA} {details.teamAShortName ? `(${details.teamAShortName})` : ''}
               </span>
               {isBattingA && !chase.isInningsBreak && !chase.isMatchCompleted && (
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 shrink-0">
                   BAT
                 </span>
               )}
             </div>
-            <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
+            <div className="sm:mt-1 flex items-baseline gap-2 font-mono tabular-nums shrink-0">
               <span className="text-xl sm:text-2xl font-bold">
                 {runsA}/{wktsA}
               </span>
@@ -148,23 +150,23 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
           </div>
 
           <div
-            className={`rounded-lg border p-3 ${
+            className={`rounded-lg border p-3 sm:p-3.5 flex sm:block items-center justify-between gap-3 ${
               !isBattingA && !chase.isInningsBreak && !chase.isMatchCompleted
                 ? 'bg-slate-900 text-white border-slate-900'
                 : 'bg-slate-50 text-slate-900 border-slate-200'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold truncate">
+            <div className="flex items-center justify-between gap-2 text-xs sm:text-xs min-w-0">
+              <span className="font-semibold text-sm sm:text-xs truncate">
                 {teamB} {details.teamBShortName ? `(${details.teamBShortName})` : ''}
               </span>
               {!isBattingA && !chase.isInningsBreak && !chase.isMatchCompleted && (
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 shrink-0">
                   BAT
                 </span>
               )}
             </div>
-            <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
+            <div className="sm:mt-1 flex items-baseline gap-2 font-mono tabular-nums shrink-0">
               <span className="text-xl sm:text-2xl font-bold">
                 {runsB}/{wktsB}
               </span>
@@ -345,15 +347,27 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
 
     return (
       <div className="space-y-3">
-        <div className="grid grid-cols-3 items-center gap-2 rounded-lg bg-slate-900 text-white p-3">
-          <div className="min-w-0">
-            <p className="text-xs text-slate-300 truncate">{teamA}</p>
-            <p className="font-mono text-2xl font-bold tabular-nums">{scoreA}</p>
-            <p className="text-[10px] font-mono text-emerald-300">
-              {details.playersOnCourtA}/{details.rules.playersPerSide} on mat
+        <div className="flex flex-col sm:grid sm:grid-cols-3 sm:items-center gap-2.5 sm:gap-2 rounded-lg bg-slate-900 text-white p-3.5">
+          <div className="flex items-center justify-between sm:hidden pb-2 border-b border-white/10">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+              {details.clock.halfLabel || details.half}
+            </p>
+            <p className="font-mono text-sm font-semibold tabular-nums text-slate-200">
+              {eff.formattedClock}
             </p>
           </div>
-          <div className="text-center">
+          <div className="min-w-0 flex sm:block items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm sm:text-xs font-semibold sm:font-normal text-white sm:text-slate-300 truncate">
+                {teamA}
+              </p>
+              <p className="text-[11px] sm:text-[10px] font-mono text-emerald-300">
+                {details.playersOnCourtA}/{details.rules.playersPerSide} on mat
+              </p>
+            </div>
+            <p className="font-mono text-2xl font-bold tabular-nums shrink-0 sm:mt-0.5">{scoreA}</p>
+          </div>
+          <div className="hidden sm:block text-center">
             <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
               {details.clock.halfLabel || details.half}
             </p>
@@ -361,12 +375,16 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
               {eff.formattedClock}
             </p>
           </div>
-          <div className="min-w-0 text-right">
-            <p className="text-xs text-slate-300 truncate">{teamB}</p>
-            <p className="font-mono text-2xl font-bold tabular-nums">{scoreB}</p>
-            <p className="text-[10px] font-mono text-emerald-300">
-              {details.playersOnCourtB}/{details.rules.playersPerSide} on mat
-            </p>
+          <div className="min-w-0 flex sm:block items-center justify-between gap-3 sm:text-right border-t border-white/10 pt-2 sm:border-t-0 sm:pt-0">
+            <div className="min-w-0">
+              <p className="text-sm sm:text-xs font-semibold sm:font-normal text-white sm:text-slate-300 truncate">
+                {teamB}
+              </p>
+              <p className="text-[11px] sm:text-[10px] font-mono text-emerald-300">
+                {details.playersOnCourtB}/{details.rules.playersPerSide} on mat
+              </p>
+            </div>
+            <p className="font-mono text-2xl font-bold tabular-nums shrink-0 sm:mt-0.5">{scoreB}</p>
           </div>
         </div>
 
@@ -413,12 +431,23 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
 
     return (
       <div className="space-y-3">
-        <div className="grid grid-cols-3 items-center gap-2 rounded-lg bg-slate-900 text-white p-3">
-          <div className="min-w-0">
-            <p className="text-xs text-slate-300 truncate">{teamA}</p>
-            <p className="font-mono text-2xl font-bold tabular-nums">{scoreA}</p>
+        <div className="flex flex-col sm:grid sm:grid-cols-3 sm:items-center gap-2.5 sm:gap-2 rounded-lg bg-slate-900 text-white p-3.5">
+          <div className="flex items-center justify-between sm:hidden pb-2 border-b border-white/10">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+              {details.half}
+            </p>
+            <p className="font-mono text-sm font-semibold tabular-nums text-slate-200">
+              {formatClock(details.timerMinutes, details.timerSeconds)}
+              {details.extraTimeMinutes > 0 ? ` +${details.extraTimeMinutes}'` : ''}
+            </p>
           </div>
-          <div className="text-center">
+          <div className="min-w-0 flex sm:block items-center justify-between gap-3">
+            <p className="text-sm sm:text-xs font-semibold sm:font-normal text-white sm:text-slate-300 truncate">
+              {teamA}
+            </p>
+            <p className="font-mono text-2xl font-bold tabular-nums shrink-0">{scoreA}</p>
+          </div>
+          <div className="hidden sm:block text-center">
             <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
               {details.half}
             </p>
@@ -427,14 +456,16 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
               {details.extraTimeMinutes > 0 ? ` +${details.extraTimeMinutes}'` : ''}
             </p>
           </div>
-          <div className="min-w-0 text-right">
-            <p className="text-xs text-slate-300 truncate">{teamB}</p>
-            <p className="font-mono text-2xl font-bold tabular-nums">{scoreB}</p>
+          <div className="min-w-0 flex sm:block items-center justify-between gap-3 sm:text-right border-t border-white/10 pt-2 sm:border-t-0 sm:pt-0">
+            <p className="text-sm sm:text-xs font-semibold sm:font-normal text-white sm:text-slate-300 truncate">
+              {teamB}
+            </p>
+            <p className="font-mono text-2xl font-bold tabular-nums shrink-0">{scoreB}</p>
           </div>
         </div>
 
         {!isCompact && (
-          <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-xs">
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 flex items-center justify-between">
               <span className="font-medium text-slate-700 truncate">{teamA} Cards</span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
@@ -470,20 +501,34 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
 
     return (
       <div className="space-y-3">
-        <div className="grid grid-cols-3 items-center gap-2 rounded-lg bg-slate-900 text-white p-3">
-          <div className="min-w-0">
-            <p className="text-xs text-slate-300 truncate">
+        <div className="flex flex-col sm:grid sm:grid-cols-3 sm:items-center gap-2.5 sm:gap-2 rounded-lg bg-slate-900 text-white p-3.5">
+          <div className="flex items-center justify-between sm:hidden pb-2 border-b border-white/10">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+              Set {details.currentSet}/{details.bestOfSets}
+            </p>
+            <p className="text-[11px] text-slate-300">
+              {details.matchCompleted
+                ? 'Match Final'
+                : details.advantageTeam
+                  ? `ADV ${details.advantageTeam === 'A' ? teamA : teamB}`
+                  : details.isDeuce
+                    ? 'DEUCE'
+                    : `Best of ${details.bestOfSets}`}
+            </p>
+          </div>
+          <div className="min-w-0 flex sm:block items-center justify-between gap-3">
+            <p className="text-sm sm:text-xs font-semibold sm:font-normal text-white sm:text-slate-300 truncate">
               {teamA} {details.servingTeam === 'A' && !details.matchCompleted ? '●' : ''}
               {details.advantageTeam === 'A' && !details.matchCompleted ? ' · ADV' : ''}
             </p>
-            <div className="flex items-baseline gap-2 font-mono tabular-nums mt-0.5">
+            <div className="flex items-baseline gap-2 font-mono tabular-nums sm:mt-0.5 shrink-0">
               <span className="text-2xl font-bold">{scoreA}</span>
               <span className="text-xs text-slate-400">
                 ({details.teamASetsWon}/{details.winningThreshold} sets)
               </span>
             </div>
           </div>
-          <div className="text-center">
+          <div className="hidden sm:block text-center">
             <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
               Set {details.currentSet}/{details.bestOfSets}
             </p>
@@ -497,13 +542,13 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
                     : `Best of ${details.bestOfSets}`}
             </p>
           </div>
-          <div className="min-w-0 text-right">
-            <p className="text-xs text-slate-300 truncate">
+          <div className="min-w-0 flex sm:block items-center justify-between gap-3 sm:text-right border-t border-white/10 pt-2 sm:border-t-0 sm:pt-0">
+            <p className="text-sm sm:text-xs font-semibold sm:font-normal text-white sm:text-slate-300 truncate">
               {details.advantageTeam === 'B' && !details.matchCompleted ? 'ADV · ' : ''}
               {details.servingTeam === 'B' && !details.matchCompleted ? '● ' : ''}
               {teamB}
             </p>
-            <div className="flex items-baseline justify-end gap-2 font-mono tabular-nums mt-0.5">
+            <div className="flex items-baseline sm:justify-end gap-2 font-mono tabular-nums sm:mt-0.5 shrink-0">
               <span className="text-xs text-slate-400">
                 ({details.teamBSetsWon}/{details.winningThreshold} sets)
               </span>
@@ -537,19 +582,28 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
 
     return (
       <div className="space-y-2.5">
-        <div className="grid grid-cols-3 items-center gap-2 rounded-lg bg-slate-900 text-white p-3">
-          <div className="min-w-0">
-            <p className="text-xs text-slate-300 truncate">{teamA}</p>
-            <p className="font-mono text-2xl font-bold tabular-nums">{scoreA}</p>
-          </div>
-          <div className="text-center">
+        <div className="flex flex-col sm:grid sm:grid-cols-3 sm:items-center gap-2.5 sm:gap-2 rounded-lg bg-slate-900 text-white p-3.5">
+          <div className="sm:hidden pb-2 border-b border-white/10">
             <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
               {periodLabel || score?.matchStatus || 'Match Score'}
             </p>
           </div>
-          <div className="min-w-0 text-right">
-            <p className="text-xs text-slate-300 truncate">{teamB}</p>
-            <p className="font-mono text-2xl font-bold tabular-nums">{scoreB}</p>
+          <div className="min-w-0 flex sm:block items-center justify-between gap-3">
+            <p className="text-sm sm:text-xs font-semibold sm:font-normal text-white sm:text-slate-300 truncate">
+              {teamA}
+            </p>
+            <p className="font-mono text-2xl font-bold tabular-nums shrink-0">{scoreA}</p>
+          </div>
+          <div className="hidden sm:block text-center">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+              {periodLabel || score?.matchStatus || 'Match Score'}
+            </p>
+          </div>
+          <div className="min-w-0 flex sm:block items-center justify-between gap-3 sm:text-right border-t border-white/10 pt-2 sm:border-t-0 sm:pt-0">
+            <p className="text-sm sm:text-xs font-semibold sm:font-normal text-white sm:text-slate-300 truncate">
+              {teamB}
+            </p>
+            <p className="font-mono text-2xl font-bold tabular-nums shrink-0">{scoreB}</p>
           </div>
         </div>
         {!isCompact && notes && (
@@ -564,9 +618,9 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
   return (
     <section
       aria-label={`${sportType} Scoreboard Summary`}
-      className={`bg-white border border-slate-200 rounded-xl ${
-        isCompact ? 'p-3' : 'p-4 sm:p-5'
-      } ${className}`}
+      className={`bg-white border-slate-200 ${
+        fullWidthMobile ? 'border-y sm:border rounded-none sm:rounded-xl' : 'border rounded-xl'
+      } ${isCompact ? 'p-3' : 'px-3.5 py-4 sm:p-5'} ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2 min-w-0">

@@ -146,12 +146,12 @@ export function BroadcastPlayerShell({
       case 'BOTTOM':
         return 'bottom-0 inset-x-0 flex justify-center safe-pb';
       case 'LEFT':
-        return 'top-14 left-2 sm:left-3 max-w-[85%] sm:max-w-[65%]';
+        return 'top-14 inset-x-0 sm:inset-x-auto sm:left-3 sm:max-w-[65%]';
       case 'RIGHT':
-        return 'top-14 right-2 sm:right-3 max-w-[85%] sm:max-w-[65%] flex justify-end';
+        return 'top-14 inset-x-0 sm:inset-x-auto sm:right-3 sm:max-w-[65%] flex justify-end';
       case 'TOP':
       default:
-        return 'top-14 left-2 right-2 flex justify-center';
+        return 'top-14 inset-x-0 sm:left-2 sm:right-2 flex justify-center';
     }
   };
 
@@ -396,7 +396,7 @@ export function BroadcastPlayerShell({
                   className={
                     position === 'BOTTOM'
                       ? 'pointer-events-auto w-full'
-                      : 'pointer-events-auto inline-block max-w-full'
+                      : 'pointer-events-auto w-full sm:w-auto sm:inline-block sm:max-w-full'
                   }
                 >
                   <BroadcastScoreboardOverlay

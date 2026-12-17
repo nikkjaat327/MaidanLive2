@@ -1624,7 +1624,7 @@ export function LiveBroadcastView({
         className={
           isFullscreenActive
             ? 'relative z-[70] bg-black'
-            : 'relative isolate z-10 bg-slate-950 sm:rounded-xl overflow-hidden border border-slate-800 shadow-lg'
+            : 'relative isolate z-10 bg-slate-950 sm:rounded-xl overflow-hidden border-y sm:border border-slate-800 shadow-lg'
         }
       >
         <div
@@ -2065,17 +2065,17 @@ export function LiveBroadcastView({
                       !stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM'
                         ? 'bottom-0 inset-x-0 justify-center safe-pb'
                         : stream.scoreboardPosition === 'LEFT'
-                          ? 'top-14 left-2.5 right-2.5 sm:left-4 sm:right-auto justify-start'
+                          ? 'top-14 inset-x-0 sm:left-4 sm:right-auto justify-start'
                           : stream.scoreboardPosition === 'RIGHT'
-                            ? 'top-14 left-2.5 right-2.5 sm:left-auto sm:right-4 justify-end'
-                            : 'top-14 left-2.5 right-2.5 sm:left-4 sm:right-4 justify-center'
+                            ? 'top-14 inset-x-0 sm:left-auto sm:right-4 justify-end'
+                            : 'top-14 inset-x-0 sm:left-4 sm:right-4 justify-center'
                     }`}
                   >
                     <div
                       className={
                         !stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM'
                           ? 'pointer-events-auto w-full'
-                          : 'pointer-events-auto max-w-full'
+                          : 'pointer-events-auto w-full sm:w-auto sm:max-w-full'
                       }
                     >
                       {score ? (
@@ -2362,7 +2362,7 @@ export function LiveBroadcastView({
 
       {/* Sticky Top Score Strip when scrolled far down past video player */}
       {isScrolledPastStage && !isFullscreenActive && !isReplaySpoilerHidden && (
-        <div className="sticky top-14 md:top-16 z-25 mx-3 sm:mx-0 rounded-xl bg-slate-950/95 backdrop-blur-md border border-slate-800 px-3.5 py-2 text-white shadow-lg flex items-center justify-between gap-2">
+        <div className="sticky top-14 md:top-16 z-25 mx-0 rounded-none sm:rounded-xl bg-slate-950/95 backdrop-blur-md border-y sm:border border-slate-800 px-3.5 py-2 text-white shadow-lg flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 text-xs">
             <MatchStatusBadge stream={stream} score={score} dark compact />
             <span className="font-display font-bold truncate">
@@ -2445,18 +2445,20 @@ export function LiveBroadcastView({
           </div>
         ) : (
           <>
-            {scoreboardVisible && (broadcast.showScoreboardOnYoutube || videoDisabled) && (
-              <BroadcastScoreboard
-                broadcast={broadcast}
-                layoutMode={layout.scoreboardMode}
-                hideSubStrip
-                activeEventItem={activeEventItem}
-                isEventExiting={isEventExiting}
-                overlayConfig={normalizedOverlayConfig}
-              />
-            )}
-            <BroadcastSportStrip broadcast={broadcast} />
-            <RecentEventsStrip stream={stream} score={score} history={history} />
+            <div className="-mx-3 sm:mx-0 space-y-2.5 sm:space-y-3">
+              {scoreboardVisible && (broadcast.showScoreboardOnYoutube || videoDisabled) && (
+                <BroadcastScoreboard
+                  broadcast={broadcast}
+                  layoutMode={layout.scoreboardMode}
+                  hideSubStrip
+                  activeEventItem={activeEventItem}
+                  isEventExiting={isEventExiting}
+                  overlayConfig={normalizedOverlayConfig}
+                />
+              )}
+              <BroadcastSportStrip broadcast={broadcast} />
+              <RecentEventsStrip stream={stream} score={score} history={history} />
+            </div>
             <LiveFanCheerBar streamId={broadcast.id} sport={broadcast.sport} />
             <LiveMatchesQuickStrip
               currentMatchId={broadcast.id}
@@ -2475,8 +2477,10 @@ export function LiveBroadcastView({
                   : undefined
               }
             />
-            <ScoreboardSummary stream={stream} score={score} variant="detail" />
-            <BroadcastResultBar broadcast={broadcast} />
+            <div className="-mx-3 sm:mx-0 space-y-3">
+              <ScoreboardSummary stream={stream} score={score} variant="detail" fullWidthMobile />
+              <BroadcastResultBar broadcast={broadcast} />
+            </div>
             {broadcast.sport === 'Kabaddi' && kabaddiDetails?.matchCompleted && (
               <div className="flex justify-center">
                 <KabaddiWinnerScreen inline stream={stream} score={score} details={kabaddiDetails} />
@@ -2736,16 +2740,21 @@ export function LiveBroadcastView({
 
         {/* Active Players Overview Card (Cricket) */}
         {broadcast.sport === 'Cricket' && (
-          <ActivePlayersCard matchId={broadcast.id} stream={stream} score={score} />
+          <div className="-mx-3 sm:mx-0">
+            <ActivePlayersCard matchId={broadcast.id} stream={stream} score={score} fullWidthMobile />
+          </div>
         )}
 
         {/* Match Statistics (Live Cumulative Data) */}
-        <MatchStatisticsWidget
-          matchId={broadcast.id}
-          stream={stream}
-          score={score}
-          history={history}
-        />
+        <div className="-mx-3 sm:mx-0">
+          <MatchStatisticsWidget
+            matchId={broadcast.id}
+            stream={stream}
+            score={score}
+            history={history}
+            fullWidthMobile
+          />
+        </div>
 
         {/* Match Timeline (Last 5 Major Events) & Live Commentary Feed */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
@@ -2831,15 +2840,18 @@ export function LiveBroadcastView({
         {activeTab === 'commentary' && <LiveCommentaryFeed history={history} />}
 
         {activeTab === 'scorecard' && broadcast.sport === 'Cricket' && (
-          <CricketScorecardPanel
-            stream={stream}
-            score={score}
-            lineupPlayers={mergedRoster}
-          />
+          <div className="-mx-3 sm:mx-0">
+            <CricketScorecardPanel
+              stream={stream}
+              score={score}
+              lineupPlayers={mergedRoster}
+              fullWidthMobile
+            />
+          </div>
         )}
 
         {activeTab === 'raids' && broadcast.sport === 'Kabaddi' && kabaddiDetails && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="-mx-3 sm:mx-0 bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-xl p-3.5 sm:p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-sm font-bold text-slate-900">
                 Kabaddi Raid & Action Timeline
@@ -2918,7 +2930,7 @@ export function LiveBroadcastView({
         )}
 
         {activeTab === 'stats' && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="-mx-3 sm:mx-0 bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-xl p-3.5 sm:p-4 space-y-3">
             <h2 className="font-display text-sm font-bold text-slate-900">
               Match Player Statistics
             </h2>

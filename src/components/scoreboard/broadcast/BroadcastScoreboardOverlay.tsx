@@ -46,7 +46,7 @@ export const BroadcastScoreboardOverlay = memo(function BroadcastScoreboardOverl
       return (
         <BroadcastScoreboard
           broadcast={portraitNormalized}
-          compact
+          compact={compact}
           layoutMode="portrait"
           className="w-full"
           activeEventItem={activeEventItem}

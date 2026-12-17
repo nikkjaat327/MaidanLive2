@@ -14,7 +14,7 @@ export function GenericBroadcastBar({ stream, score }: GenericBroadcastBarProps)
   const shortB = deriveShortTeamName(nameB, 'TMB');
 
   return (
-    <div className="w-full max-w-[660px] bg-slate-950/90 backdrop-blur-md text-white rounded-md shadow-xl overflow-hidden border border-white/10">
+    <div className="w-full sm:max-w-[660px] bg-slate-950/90 backdrop-blur-md text-white rounded-md shadow-xl overflow-hidden border border-white/10">
       <div className="flex items-center justify-between gap-3 px-3 py-1.5">
         <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end">
           <span className="font-display font-bold text-xs sm:text-sm uppercase truncate text-right">

@@ -12,7 +12,7 @@ export function BroadcastResultBar({ broadcast }: BroadcastResultBarProps) {
   }
 
   return (
-    <div className="rounded-xl bg-gradient-to-r from-amber-400 via-amber-300 to-orange-300 text-slate-950 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+    <div className="rounded-none sm:rounded-xl bg-gradient-to-r from-amber-400 via-amber-300 to-orange-300 text-slate-950 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
       <div className="flex items-center gap-2.5 min-w-0">
         <Trophy className="w-5 h-5 shrink-0 text-slate-950" />
         <div className="min-w-0">
