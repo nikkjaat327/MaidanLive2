@@ -11,6 +11,7 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 
 import { connectDatabase, disconnectDatabase, getDatabaseDiagnostics, runDeferredMongoStartupSync } from './server/config/db.ts';
+import { getActiveDbEngine } from './server/db/engineState.ts';
 import { expressCorsOptionsDelegate } from './server/config/cors.ts';
 import { closeSocketServer, initSocketServer } from './server/socket/index.ts';
 import authRoutes from './server/routes/authRoutes.ts';
@@ -385,9 +386,20 @@ function injectMetaIntoHtml(rawHtml: string, meta: SharePageMetadata): string {
 }
 
 async function startServer() {
-  const dbInfo = await connectDatabase({ deferPostConnectSync: true });
-  await ensureEnvSuperAdminIfConfigured().catch((err) => {
-    console.warn('[Auth] Super admin bootstrap warning:', err);
+  let dbInfo: { uri: string; mode: 'mongodb' | 'sqlite'; sqlitePath: string } = {
+    uri: '',
+    mode: 'sqlite',
+    sqlitePath: '',
+  };
+  const dbReadyPromise = (async () => {
+    dbInfo = await connectDatabase({ deferPostConnectSync: true });
+    await ensureEnvSuperAdminIfConfigured().catch((err) => {
+      console.warn('[Auth] Super admin bootstrap warning:', err);
+    });
+    return dbInfo;
+  })();
+  dbReadyPromise.catch((err) => {
+    console.error('[MaidanLive] Database startup error:', err);
   });
 
   const app = express();
@@ -546,10 +558,11 @@ async function startServer() {
   app.get('/api/health', async (req, res) => {
     const envAssets = readEnvAssets();
     const brandLogoUrl = envAssets.brandLogo;
+    const currentDbMode = getActiveDbEngine();
     if (req.query.lite === '1') {
       res.json({
         ok: true,
-        dbMode: dbInfo.mode,
+        dbMode: currentDbMode,
         brandLogoUrl,
         envAssets,
         timestamp: new Date().toISOString(),
@@ -566,12 +579,17 @@ async function startServer() {
     }
     res.json({
       ok: true,
-      dbMode: cachedHealthDiag.value?.engine || dbInfo.mode,
+      dbMode: cachedHealthDiag.value?.engine || currentDbMode,
       brandLogoUrl,
       envAssets,
       diagnostics: cachedHealthDiag.value,
       timestamp: new Date().toISOString(),
     });
+  });
+
+  app.use('/api', async (_req, _res, next) => {
+    await dbReadyPromise;
+    next();
   });
 
   app.use('/api/v1', v1Routes);
@@ -625,14 +643,23 @@ async function startServer() {
     process.env.NODE_ENV === 'production' ||
     (process.env.NODE_ENV !== 'development' && !isDevScript && fs.existsSync(distIndex));
 
+  let viteServerPromise: Promise<any> | null = null;
   if (!isProd) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        ws: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
-      },
-      appType: 'spa',
+    let cachedVite: any = null;
+    viteServerPromise = (async () => {
+      const { createServer: createViteServer } = await import('vite');
+      const instance = await createViteServer({
+        server: {
+          middlewareMode: true,
+          ws: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+        },
+        appType: 'spa',
+      });
+      cachedVite = instance;
+      return instance;
+    })();
+    viteServerPromise.catch((err) => {
+      console.error('[MaidanLive] Vite dev middleware initialization error:', err);
     });
 
     app.use(async (req, res, next) => {
@@ -654,11 +681,27 @@ async function startServer() {
         return;
       }
       try {
+        const vite = cachedVite || (await viteServerPromise!);
         const indexPath = path.resolve(process.cwd(), 'index.html');
         const template = fs.readFileSync(indexPath, 'utf8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, template);
         const baseUrl = resolvePublicBaseUrl(req);
-        const meta = await resolveShareMetadata(req, baseUrl);
+        const meta = await Promise.race([
+          dbReadyPromise.then(() => resolveShareMetadata(req, baseUrl)),
+          new Promise<SharePageMetadata>((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  title: 'MaidanLive — Live Sports Streaming & Real-Time Scoreboards',
+                  description:
+                    'Watch live grassroots and tournament sports on MaidanLive with real-time Cricket, Kabaddi, Football, and Volleyball scoreboards.',
+                  canonicalUrl: `${baseUrl}${req.path === '/' ? '' : req.path}`,
+                  imageUrl: `${baseUrl}/pwa-512x512.png`,
+                }),
+              1500
+            )
+          ),
+        ]);
         res
           .status(200)
           .set({
@@ -669,12 +712,24 @@ async function startServer() {
           })
           .end(injectMetaIntoHtml(transformed, meta));
       } catch (err) {
-        vite.ssrFixStacktrace(err as Error);
+        try {
+          const vite = cachedVite;
+          vite?.ssrFixStacktrace(err as Error);
+        } catch {
+          // ignore
+        }
         next();
       }
     });
 
-    app.use(vite.middlewares);
+    app.use(async (req, res, next) => {
+      try {
+        const vite = cachedVite || (await viteServerPromise!);
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     // 1. Immutable 1-year cache for Vite hashed /assets/* and strict 404 on missing files
     const assetsDir = path.join(distDir, 'assets');
@@ -759,7 +814,7 @@ async function startServer() {
     httpServer.listen(PORT, '0.0.0.0', () => {
       httpServer.off('error', onListenError);
       console.log(
-        `[MaidanLive] Server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'}, db=${dbInfo.mode})`
+        `[MaidanLive] Server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'}, db=${getActiveDbEngine()})`
       );
       resolve();
     });
@@ -769,7 +824,8 @@ async function startServer() {
   const deferredBootTimer = setTimeout(() => {
     void (async () => {
       try {
-        if (dbInfo.mode === 'mongodb') {
+        const resolvedDb = await dbReadyPromise;
+        if (resolvedDb.mode === 'mongodb') {
           await runDeferredMongoStartupSync();
         }
         await ensureExistingUsernames().catch((err) => {
@@ -823,6 +879,9 @@ async function startServer() {
     stopHuddleCleanupWorker();
     stopTeamCleanupWorker();
     await closeSocketServer();
+    if (viteServerPromise) {
+      await viteServerPromise.then((v) => v?.close?.()).catch(() => {});
+    }
     await new Promise<void>((resolve) => {
       try {
         httpServer.close(() => resolve());

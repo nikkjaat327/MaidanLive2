@@ -2,9 +2,8 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
-import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const pickEnv = (viteKey: string, plainKey: string, fallback: string) =>
     (env[viteKey] || env[plainKey] || '').trim() || fallback;
@@ -46,118 +45,136 @@ export default defineConfig(({ mode }) => {
           return out;
         },
       },
-      VitePWA({
-        registerType: 'autoUpdate',
-        injectRegister: false,
-        devOptions: {
-          enabled: false,
-          type: 'module',
-        },
-        includeAssets: [
-          'favicon.ico',
-          'favicon.png',
-          'favicon-32.png',
-          'favicon-64.png',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-          'push-sw.js',
-        ],
-        manifest: {
-          id: '/',
-          name: 'MaidanLive — Live Sports & Scoreboards',
-          short_name: 'MaidanLive',
-          description:
-            'Grassroots Indian sports tournament management, real-time multi-sport scoreboards, and dual-provider live streaming.',
-          theme_color: '#F47719',
-          background_color: '#111827',
-          display: 'standalone',
-          orientation: 'any',
-          scope: '/',
-          start_url: '/',
-          icons: [
+      ...(command === 'build'
+        ? [
+            (await import('vite-plugin-pwa')).VitePWA({
+              registerType: 'autoUpdate',
+              injectRegister: false,
+              devOptions: {
+                enabled: false,
+                type: 'module',
+              },
+              includeAssets: [
+                'favicon.ico',
+                'favicon.png',
+                'favicon-32.png',
+                'favicon-64.png',
+                'apple-touch-icon.png',
+                'pwa-192x192.png',
+                'pwa-512x512.png',
+                'pwa-maskable-512x512.png',
+                'push-sw.js',
+              ],
+              manifest: {
+                id: '/',
+                name: 'MaidanLive — Live Sports & Scoreboards',
+                short_name: 'MaidanLive',
+                description:
+                  'Grassroots Indian sports tournament management, real-time multi-sport scoreboards, and dual-provider live streaming.',
+                theme_color: '#F47719',
+                background_color: '#111827',
+                display: 'standalone',
+                orientation: 'any',
+                scope: '/',
+                start_url: '/',
+                icons: [
+                  {
+                    src: pwaIcon192,
+                    sizes: '192x192',
+                    type: 'image/png',
+                  },
+                  {
+                    src: pwaIcon512,
+                    sizes: '512x512',
+                    type: 'image/png',
+                  },
+                  {
+                    src: pwaIconMaskable512,
+                    sizes: '512x512',
+                    type: 'image/png',
+                    purpose: 'maskable',
+                  },
+                ],
+              },
+              workbox: {
+                maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+                cleanupOutdatedCaches: true,
+                clientsClaim: true,
+                skipWaiting: true,
+                importScripts: ['/push-sw.js'],
+                globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+                navigateFallbackDenylist: [/^\/api\//, /^\/socket\.io\//, /^\/broadcast\/overlay\/view\//],
+                runtimeCaching: [
+                  {
+                    urlPattern: /^https:\/\/res\.cloudinary\.com\/.*/i,
+                    handler: 'StaleWhileRevalidate',
+                    options: {
+                      cacheName: 'cloudinary-images',
+                      cacheableResponse: { statuses: [0, 200] },
+                      expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 14 },
+                    },
+                  },
+                  {
+                    urlPattern: /\/api\/community\/media\/files\/.*/i,
+                    handler: 'CacheFirst',
+                    options: {
+                      cacheName: 'community-media-files',
+                      cacheableResponse: { statuses: [200] },
+                      expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                    },
+                  },
+                  {
+                    urlPattern: /\/api\/media\/public\/.*/i,
+                    handler: 'StaleWhileRevalidate',
+                    options: {
+                      cacheName: 'public-stored-media',
+                      cacheableResponse: { statuses: [0, 200] },
+                      expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                    },
+                  },
+                  {
+                    urlPattern: /\/api\/.*/i,
+                    handler: 'NetworkOnly',
+                  },
+                  {
+                    urlPattern: /\/socket\.io\/.*/i,
+                    handler: 'NetworkOnly',
+                  },
+                  {
+                    urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+                    handler: 'CacheFirst',
+                    options: {
+                      cacheName: 'google-fonts-css',
+                      expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                    },
+                  },
+                  {
+                    urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+                    handler: 'CacheFirst',
+                    options: {
+                      cacheName: 'google-fonts-webfonts',
+                      expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                    },
+                  },
+                ],
+              },
+            }),
+          ]
+        : [
             {
-              src: pwaIcon192,
-              sizes: '192x192',
-              type: 'image/png',
-            },
-            {
-              src: pwaIcon512,
-              sizes: '512x512',
-              type: 'image/png',
-            },
-            {
-              src: pwaIconMaskable512,
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
-        workbox: {
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
-          importScripts: ['/push-sw.js'],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/socket\.io\//, /^\/broadcast\/overlay\/view\//],
-          runtimeCaching: [
-            {
-              urlPattern: /^https:\/\/res\.cloudinary\.com\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'cloudinary-images',
-                cacheableResponse: { statuses: [0, 200] },
-                expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 14 },
+              name: 'maidanlive-dev-pwa-stub',
+              resolveId(id) {
+                if (id === 'virtual:pwa-register') return '\0virtual:pwa-register';
+                return undefined;
+              },
+              load(id) {
+                if (id === '\0virtual:pwa-register') {
+                  return 'export function registerSW() { return () => Promise.resolve(); }';
+                }
+                return undefined;
               },
             },
-            {
-              urlPattern: /\/api\/community\/media\/files\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'community-media-files',
-                cacheableResponse: { statuses: [200] },
-                expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              },
-            },
-            {
-              urlPattern: /\/api\/media\/public\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'public-stored-media',
-                cacheableResponse: { statuses: [0, 200] },
-                expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 },
-              },
-            },
-            {
-              urlPattern: /\/api\/.*/i,
-              handler: 'NetworkOnly',
-            },
-            {
-              urlPattern: /\/socket\.io\/.*/i,
-              handler: 'NetworkOnly',
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-css',
-                expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-webfonts',
-                expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              },
-            },
-          ],
-        },
-      }),
+          ]),
     ],
     build: {
       sourcemap: false,
@@ -198,6 +215,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     optimizeDeps: {
+      entries: ['index.html'],
       include: [
         'react',
         'react-dom',
@@ -205,25 +223,6 @@ export default defineConfig(({ mode }) => {
         'react/jsx-runtime',
         'react/jsx-dev-runtime',
         'react-router-dom',
-        '@tanstack/react-query',
-        'axios',
-        'hls.js',
-        'leaflet',
-        'lucide-react',
-        'motion/react',
-        'qrcode',
-        'recharts',
-        'socket.io-client',
-        '@capacitor/app',
-        '@capacitor/browser',
-        '@capacitor/camera',
-        '@capacitor/core',
-        '@capacitor/filesystem',
-        '@capacitor/geolocation',
-        '@capacitor/push-notifications',
-        '@capacitor/share',
-        '@firebase/app',
-        '@firebase/auth',
       ],
     },
     server: {
@@ -250,6 +249,8 @@ export default defineConfig(({ mode }) => {
                 '**/.git/**',
                 '**/data/**',
                 '**/.data/**',
+                '**/node_modules/**',
+                '**/public/**',
               ],
             },
     },
