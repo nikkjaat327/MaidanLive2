@@ -52,14 +52,22 @@ async function tryLockLandscapeOrientation(): Promise<void> {
   }
 }
 
-function tryUnlockOrientation(): void {
+async function tryUnlockOrientation(preferPortrait = false): Promise<void> {
   if (typeof window === 'undefined') return;
   try {
     if (Capacitor.isNativePlatform()) {
-      MaidanNative.setScreenOrientation({
-        orientation: 'unspecified',
+      await MaidanNative.setScreenOrientation({
+        orientation: preferPortrait ? 'portrait' : 'unspecified',
         immersive: false,
       }).catch(() => {});
+      if (preferPortrait) {
+        window.setTimeout(() => {
+          MaidanNative.setScreenOrientation({
+            orientation: 'unspecified',
+            immersive: false,
+          }).catch(() => {});
+        }, 350);
+      }
     }
   } catch {
     // Ignore native orientation plugin errors
@@ -81,13 +89,15 @@ function tryUnlockOrientation(): void {
 export interface UseImmersivePlayerOptions {
   autoHideMs?: number;
   initiallyVisible?: boolean;
+  isPaused?: boolean;
   onFullscreenFallbackNotice?: (notice: string | null) => void;
 }
 
 export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
   const {
-    autoHideMs = 3000,
+    autoHideMs = 5000,
     initiallyVisible = true,
+    isPaused = false,
     onFullscreenFallbackNotice,
   } = options;
 
@@ -95,6 +105,8 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
   const autoHideTimerRef = useRef<number | null>(null);
   const lockHintTimerRef = useRef<number | null>(null);
   const autoHidePausedRef = useRef(false);
+  const enteredFromPortraitRef = useRef(false);
+  const wasPausedRef = useRef(isPaused);
 
   const [controlsVisible, setControlsVisible] = useState(initiallyVisible);
   const [touchLocked, setTouchLocked] = useState(false);
@@ -125,11 +137,11 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
 
   const scheduleAutoHide = useCallback(() => {
     clearAutoHideTimer();
-    if (autoHidePausedRef.current) return;
+    if (autoHidePausedRef.current || isPaused) return;
     autoHideTimerRef.current = window.setTimeout(() => {
       setControlsVisible(false);
     }, autoHideMs);
-  }, [autoHideMs, clearAutoHideTimer]);
+  }, [autoHideMs, clearAutoHideTimer, isPaused]);
 
   const showControlsTemporarily = useCallback(() => {
     setControlsVisible(true);
@@ -196,7 +208,7 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
     });
   }, [clearAutoHideTimer, scheduleAutoHide, showLockedHintBriefly]);
 
-  // Initial mount: show briefly for autoHideMs then hide cleanly
+  // Initial mount: show briefly for autoHideMs then hide cleanly (unless paused)
   useEffect(() => {
     if (initiallyVisible) {
       scheduleAutoHide();
@@ -208,6 +220,18 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
       }
     };
   }, [initiallyVisible, scheduleAutoHide, clearAutoHideTimer]);
+
+  // Keep controls visible when transitioning to paused, and start 5s timer when playback resumes
+  useEffect(() => {
+    if (wasPausedRef.current === isPaused) return;
+    wasPausedRef.current = isPaused;
+    if (isPaused) {
+      clearAutoHideTimer();
+      setControlsVisible(true);
+    } else {
+      scheduleAutoHide();
+    }
+  }, [isPaused, clearAutoHideTimer, scheduleAutoHide]);
 
   // Observe both container dimensions and viewport/orientation changes (zero iframe remount)
   useEffect(() => {
@@ -300,7 +324,7 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
       const active = Boolean(fsEl && fsEl === stageRef.current);
       setIsNativeFullscreen(active);
       if (!active) {
-        tryUnlockOrientation();
+        void tryUnlockOrientation(enteredFromPortraitRef.current);
       }
       // Show controls briefly after entering/exiting fullscreen
       showControlsTemporarily();
@@ -329,7 +353,7 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
       }
     }
     setIsExpandedFallback(false);
-    tryUnlockOrientation();
+    void tryUnlockOrientation(enteredFromPortraitRef.current);
     onFullscreenFallbackNotice?.(null);
     showControlsTemporarily();
   }, [isNativeFullscreen, onFullscreenFallbackNotice, showControlsTemporarily]);
@@ -338,6 +362,10 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
     const el = stageRef.current as
       | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
       | null;
+
+    if (typeof window !== 'undefined') {
+      enteredFromPortraitRef.current = window.innerHeight > window.innerWidth;
+    }
 
     onFullscreenFallbackNotice?.(null);
 

@@ -195,6 +195,7 @@ export function FloatingCustomerPlayer() {
           title={floatingStream.title}
           autoplay
           controlsVisible={false}
+          useNativeYtControls={false}
           onControllerReady={(ctrl) => {
             controllerRef.current = ctrl;
           }}

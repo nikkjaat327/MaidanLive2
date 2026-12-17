@@ -18,6 +18,7 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.Window;
+import android.view.WindowManager;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -598,6 +599,114 @@ public class MaidanNativePlugin extends Plugin {
             });
         } catch (Exception e) {
             call.reject("Failed to update screen orientation", e);
+        }
+    }
+
+    @PluginMethod
+    public void getScreenBrightness(PluginCall call) {
+        try {
+            Activity activity = getActivity();
+            if (activity == null || activity.isFinishing()) {
+                call.reject("Activity unavailable");
+                return;
+            }
+            activity.runOnUiThread(() -> {
+                try {
+                    Window window = activity.getWindow();
+                    float current = -1f;
+                    if (window != null) {
+                        current = window.getAttributes().screenBrightness;
+                    }
+                    if (current < 0f) {
+                        try {
+                            int sysVal = Settings.System.getInt(
+                                activity.getContentResolver(),
+                                Settings.System.SCREEN_BRIGHTNESS,
+                                180
+                            );
+                            current = Math.max(0.05f, Math.min(1.0f, sysVal / 255.0f));
+                        } catch (Exception ignored) {
+                            current = 0.7f;
+                        }
+                    }
+                    JSObject out = new JSObject();
+                    out.put("brightness", Math.max(0.05f, Math.min(1.0f, current)));
+                    out.put("isSystemDefault", window != null && window.getAttributes().screenBrightness < 0f);
+                    call.resolve(out);
+                } catch (Exception inner) {
+                    call.reject("Failed to read screen brightness", inner);
+                }
+            });
+        } catch (Exception e) {
+            call.reject("Failed to read screen brightness", e);
+        }
+    }
+
+    @PluginMethod
+    public void setScreenBrightness(PluginCall call) {
+        try {
+            Activity activity = getActivity();
+            if (activity == null || activity.isFinishing()) {
+                call.reject("Activity unavailable");
+                return;
+            }
+            Double rawValue = call.getDouble("brightness");
+            if (rawValue == null) {
+                call.reject("Missing brightness value");
+                return;
+            }
+            final float clamped = rawValue.floatValue() < 0f
+                ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                : Math.max(0.05f, Math.min(1.0f, rawValue.floatValue()));
+
+            activity.runOnUiThread(() -> {
+                try {
+                    Window window = activity.getWindow();
+                    if (window != null) {
+                        WindowManager.LayoutParams lp = window.getAttributes();
+                        lp.screenBrightness = clamped;
+                        window.setAttributes(lp);
+                    }
+                    JSObject out = new JSObject();
+                    out.put("applied", true);
+                    out.put("brightness", clamped);
+                    call.resolve(out);
+                } catch (Exception inner) {
+                    call.reject("Failed to set screen brightness", inner);
+                }
+            });
+        } catch (Exception e) {
+            call.reject("Failed to set screen brightness", e);
+        }
+    }
+
+    @PluginMethod
+    public void resetScreenBrightness(PluginCall call) {
+        try {
+            Activity activity = getActivity();
+            if (activity == null || activity.isFinishing()) {
+                JSObject out = new JSObject();
+                out.put("reset", true);
+                call.resolve(out);
+                return;
+            }
+            activity.runOnUiThread(() -> {
+                try {
+                    Window window = activity.getWindow();
+                    if (window != null) {
+                        WindowManager.LayoutParams lp = window.getAttributes();
+                        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                        window.setAttributes(lp);
+                    }
+                    JSObject out = new JSObject();
+                    out.put("reset", true);
+                    call.resolve(out);
+                } catch (Exception inner) {
+                    call.reject("Failed to reset screen brightness", inner);
+                }
+            });
+        } catch (Exception e) {
+            call.reject("Failed to reset screen brightness", e);
         }
     }
 }

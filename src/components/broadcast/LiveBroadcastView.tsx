@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRightLeft,
@@ -28,13 +29,13 @@ import {
   Sparkles,
   Sun,
   Trophy,
-  Users,
   Video,
   VideoOff,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import { MaidanNative } from '../../services/native/maidanNativePlugin.ts';
 import {
   FixtureData,
   LiveScoreData,
@@ -60,7 +61,10 @@ import {
   type PlayerPlaybackSignal,
   type PlayerPlaybackState,
 } from './LiveStreamPlayer.tsx';
-import { BroadcastPlayerControlsBar } from './BroadcastPlayerControlsBar.tsx';
+import {
+  BroadcastPlayerControlsBar,
+  formatClockTime,
+} from './BroadcastPlayerControlsBar.tsx';
 import { FullscreenStatsDrawer } from './FullscreenStatsDrawer.tsx';
 import { RecentEventsStrip } from './RecentEventsStrip.tsx';
 import { PostMatchSummaryHero } from './PostMatchSummaryHero.tsx';
@@ -233,31 +237,49 @@ export function LiveBroadcastView({
   const singleTapTimerRef = useRef<number | null>(null);
   const centerPulseTimerRef = useRef<number | null>(null);
 
-  // JioHotstar-style stage brightness/volume swipe gestures + floating match cheers overlay
+  // JioHotstar-style stage brightness/volume/seek/pinch gestures + floating match cheers overlay
+  const isNativeBrightness = useMemo(() => Capacitor.isNativePlatform(), []);
   const [stageBrightnessPct, setStageBrightnessPct] = useState(100);
   const [stageVolumePct, setStageVolumePct] = useState(100);
+  const [zoomScale, setZoomScale] = useState(1);
   const [gestureHud, setGestureHud] = useState<{
     kind: 'brightness' | 'volume';
     value: number;
+  } | null>(null);
+  const [seekPreviewHud, setSeekPreviewHud] = useState<{
+    targetSec: number;
+    deltaSec: number;
+    liveBehindSec: number;
   } | null>(null);
   const [stageCheerParticles, setStageCheerParticles] = useState<
     Array<{ id: string; emoji: string; offsetX: number }>
   >([]);
   const gestureHudTimerRef = useRef<number | null>(null);
   const suppressGestureClickRef = useRef(false);
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startScale: number;
+  } | null>(null);
   const stageDragRef = useRef<{
     active: boolean;
-    side: 'brightness' | 'volume';
+    mode: 'pending' | 'brightness' | 'volume' | 'seek';
+    side: 'brightness' | 'volume' | 'center';
     startX: number;
     startY: number;
     startVal: number;
+    startTime: number;
+    stageWidth: number;
     stageHeight: number;
     triggered: boolean;
+    previewTargetSec: number;
   } | null>(null);
 
   const {
     stageRef,
     controlsVisible,
+    touchLocked,
+    lockedHintVisible,
     isNativeFullscreen,
     isExpandedFallback,
     isFullscreenActive,
@@ -268,18 +290,54 @@ export function LiveBroadcastView({
     showControlsTemporarily,
     toggleControls,
     notifyUserInteraction,
+    pauseAutoHide,
+    resumeAutoHide,
+    toggleTouchLock,
+    showLockedHintBriefly,
+    exitFullscreen,
     toggleFullscreen,
   } = useImmersivePlayer({
-    autoHideMs: 3000,
+    autoHideMs: 5000,
     initiallyVisible: true,
+    isPaused: !playbackState.playing,
     onFullscreenFallbackNotice: setFullscreenNotice,
   });
 
   useEffect(() => {
     if (!isFullscreenActive) {
       setFullscreenDrawerOpen(false);
+      setZoomScale(1);
     }
   }, [isFullscreenActive]);
+
+  useEffect(() => {
+    if (!isNativeBrightness) return;
+    let active = true;
+    MaidanNative.getScreenBrightness()
+      .then((res) => {
+        if (!active) return;
+        if (typeof res?.brightness === 'number' && res.brightness > 0) {
+          setStageBrightnessPct(Math.max(10, Math.min(100, Math.round(res.brightness * 100))));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      MaidanNative.resetScreenBrightness().catch(() => {});
+    };
+  }, [isNativeBrightness]);
+
+  const applyBrightness = useCallback(
+    (pct: number) => {
+      const minPct = isNativeBrightness ? 10 : 35;
+      const clamped = Math.max(minPct, Math.min(100, Math.round(pct)));
+      setStageBrightnessPct(clamped);
+      if (isNativeBrightness) {
+        MaidanNative.setScreenBrightness({ brightness: clamped / 100 }).catch(() => {});
+      }
+    },
+    [isNativeBrightness]
+  );
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -1245,87 +1303,228 @@ export function LiveBroadcastView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canPlayVideo, videoDisabled, triggerCenterPlayPause, toggleFullscreen, showControlsTemporarily]);
 
+  useEffect(() => {
+    if (videoDisabled && isNativeBrightness) {
+      MaidanNative.resetScreenBrightness().catch(() => {});
+    }
+  }, [videoDisabled, isNativeBrightness]);
+
+  const seekMin = isLiveStream ? playbackState.seekableStart || 0 : 0;
+  const seekMax =
+    isLiveStream && (playbackState.seekableEnd || 0) > 0
+      ? playbackState.seekableEnd || playbackState.duration
+      : playbackState.duration;
+  const seekSpan = Math.max(0, seekMax - seekMin);
+  const canSeekStage = Boolean(
+    playbackState.isSeekable && seekSpan > 0 && (!isLiveStream || seekSpan > 15)
+  );
+
   const handleStagePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (videoDisabled || showDockedMiniPlayer) return;
+      if (videoDisabled || showDockedMiniPlayer || touchLocked || pinchRef.current?.active) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      // Avoid capturing OS edge navigation / status-bar swipes in fullscreen
+      if (isFullscreenActive && typeof window !== 'undefined') {
+        if (
+          e.clientX < 18 ||
+          e.clientX > window.innerWidth - 18 ||
+          e.clientY < 18 ||
+          e.clientY > window.innerHeight - 18
+        ) {
+          stageDragRef.current = null;
+          return;
+        }
+      }
+
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const xRatio = isCssLandscapeFallback
         ? (e.clientY - rect.top) / rect.height
         : (e.clientX - rect.left) / rect.width;
-      if (xRatio >= 0.35 && xRatio <= 0.65) {
-        stageDragRef.current = null;
-        return;
-      }
-      const side: 'brightness' | 'volume' = xRatio < 0.35 ? 'brightness' : 'volume';
+      const side: 'brightness' | 'volume' | 'center' =
+        xRatio < 0.35 ? 'brightness' : xRatio > 0.65 ? 'volume' : 'center';
+
       stageDragRef.current = {
         active: true,
+        mode: 'pending',
         side,
         startX: e.clientX,
         startY: e.clientY,
         startVal: side === 'brightness' ? stageBrightnessPct : stageVolumePct,
+        startTime: playbackState.currentTime,
+        stageWidth: Math.max(200, isCssLandscapeFallback ? rect.height : rect.width),
         stageHeight: Math.max(140, isCssLandscapeFallback ? rect.width : rect.height),
         triggered: false,
+        previewTargetSec: playbackState.currentTime,
       };
     },
     [
       videoDisabled,
       showDockedMiniPlayer,
+      touchLocked,
+      isFullscreenActive,
       isCssLandscapeFallback,
       stageBrightnessPct,
       stageVolumePct,
+      playbackState.currentTime,
     ]
   );
 
   const handleStagePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (pinchRef.current?.active) {
+        stageDragRef.current = null;
+        return;
+      }
       const drag = stageDragRef.current;
       if (!drag || !drag.active) return;
+
       const dx = e.clientX - drag.startX;
       const dy = e.clientY - drag.startY;
-      // In 90deg CW rotated landscape fallback, upward along the video vertical axis is +dx
-      const primaryDelta = isCssLandscapeFallback ? dx : dy;
-      const crossDelta = isCssLandscapeFallback ? dy : dx;
-      if (!drag.triggered) {
-        if (Math.abs(primaryDelta) < 12 || Math.abs(primaryDelta) < Math.abs(crossDelta) * 1.35) {
+      // In 90deg CW rotated landscape fallback: horizontal = +dy, vertical upward = +dx
+      const videoHorizDelta = isCssLandscapeFallback ? dy : dx;
+      const videoVertUpDelta = isCssLandscapeFallback ? dx : -dy;
+
+      if (drag.mode === 'pending') {
+        if (
+          canSeekStage &&
+          Math.abs(videoHorizDelta) >= 14 &&
+          Math.abs(videoHorizDelta) > Math.abs(videoVertUpDelta) * 1.25
+        ) {
+          drag.mode = 'seek';
+          drag.triggered = true;
+          suppressGestureClickRef.current = true;
+          pauseAutoHide();
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+        } else if (
+          (drag.side === 'brightness' || drag.side === 'volume') &&
+          Math.abs(videoVertUpDelta) >= 14 &&
+          Math.abs(videoVertUpDelta) > Math.abs(videoHorizDelta) * 1.25
+        ) {
+          drag.mode = drag.side;
+          drag.triggered = true;
+          suppressGestureClickRef.current = true;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+        } else {
           return;
         }
-        drag.triggered = true;
-        suppressGestureClickRef.current = true;
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          // ignore
-        }
       }
-      const signedUpDelta = isCssLandscapeFallback ? dx : -dy;
-      const deltaPct = Math.round((signedUpDelta / (drag.stageHeight * 0.7)) * 100);
-      if (drag.side === 'brightness') {
-        const nextBrightness = Math.max(35, Math.min(100, drag.startVal + deltaPct));
-        setStageBrightnessPct(nextBrightness);
+
+      if (drag.mode === 'seek') {
+        const scrubWindow = Math.min(seekSpan, Math.max(90, seekSpan * 0.45));
+        const offsetSec = (videoHorizDelta / drag.stageWidth) * scrubWindow;
+        const targetSec = Math.round(
+          Math.max(seekMin, Math.min(seekMax, drag.startTime + offsetSec))
+        );
+        drag.previewTargetSec = targetSec;
+        setSeekPreviewHud({
+          targetSec,
+          deltaSec: Math.round(targetSec - drag.startTime),
+          liveBehindSec: Math.max(0, Math.round(seekMax - targetSec)),
+        });
+        return;
+      }
+
+      const deltaPct = Math.round((videoVertUpDelta / (drag.stageHeight * 0.7)) * 100);
+      if (drag.mode === 'brightness') {
+        const minPct = isNativeBrightness ? 10 : 35;
+        const nextBrightness = Math.max(minPct, Math.min(100, drag.startVal + deltaPct));
+        applyBrightness(nextBrightness);
         showGestureHudTemporarily('brightness', nextBrightness);
-      } else {
+      } else if (drag.mode === 'volume') {
         const nextVolume = Math.max(0, Math.min(100, drag.startVal + deltaPct));
         setStageVolumePct(nextVolume);
         playerControllerRef.current?.setVolume(nextVolume);
         showGestureHudTemporarily('volume', nextVolume);
       }
     },
-    [isCssLandscapeFallback, showGestureHudTemporarily]
+    [
+      isCssLandscapeFallback,
+      canSeekStage,
+      seekSpan,
+      seekMin,
+      seekMax,
+      isNativeBrightness,
+      applyBrightness,
+      pauseAutoHide,
+      showGestureHudTemporarily,
+    ]
   );
 
-  const handleStagePointerEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = stageDragRef.current;
-    stageDragRef.current = null;
-    if (drag?.triggered) {
-      try {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
+  const handleStagePointerEnd = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+      const drag = stageDragRef.current;
+      stageDragRef.current = null;
+      if (drag?.triggered) {
+        try {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
+        if (drag.mode === 'seek') {
+          setSeekPreviewHud(null);
+          if (!cancelled) {
+            playerControllerRef.current?.seekTo(drag.previewTargetSec);
+          }
+          resumeAutoHide();
+          notifyUserInteraction();
+        }
+        window.setTimeout(() => {
+          suppressGestureClickRef.current = false;
+        }, 220);
       }
+    },
+    [notifyUserInteraction, resumeAutoHide]
+  );
+
+  const handleStageTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (!isFullscreenActive || touchLocked || videoDisabled) return;
+      if (e.touches.length === 2) {
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        stageDragRef.current = null;
+        setSeekPreviewHud(null);
+        pinchRef.current = {
+          active: true,
+          startDist: Math.max(10, dist),
+          startScale: zoomScale,
+        };
+        suppressGestureClickRef.current = true;
+      }
+    },
+    [isFullscreenActive, touchLocked, videoDisabled, zoomScale]
+  );
+
+  const handleStageTouchMove = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      const pinch = pinchRef.current;
+      if (!pinch?.active || e.touches.length !== 2) return;
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const rawScale = pinch.startScale * (dist / pinch.startDist);
+      const nextScale = rawScale < 1.04 ? 1 : Math.min(1.75, Math.round(rawScale * 100) / 100);
+      setZoomScale(nextScale);
+    },
+    []
+  );
+
+  const handleStageTouchEnd = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    if (pinchRef.current?.active && e.touches.length < 2) {
+      pinchRef.current = null;
       window.setTimeout(() => {
         suppressGestureClickRef.current = false;
       }, 220);
@@ -1335,6 +1534,10 @@ export function LiveBroadcastView({
   const handleStageGestureClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       e.stopPropagation();
+      if (touchLocked) {
+        showLockedHintBriefly();
+        return;
+      }
       if (suppressGestureClickRef.current) {
         suppressGestureClickRef.current = false;
         return;
@@ -1364,9 +1567,9 @@ export function LiveBroadcastView({
         return;
       }
 
-      // Double-tap left/right seeks ±10s on VOD / Replays
+      // Double-tap left/right seeks ±10s on VOD & DVR-enabled Live streams
       if (
-        !isLiveStream &&
+        canSeekStage &&
         (side === 'left' || side === 'right') &&
         prev &&
         prev.side === side &&
@@ -1400,11 +1603,13 @@ export function LiveBroadcastView({
       singleTapTimerRef.current = window.setTimeout(() => {
         toggleControls();
         singleTapTimerRef.current = null;
-      }, 220);
+      }, 200);
     },
     [
+      touchLocked,
+      showLockedHintBriefly,
       isCssLandscapeFallback,
-      isLiveStream,
+      canSeekStage,
       notifyUserInteraction,
       seekPulseSide,
       toggleControls,
@@ -1444,9 +1649,13 @@ export function LiveBroadcastView({
           <div
             ref={stageRef}
             onMouseMove={() => {
-              showControlsTemporarily();
+              if (!touchLocked) showControlsTemporarily();
             }}
             onClick={() => {
+              if (touchLocked) {
+                showLockedHintBriefly();
+                return;
+              }
               if (activePlayerProvider === 'mediamtx' || videoDisabled || broadcast.status === 'UPCOMING') {
                 toggleControls();
               }
@@ -1525,7 +1734,14 @@ export function LiveBroadcastView({
               }
             >
             {canPlayVideo ? (
-              <>
+              <div
+                style={
+                  zoomScale > 1.01
+                    ? { transform: `scale(${zoomScale})`, transformOrigin: 'center center' }
+                    : undefined
+                }
+                className="relative w-full h-full transition-transform duration-75"
+              >
                 <LiveStreamPlayer
                   provider={activePlayerProvider}
                   youtubeVideoId={activeVideoId}
@@ -1552,7 +1768,7 @@ export function LiveBroadcastView({
                     onShowPreview={handleShowUpcomingPreview}
                   />
                 )}
-              </>
+              </div>
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white z-10">
                 {authLoading ? (
@@ -1592,8 +1808,8 @@ export function LiveBroadcastView({
               </div>
             )}
 
-            {/* Software Brightness Dim Layer (Controlled via left-edge swipe gesture) */}
-            {canPlayVideo && !videoDisabled && stageBrightnessPct < 100 && (
+            {/* Web Software Brightness Dim Layer (Native Android uses WindowManager screenBrightness) */}
+            {canPlayVideo && !videoDisabled && !isNativeBrightness && stageBrightnessPct < 100 && (
               <div
                 aria-hidden="true"
                 style={{ opacity: (100 - stageBrightnessPct) / 100 }}
@@ -1609,7 +1825,7 @@ export function LiveBroadcastView({
                   gestureHud.kind === 'brightness' ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
                 }`}
               >
-                <div className="px-2.5 py-3 rounded-2xl bg-slate-950/90 border border-white/20 backdrop-blur-md text-white shadow-2xl flex flex-col items-center gap-2">
+                <div className="px-2.5 py-3 rounded-2xl bg-slate-950/90 border border-white/20 backdrop-blur-md text-white shadow-2xl flex flex-col items-center gap-1.5">
                   {gestureHud.kind === 'brightness' ? (
                     <Sun className="w-4 h-4 text-amber-400" />
                   ) : gestureHud.value === 0 ? (
@@ -1628,11 +1844,39 @@ export function LiveBroadcastView({
                   <span className="font-mono text-[10px] font-bold tabular-nums">
                     {gestureHud.value}%
                   </span>
+                  <span className="text-[9px] font-semibold uppercase tracking-wider text-white/70">
+                    {gestureHud.kind === 'brightness'
+                      ? isNativeBrightness
+                        ? 'Screen'
+                        : 'Video'
+                      : 'Volume'}
+                  </span>
                 </div>
               </div>
             )}
 
-            {/* Interactive Tap, Double-Tap ±10s Seek & Vertical Edge Swipe Gesture Layer */}
+            {/* Horizontal Scrub Preview HUD */}
+            {seekPreviewHud && canPlayVideo && !videoDisabled && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-35 flex items-center justify-center"
+              >
+                <div className="px-4 py-2 rounded-2xl bg-slate-950/90 border border-white/20 backdrop-blur-md text-white shadow-2xl flex flex-col items-center gap-0.5">
+                  <span className="font-mono text-sm font-extrabold tabular-nums">
+                    {isLiveStream
+                      ? seekPreviewHud.liveBehindSec > 3
+                        ? `-${seekPreviewHud.liveBehindSec}s behind live`
+                        : 'LIVE EDGE'
+                      : formatClockTime(seekPreviewHud.targetSec)}
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-orange-300">
+                    {seekPreviewHud.deltaSec >= 0 ? `+${seekPreviewHud.deltaSec}s` : `${seekPreviewHud.deltaSec}s`}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Interactive Tap, Double-Tap ±10s Seek, Horizontal Seek, Edge Swipe & Pinch Gesture Layer */}
             {canPlayVideo &&
               !videoDisabled &&
               !showDockedMiniPlayer &&
@@ -1642,14 +1886,17 @@ export function LiveBroadcastView({
                   aria-hidden="true"
                   onPointerDown={handleStagePointerDown}
                   onPointerMove={handleStagePointerMove}
-                  onPointerUp={handleStagePointerEnd}
-                  onPointerCancel={handleStagePointerEnd}
+                  onPointerUp={(e) => handleStagePointerEnd(e, false)}
+                  onPointerCancel={(e) => handleStagePointerEnd(e, true)}
+                  onTouchStart={handleStageTouchStart}
+                  onTouchMove={handleStageTouchMove}
+                  onTouchEnd={handleStageTouchEnd}
                   onClick={handleStageGestureClick}
                   className={`absolute inset-0 z-15 cursor-pointer select-none ${
-                    isFullscreenActive ? 'touch-none' : ''
+                    isFullscreenActive || touchLocked ? 'touch-none' : ''
                   }`}
                 >
-                  {!isLiveStream && seekPulseSide === 'left' && (
+                  {canSeekStage && seekPulseSide === 'left' && (
                     <div className="pointer-events-none absolute inset-y-0 left-0 w-1/3 flex items-center justify-center bg-white/10 animate-pulse">
                       <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 text-white font-mono text-xs font-bold backdrop-blur-sm">
                         <Rewind className="w-4 h-4" />
@@ -1657,7 +1904,7 @@ export function LiveBroadcastView({
                       </div>
                     </div>
                   )}
-                  {!isLiveStream && seekPulseSide === 'right' && (
+                  {canSeekStage && seekPulseSide === 'right' && (
                     <div className="pointer-events-none absolute inset-y-0 right-0 w-1/3 flex items-center justify-center bg-white/10 animate-pulse">
                       <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 text-white font-mono text-xs font-bold backdrop-blur-sm">
                         <span>+{seekPulseAccumSeconds}s</span>
@@ -1739,51 +1986,7 @@ export function LiveBroadcastView({
                 </div>
               )}
 
-            {/* JIOHOTSTAR-STYLE MINIMALIST TOP GRADIENT OVERLAY (TITLE & VIEWERS ONLY, ZERO EXTRA BUTTONS) */}
-            {canPlayVideo && !videoDisabled && (
-              <div
-                data-unified-hud="true"
-                className={`pointer-events-none absolute inset-x-0 top-0 z-30 transition-opacity duration-200 ${
-                  showHud ? 'opacity-100' : 'opacity-0'
-                }`}
-              >
-                <div
-                  className={`bg-gradient-to-b from-black/80 via-black/35 to-transparent px-3 sm:px-4 pt-3 pb-8 ${
-                    isFullscreenActive ? 'safe-pt safe-px' : ''
-                  } flex items-center justify-between gap-3`}
-                >
-                  <div className="min-w-0 flex items-center gap-2 text-white">
-                    <span className="truncate font-display text-xs sm:text-sm font-semibold text-white/95 drop-shadow">
-                      {broadcast.title}
-                    </span>
-                    {canSeeViewers && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-white/75 shrink-0 drop-shadow">
-                        <Users className="w-3 h-3" />
-                        <span>{broadcast.activeViewers}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {isFullscreenActive && !scoreboardVisible && (
-                      <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-black/55 border border-white/15 backdrop-blur-md text-white text-xs font-semibold shrink-0">
-                        <span className="truncate max-w-[110px]">
-                          {broadcast.teamA.shortName || broadcast.teamA.name}
-                        </span>
-                        <span className="font-mono tabular-nums text-orange-300 font-bold">
-                          {broadcast.teamA.primaryText}
-                        </span>
-                        <span className="text-white/40">vs</span>
-                        <span className="font-mono tabular-nums text-orange-300 font-bold">
-                          {broadcast.teamB.primaryText}
-                        </span>
-                        <span className="truncate max-w-[110px]">
-                          {broadcast.teamB.shortName || broadcast.teamB.name}
-                        </span>
-                      </div>
-                    )}
-                </div>
-              </div>
-            )}
+            {/* Top HUD title, viewers & controls are rendered cleanly inside BroadcastPlayerControlsBar */}
 
             {/* Single Fullscreen Button when in Score-Only Mode (cleanly clear of center banner) */}
             {canPlayVideo && videoDisabled && !showDockedMiniPlayer && (
@@ -2049,19 +2252,56 @@ export function LiveBroadcastView({
               </>
             )}
 
-            {/* JioHotstar Minimalist Bottom Overlay Bar (Fullscreen button + scrubber/LIVE) */}
+            {/* Hotstar-Style Full Interactive Overlay HUD (Top bar, Brightness/Volume bars, Center controls, Timeline, Go Live) */}
             {canPlayVideo && !videoDisabled && !showDockedMiniPlayer && (
               <BroadcastPlayerControlsBar
                 visible={showHud}
-                isLiveStream={broadcast.status === 'LIVE' && !wantsReplay}
+                touchLocked={touchLocked}
+                lockedHintVisible={lockedHintVisible}
+                isLiveStream={isLiveStream}
                 isFullscreenActive={isFullscreenActive}
+                isCompactStage={layout.isCompactStage}
                 useNativeControls={false}
+                title={broadcast.title}
+                subtitle={`${broadcast.sport} · ${broadcast.teamA.shortName || broadcast.teamA.name} ${broadcast.teamA.primaryText} vs ${broadcast.teamB.primaryText} ${broadcast.teamB.shortName || broadcast.teamB.name}`}
+                activeViewers={broadcast.activeViewers}
+                canSeeViewers={canSeeViewers}
                 playbackState={playbackState}
                 controller={playerControllerRef.current}
                 highlights={highlights}
                 hasScoreboardBottomOverlay={hasBottomScoreboardOverlay}
+                scoreboardVisible={scoreboardVisible}
+                canToggleScoreboard={
+                  canPlayVideo &&
+                  !videoDisabled &&
+                  (isFullscreenActive || !broadcast.showScoreboardOnYoutube)
+                }
+                brightnessPct={stageBrightnessPct}
+                isNativeBrightness={isNativeBrightness}
+                zoomScale={zoomScale}
+                canOpenMiniPlayer={Boolean(floatingPayload)}
+                onBrightnessChange={applyBrightness}
+                onResetZoom={() => setZoomScale(1)}
+                onBack={() => {
+                  if (isFullscreenActive) {
+                    void exitFullscreen();
+                  } else {
+                    navigate(-1);
+                  }
+                }}
                 onToggleFullscreen={toggleFullscreen}
+                onToggleTouchLock={toggleTouchLock}
+                onToggleScoreboard={toggleScoreboard}
+                onOpenMatchCenter={() => setFullscreenDrawerOpen(true)}
+                onOpenMiniPlayer={() => {
+                  if (floatingPayload) {
+                    openFloatingPlayer(floatingPayload);
+                    navigate('/');
+                  }
+                }}
                 onUserInteraction={notifyUserInteraction}
+                onPauseAutoHide={pauseAutoHide}
+                onResumeAutoHide={resumeAutoHide}
               />
             )}
 
@@ -2522,8 +2762,8 @@ export function LiveBroadcastView({
           />
         </div>
 
-        {/* 3. MATCH CENTER TABS (Compact sticky thumb bar on mobile, regular inline strip on desktop) */}
-        <div className="sticky top-14 lg:static z-20 -mx-3 px-3 py-1.5 bg-slate-50/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none sm:mx-0 sm:px-0 lg:py-0 flex items-center gap-2 overflow-x-auto border-b border-slate-200/70 lg:border-b-0">
+        {/* 3. MATCH CENTER TABS (Compact single-row scrollable thumb bar on mobile, inline strip on desktop) */}
+        <div className="sticky top-14 lg:static z-20 -mx-3 px-3 py-1.5 bg-slate-50/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none sm:mx-0 sm:px-0 lg:py-0 flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar border-b border-slate-200/70 lg:border-b-0">
           {[
             ...(broadcast.sport === 'Cricket'
               ? [{ id: 'scorecard' as const, label: isHi ? 'स्कोरकार्ड' : 'Scorecard' }]

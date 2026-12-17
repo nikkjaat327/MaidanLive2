@@ -68,6 +68,11 @@ export interface MaidanNativePluginInterface {
     orientation: 'landscape' | 'portrait' | 'unspecified';
     immersive?: boolean;
   }): Promise<{ applied: boolean; orientation: string }>;
+  getScreenBrightness(): Promise<{ brightness: number; isSystemDefault?: boolean }>;
+  setScreenBrightness(options: {
+    brightness: number;
+  }): Promise<{ applied: boolean; brightness: number }>;
+  resetScreenBrightness(): Promise<{ reset: boolean }>;
 }
 
 export const MaidanNative = registerPlugin<MaidanNativePluginInterface>('MaidanNative');
