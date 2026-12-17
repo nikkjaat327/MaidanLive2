@@ -131,7 +131,7 @@ describe('Mobile Video Upload, Trimming, and Thumbnail Extraction', () => {
     const mp4Buf = generateFfmpegClip(mp4Path, 3, ['-c:v', 'libx264', '-pix_fmt', 'yuv420p']);
 
     const form = new FormData();
-    form.append('file', new Blob([mp4Buf], { type: 'video/mp4' }), 'trim-source.mp4');
+    form.append('file', new Blob([new Uint8Array(mp4Buf)], { type: 'video/mp4' }), 'trim-source.mp4');
     form.append('startSec', '0.5');
     form.append('durationSec', '1.5');
     form.append('maxDurationSeconds', '15');
@@ -163,7 +163,7 @@ describe('Mobile Video Upload, Trimming, and Thumbnail Extraction', () => {
     ]);
 
     const form = new FormData();
-    form.append('file', new Blob([threeGpBuf], { type: 'video/3gp' }), 'android_clip.3gp');
+    form.append('file', new Blob([new Uint8Array(threeGpBuf)], { type: 'video/3gp' }), 'android_clip.3gp');
     form.append('folder', 'post');
 
     const res = await fetch(`${baseUrl}/community/media/upload`, {
@@ -208,7 +208,7 @@ describe('Mobile Video Upload, Trimming, and Thumbnail Extraction', () => {
     const mkvBuf = generateFfmpegClip(mkvPath, 2, ['-c:v', 'libx264', '-pix_fmt', 'yuv420p']);
 
     const form = new FormData();
-    form.append('file', new Blob([mkvBuf], { type: 'application/octet-stream' }), 'android_skill.mkv');
+    form.append('file', new Blob([new Uint8Array(mkvBuf)], { type: 'application/octet-stream' }), 'android_skill.mkv');
     form.append('coverTimestampSeconds', '0.4');
 
     const uploadRes = await fetch(`${baseUrl}/reels/upload-local`, {
@@ -232,8 +232,6 @@ describe('Mobile Video Upload, Trimming, and Thumbnail Extraction', () => {
       durationSeconds: 2,
       caption: 'Legacy skill clip without stored thumbnail',
       sportType: 'Cricket',
-      moderationStatus: 'APPROVED',
-      visibility: 'public',
     });
 
     const getRes = await fetch(`${baseUrl}/reels/${legacy._id}`, {

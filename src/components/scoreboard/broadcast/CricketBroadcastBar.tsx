@@ -4,6 +4,7 @@ import {
   computeCricketChaseState,
   formatCricketOvers,
   getCricketBowlerLine,
+  getCricketCreaseSummary,
   getCurrentOverBalls,
   getTotalExtras,
   normalizeCricketDetails,
@@ -15,9 +16,15 @@ interface CricketBroadcastBarProps {
   stream: LiveStreamData;
   score: LiveScoreData;
   compact?: boolean;
+  isPortrait?: boolean;
 }
 
-export function CricketBroadcastBar({ stream, score, compact = false }: CricketBroadcastBarProps) {
+export function CricketBroadcastBar({
+  stream,
+  score,
+  compact = false,
+  isPortrait,
+}: CricketBroadcastBarProps) {
   const d: CricketDetails = normalizeCricketDetails(
     (score.sportSpecificDetails || {}) as Partial<CricketDetails>
   );
@@ -47,8 +54,23 @@ export function CricketBroadcastBar({ stream, score, compact = false }: CricketB
 
   const lastOver = getCurrentOverBalls(d);
   const showCrease = !chase.isInningsBreak && !chase.isMatchCompleted && score.resultStatus === 'NOT_DECLARED';
+  const creaseSummary = showCrease && !compact ? getCricketCreaseSummary(d, nameA, nameB) : null;
+  const hasRichCrease = Boolean(
+    creaseSummary && (d.deliveryHistory.length > 0 || (score.sportSpecificDetails as { creaseSummary?: unknown } | undefined)?.creaseSummary)
+  );
   const battersLine = showCrease
-    ? [d.batsman1 ? `* ${d.batsman1}` : '', d.batsman2 || ''].filter(Boolean).join(' · ')
+    ? !compact && hasRichCrease && creaseSummary
+      ? [
+          creaseSummary.batsman1
+            ? `* ${creaseSummary.batsman1.name} ${creaseSummary.batsman1.runs}(${creaseSummary.batsman1.balls})`
+            : '',
+          creaseSummary.batsman2
+            ? `${creaseSummary.batsman2.name} ${creaseSummary.batsman2.runs}(${creaseSummary.batsman2.balls})`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : [d.batsman1 ? `* ${d.batsman1}` : '', d.batsman2 || ''].filter(Boolean).join(' · ')
     : '';
   const bowlerLine = showCrease ? getCricketBowlerLine(d) : '';
 
@@ -70,11 +92,19 @@ export function CricketBroadcastBar({ stream, score, compact = false }: CricketB
             <BroadcastLogo logoUrl={batLogo} alt={batShort} />
             <div className="min-w-0">
               <span className="font-display font-bold text-xs sm:text-sm tracking-wide uppercase truncate block leading-tight">
-                <span className="hidden portrait:inline">{batShort}</span>
-                <span className="portrait:hidden">{batName}</span>
+                {isPortrait === true ? (
+                  batShort
+                ) : isPortrait === false ? (
+                  batName
+                ) : (
+                  <>
+                    <span className="hidden portrait:inline">{batShort}</span>
+                    <span className="portrait:hidden">{batName}</span>
+                  </>
+                )}
               </span>
               {battersLine && (
-                <span className="text-[10px] text-emerald-200/95 truncate block leading-tight">
+                <span className="text-[10px] font-mono tabular-nums text-emerald-200/95 truncate block leading-tight">
                   {battersLine}
                 </span>
               )}
@@ -118,8 +148,16 @@ export function CricketBroadcastBar({ stream, score, compact = false }: CricketB
           <div className="flex items-center gap-2 min-w-0 justify-end">
             <div className="min-w-0 text-right">
               <span className="font-display font-bold text-xs sm:text-sm tracking-wide uppercase truncate block leading-tight">
-                <span className="hidden portrait:inline">{bowlShort}</span>
-                <span className="portrait:hidden">{bowlName}</span>
+                {isPortrait === true ? (
+                  bowlShort
+                ) : isPortrait === false ? (
+                  bowlName
+                ) : (
+                  <>
+                    <span className="hidden portrait:inline">{bowlShort}</span>
+                    <span className="portrait:hidden">{bowlName}</span>
+                  </>
+                )}
               </span>
               {bowlerLine && (
                 <span className="text-[10px] font-mono tabular-nums text-sky-200/95 truncate block leading-tight">
@@ -167,7 +205,7 @@ export function CricketBroadcastBar({ stream, score, compact = false }: CricketB
             {chase.target > 0 && !chase.isMatchCompleted && (
               <span className="text-white font-semibold">TGT {chase.target}</span>
             )}
-            <span className="hidden md:inline text-slate-400">EXT {extras}</span>
+            <span className="text-slate-300">EXT {extras}</span>
           </div>
 
           {lastOver.length > 0 && (

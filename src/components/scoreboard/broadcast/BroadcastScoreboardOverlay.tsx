@@ -59,7 +59,14 @@ export const BroadcastScoreboardOverlay = memo(function BroadcastScoreboardOverl
     let barContent: ReactNode;
     switch (score.sportType) {
       case 'Cricket':
-        barContent = <CricketBroadcastBar stream={stream} score={score} compact={compact} />;
+        barContent = (
+          <CricketBroadcastBar
+            stream={stream}
+            score={score}
+            compact={compact}
+            isPortrait={false}
+          />
+        );
         break;
       case 'Kabaddi':
         barContent = (
@@ -72,10 +79,23 @@ export const BroadcastScoreboardOverlay = memo(function BroadcastScoreboardOverl
         );
         break;
       case 'Volleyball':
-        barContent = <VolleyballBroadcastBar stream={stream} score={score} compact={compact} />;
+        barContent = (
+          <VolleyballBroadcastBar
+            stream={stream}
+            score={score}
+            compact={compact}
+            isPortrait={false}
+          />
+        );
         break;
       case 'Football':
-        barContent = <FootballBroadcastBar stream={stream} score={score} />;
+        barContent = (
+          <FootballBroadcastBar
+            stream={stream}
+            score={score}
+            isPortrait={false}
+          />
+        );
         break;
       default:
         barContent = <GenericBroadcastBar stream={stream} score={score} />;

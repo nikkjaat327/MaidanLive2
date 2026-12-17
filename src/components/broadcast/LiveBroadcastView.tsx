@@ -9,33 +9,30 @@ import {
   BellRing,
   Calendar,
   Check,
-  ChevronDown,
   Clock,
   ExternalLink,
   Eye,
   EyeOff,
   FastForward,
   Flag,
-  Flame,
   Loader2,
   Lock,
   MapPin,
   Maximize2,
   Minimize2,
+  Pause,
   PictureInPicture2,
+  Play,
   Radio,
   Rewind,
-  SlidersHorizontal,
   Sparkles,
   Sun,
   Trophy,
-  Unlock,
   Users,
   Video,
   VideoOff,
   Volume2,
   VolumeX,
-  Wifi,
   X,
 } from 'lucide-react';
 import {
@@ -68,7 +65,6 @@ import { FullscreenStatsDrawer } from './FullscreenStatsDrawer.tsx';
 import { RecentEventsStrip } from './RecentEventsStrip.tsx';
 import { PostMatchSummaryHero } from './PostMatchSummaryHero.tsx';
 import { LiveMatchesQuickStrip } from './LiveMatchesQuickStrip.tsx';
-import { StreamStatusIndicator } from './StreamStatusIndicator.tsx';
 import { BroadcastScoreboard } from './BroadcastScoreboard.tsx';
 import { BroadcastScoreboardOverlay } from '../scoreboard/broadcast/BroadcastScoreboardOverlay.tsx';
 import { BroadcastSportStrip } from './BroadcastSportStrip.tsx';
@@ -228,13 +224,14 @@ export function LiveBroadcastView({
     liveEdgeOffsetSeconds: 0,
     atLiveEdge: true,
   });
-  const [useNativeYtControls, setUseNativeYtControls] = useState(false);
   const [fullscreenDrawerOpen, setFullscreenDrawerOpen] = useState(false);
   const [seekPulseSide, setSeekPulseSide] = useState<'left' | 'right' | null>(null);
   const [seekPulseAccumSeconds, setSeekPulseAccumSeconds] = useState(10);
+  const [centerPulseKind, setCenterPulseKind] = useState<'play' | 'pause' | null>(null);
   const lastStageTapRef = useRef<{ time: number; side: 'left' | 'center' | 'right' } | null>(null);
   const seekBurstTimerRef = useRef<number | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
+  const centerPulseTimerRef = useRef<number | null>(null);
 
   // JioHotstar-style stage brightness/volume swipe gestures + floating match cheers overlay
   const [stageBrightnessPct, setStageBrightnessPct] = useState(100);
@@ -243,7 +240,6 @@ export function LiveBroadcastView({
     kind: 'brightness' | 'volume';
     value: number;
   } | null>(null);
-  const [cheersOverlayEnabled, setCheersOverlayEnabled] = useState(true);
   const [stageCheerParticles, setStageCheerParticles] = useState<
     Array<{ id: string; emoji: string; offsetX: number }>
   >([]);
@@ -262,18 +258,16 @@ export function LiveBroadcastView({
   const {
     stageRef,
     controlsVisible,
-    touchLocked,
-    lockedHintVisible,
     isNativeFullscreen,
     isExpandedFallback,
     isFullscreenActive,
+    isCssLandscapeFallback,
+    viewportWidth,
+    viewportHeight,
     layout,
     showControlsTemporarily,
-    hideControls,
     toggleControls,
     notifyUserInteraction,
-    toggleTouchLock,
-    showLockedHintBriefly,
     toggleFullscreen,
   } = useImmersivePlayer({
     autoHideMs: 3000,
@@ -312,6 +306,9 @@ export function LiveBroadcastView({
       }
       if (gestureHudTimerRef.current) {
         window.clearTimeout(gestureHudTimerRef.current);
+      }
+      if (centerPulseTimerRef.current) {
+        window.clearTimeout(centerPulseTimerRef.current);
       }
     };
   }, []);
@@ -417,18 +414,11 @@ export function LiveBroadcastView({
     playerControllerRef.current = ctrl;
   }, []);
   const handleShowUpcomingPreview = useCallback(() => setShowUpcomingPreview(true), []);
-  const handleToggleNativeYtControls = useCallback(
-    () => setUseNativeYtControls((v) => !v),
-    []
-  );
-  const handleOpenFullscreenDrawer = useCallback(() => setFullscreenDrawerOpen(true), []);
   const handleCloseFullscreenDrawer = useCallback(() => setFullscreenDrawerOpen(false), []);
   const handleOpenSwitcher = useCallback(() => setSwitcherOpen(true), []);
   const handleCloseSwitcher = useCallback(() => setSwitcherOpen(false), []);
   const handleCloseChatShare = useCallback(() => setChatShareOpen(false), []);
   const [playerSignal, setPlayerSignal] = useState<PlayerPlaybackSignal>('ok');
-  const [wakeLockActive, setWakeLockActive] = useState(false);
-  const wakeLockRef = useRef<any>(null);
   const userPickedTabRef = useRef(false);
   const stageSentinelRef = useRef<HTMLDivElement | null>(null);
   const [isScrolledPastStage, setIsScrolledPastStage] = useState(false);
@@ -874,7 +864,6 @@ export function LiveBroadcastView({
     wantsReplay && broadcast.replayPublished && broadcast.replayVideoId
       ? broadcast.replayVideoId
       : broadcast.youtubeVideoId;
-  const wakeLockSupported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
 
   const {
     floatingStream,
@@ -981,7 +970,7 @@ export function LiveBroadcastView({
   stageReactionMetaRef.current = stageReactionMeta;
 
   useEffect(() => {
-    if (!broadcast.id || !cheersOverlayEnabled || broadcast.status !== 'LIVE') {
+    if (!broadcast.id || broadcast.status !== 'LIVE') {
       setStageCheerParticles([]);
       return;
     }
@@ -1004,7 +993,7 @@ export function LiveBroadcastView({
     return () => {
       socket.off('match:cheer_burst', onStageCheerBurst);
     };
-  }, [broadcast.id, cheersOverlayEnabled, broadcast.status]);
+  }, [broadcast.id, broadcast.status]);
 
   useEffect(() => {
     try {
@@ -1080,41 +1069,6 @@ export function LiveBroadcastView({
         .catch(() => setUpcomingFixtures([]));
     }
   }, [broadcast.id, broadcast.tournamentId, broadcast.teamA.id, broadcast.teamB.id, prefetchedDetailBundle]);
-
-  // Screen Wake Lock lifecycle
-  const toggleWakeLock = useCallback(async () => {
-    if (!wakeLockSupported) return;
-    if (wakeLockRef.current) {
-      try {
-        await wakeLockRef.current.release();
-      } catch {
-        // ignore
-      }
-      wakeLockRef.current = null;
-      setWakeLockActive(false);
-      return;
-    }
-    try {
-      const sentinel = await (navigator as any).wakeLock.request('screen');
-      wakeLockRef.current = sentinel;
-      setWakeLockActive(true);
-      sentinel.addEventListener?.('release', () => {
-        wakeLockRef.current = null;
-        setWakeLockActive(false);
-      });
-    } catch {
-      setWakeLockActive(false);
-    }
-  }, [wakeLockSupported]);
-
-  useEffect(() => {
-    return () => {
-      if (wakeLockRef.current) {
-        wakeLockRef.current.release().catch(() => {});
-        wakeLockRef.current = null;
-      }
-    };
-  }, []);
 
   const toggleScoreboard = useCallback(() => {
     setScoreboardVisible((prev) => {
@@ -1192,17 +1146,19 @@ export function LiveBroadcastView({
     !connected || resyncing || playerSignal === 'error' || playerSignal === 'reconnecting';
   const showDockedMiniPlayer =
     isScrolledPastStage && !miniDismissed && !isFullscreenActive && canPlayVideo && !videoDisabled;
-  const showHud = controlsVisible && !touchLocked && !showDockedMiniPlayer;
+  const showHud = controlsVisible && !showDockedMiniPlayer;
   const isReplaySpoilerHidden = Boolean(
     (wantsReplay || broadcast.status === 'ENDED') && spoilerFree && !revealedSpoiler
   );
   const matchReminded = isReminded(broadcast.id);
   const hasBottomScoreboardOverlay = Boolean(
-    !broadcast.showScoreboardOnYoutube &&
-      scoreboardVisible &&
-      canPlayVideo &&
+    canPlayVideo &&
       !videoDisabled &&
-      (!activeViewerBox.enabled && (!stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM'))
+      scoreboardVisible &&
+      !activeViewerBox.enabled &&
+      (isFullscreenActive ||
+        (!broadcast.showScoreboardOnYoutube &&
+          (!stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM')))
   );
 
   const postMatchTopPerformer = useMemo(() => {
@@ -1247,13 +1203,57 @@ export function LiveBroadcastView({
     []
   );
 
+  const triggerCenterPlayPause = useCallback(() => {
+    const nextKind: 'play' | 'pause' = playbackState.playing ? 'pause' : 'play';
+    playerControllerRef.current?.togglePlay();
+    setCenterPulseKind(nextKind);
+    if (centerPulseTimerRef.current) {
+      window.clearTimeout(centerPulseTimerRef.current);
+    }
+    centerPulseTimerRef.current = window.setTimeout(() => {
+      setCenterPulseKind(null);
+    }, 650);
+    showControlsTemporarily();
+  }, [playbackState.playing, showControlsTemporarily]);
+
+  useEffect(() => {
+    if (!canPlayVideo || videoDisabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        triggerCenterPlayPause();
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        void toggleFullscreen();
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        playerControllerRef.current?.toggleMute();
+        showControlsTemporarily();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canPlayVideo, videoDisabled, triggerCenterPlayPause, toggleFullscreen, showControlsTemporarily]);
+
   const handleStagePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (touchLocked || useNativeYtControls || videoDisabled || showDockedMiniPlayer) return;
+      if (videoDisabled || showDockedMiniPlayer) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const xRatio = (e.clientX - rect.left) / rect.width;
+      const xRatio = isCssLandscapeFallback
+        ? (e.clientY - rect.top) / rect.height
+        : (e.clientX - rect.left) / rect.width;
       if (xRatio >= 0.35 && xRatio <= 0.65) {
         stageDragRef.current = null;
         return;
@@ -1265,15 +1265,14 @@ export function LiveBroadcastView({
         startX: e.clientX,
         startY: e.clientY,
         startVal: side === 'brightness' ? stageBrightnessPct : stageVolumePct,
-        stageHeight: Math.max(140, rect.height),
+        stageHeight: Math.max(140, isCssLandscapeFallback ? rect.width : rect.height),
         triggered: false,
       };
     },
     [
-      touchLocked,
-      useNativeYtControls,
       videoDisabled,
       showDockedMiniPlayer,
+      isCssLandscapeFallback,
       stageBrightnessPct,
       stageVolumePct,
     ]
@@ -1285,8 +1284,13 @@ export function LiveBroadcastView({
       if (!drag || !drag.active) return;
       const dx = e.clientX - drag.startX;
       const dy = e.clientY - drag.startY;
+      // In 90deg CW rotated landscape fallback, upward along the video vertical axis is +dx
+      const primaryDelta = isCssLandscapeFallback ? dx : dy;
+      const crossDelta = isCssLandscapeFallback ? dy : dx;
       if (!drag.triggered) {
-        if (Math.abs(dy) < 12 || Math.abs(dy) < Math.abs(dx) * 1.35) return;
+        if (Math.abs(primaryDelta) < 12 || Math.abs(primaryDelta) < Math.abs(crossDelta) * 1.35) {
+          return;
+        }
         drag.triggered = true;
         suppressGestureClickRef.current = true;
         try {
@@ -1295,7 +1299,8 @@ export function LiveBroadcastView({
           // ignore
         }
       }
-      const deltaPct = Math.round((-dy / (drag.stageHeight * 0.7)) * 100);
+      const signedUpDelta = isCssLandscapeFallback ? dx : -dy;
+      const deltaPct = Math.round((signedUpDelta / (drag.stageHeight * 0.7)) * 100);
       if (drag.side === 'brightness') {
         const nextBrightness = Math.max(35, Math.min(100, drag.startVal + deltaPct));
         setStageBrightnessPct(nextBrightness);
@@ -1307,7 +1312,7 @@ export function LiveBroadcastView({
         showGestureHudTemporarily('volume', nextVolume);
       }
     },
-    [showGestureHudTemporarily]
+    [isCssLandscapeFallback, showGestureHudTemporarily]
   );
 
   const handleStagePointerEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -1334,25 +1339,34 @@ export function LiveBroadcastView({
         suppressGestureClickRef.current = false;
         return;
       }
-      if (touchLocked) {
-        showLockedHintBriefly();
-        return;
-      }
-
-      // LIVE streams strictly disallow double-tap seeking — single tap toggles HUD immediately
-      if (isLiveStream) {
-        toggleControls();
-        return;
-      }
 
       const rect = e.currentTarget.getBoundingClientRect();
-      const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+      const ratio = isCssLandscapeFallback
+        ? rect.height > 0
+          ? (e.clientY - rect.top) / rect.height
+          : 0.5
+        : rect.width > 0
+          ? (e.clientX - rect.left) / rect.width
+          : 0.5;
       const side: 'left' | 'center' | 'right' =
         ratio < 0.35 ? 'left' : ratio > 0.65 ? 'right' : 'center';
       const now = Date.now();
       const prev = lastStageTapRef.current;
 
+      // Double-tap center toggles Play/Pause (JioHotstar style)
+      if (side === 'center' && prev && prev.side === 'center' && now - prev.time < 300) {
+        if (singleTapTimerRef.current) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        lastStageTapRef.current = null;
+        triggerCenterPlayPause();
+        return;
+      }
+
+      // Double-tap left/right seeks ±10s on VOD / Replays
       if (
+        !isLiveStream &&
         (side === 'left' || side === 'right') &&
         prev &&
         prev.side === side &&
@@ -1383,22 +1397,31 @@ export function LiveBroadcastView({
       if (singleTapTimerRef.current) {
         window.clearTimeout(singleTapTimerRef.current);
       }
-      if (side === 'center') {
+      singleTapTimerRef.current = window.setTimeout(() => {
         toggleControls();
-      } else {
-        singleTapTimerRef.current = window.setTimeout(() => {
-          toggleControls();
-          singleTapTimerRef.current = null;
-        }, 230);
-      }
+        singleTapTimerRef.current = null;
+      }, 220);
     },
-    [isLiveStream, notifyUserInteraction, seekPulseSide, showLockedHintBriefly, toggleControls, touchLocked]
+    [
+      isCssLandscapeFallback,
+      isLiveStream,
+      notifyUserInteraction,
+      seekPulseSide,
+      toggleControls,
+      triggerCenterPlayPause,
+    ]
   );
 
   return (
     <div className="space-y-4">
       {/* 1. PERSISTENT VIDEO STAGE (NEVER REMOUNTS ON ORIENTATION / FULLSCREEN / MINI-PLAYER / SCORE TOGGLE) */}
-      <div className="relative isolate z-10 bg-slate-950 sm:rounded-xl overflow-hidden border border-slate-800 shadow-lg">
+      <div
+        className={
+          isFullscreenActive
+            ? 'relative z-[70] bg-black'
+            : 'relative isolate z-10 bg-slate-950 sm:rounded-xl overflow-hidden border border-slate-800 shadow-lg'
+        }
+      >
         <div
           ref={stageSentinelRef}
           className={`relative w-full bg-slate-950 transition-all ${
@@ -1421,22 +1444,18 @@ export function LiveBroadcastView({
           <div
             ref={stageRef}
             onMouseMove={() => {
-              if (!touchLocked) showControlsTemporarily();
+              showControlsTemporarily();
             }}
             onClick={() => {
-              if (touchLocked) {
-                showLockedHintBriefly();
-                return;
-              }
               if (activePlayerProvider === 'mediamtx' || videoDisabled || broadcast.status === 'UPCOMING') {
                 toggleControls();
               }
             }}
             className={
               isExpandedFallback
-                ? 'fixed inset-0 z-50 bg-black flex items-center justify-center'
+                ? 'fixed inset-0 z-[70] bg-black flex items-center justify-center overflow-hidden'
                 : isNativeFullscreen
-                  ? 'relative w-full h-full bg-black flex items-center justify-center'
+                  ? 'relative w-full h-full bg-black flex items-center justify-center overflow-hidden'
                   : showDockedMiniPlayer
                     ? 'fixed bottom-[4.75rem] lg:bottom-5 right-3 sm:right-5 z-40 w-[236px] sm:w-[288px] lg:w-[340px] aspect-video bg-black rounded-xl overflow-hidden shadow-2xl ring-2 ring-[#EA580C]/85 border border-slate-700'
                     : 'relative isolate z-10 w-full h-full bg-black'
@@ -1490,7 +1509,21 @@ export function LiveBroadcastView({
                 </div>
               </>
             )}
-            <div className="relative w-full h-full">
+            <div
+              style={
+                isCssLandscapeFallback
+                  ? {
+                      width: viewportHeight > 0 ? `${viewportHeight}px` : '100dvh',
+                      height: viewportWidth > 0 ? `${viewportWidth}px` : '100dvw',
+                    }
+                  : undefined
+              }
+              className={
+                isCssLandscapeFallback
+                  ? 'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-90 bg-black overflow-hidden'
+                  : 'relative w-full h-full'
+              }
+            >
             {canPlayVideo ? (
               <>
                 <LiveStreamPlayer
@@ -1505,7 +1538,7 @@ export function LiveBroadcastView({
                   lowDataMode={lowDataMode}
                   videoDisabled={videoDisabled}
                   controlsVisible={showHud}
-                  useNativeYtControls={useNativeYtControls}
+                  useNativeYtControls={false}
                   onEnableVideo={handleEnableVideo}
                   switchingBanner={switchingBanner}
                   onPlaybackHealthChange={setPlayerSignal}
@@ -1601,10 +1634,8 @@ export function LiveBroadcastView({
 
             {/* Interactive Tap, Double-Tap ±10s Seek & Vertical Edge Swipe Gesture Layer */}
             {canPlayVideo &&
-              !touchLocked &&
               !videoDisabled &&
               !showDockedMiniPlayer &&
-              !useNativeYtControls &&
               !(broadcast.status === 'UPCOMING' && !showUpcomingPreview) && (
                 <div
                   data-player-gesture-layer="true"
@@ -1620,7 +1651,7 @@ export function LiveBroadcastView({
                 >
                   {!isLiveStream && seekPulseSide === 'left' && (
                     <div className="pointer-events-none absolute inset-y-0 left-0 w-1/3 flex items-center justify-center bg-white/10 animate-pulse">
-                      <div className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-black/75 text-white font-mono text-xs font-bold">
+                      <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 text-white font-mono text-xs font-bold backdrop-blur-sm">
                         <Rewind className="w-4 h-4" />
                         <span>-{seekPulseAccumSeconds}s</span>
                       </div>
@@ -1628,20 +1659,30 @@ export function LiveBroadcastView({
                   )}
                   {!isLiveStream && seekPulseSide === 'right' && (
                     <div className="pointer-events-none absolute inset-y-0 right-0 w-1/3 flex items-center justify-center bg-white/10 animate-pulse">
-                      <div className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-black/75 text-white font-mono text-xs font-bold">
+                      <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 text-white font-mono text-xs font-bold backdrop-blur-sm">
                         <span>+{seekPulseAccumSeconds}s</span>
                         <FastForward className="w-4 h-4" />
+                      </div>
+                    </div>
+                  )}
+                  {centerPulseKind && (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                      <div className="h-14 w-14 rounded-full bg-black/65 border border-white/20 backdrop-blur-md text-white flex items-center justify-center shadow-2xl">
+                        {centerPulseKind === 'pause' ? (
+                          <Pause className="w-6 h-6 fill-current" />
+                        ) : (
+                          <Play className="w-6 h-6 fill-current ml-0.5" />
+                        )}
                       </div>
                     </div>
                   )}
                 </div>
               )}
 
-            {/* Toggleable Real-Time Socket.IO Floating Match Cheers Overlay */}
+            {/* Real-Time Socket.IO Floating Match Cheers Overlay */}
             {canPlayVideo &&
               !videoDisabled &&
               !showDockedMiniPlayer &&
-              cheersOverlayEnabled &&
               stageCheerParticles.length > 0 && (
                 <div
                   aria-hidden="true"
@@ -1661,59 +1702,11 @@ export function LiveBroadcastView({
                 </div>
               )}
 
-            {/* Quick Toggle to Return from Native YT Controls or Wake Controls */}
-            {canPlayVideo && useNativeYtControls && !touchLocked && !showDockedMiniPlayer && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setUseNativeYtControls(false);
-                  showControlsTemporarily();
-                }}
-                className="absolute top-2.5 right-2.5 z-35 min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/85 hover:bg-slate-900 text-white border border-white/20 text-[11px] font-semibold backdrop-blur-md cursor-pointer safe-pt"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#EA580C]" />
-                <span>MaidanLive HUD</span>
-              </button>
-            )}
-
-            {/* Non-Blocking Top Wake Strip & Corner Toggle when Controls are Hidden */}
-            {canPlayVideo && !controlsVisible && !touchLocked && !useNativeYtControls && !showDockedMiniPlayer && (
-              <>
-                <div
-                  data-player-wake-strip="true"
-                  aria-hidden="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    showControlsTemporarily();
-                  }}
-                  className="absolute top-0 inset-x-0 h-14 z-25 cursor-pointer"
-                />
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    showControlsTemporarily();
-                  }}
-                  aria-label="Show player controls"
-                  title="Show MaidanLive controls"
-                  className="absolute top-2.5 right-2.5 z-30 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg bg-slate-950/60 hover:bg-slate-950/90 text-white/80 hover:text-white border border-white/15 backdrop-blur-sm opacity-75 hover:opacity-100 transition-opacity cursor-pointer safe-pt"
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                </button>
-              </>
-            )}
-
-            {/* Always-Visible Minimal Reconnecting Indicator ONLY when telemetry/video is degraded */}
-            {canPlayVideo && !showHud && hasReconnectingAlert && (
-              <div className="pointer-events-none absolute top-2.5 left-2.5 z-30 flex items-center gap-1.5 safe-pt safe-px">
-                <StreamStatusIndicator
-                  stream={stream}
-                  socketConnected={connected}
-                  resyncing={resyncing}
-                  playerSignal={playerSignal}
-                  dark
-                />
+            {/* Subtle Reconnecting Indicator ONLY when telemetry/video is degraded */}
+            {canPlayVideo && !videoDisabled && !showHud && hasReconnectingAlert && (
+              <div className="pointer-events-none absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300 drop-shadow safe-pt safe-px">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
+                <span>{!connected ? 'Reconnecting...' : 'Syncing...'}</span>
               </div>
             )}
 
@@ -1746,288 +1739,71 @@ export function LiveBroadcastView({
                 </div>
               )}
 
-            {/* UNIFIED YOUTUBE-STYLE AUTO-HIDE PLAYER OVERLAY HUD */}
-            <div
-              data-unified-hud="true"
-              className={`pointer-events-none absolute inset-x-0 top-0 z-30 transition-opacity duration-200 ${
-                showHud ? 'opacity-100' : 'opacity-0'
-              }`}
-            >
+            {/* JIOHOTSTAR-STYLE MINIMALIST TOP GRADIENT OVERLAY (TITLE & VIEWERS ONLY, ZERO EXTRA BUTTONS) */}
+            {canPlayVideo && !videoDisabled && (
               <div
-                className={`bg-gradient-to-b from-black/80 via-black/40 to-transparent px-2.5 pt-2.5 pb-6 ${
-                  isFullscreenActive ? 'safe-pt safe-px' : ''
-                } flex flex-wrap items-start justify-between gap-2`}
+                data-unified-hud="true"
+                className={`pointer-events-none absolute inset-x-0 top-0 z-30 transition-opacity duration-200 ${
+                  showHud ? 'opacity-100' : 'opacity-0'
+                }`}
               >
-                {/* Top-Left Minimize-to-PiP + Live / Viewer / Stream Connectivity Indicator */}
                 <div
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    notifyUserInteraction();
-                  }}
-                  className={`${
-                    showHud ? 'pointer-events-auto' : 'pointer-events-none'
-                  } flex flex-wrap items-center gap-1.5`}
+                  className={`bg-gradient-to-b from-black/80 via-black/35 to-transparent px-3 sm:px-4 pt-3 pb-8 ${
+                    isFullscreenActive ? 'safe-pt safe-px' : ''
+                  } flex items-center justify-between gap-3`}
                 >
-                  {canPlayVideo && !videoDisabled && floatingPayload && !isFullscreenActive && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openFloatingPlayer(floatingPayload);
-                        navigate('/streams');
-                      }}
-                      aria-label="Minimize broadcast to mini player"
-                      title="Minimize to mini player"
-                      className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-slate-950/85 hover:bg-slate-900 text-white border border-white/15 backdrop-blur-md transition cursor-pointer"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
-                  )}
-                  <MatchStatusBadge stream={stream} score={score} dark compact />
-                  {canSeeViewers && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950/85 border border-white/15 text-white font-mono text-[10px] font-semibold tabular-nums backdrop-blur-md">
-                      <Users className="w-3 h-3 text-emerald-400" />
-                      <span>{broadcast.activeViewers}</span>
+                  <div className="min-w-0 flex items-center gap-2 text-white">
+                    <span className="truncate font-display text-xs sm:text-sm font-semibold text-white/95 drop-shadow">
+                      {broadcast.title}
                     </span>
-                  )}
-                  {canPlayVideo && (
-                    <StreamStatusIndicator
-                      stream={stream}
-                      socketConnected={connected}
-                      resyncing={resyncing}
-                      playerSignal={playerSignal}
-                      dark
-                    />
-                  )}
-                </div>
-
-                {/* Landscape Fullscreen Compact Live Score Strip (when scoreboard overlay isn't already embedded) */}
-                {isFullscreenActive &&
-                  layout.stageOrientation === 'landscape' &&
-                  (!scoreboardVisible || broadcast.showScoreboardOnYoutube) && (
-                    <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-950/85 border border-white/15 backdrop-blur-md text-white text-xs font-semibold shadow-lg">
-                      <span className="truncate max-w-[110px]">
-                        {broadcast.teamA.shortName || broadcast.teamA.name}
+                    {canSeeViewers && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-white/75 shrink-0 drop-shadow">
+                        <Users className="w-3 h-3" />
+                        <span>{broadcast.activeViewers}</span>
                       </span>
-                      <span className="font-mono tabular-nums text-orange-300 font-bold">
-                        {broadcast.teamA.primaryText}
-                      </span>
-                      <span className="text-slate-500">vs</span>
-                      <span className="font-mono tabular-nums text-orange-300 font-bold">
-                        {broadcast.teamB.primaryText}
-                      </span>
-                      <span className="truncate max-w-[110px]">
-                        {broadcast.teamB.shortName || broadcast.teamB.name}
-                      </span>
-                    </div>
-                  )}
-
-                {/* Top-Right Unified Controls */}
-                {canPlayVideo && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className={`${
-                      showHud ? 'pointer-events-auto' : 'pointer-events-none'
-                    } flex flex-wrap items-center justify-end gap-1.5`}
-                  >
-                    {broadcast.status === 'LIVE' && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setCheersOverlayEnabled((v) => !v);
-                          notifyUserInteraction();
-                        }}
-                        title={
-                          cheersOverlayEnabled
-                            ? 'Hide floating crowd cheers'
-                            : 'Show floating crowd cheers'
-                        }
-                        aria-label="Toggle floating crowd cheers"
-                        aria-pressed={cheersOverlayEnabled}
-                        className={`min-h-[40px] sm:min-h-[36px] min-w-[40px] sm:min-w-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-md transition cursor-pointer ${
-                          cheersOverlayEnabled
-                            ? 'bg-[#EA580C]/90 text-white border-orange-400/70'
-                            : 'bg-slate-950/85 text-slate-300 border-white/15 hover:bg-slate-900'
-                        }`}
-                      >
-                        <Flame className="w-3.5 h-3.5" />
-                        <span className="hidden lg:inline">Cheers</span>
-                      </button>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleTouchLock();
-                      }}
-                      title="Lock screen against accidental taps"
-                      aria-label="Lock player touch controls"
-                      aria-pressed={touchLocked}
-                      className="min-h-[40px] sm:min-h-[36px] min-w-[40px] sm:min-w-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/85 hover:bg-slate-900 text-slate-200 border border-white/15 backdrop-blur-md text-[11px] font-semibold transition cursor-pointer"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      <span className="hidden lg:inline">Lock</span>
-                    </button>
-
-                    {wakeLockSupported && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleWakeLock();
-                          notifyUserInteraction();
-                        }}
-                        title="Keep screen awake while watching"
-                        aria-pressed={wakeLockActive}
-                        className={`min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-md transition cursor-pointer ${
-                          wakeLockActive
-                            ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                            : 'bg-slate-950/85 text-slate-200 border-white/15 hover:bg-slate-900'
-                        }`}
-                      >
-                        <Sun className="w-3.5 h-3.5" />
-                        <span className="hidden md:inline">Awake</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleScoreOnlyMode();
-                        notifyUserInteraction();
-                      }}
-                      title={
-                        isHi
-                          ? 'कम डेटा बचाने के लिए वीडियो रोकें और केवल लाइव स्कोर देखें'
-                          : 'Disable video and retain live scores only'
-                      }
-                      aria-pressed={videoDisabled}
-                      className={`min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-md transition cursor-pointer ${
-                        videoDisabled
-                          ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                          : 'bg-slate-950/85 text-slate-200 border-white/15 hover:bg-slate-900'
-                      }`}
-                    >
-                      {videoDisabled ? (
-                        <Video className="w-3.5 h-3.5" />
-                      ) : (
-                        <VideoOff className="w-3.5 h-3.5" />
-                      )}
-                      <span className="hidden sm:inline">
-                        {videoDisabled
-                          ? isHi
-                            ? 'वीडियो चलाएं'
-                            : 'Video On'
-                          : isHi
-                            ? 'केवल स्कोर'
-                            : 'Score Only'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setLowDataMode(!lowDataMode);
-                        notifyUserInteraction();
-                      }}
-                      title={isHi ? 'कम डेटा मोड बदलें' : 'Toggle Low-Data Mode'}
-                      aria-pressed={lowDataMode}
-                      className={`min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border backdrop-blur-md transition cursor-pointer ${
-                        lowDataMode
-                          ? 'bg-amber-400 text-slate-950 border-amber-300'
-                          : 'bg-slate-950/85 text-slate-200 border-white/15 hover:bg-slate-900'
-                      }`}
-                    >
-                      <Wifi className="w-3.5 h-3.5" />
-                      <span className="hidden md:inline">
-                        {isHi ? 'कम डेटा' : 'Low Data'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleScoreboard();
-                        notifyUserInteraction();
-                      }}
-                      aria-pressed={scoreboardVisible}
-                      className="min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/85 hover:bg-slate-900 text-white text-[11px] font-semibold border border-white/15 backdrop-blur-md cursor-pointer"
-                    >
-                      {scoreboardVisible ? (
-                        <>
-                          <EyeOff className="w-3.5 h-3.5 text-slate-300" />
-                          <span className="hidden sm:inline">{t('broadcast.hideScore')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="w-3.5 h-3.5 text-[#EA580C]" />
-                          <span className="hidden sm:inline">{t('broadcast.score')}</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleFullscreen();
-                      }}
-                      aria-label={isFullscreenActive ? 'Exit fullscreen' : 'Broadcast fullscreen'}
-                      className="min-h-[44px] sm:min-h-[36px] min-w-[44px] sm:min-w-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/85 hover:bg-slate-900 text-white text-[11px] font-semibold border border-white/15 backdrop-blur-md cursor-pointer"
-                    >
-                      {isFullscreenActive ? (
-                        <>
-                          <Minimize2 className="w-4 h-4 text-orange-400" />
-                          <span className="hidden sm:inline">{t('broadcast.exitFullscreen')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Maximize2 className="w-4 h-4 text-orange-400" />
-                          <span className="hidden sm:inline">{t('broadcast.fullscreen')}</span>
-                        </>
-                      )}
-                    </button>
                   </div>
-                )}
-              </div>
-            </div>
 
-            {/* Protective Touch-Lock Shield */}
-            {canPlayVideo && touchLocked && (
-              <div
-                data-touch-lock-shield="true"
+                  {isFullscreenActive && !scoreboardVisible && (
+                      <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-black/55 border border-white/15 backdrop-blur-md text-white text-xs font-semibold shrink-0">
+                        <span className="truncate max-w-[110px]">
+                          {broadcast.teamA.shortName || broadcast.teamA.name}
+                        </span>
+                        <span className="font-mono tabular-nums text-orange-300 font-bold">
+                          {broadcast.teamA.primaryText}
+                        </span>
+                        <span className="text-white/40">vs</span>
+                        <span className="font-mono tabular-nums text-orange-300 font-bold">
+                          {broadcast.teamB.primaryText}
+                        </span>
+                        <span className="truncate max-w-[110px]">
+                          {broadcast.teamB.shortName || broadcast.teamB.name}
+                        </span>
+                      </div>
+                    )}
+                </div>
+              </div>
+            )}
+
+            {/* Single Fullscreen Button when in Score-Only Mode (cleanly clear of center banner) */}
+            {canPlayVideo && videoDisabled && !showDockedMiniPlayer && (
+              <button
+                type="button"
+                data-player-fullscreen-button="true"
                 onClick={(e) => {
                   e.stopPropagation();
-                  showLockedHintBriefly();
+                  void toggleFullscreen();
                 }}
-                className="absolute inset-0 z-40 flex items-end justify-center pb-8 safe-pb cursor-pointer"
+                aria-label={isFullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}
+                title={isFullscreenActive ? 'Exit fullscreen' : 'Fullscreen'}
+                className="absolute bottom-2.5 right-2.5 z-30 h-9 w-9 inline-flex items-center justify-center rounded-full bg-black/60 hover:bg-black/85 text-white border border-white/20 backdrop-blur-md transition cursor-pointer"
               >
-                {lockedHintVisible && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-slate-950/92 border border-white/20 text-white text-xs font-semibold shadow-2xl backdrop-blur-md"
-                  >
-                    <Lock className="w-3.5 h-3.5 text-orange-400" />
-                    <span>Screen Locked</span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleTouchLock();
-                      }}
-                      className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white font-bold cursor-pointer"
-                    >
-                      <Unlock className="w-3.5 h-3.5" />
-                      <span>Unlock</span>
-                    </button>
-                  </div>
+                {isFullscreenActive ? (
+                  <Minimize2 className="w-4 h-4" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
                 )}
-              </div>
+              </button>
             )}
 
             {/* Embedded MaidanLive Video Scoreboard Overlay (when Scoreboard on YouTube is unchecked) */}
@@ -2124,7 +1900,7 @@ export function LiveBroadcastView({
                 )
               )}
 
-            {/* Fullscreen Scoreboard Overlay (adapts cleanly to Portrait vs Landscape Fullscreen) */}
+            {/* Fullscreen Full JioHotstar Landscape Scoreboard Overlay */}
             {isFullscreenActive && scoreboardVisible && !videoDisabled && (
               activeViewerBox.enabled ? (
                 <div className="pointer-events-none absolute inset-0 z-25">
@@ -2150,8 +1926,8 @@ export function LiveBroadcastView({
                       <BroadcastScoreboardOverlay
                         stream={stream}
                         score={score}
-                        compact={layout.isCompactStage}
-                        layoutMode={layout.stageOrientation}
+                        compact={false}
+                        layoutMode="landscape"
                         activeEventItem={activeEventItem}
                         isEventExiting={isEventExiting}
                         overlayConfig={normalizedOverlayConfig}
@@ -2159,8 +1935,9 @@ export function LiveBroadcastView({
                     ) : (
                       <BroadcastScoreboard
                         broadcast={broadcast}
-                        compact
-                        layoutMode={layout.stageOrientation}
+                        compact={false}
+                        layoutMode="landscape"
+                        hideSubStrip={false}
                         className="w-full"
                         activeEventItem={activeEventItem}
                         isEventExiting={isEventExiting}
@@ -2172,11 +1949,11 @@ export function LiveBroadcastView({
               ) : (
                 <div className="pointer-events-none absolute bottom-0 inset-x-0 z-25 flex justify-center safe-pb">
                   <div className="pointer-events-auto w-full flex justify-center">
-                    {score && layout.stageOrientation === 'landscape' ? (
+                    {score ? (
                       <BroadcastScoreboardOverlay
                         stream={stream}
                         score={score}
-                        compact
+                        compact={false}
                         layoutMode="landscape"
                         activeEventItem={activeEventItem}
                         isEventExiting={isEventExiting}
@@ -2185,8 +1962,9 @@ export function LiveBroadcastView({
                     ) : (
                       <BroadcastScoreboard
                         broadcast={broadcast}
-                        compact
-                        layoutMode={layout.stageOrientation}
+                        compact={false}
+                        layoutMode="landscape"
+                        hideSubStrip={false}
                         className="w-full"
                         activeEventItem={activeEventItem}
                         isEventExiting={isEventExiting}
@@ -2271,22 +2049,18 @@ export function LiveBroadcastView({
               </>
             )}
 
-            {/* Custom YouTube / MediaMTX Auto-Hide Player Bottom Controls Bar */}
-            {canPlayVideo && !videoDisabled && !touchLocked && !showDockedMiniPlayer && (
+            {/* JioHotstar Minimalist Bottom Overlay Bar (Fullscreen button + scrubber/LIVE) */}
+            {canPlayVideo && !videoDisabled && !showDockedMiniPlayer && (
               <BroadcastPlayerControlsBar
                 visible={showHud}
                 isLiveStream={broadcast.status === 'LIVE' && !wantsReplay}
                 isFullscreenActive={isFullscreenActive}
-                useNativeControls={useNativeYtControls}
+                useNativeControls={false}
                 playbackState={playbackState}
                 controller={playerControllerRef.current}
                 highlights={highlights}
                 hasScoreboardBottomOverlay={hasBottomScoreboardOverlay}
-                onToggleNativeControls={handleToggleNativeYtControls}
                 onToggleFullscreen={toggleFullscreen}
-                onOpenStatsDrawer={
-                  isFullscreenActive ? handleOpenFullscreenDrawer : undefined
-                }
                 onUserInteraction={notifyUserInteraction}
               />
             )}
@@ -2505,6 +2279,21 @@ export function LiveBroadcastView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {canPlayVideo && !broadcast.showScoreboardOnYoutube && !videoDisabled && (
+                <button
+                  type="button"
+                  onClick={() => toggleScoreboard()}
+                  aria-pressed={scoreboardVisible}
+                  className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  {scoreboardVisible ? (
+                    <EyeOff className="w-3.5 h-3.5 text-slate-500" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5 text-[#EA580C]" />
+                  )}
+                  <span>{scoreboardVisible ? t('broadcast.hideScore') : t('broadcast.score')}</span>
+                </button>
+              )}
               {canPlayVideo && (
                 <button
                   type="button"

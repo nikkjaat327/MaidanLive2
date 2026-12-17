@@ -6,6 +6,7 @@ import { BroadcastLogo } from './BroadcastLogo.tsx';
 interface FootballBroadcastBarProps {
   stream: LiveStreamData;
   score: LiveScoreData;
+  isPortrait?: boolean;
 }
 
 const HALF_ABBR: Record<FootballDetails['half'], string> = {
@@ -17,7 +18,7 @@ const HALF_ABBR: Record<FootballDetails['half'], string> = {
   'Full Time': 'FT',
 };
 
-export function FootballBroadcastBar({ stream, score }: FootballBroadcastBarProps) {
+export function FootballBroadcastBar({ stream, score, isPortrait }: FootballBroadcastBarProps) {
   const d: FootballDetails = {
     ...createInitialFootballDetails(),
     ...(score.sportSpecificDetails || {}),
@@ -55,8 +56,16 @@ export function FootballBroadcastBar({ stream, score }: FootballBroadcastBarProp
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0 justify-end">
             <span className="font-display font-bold text-xs sm:text-sm uppercase truncate text-right">
-              <span className="hidden portrait:inline">{shortA}</span>
-              <span className="portrait:hidden">{nameA}</span>
+              {isPortrait === true ? (
+                shortA
+              ) : isPortrait === false ? (
+                nameA
+              ) : (
+                <>
+                  <span className="hidden portrait:inline">{shortA}</span>
+                  <span className="portrait:hidden">{nameA}</span>
+                </>
+              )}
             </span>
             <BroadcastLogo logoUrl={stream.teamALogo} alt={shortA} />
           </div>
@@ -70,8 +79,16 @@ export function FootballBroadcastBar({ stream, score }: FootballBroadcastBarProp
           <div className="flex items-center gap-1.5 min-w-0">
             <BroadcastLogo logoUrl={stream.teamBLogo} alt={shortB} />
             <span className="font-display font-bold text-xs sm:text-sm uppercase truncate">
-              <span className="hidden portrait:inline">{shortB}</span>
-              <span className="portrait:hidden">{nameB}</span>
+              {isPortrait === true ? (
+                shortB
+              ) : isPortrait === false ? (
+                nameB
+              ) : (
+                <>
+                  <span className="hidden portrait:inline">{shortB}</span>
+                  <span className="portrait:hidden">{nameB}</span>
+                </>
+              )}
             </span>
           </div>
         </div>

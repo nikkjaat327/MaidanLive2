@@ -533,19 +533,21 @@ function replaceCloudinaryVideoTransform(
     let restStart = 0;
     const isTransformSeg = (seg: string) =>
       !/^v\d+$/.test(seg) &&
-      (seg.includes(',') || /^(f_|q_|w_|h_|c_|so_|e_|dpr_|ar_|g_|vc_)/.test(seg));
-    if (segments.length > 1 && isTransformSeg(segments[0])) {
-      restStart = 1;
+      (seg.includes(',') ||
+        /^(f_|q_|w_|h_|c_|so_|e_|dpr_|ar_|g_|vc_|ac_|br_|fps_)/.test(seg));
+    while (restStart < segments.length - 1 && isTransformSeg(segments[restStart])) {
+      restStart += 1;
     }
 
     let remaining = segments.slice(restStart).join('/');
-    if (/\.(mp4|mov|webm|m4v|mkv|avi|jpg|jpeg|png|webp)$/i.test(remaining)) {
+    if (/\.(mp4|mov|webm|m4v|3gp|3g2|mkv|avi|ts|mts|m2ts|flv|jpg|jpeg|png|webp)$/i.test(remaining)) {
       remaining = remaining.replace(/\.[a-z0-9]+$/i, `.${targetExtension}`);
     } else {
       remaining = `${remaining}.${targetExtension}`;
     }
 
     parsed.pathname = `${prefix}${transformToken}/${remaining}`;
+    parsed.search = '';
     return parsed.toString();
   } catch {
     return httpsUrl;

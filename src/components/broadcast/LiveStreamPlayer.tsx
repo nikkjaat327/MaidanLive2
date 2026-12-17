@@ -4,13 +4,10 @@ import {
   AlertTriangle,
   ExternalLink,
   Loader2,
-  PictureInPicture2,
   Play,
   Radio,
   RefreshCw,
   VideoOff,
-  Volume2,
-  VolumeX,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -106,7 +103,6 @@ export const LiveStreamPlayer = React.memo(
     const [isOnline, setIsOnline] = useState(
       typeof navigator !== 'undefined' ? navigator.onLine : true
     );
-    const [pipSupported, setPipSupported] = useState(false);
 
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const hlsInstanceRef = useRef<Hls | null>(null);
@@ -168,22 +164,9 @@ export const LiveStreamPlayer = React.memo(
       }
     }, [lowDataMode]);
 
-    // Reset YouTube loaded spinner only when videoId / start jump / controls mode changes
     useEffect(() => {
       setYtLoaded(false);
     }, [youtubeVideoId, startSeconds, jumpKey, useNativeYtControls]);
-
-    useEffect(() => {
-      setPipSupported(
-        Boolean(
-          typeof document !== 'undefined' &&
-            'pictureInPictureEnabled' in document &&
-            document.pictureInPictureEnabled &&
-            videoRef.current &&
-            typeof videoRef.current.requestPictureInPicture === 'function'
-        )
-      );
-    }, [provider, videoDisabled]);
 
     useEffect(() => {
       if (videoRef.current) {
@@ -675,20 +658,6 @@ export const LiveStreamPlayer = React.memo(
       ytLoaded,
     ]);
 
-    async function handleTogglePip() {
-      const videoEl = videoRef.current;
-      if (!videoEl) return;
-      try {
-        if (document.pictureInPictureElement) {
-          await document.exitPictureInPicture();
-        } else if (typeof videoEl.requestPictureInPicture === 'function') {
-          await videoEl.requestPictureInPicture();
-        }
-      } catch {
-        // Ignore PiP gesture failure
-      }
-    }
-
     const startParam =
       typeof startSeconds === 'number' && Number.isFinite(startSeconds) && startSeconds >= 0
         ? `&start=${Math.floor(startSeconds)}`
@@ -860,43 +829,6 @@ export const LiveStreamPlayer = React.memo(
                     </a>
                   )}
                 </div>
-              </div>
-            )}
-
-            {!mtxError && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className={`absolute bottom-14 left-3 z-30 flex items-center gap-1.5 transition-opacity duration-200 ${
-                  controlsVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-                }`}
-              >
-                {mediamtxWebrtcUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setMtxMode((m) => (m === 'hls' ? 'webrtc' : 'hls'))}
-                    className="min-h-[38px] px-2.5 py-1 rounded-lg bg-slate-950/85 border border-white/15 text-[11px] font-semibold text-slate-200 hover:text-white cursor-pointer"
-                  >
-                    {mtxMode === 'webrtc' ? 'WebRTC' : 'HLS'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setMuted((m) => !m)}
-                  aria-label={muted ? 'Unmute video' : 'Mute video'}
-                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg bg-slate-950/85 border border-white/15 text-slate-200 hover:text-white cursor-pointer"
-                >
-                  {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                </button>
-                {pipSupported && (
-                  <button
-                    type="button"
-                    onClick={handleTogglePip}
-                    aria-label="Picture in picture"
-                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg bg-slate-950/85 border border-white/15 text-slate-200 hover:text-white cursor-pointer"
-                  >
-                    <PictureInPicture2 className="w-4 h-4" />
-                  </button>
-                )}
               </div>
             )}
           </div>

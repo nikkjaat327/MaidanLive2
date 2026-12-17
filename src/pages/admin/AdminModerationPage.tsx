@@ -24,6 +24,7 @@ import {
   type SocialPostData,
 } from '../../services/community/communityService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { resolveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
@@ -685,7 +686,9 @@ export function AdminModerationPage() {
                               {m.type === 'video' ? (
                                 <video
                                   src={resolveApiMediaUrl(m.url)}
-                                  poster={m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined}
+                                  poster={resolveVideoPosterUrl(m.url, m.thumbnailUrl) || undefined}
+                                  playsInline
+                                  preload="metadata"
                                   controls
                                   className="w-full h-full object-cover"
                                 />
@@ -765,7 +768,9 @@ export function AdminModerationPage() {
                       {huddle.mediaType === 'video' && huddle.mediaUrl ? (
                         <video
                           src={resolveApiMediaUrl(huddle.mediaUrl)}
-                          poster={huddle.thumbnailUrl ? resolveApiMediaUrl(huddle.thumbnailUrl) : undefined}
+                          poster={resolveVideoPosterUrl(huddle.mediaUrl, huddle.thumbnailUrl) || undefined}
+                          playsInline
+                          preload="metadata"
                           muted
                           controls
                           className="w-full h-full object-cover"

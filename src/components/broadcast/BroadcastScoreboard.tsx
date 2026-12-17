@@ -257,6 +257,32 @@ export const BroadcastScoreboard = memo(function BroadcastScoreboard({
           pulseScore={pulseB}
         />
       </div>
+      {!hideSubStrip && broadcast.subStripItems.length > 0 && !compact && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3.5 py-1.5 bg-slate-950/90 border-t border-slate-800/90 text-[11px]">
+          {broadcast.subStripItems.map((item, idx) => (
+            <span key={`${item.label}-${idx}`} className="inline-flex items-center gap-1.5">
+              <span className="text-slate-400 font-semibold uppercase text-[10px]">
+                {item.label}:
+              </span>
+              <span
+                className={`font-mono font-bold tabular-nums ${
+                  item.accent === 'red'
+                    ? 'text-red-300'
+                    : item.accent === 'emerald'
+                      ? 'text-emerald-300'
+                      : item.accent === 'orange'
+                        ? 'text-orange-300'
+                        : item.accent === 'blue'
+                          ? 'text-sky-300'
+                          : 'text-white'
+                }`}
+              >
+                {item.value}
+              </span>
+            </span>
+          ))}
+        </div>
+      )}
       <ScoreboardEventTakeoverOverlay
         activeItem={activeEventItem}
         isExiting={isEventExiting}

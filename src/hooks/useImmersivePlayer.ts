@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { MaidanNative } from '../services/native/maidanNativePlugin.ts';
 import {
   MediaLayoutState,
   resolveMediaLayoutMode,
@@ -25,7 +27,19 @@ function canUseNativeFullscreen(el: HTMLElement | null): boolean {
 }
 
 async function tryLockLandscapeOrientation(): Promise<void> {
-  if (typeof window === 'undefined' || typeof screen === 'undefined') return;
+  if (typeof window === 'undefined') return;
+  try {
+    if (Capacitor.isNativePlatform()) {
+      await MaidanNative.setScreenOrientation({
+        orientation: 'landscape',
+        immersive: true,
+      }).catch(() => {});
+    }
+  } catch {
+    // Ignore native orientation plugin errors
+  }
+
+  if (typeof screen === 'undefined') return;
   try {
     const orientation = screen.orientation as
       | (ScreenOrientation & { lock?: (mode: string) => Promise<void> })
@@ -39,7 +53,19 @@ async function tryLockLandscapeOrientation(): Promise<void> {
 }
 
 function tryUnlockOrientation(): void {
-  if (typeof window === 'undefined' || typeof screen === 'undefined') return;
+  if (typeof window === 'undefined') return;
+  try {
+    if (Capacitor.isNativePlatform()) {
+      MaidanNative.setScreenOrientation({
+        orientation: 'unspecified',
+        immersive: false,
+      }).catch(() => {});
+    }
+  } catch {
+    // Ignore native orientation plugin errors
+  }
+
+  if (typeof screen === 'undefined') return;
   try {
     const orientation = screen.orientation as
       | (ScreenOrientation & { unlock?: () => void })
@@ -237,6 +263,13 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
     };
   }, [isFullscreenActive]);
 
+  // Safety cleanup if user navigates away while fullscreen/landscape lock is active
+  useEffect(() => {
+    return () => {
+      tryUnlockOrientation();
+    };
+  }, []);
+
   useEffect(() => {
     if (touchLocked) {
       document.documentElement.dataset.playerTouchLocked = 'true';
@@ -306,24 +339,30 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
       | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
       | null;
 
+    onFullscreenFallbackNotice?.(null);
+
+    // On native Capacitor (Android/iOS), lock hardware landscape + immersive edge-to-edge bars directly
+    if (Capacitor.isNativePlatform()) {
+      setIsExpandedFallback(true);
+      await tryLockLandscapeOrientation();
+      showControlsTemporarily();
+      return;
+    }
+
     if (canUseNativeFullscreen(el) && el) {
       try {
-        onFullscreenFallbackNotice?.(null);
         if (el.requestFullscreen) await el.requestFullscreen();
         else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
         await tryLockLandscapeOrientation();
         showControlsTemporarily();
         return;
       } catch {
-        // Fall through cleanly to Expanded Theater Fallback
+        // Fall through cleanly to Expanded Landscape View
       }
     }
 
     setIsExpandedFallback(true);
     await tryLockLandscapeOrientation();
-    onFullscreenFallbackNotice?.(
-      'Expanded Broadcast View active (native fullscreen/orientation lock is limited in this browser; rotate device if needed).'
-    );
     showControlsTemporarily();
   }, [onFullscreenFallbackNotice, showControlsTemporarily]);
 
@@ -356,16 +395,31 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
     };
   }, [isFullscreenActive, isExpandedFallback, exitFullscreen]);
 
+  // When fullscreen is active on a portrait viewport where the browser blocked hardware rotation,
+  // rotate the stage cleanly via CSS into landscape like JioHotstar.
+  const isCssLandscapeFallback =
+    isFullscreenActive &&
+    dimensions.vw > 0 &&
+    dimensions.vh > 0 &&
+    dimensions.vh > dimensions.vw;
+
   const layout: MediaLayoutState = useMemo(
     () =>
       resolveMediaLayoutMode({
-        containerWidth: dimensions.cw,
-        containerHeight: dimensions.ch,
-        viewportWidth: dimensions.vw,
-        viewportHeight: dimensions.vh,
+        containerWidth: isCssLandscapeFallback ? dimensions.vh : dimensions.cw,
+        containerHeight: isCssLandscapeFallback ? dimensions.vw : dimensions.ch,
+        viewportWidth: isCssLandscapeFallback ? dimensions.vh : dimensions.vw,
+        viewportHeight: isCssLandscapeFallback ? dimensions.vw : dimensions.vh,
         isFullscreen: isFullscreenActive,
       }),
-    [dimensions.cw, dimensions.ch, dimensions.vw, dimensions.vh, isFullscreenActive]
+    [
+      isCssLandscapeFallback,
+      dimensions.cw,
+      dimensions.ch,
+      dimensions.vw,
+      dimensions.vh,
+      isFullscreenActive,
+    ]
   );
 
   return {
@@ -376,8 +430,11 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
     isNativeFullscreen,
     isExpandedFallback,
     isFullscreenActive,
-    stageWidth: dimensions.cw,
-    stageHeight: dimensions.ch,
+    isCssLandscapeFallback,
+    viewportWidth: dimensions.vw,
+    viewportHeight: dimensions.vh,
+    stageWidth: isCssLandscapeFallback ? dimensions.vh : dimensions.cw,
+    stageHeight: isCssLandscapeFallback ? dimensions.vw : dimensions.ch,
     layout,
     showControlsTemporarily,
     hideControls,

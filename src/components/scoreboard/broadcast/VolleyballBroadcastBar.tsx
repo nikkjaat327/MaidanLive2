@@ -10,12 +10,14 @@ interface VolleyballBroadcastBarProps {
   stream: LiveStreamData;
   score: LiveScoreData;
   compact?: boolean;
+  isPortrait?: boolean;
 }
 
 export function VolleyballBroadcastBar({
   stream,
   score,
   compact = false,
+  isPortrait,
 }: VolleyballBroadcastBarProps) {
   const d: VolleyballDetails = normalizeVolleyballDetails(
     (score.sportSpecificDetails || {}) as Partial<VolleyballDetails>
@@ -47,8 +49,16 @@ export function VolleyballBroadcastBar({
           <div className="flex items-center gap-1.5 min-w-0">
             <BroadcastLogo logoUrl={stream.teamALogo} alt={shortA} />
             <span className="font-display font-bold text-xs sm:text-sm uppercase truncate">
-              <span className="hidden portrait:inline">{shortA}</span>
-              <span className="portrait:hidden">{nameA}</span>
+              {isPortrait === true ? (
+                shortA
+              ) : isPortrait === false ? (
+                nameA
+              ) : (
+                <>
+                  <span className="hidden portrait:inline">{shortA}</span>
+                  <span className="portrait:hidden">{nameA}</span>
+                </>
+              )}
             </span>
             {d.servingTeam === 'A' && !d.matchCompleted && (
               <span
@@ -111,8 +121,16 @@ export function VolleyballBroadcastBar({
               />
             )}
             <span className="font-display font-bold text-xs sm:text-sm uppercase truncate text-right">
-              <span className="hidden portrait:inline">{shortB}</span>
-              <span className="portrait:hidden">{nameB}</span>
+              {isPortrait === true ? (
+                shortB
+              ) : isPortrait === false ? (
+                nameB
+              ) : (
+                <>
+                  <span className="hidden portrait:inline">{shortB}</span>
+                  <span className="portrait:hidden">{nameB}</span>
+                </>
+              )}
             </span>
             <BroadcastLogo logoUrl={stream.teamBLogo} alt={shortB} />
           </div>

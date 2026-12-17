@@ -1,11 +1,13 @@
 package com.maidanlive.app;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.media.MediaScannerConnection;
@@ -15,10 +17,14 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
+import android.view.Window;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
@@ -537,6 +543,61 @@ public class MaidanNativePlugin extends Plugin {
             call.resolve(out);
         } catch (Exception e) {
             call.reject("Failed to clear pending notification url", e);
+        }
+    }
+
+    @PluginMethod
+    public void setScreenOrientation(PluginCall call) {
+        try {
+            Activity activity = getActivity();
+            if (activity == null || activity.isFinishing()) {
+                call.reject("Activity unavailable");
+                return;
+            }
+            String orientation = call.getString("orientation", "unspecified");
+            boolean immersive = Boolean.TRUE.equals(call.getBoolean("immersive", false));
+
+            final int targetOrientation;
+            if ("landscape".equalsIgnoreCase(orientation)) {
+                targetOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            } else if ("portrait".equalsIgnoreCase(orientation)) {
+                targetOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+            } else {
+                targetOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+            }
+
+            activity.runOnUiThread(() -> {
+                try {
+                    activity.setRequestedOrientation(targetOrientation);
+                    Window window = activity.getWindow();
+                    if (window != null) {
+                        WindowInsetsControllerCompat controller =
+                            WindowCompat.getInsetsController(window, window.getDecorView());
+                        if (immersive) {
+                            WindowCompat.setDecorFitsSystemWindows(window, false);
+                            if (controller != null) {
+                                controller.setSystemBarsBehavior(
+                                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                );
+                                controller.hide(WindowInsetsCompat.Type.systemBars());
+                            }
+                        } else {
+                            WindowCompat.setDecorFitsSystemWindows(window, true);
+                            if (controller != null) {
+                                controller.show(WindowInsetsCompat.Type.systemBars());
+                            }
+                        }
+                    }
+                    JSObject out = new JSObject();
+                    out.put("applied", true);
+                    out.put("orientation", orientation != null ? orientation : "unspecified");
+                    call.resolve(out);
+                } catch (Exception inner) {
+                    call.reject("Failed to update screen orientation", inner);
+                }
+            });
+        } catch (Exception e) {
+            call.reject("Failed to update screen orientation", e);
         }
     }
 }

@@ -64,6 +64,10 @@ export interface MaidanNativePluginInterface {
   showLocalNotification(options: LocalNotificationPayload): Promise<{ shown: boolean }>;
   getPendingNotificationUrl(): Promise<{ url: string }>;
   clearPendingNotificationUrl(): Promise<{ cleared: boolean }>;
+  setScreenOrientation(options: {
+    orientation: 'landscape' | 'portrait' | 'unspecified';
+    immersive?: boolean;
+  }): Promise<{ applied: boolean; orientation: string }>;
 }
 
 export const MaidanNative = registerPlugin<MaidanNativePluginInterface>('MaidanNative');

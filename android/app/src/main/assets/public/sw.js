@@ -91,7 +91,7 @@ define(['./workbox-531d7615'], (function (workbox) { 'use strict';
     "revision": "7b953050b95f925143fe140aa9d491fa"
   }, {
     "url": "index.html",
-    "revision": "fadfb992082f8eebdbe3a292d318acc2"
+    "revision": "55874a08a7544c3057ebdf7b95675708"
   }, {
     "url": "icon.svg",
     "revision": "7f2c8d0d336c6e10f3aa90bd55be1edb"
@@ -111,67 +111,67 @@ define(['./workbox-531d7615'], (function (workbox) { 'use strict';
     "url": "apple-touch-icon.png",
     "revision": "b1b09017619de2a2701c542edd2a47c3"
   }, {
-    "url": "assets/youtube-BARNWtYe.js",
+    "url": "assets/youtube-DHhMsxfY.js",
     "revision": null
   }, {
-    "url": "assets/web-g0g_4Cbh.js",
+    "url": "assets/web-Z2N7YB_-.js",
     "revision": null
   }, {
-    "url": "assets/web-DQgAehSx.js",
+    "url": "assets/web-EcpMhGjr.js",
     "revision": null
   }, {
-    "url": "assets/web-BarshH1L.js",
+    "url": "assets/web-D9sG80Az.js",
     "revision": null
   }, {
-    "url": "assets/web-BW0U2c5x.js",
+    "url": "assets/web-Bfb6HU2C.js",
     "revision": null
   }, {
-    "url": "assets/web-2DmtkZfH.js",
+    "url": "assets/web-8J1Ig8Pc.js",
     "revision": null
   }, {
-    "url": "assets/volleyballScoring-C-oaZaZx.js",
+    "url": "assets/volleyballScoring-B7kDfhNt.js",
     "revision": null
   }, {
     "url": "assets/video-placeholder-CT4RaEJC.png",
     "revision": null
   }, {
-    "url": "assets/useUserQueries-9Zdb3mNI.js",
+    "url": "assets/useUserQueries-DYnoM0sw.js",
     "revision": null
   }, {
-    "url": "assets/useQuery-CxHLepAu.js",
+    "url": "assets/useQuery-BHe0UxAs.js",
     "revision": null
   }, {
-    "url": "assets/usePlayerChangeFlash-62bQhLOQ.js",
+    "url": "assets/usePlayerChangeFlash-Df8ice3A.js",
     "revision": null
   }, {
-    "url": "assets/useObsStudio-tt15uOaG.js",
+    "url": "assets/useObsStudio-C2-Nfqj_.js",
     "revision": null
   }, {
-    "url": "assets/useObsOverlay-BLU5omWC.js",
+    "url": "assets/useObsOverlay-DtM-tFHq.js",
     "revision": null
   }, {
-    "url": "assets/useFormDraft-EmnJBHVI.js",
+    "url": "assets/useFormDraft-9Oi-ixot.js",
     "revision": null
   }, {
-    "url": "assets/useEnvAssets-Dkiz5Uy5.js",
+    "url": "assets/useEnvAssets-C3tf3fD3.js",
     "revision": null
   }, {
-    "url": "assets/useBroadcastEventQueue-C582Cqww.js",
+    "url": "assets/useBroadcastEventQueue-LIUzF8jp.js",
     "revision": null
   }, {
-    "url": "assets/useAuth-DPeVP19r.js",
+    "url": "assets/useAuth-CUKov-t8.js",
     "revision": null
   }, {
-    "url": "assets/useAdminQueries-B4XlpzPz.js",
+    "url": "assets/useAdminQueries-BkLgjPoB.js",
     "revision": null
   }, {
-    "url": "assets/useAdminPendingCounts-Duhvgout.js",
+    "url": "assets/useAdminPendingCounts-DKugINYJ.js",
     "revision": null
   }, {
-    "url": "assets/ui-vendor-CdyTUFRH.js",
+    "url": "assets/ui-vendor-C90OpCPq.js",
     "revision": null
   }, {
-    "url": "assets/tournamentWorkflowService-CyBSE67p.js",
+    "url": "assets/tournamentWorkflowService-CkNbTpb4.js",
     "revision": null
   }, {
     "url": "assets/tournament-placeholder-CWKrT9Yp.png",
@@ -192,43 +192,43 @@ define(['./workbox-531d7615'], (function (workbox) { 'use strict';
     "url": "assets/splash-Dt4c2RB7.png",
     "revision": null
   }, {
-    "url": "assets/socketClient-WGzPX7ML.js",
+    "url": "assets/socketClient-CrGgPEdF.js",
     "revision": null
   }, {
     "url": "assets/skillsDrills-Bn0Fzhzc.js",
     "revision": null
   }, {
-    "url": "assets/rolldown-runtime-DoHqwKmD.js",
+    "url": "assets/rolldown-runtime-Dd404Og2.js",
     "revision": null
   }, {
-    "url": "assets/react-vendor-BfWJExUa.js",
+    "url": "assets/react-vendor-B6yqZZ-l.js",
     "revision": null
   }, {
-    "url": "assets/queryKeys-tAcPktWD.js",
+    "url": "assets/queryKeys-H_jqNF7M.js",
     "revision": null
   }, {
-    "url": "assets/query-fwfCAHu8.js",
+    "url": "assets/query-BkCELCdm.js",
     "revision": null
   }, {
     "url": "assets/player-placeholder-na2uwItX.png",
     "revision": null
   }, {
-    "url": "assets/platformOpsService-B0ZAy7rZ.js",
+    "url": "assets/platformOpsService-CsyNTX0Y.js",
     "revision": null
   }, {
-    "url": "assets/permissionService-CQUaVsu0.js",
+    "url": "assets/permissionService-CVz1wKwc.js",
     "revision": null
   }, {
-    "url": "assets/obsTransformGeometry-cAUDX91I.js",
+    "url": "assets/obsTransformGeometry-uGnLUEtT.js",
     "revision": null
   }, {
-    "url": "assets/obsStudioService-CqO38ROQ.js",
+    "url": "assets/obsStudioService-BSqdrj6x.js",
     "revision": null
   }, {
-    "url": "assets/obsLayoutGeometry-KvmQW-KC.js",
+    "url": "assets/obsLayoutGeometry-DjOdJ4qf.js",
     "revision": null
   }, {
-    "url": "assets/media-vendor-GgeqaVvr.js",
+    "url": "assets/media-vendor-2RMMhWJr.js",
     "revision": null
   }, {
     "url": "assets/matchStatus-C5P3_4CZ.js",
@@ -240,7 +240,7 @@ define(['./workbox-531d7615'], (function (workbox) { 'use strict';
     "url": "assets/mapLink-B3lN5ptD.js",
     "revision": null
   }, {
-    "url": "assets/maidanNativePlugin-Dr2Y4ZVC.js",
+    "url": "assets/maidanNativePlugin-CMgPv4sE.js",
     "revision": null
   }, {
     "url": "assets/logo-white-BgbAzaWF.png",
@@ -252,67 +252,70 @@ define(['./workbox-531d7615'], (function (workbox) { 'use strict';
     "url": "assets/logo-CU45AGyD.png",
     "revision": null
   }, {
-    "url": "assets/liveStreamService-B0DhxhP9.js",
+    "url": "assets/liveStreamService-CzH3Y_XP.js",
     "revision": null
   }, {
-    "url": "assets/liveMvp-7Q692vHM.js",
+    "url": "assets/liveMvp-ysibz0Eo.js",
     "revision": null
   }, {
-    "url": "assets/index-tf3zbdG4.css",
+    "url": "assets/index-D3coFxMt.js",
     "revision": null
   }, {
-    "url": "assets/index-Dhmj6zIf.js",
+    "url": "assets/index-BVqAocGp.css",
     "revision": null
   }, {
-    "url": "assets/imageCache-BrwV_vLt.js",
+    "url": "assets/imageOptimize-CfHB5qyM.js",
     "revision": null
   }, {
-    "url": "assets/icons-vendor-Q8tKhFdD.js",
+    "url": "assets/imageCache-CADjUeIS.js",
+    "revision": null
+  }, {
+    "url": "assets/icons-vendor-CSNqTjn3.js",
     "revision": null
   }, {
     "url": "assets/icon-BFGTSFxx.png",
     "revision": null
   }, {
-    "url": "assets/httpClient-D6jK6o90.js",
+    "url": "assets/httpClient-B0lQ_8Il.js",
     "revision": null
   }, {
     "url": "assets/haptics-DjGtW0QS.js",
     "revision": null
   }, {
-    "url": "assets/fileAndShareService-D9OAexfV.js",
+    "url": "assets/fileAndShareService-OpYFleKV.js",
     "revision": null
   }, {
-    "url": "assets/entityService-RXhizZ87.js",
+    "url": "assets/entityService-_IRR2Vmk.js",
     "revision": null
   }, {
-    "url": "assets/engagementService-23yghvIs.js",
+    "url": "assets/engagementService-CTVTdVvl.js",
     "revision": null
   }, {
-    "url": "assets/dist-C1qkMJPE.js",
+    "url": "assets/dist-B4EQz5qx.js",
     "revision": null
   }, {
-    "url": "assets/definitions-DlpntO5o.js",
+    "url": "assets/definitions-SkoswUOv.js",
     "revision": null
   }, {
     "url": "assets/dedupe-C76c43-t.js",
     "revision": null
   }, {
-    "url": "assets/cricketScoring-Cs9llw_3.js",
+    "url": "assets/cricketScoring-NzbrfLuO.js",
     "revision": null
   }, {
-    "url": "assets/communityService-BA5Qb5Ki.js",
+    "url": "assets/communityService-BG72Xwtx.js",
     "revision": null
   }, {
-    "url": "assets/cameraMediaService-CijJbu84.js",
+    "url": "assets/cameraMediaService-Co0RR3Lc.js",
     "revision": null
   }, {
-    "url": "assets/browser-CVsqGZnQ.js",
+    "url": "assets/browser-CdDo0AMC.js",
     "revision": null
   }, {
     "url": "assets/broadcastWorkflow-Bmf8abkQ.js",
     "revision": null
   }, {
-    "url": "assets/auth-vendor-BD6ngFO8.js",
+    "url": "assets/auth-vendor-DACR2ohq.js",
     "revision": null
   }, {
     "url": "assets/adminPendingEvents-C-7jDryX.js",
@@ -321,331 +324,331 @@ define(['./workbox-531d7615'], (function (workbox) { 'use strict';
     "url": "assets/activeMatchSelection-CuE5b6aJ.js",
     "revision": null
   }, {
-    "url": "assets/VideoTrimmerModal-WGKPdIYi.js",
+    "url": "assets/VideoTrimmerModal-CLRr27Fm.js",
     "revision": null
   }, {
-    "url": "assets/VerifiedPlayerProfilePage-CZzxvlU4.js",
+    "url": "assets/VerifiedPlayerProfilePage-CL-ry8V7.js",
     "revision": null
   }, {
-    "url": "assets/UserProfilePage-BV_ijcjC.js",
+    "url": "assets/UserProfilePage-CzhiN7Rg.js",
     "revision": null
   }, {
-    "url": "assets/UpdatesPage-YHxpebx-.js",
+    "url": "assets/UpdatesPage-BA9OmCmm.js",
     "revision": null
   }, {
-    "url": "assets/UpdatedFieldsDiffPanel-BqMa6znc.js",
+    "url": "assets/UpdatedFieldsDiffPanel-Fl75kL7i.js",
     "revision": null
   }, {
-    "url": "assets/TournamentsPage-CDmOAad3.js",
+    "url": "assets/TournamentsPage-CFpDQI6h.js",
     "revision": null
   }, {
-    "url": "assets/TournamentGalleryUploadField-B-mjJR55.js",
+    "url": "assets/TournamentGalleryUploadField-CYEoZoq9.js",
     "revision": null
   }, {
-    "url": "assets/TournamentDetailPage-BgtlDJMX.js",
+    "url": "assets/TournamentDetailPage-PQnXubFf.js",
     "revision": null
   }, {
-    "url": "assets/TournamentBracket-Bnln7-Vy.js",
+    "url": "assets/TournamentBracket-3-BNKhiB.js",
     "revision": null
   }, {
-    "url": "assets/TeamsPage-6AiUG0Ex.js",
+    "url": "assets/TeamsPage-DynMElCq.js",
     "revision": null
   }, {
-    "url": "assets/TeamInvitePreviewPage-CTDILgNJ.js",
+    "url": "assets/TeamInvitePreviewPage-Ddvsdr3Z.js",
     "revision": null
   }, {
-    "url": "assets/TeamDetailPage-Cd0uzxlh.js",
+    "url": "assets/TeamDetailPage-CGIJm3-J.js",
     "revision": null
   }, {
-    "url": "assets/StreamStatusIndicator-d6p0-tKh.js",
+    "url": "assets/StreamStatusIndicator-qsUtUgZk.js",
     "revision": null
   }, {
-    "url": "assets/SharePlayerProfileModal-ByZXYcCO.js",
+    "url": "assets/SharePlayerProfileModal-BocwIlwI.js",
     "revision": null
   }, {
-    "url": "assets/ShareContentModal-DhPnlHLo.js",
+    "url": "assets/ShareContentModal-CY9_vWeu.js",
     "revision": null
   }, {
-    "url": "assets/SearchPage-B9hz5FXj.js",
+    "url": "assets/SearchPage-uvGyQOaO.js",
     "revision": null
   }, {
-    "url": "assets/ScoreboardStyleSelector-BngFvWeU.js",
+    "url": "assets/ScoreboardStyleSelector-DT5HPMOO.js",
     "revision": null
   }, {
-    "url": "assets/ReportContentModal-DKFNJxrT.js",
+    "url": "assets/ReportContentModal-CdhwRmsH.js",
     "revision": null
   }, {
-    "url": "assets/ReplaysPage-C1YqUz7t.js",
+    "url": "assets/ReplaysPage-BjHV-pKL.js",
     "revision": null
   }, {
-    "url": "assets/ReelsPage-BaXdIXW1.js",
+    "url": "assets/ReelsPage-CNOlkb08.js",
     "revision": null
   }, {
-    "url": "assets/RealtimeDiagnosticsDrawer-CFZeGUYk.js",
+    "url": "assets/RealtimeDiagnosticsDrawer-DmrguCt7.js",
     "revision": null
   }, {
-    "url": "assets/ProfilePage-CyxdPmP3.js",
+    "url": "assets/ProfilePage-KhJx40a5.js",
     "revision": null
   }, {
-    "url": "assets/PostViewerModal-WRhQ2VNJ.js",
+    "url": "assets/PostViewerModal-BhX5b19w.js",
     "revision": null
   }, {
-    "url": "assets/PostDetailPage-DcPUOwmo.js",
+    "url": "assets/PostDetailPage-DON5NRHK.js",
     "revision": null
   }, {
-    "url": "assets/PostCard-gsJjy3KQ.js",
+    "url": "assets/PostCard-BjoS47ly.js",
     "revision": null
   }, {
-    "url": "assets/PlayersPage-BZVOYP5D.js",
+    "url": "assets/PlayersPage-DOxpxscN.js",
     "revision": null
   }, {
-    "url": "assets/PlayerRegistrationPage-C-P0u6v8.js",
+    "url": "assets/PlayerRegistrationPage-e8VRF1Qg.js",
     "revision": null
   }, {
-    "url": "assets/PlayerPhotoUploadField-e9o284Ie.js",
+    "url": "assets/PlayerPhotoUploadField-DHPzn2K9.js",
     "revision": null
   }, {
-    "url": "assets/PlayerDetailPage-BYy9m77N.js",
+    "url": "assets/PlayerDetailPage-CLhw3rgs.js",
     "revision": null
   }, {
-    "url": "assets/PaymentProofViewerModal-ByCnKcFB.js",
+    "url": "assets/PaymentProofViewerModal-DcyzX9W-.js",
     "revision": null
   }, {
-    "url": "assets/ObsOverlayViewerPage-DIKfT6Gn.js",
+    "url": "assets/ObsOverlayViewerPage-C8SoZW6I.js",
     "revision": null
   }, {
-    "url": "assets/NotificationsPage-CN8IBSvm.js",
+    "url": "assets/NotificationsPage-ZE81kBjq.js",
     "revision": null
   }, {
-    "url": "assets/MyPlayerIdPage-CtJsGYTH.js",
+    "url": "assets/MyPlayerIdPage-Bpqn7xeq.js",
     "revision": null
   }, {
-    "url": "assets/MyAcademyDashboardPage-Ba6F4Kn-.js",
+    "url": "assets/MyAcademyDashboardPage-BWjd3D1p.js",
     "revision": null
   }, {
-    "url": "assets/MultiCamSplitBorders-C7W3byV0.js",
+    "url": "assets/MultiCamSplitBorders-DoJntKU-.js",
     "revision": null
   }, {
-    "url": "assets/Modal-DkxYgg01.js",
+    "url": "assets/Modal-CgIg9DhS.js",
     "revision": null
   }, {
-    "url": "assets/MessagesPage-4LECveB4.js",
+    "url": "assets/MessagesPage-CI50t7mg.js",
     "revision": null
   }, {
-    "url": "assets/MediaLightboxModal-CT9Q8iwL.js",
+    "url": "assets/MediaLightboxModal-Dfnz9uGs.js",
     "revision": null
   }, {
-    "url": "assets/MatchSetupFormModal-DKrXwdIx.js",
+    "url": "assets/MatchSetupFormModal-oSzN5oUI.js",
     "revision": null
   }, {
-    "url": "assets/MatchHighlightsManager-CSRtcEKd.js",
+    "url": "assets/MatchHighlightsManager-DP4PRY-b.js",
     "revision": null
   }, {
     "url": "assets/MapPinPicker-vh-t_kPv.css",
     "revision": null
   }, {
-    "url": "assets/MapPinPicker-B1XCYcm_.js",
+    "url": "assets/MapPinPicker-C4yMF5S3.js",
     "revision": null
   }, {
-    "url": "assets/LiveStreamsPage-BH_X39MU.js",
+    "url": "assets/LiveStreamsPage-DTuTEHs5.js",
     "revision": null
   }, {
-    "url": "assets/LiveScoreboardView-DD16R1eY.js",
+    "url": "assets/LiveScoreboardView-FhvnqyyU.js",
     "revision": null
   }, {
-    "url": "assets/LiveMvpBroadcastOverlay-CNSOjP96.js",
+    "url": "assets/LiveMvpBroadcastOverlay-CTEQebGp.js",
     "revision": null
   }, {
-    "url": "assets/LiveMatchDetailPage-DI_auxm9.js",
+    "url": "assets/LiveMatchDetailPage-DpLmE2YD.js",
     "revision": null
   }, {
-    "url": "assets/LeaderboardsPage-BVNMjS3M.js",
+    "url": "assets/LeaderboardsPage-C9C40rtt.js",
     "revision": null
   }, {
-    "url": "assets/LanguageContext-BHzMmozw.js",
+    "url": "assets/LanguageContext-D7hlsqln.js",
     "revision": null
   }, {
-    "url": "assets/KabaddiWinnerScreen-D1be1lyS.js",
+    "url": "assets/KabaddiWinnerScreen-BPbTF2DZ.js",
     "revision": null
   }, {
-    "url": "assets/KabaddiAnimations-DXVRFJSE.js",
+    "url": "assets/KabaddiAnimations-DIuBwP4F.js",
     "revision": null
   }, {
-    "url": "assets/InvitePlayerToTeamModal-CqU2lDID.js",
+    "url": "assets/InvitePlayerToTeamModal-BBFg4aTr.js",
     "revision": null
   }, {
-    "url": "assets/ImageCropEditModal-DDwclWN9.js",
+    "url": "assets/ImageCropEditModal-RUlzxxoL.js",
     "revision": null
   }, {
-    "url": "assets/HuddleViewerModal-BCjyn_Qe.js",
+    "url": "assets/HuddleViewerModal-4652iM4m.js",
     "revision": null
   }, {
-    "url": "assets/GroupInvitePreviewPage--07PeBMy.js",
+    "url": "assets/GroupInvitePreviewPage-DjbjsSQR.js",
     "revision": null
   }, {
-    "url": "assets/GraphicsStudioEditor-Bulb0ZK8.js",
+    "url": "assets/GraphicsStudioEditor-n9niLDVA.js",
     "revision": null
   }, {
-    "url": "assets/GlobalSearchModal-BpshP8Mw.js",
+    "url": "assets/GlobalSearchModal-DGk0xUgm.js",
     "revision": null
   }, {
-    "url": "assets/FollowingPage-Do6LfhCj.js",
+    "url": "assets/FollowingPage-Dz7TWMOq.js",
     "revision": null
   }, {
-    "url": "assets/EditAccountProfileModal-CHfDQkQp.js",
+    "url": "assets/EditAccountProfileModal-DGOOExP_.js",
     "revision": null
   }, {
-    "url": "assets/CustomerRegisterPage-DzHa0lnm.js",
+    "url": "assets/CustomerRegisterPage-DRRwZfio.js",
     "revision": null
   }, {
-    "url": "assets/CustomerLoginPage-DrMH-K1a.js",
+    "url": "assets/CustomerLoginPage-CA-qzqzZ.js",
     "revision": null
   }, {
-    "url": "assets/CreateReelModal-8-c6cJhO.js",
+    "url": "assets/CreateReelModal-BslB5_vD.js",
     "revision": null
   }, {
-    "url": "assets/CreatePostModal-50eDjscd.js",
+    "url": "assets/CreatePostModal-CQYKY5TE.js",
     "revision": null
   }, {
-    "url": "assets/CreateHuddleModal-Cv_GSG5P.js",
+    "url": "assets/CreateHuddleModal-DeBCjmbw.js",
     "revision": null
   }, {
-    "url": "assets/ConfirmDialog-T8Q9FsF6.js",
+    "url": "assets/ConfirmDialog-BB7DN73a.js",
     "revision": null
   }, {
-    "url": "assets/CommentsSheetModal-tI6HJyTw.js",
+    "url": "assets/CommentsSheetModal-Bmw40oD7.js",
     "revision": null
   }, {
-    "url": "assets/ClearableNumberInput-LdvJkThM.js",
+    "url": "assets/ClearableNumberInput-DhHXVjeu.js",
     "revision": null
   }, {
-    "url": "assets/CameraCompanionPage-BEqfsLZE.js",
+    "url": "assets/CameraCompanionPage-B3N6az9z.js",
     "revision": null
   }, {
-    "url": "assets/CalendarPage-Bs_PPFyq.js",
+    "url": "assets/CalendarPage-BftvhQJS.js",
     "revision": null
   }, {
-    "url": "assets/BroadcasterStudioPage-CKEJaSWI.js",
+    "url": "assets/BroadcasterStudioPage-CHyVTHak.js",
     "revision": null
   }, {
-    "url": "assets/BroadcasterDashboardPage-BMnwgXnu.js",
+    "url": "assets/BroadcasterDashboardPage-QtDHTFSf.js",
     "revision": null
   }, {
-    "url": "assets/BroadcastOverlayConfigPage-CO2yCj00.js",
+    "url": "assets/BroadcastOverlayConfigPage-CtTsfTu2.js",
     "revision": null
   }, {
-    "url": "assets/BookTrialModal-DjUL-Ti1.js",
+    "url": "assets/BookTrialModal-cUcLsXqf.js",
     "revision": null
   }, {
-    "url": "assets/AutoScrollPhotoGallery-D674naRt.js",
+    "url": "assets/AutoScrollPhotoGallery-KqOzbBN9.js",
     "revision": null
   }, {
-    "url": "assets/AppPermissionsPanel-c__UG8az.js",
+    "url": "assets/AppPermissionsPanel-BtKmB54u.js",
     "revision": null
   }, {
-    "url": "assets/AppImage-DMTPdlhD.js",
+    "url": "assets/AppImage-D3gZMfwL.js",
     "revision": null
   }, {
-    "url": "assets/AdminVerificationAuditLogsPage-BIIMJf8e.js",
+    "url": "assets/AdminVerificationAuditLogsPage-BXYw2f_0.js",
     "revision": null
   }, {
-    "url": "assets/AdminVenuesPage-BopvUhZo.js",
+    "url": "assets/AdminVenuesPage-CBYYl7GV.js",
     "revision": null
   }, {
-    "url": "assets/AdminUsersPage-COWpUyek.js",
+    "url": "assets/AdminUsersPage-CnFeWKS2.js",
     "revision": null
   }, {
-    "url": "assets/AdminTournamentsPage-BJ5Jy9lQ.js",
+    "url": "assets/AdminTournamentsPage-BvK6WbWt.js",
     "revision": null
   }, {
-    "url": "assets/AdminTeamsPage-DDrWwt6R.js",
+    "url": "assets/AdminTeamsPage-Br-4pHq-.js",
     "revision": null
   }, {
-    "url": "assets/AdminSponsorsPage-DYOIFAdv.js",
+    "url": "assets/AdminSponsorsPage-DI18C_zQ.js",
     "revision": null
   }, {
-    "url": "assets/AdminSettingsPage-CW41bq6l.js",
+    "url": "assets/AdminSettingsPage-JryK2Oj3.js",
     "revision": null
   }, {
-    "url": "assets/AdminScoreboardPage-Fxdhk303.js",
+    "url": "assets/AdminScoreboardPage-DlhE5cFv.js",
     "revision": null
   }, {
-    "url": "assets/AdminReportsPage-WD-ZsPmh.js",
+    "url": "assets/AdminReportsPage-DmYjCPi-.js",
     "revision": null
   }, {
-    "url": "assets/AdminRegistrationsPage-Drzwsng9.js",
+    "url": "assets/AdminRegistrationsPage-Cns7Q-UT.js",
     "revision": null
   }, {
-    "url": "assets/AdminPlayersPage-Cn3OSySF.js",
+    "url": "assets/AdminPlayersPage-DYGTHB53.js",
     "revision": null
   }, {
-    "url": "assets/AdminPlayerVerificationDetailPage-BCPzIJq1.js",
+    "url": "assets/AdminPlayerVerificationDetailPage-Ck3ow4S-.js",
     "revision": null
   }, {
-    "url": "assets/AdminPlayerRegistrationsPage-D4xmESra.js",
+    "url": "assets/AdminPlayerRegistrationsPage-DNkvABUh.js",
     "revision": null
   }, {
-    "url": "assets/AdminPermissionsPage-DHMNb7sH.js",
+    "url": "assets/AdminPermissionsPage-ekN73sEh.js",
     "revision": null
   }, {
-    "url": "assets/AdminPaymentsPage-BP1ke32g.js",
+    "url": "assets/AdminPaymentsPage-D8lkMHX6.js",
     "revision": null
   }, {
-    "url": "assets/AdminOrganizerMonetizationPage-CbQeGlei.js",
+    "url": "assets/AdminOrganizerMonetizationPage-D1yGHdRK.js",
     "revision": null
   }, {
-    "url": "assets/AdminObsBroadcastStudioPage-0VmA6668.js",
+    "url": "assets/AdminObsBroadcastStudioPage-DrD6coQ3.js",
     "revision": null
   }, {
-    "url": "assets/AdminNotificationsPage-BLWhruUH.js",
+    "url": "assets/AdminNotificationsPage-BxI5bfre.js",
     "revision": null
   }, {
-    "url": "assets/AdminModerationPage-Czw3WkLD.js",
+    "url": "assets/AdminModerationPage-SkPJEvfY.js",
     "revision": null
   }, {
-    "url": "assets/AdminMatchHealthPage-BrbLcNjB.js",
+    "url": "assets/AdminMatchHealthPage-DT-gLvgP.js",
     "revision": null
   }, {
-    "url": "assets/AdminLoginPage-D6VwvlwS.js",
+    "url": "assets/AdminLoginPage-efIOMiNx.js",
     "revision": null
   }, {
-    "url": "assets/AdminLiveStreamsPage-C6JzWurY.js",
+    "url": "assets/AdminLiveStreamsPage-cTs95hcW.js",
     "revision": null
   }, {
-    "url": "assets/AdminHighlightsPage-Df33Z4tC.js",
+    "url": "assets/AdminHighlightsPage-DklcrW_8.js",
     "revision": null
   }, {
-    "url": "assets/AdminFixturesPage-B6SXwLhY.js",
+    "url": "assets/AdminFixturesPage-DJCnVcE5.js",
     "revision": null
   }, {
-    "url": "assets/AdminDashboardPage-D6zeM-eM.js",
+    "url": "assets/AdminDashboardPage-DTyMJRYw.js",
     "revision": null
   }, {
-    "url": "assets/AdminBroadcastersPage-7o8zuE0_.js",
+    "url": "assets/AdminBroadcastersPage-DRwxXvDs.js",
     "revision": null
   }, {
-    "url": "assets/AdminAuditLogsPage-RRXvNAPz.js",
+    "url": "assets/AdminAuditLogsPage-BiBkFlLr.js",
     "revision": null
   }, {
-    "url": "assets/AdminAnalyticsPage-DRlMjPVq.js",
+    "url": "assets/AdminAnalyticsPage-DsFk8Boc.js",
     "revision": null
   }, {
-    "url": "assets/AdminAchievementVerificationPage-CR5Lm4-_.js",
+    "url": "assets/AdminAchievementVerificationPage-DztdA6u3.js",
     "revision": null
   }, {
-    "url": "assets/AdminAcademyVerificationDetailPage-gHRC-nQi.js",
+    "url": "assets/AdminAcademyVerificationDetailPage-CwdJjAwv.js",
     "revision": null
   }, {
-    "url": "assets/AdminAcademyManagementPage-CtbEJPQh.js",
+    "url": "assets/AdminAcademyManagementPage-DJKJ2aAt.js",
     "revision": null
   }, {
-    "url": "assets/AcademyRegistrationPage-D4hnnreu.js",
+    "url": "assets/AcademyRegistrationPage-C-jzkYhP.js",
     "revision": null
   }, {
-    "url": "assets/AcademyDirectoryPage-C-TfWaqC.js",
+    "url": "assets/AcademyDirectoryPage-WpoMm6wU.js",
     "revision": null
   }, {
-    "url": "assets/AcademyDetailPage-Apb6wkzw.js",
+    "url": "assets/AcademyDetailPage-2n6T3H4l.js",
     "revision": null
   }, {
     "url": "assets/aistudio/image_e355ecaf.png",
@@ -763,6 +766,9 @@ define(['./workbox-531d7615'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/image_2f7ac2c5.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/image_22de1cda.png",
     "revision": null
   }, {
     "url": "assets/aistudio/image_1997f943.png",
