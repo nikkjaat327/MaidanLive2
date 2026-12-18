@@ -283,7 +283,7 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
     if (existing) {
       await UserFollow.deleteOne({ _id: existing._id });
       await syncUserFollowCounts([viewerId, targetId]);
-      const [followersCount, followerFollowingCount] = await Promise.all([
+      const [followersCount, followerFollowingCount, reverseFollow] = await Promise.all([
         UserFollow.countDocuments({
           followingUserId: targetId,
           status: 'ACCEPTED',
@@ -292,6 +292,11 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
           followerUserId: viewerId,
           status: 'ACCEPTED',
         }),
+        UserFollow.findOne({
+          followerUserId: targetId,
+          followingUserId: viewerId,
+          status: 'ACCEPTED',
+        }).lean(),
       ]);
       emitCommunityEvent('community:follow-changed', {
         followerUserId: viewerId,
@@ -302,16 +307,48 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
         targetFollowersCount: followersCount,
         followerFollowingCount,
       });
-      res.json({ followStatus: 'NONE', followersCount });
+      res.json({
+        followStatus: 'NONE',
+        followsMe: Boolean(reverseFollow),
+        isMutual: false,
+        followersCount,
+      });
       return;
     }
 
     const status = target.isPrivateProfile ? 'PENDING' : 'ACCEPTED';
-    await UserFollow.create({
-      followerUserId: viewerId,
-      followingUserId: targetId,
-      status,
-    });
+    try {
+      await UserFollow.create({
+        followerUserId: viewerId,
+        followingUserId: targetId,
+        status,
+      });
+    } catch (createErr: any) {
+      const msg = String(createErr?.message || '');
+      if (createErr?.code === 11000 || msg.includes('SQLITE_CONSTRAINT')) {
+        const current: any = await UserFollow.findOne({
+          followerUserId: viewerId,
+          followingUserId: targetId,
+        }).lean();
+        const [followersCount, reverseFollow] = await Promise.all([
+          UserFollow.countDocuments({ followingUserId: targetId, status: 'ACCEPTED' }),
+          UserFollow.findOne({
+            followerUserId: targetId,
+            followingUserId: viewerId,
+            status: 'ACCEPTED',
+          }).lean(),
+        ]);
+        const currentStatus = current?.status === 'PENDING' ? 'PENDING' : current ? 'ACCEPTED' : 'NONE';
+        res.json({
+          followStatus: currentStatus,
+          followsMe: Boolean(reverseFollow),
+          isMutual: currentStatus === 'ACCEPTED' && Boolean(reverseFollow),
+          followersCount,
+        });
+        return;
+      }
+      throw createErr;
+    }
     await syncUserFollowCounts([viewerId, targetId]);
 
     const reverseFollow = await UserFollow.findOne({
@@ -486,6 +523,56 @@ router.post('/community/follow-requests/:followerUserId/respond', authenticate, 
   }
 });
 
+// Remove a follower from the current user's followers list
+router.delete('/community/me/followers/:followerUserId', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const followerUserId = String(req.params.followerUserId || '').trim();
+    const meId = String(req.user!._id);
+    if (!mongoose.Types.ObjectId.isValid(followerUserId)) {
+      res.status(404).json({ message: 'User not found.' });
+      return;
+    }
+    if (followerUserId === meId) {
+      res.status(400).json({ message: 'Invalid follower user ID.' });
+      return;
+    }
+
+    const existing: any = await UserFollow.findOne({
+      followerUserId,
+      followingUserId: meId,
+      status: 'ACCEPTED',
+    });
+    if (!existing) {
+      res.status(404).json({ message: 'Follower not found.' });
+      return;
+    }
+
+    await UserFollow.deleteOne({ _id: existing._id });
+    await syncUserFollowCounts([meId, followerUserId]);
+
+    const [followersCount, followerFollowingCount] = await Promise.all([
+      UserFollow.countDocuments({ followingUserId: meId, status: 'ACCEPTED' }),
+      UserFollow.countDocuments({ followerUserId, status: 'ACCEPTED' }),
+    ]);
+
+    emitCommunityEvent('community:follow-changed', {
+      followerUserId,
+      followingUserId: meId,
+      targetUserId: meId,
+      following: false,
+      followStatus: 'NONE',
+      removedByTarget: true,
+      targetFollowersCount: followersCount,
+      followerFollowingCount,
+    });
+
+    res.json({ removed: true, followersCount });
+  } catch (err) {
+    console.error('[SocialProfile] Remove follower error:', err);
+    res.status(500).json({ message: 'Failed to remove follower.' });
+  }
+});
+
 // Followers / Following Lists
 router.get('/community/users/:userId/followers', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -526,33 +613,64 @@ router.get('/community/users/:userId/followers', optionalAuthenticate, async (re
           .select('name username avatarUrl bio favoriteSport city')
           .lean()
       : [];
+    const userMap = new Map<string, any>(users.map((u: any) => [String(u._id), u]));
 
-    const viewerFollowingSet = viewerId
-      ? new Set(
-          (
-            await UserFollow.find({
-              followerUserId: viewerId,
-              followingUserId: { $in: ids },
+    const viewerFollowStatusMap = new Map<string, 'ACCEPTED' | 'PENDING'>();
+    const followsViewerSet = new Set<string>();
+    if (viewerId && ids.length > 0) {
+      const [outgoingRows, incomingRows] = await Promise.all([
+        UserFollow.find({
+          followerUserId: viewerId,
+          followingUserId: { $in: ids },
+        })
+          .select('followingUserId status')
+          .lean(),
+        isSelf
+          ? Promise.resolve([])
+          : UserFollow.find({
+              followerUserId: { $in: ids },
+              followingUserId: viewerId,
               status: 'ACCEPTED',
             })
-              .select('followingUserId')
-              .lean()
-          ).map((f: any) => String(f.followingUserId))
-        )
-      : new Set<string>();
+              .select('followerUserId')
+              .lean(),
+      ]);
+      for (const f of outgoingRows as any[]) {
+        viewerFollowStatusMap.set(
+          String(f.followingUserId),
+          f.status === 'PENDING' ? 'PENDING' : 'ACCEPTED'
+        );
+      }
+      for (const rf of incomingRows as any[]) {
+        followsViewerSet.add(String(rf.followerUserId));
+      }
+    }
 
-    res.json({
-      users: users.map((u: any) => ({
-        id: String(u._id),
-        name: u.name,
-        username: u.username || '',
-        avatarUrl: u.avatarUrl || '',
-        bio: u.bio || '',
-        favoriteSport: u.favoriteSport || '',
-        city: u.city || '',
-        isFollowedByMe: viewerFollowingSet.has(String(u._id)),
-      })),
-    });
+    const orderedUsers = ids
+      .map((uid) => userMap.get(uid))
+      .filter(Boolean)
+      .map((u: any) => {
+        const uid = String(u._id);
+        const followStatus: 'NONE' | 'PENDING' | 'ACCEPTED' =
+          viewerFollowStatusMap.get(uid) || 'NONE';
+        const isFollowedByMe = followStatus === 'ACCEPTED';
+        const followsMe = isSelf ? true : uid !== viewerId && followsViewerSet.has(uid);
+        return {
+          id: uid,
+          name: u.name,
+          username: u.username || '',
+          avatarUrl: u.avatarUrl || '',
+          bio: u.bio || '',
+          favoriteSport: u.favoriteSport || '',
+          city: u.city || '',
+          followStatus,
+          isFollowedByMe,
+          followsMe,
+          isMutual: isFollowedByMe && followsMe,
+        };
+      });
+
+    res.json({ users: orderedUsers });
   } catch (err) {
     console.error('[SocialProfile] Followers list error:', err);
     res.status(500).json({ message: 'Failed to load followers.' });
@@ -588,43 +706,91 @@ router.get('/community/users/:userId/following', optionalAuthenticate, async (re
       }
     }
 
-    const rows = await UserFollow.find({ followerUserId: targetId, status: 'ACCEPTED' })
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean();
-    const ids = rows.map((r: any) => String(r.followingUserId));
+    const [rows, targetFollowsViewerDoc] = await Promise.all([
+      UserFollow.find({ followerUserId: targetId, status: 'ACCEPTED' })
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .lean(),
+      viewerId && !isSelf
+        ? UserFollow.findOne({
+            followerUserId: targetId,
+            followingUserId: viewerId,
+            status: 'ACCEPTED',
+          }).lean()
+        : Promise.resolve(null),
+    ]);
+
+    const targetFollowsMe = Boolean(targetFollowsViewerDoc);
+    const rawIds = rows.map((r: any) => String(r.followingUserId));
+    // When viewing someone else's Following list and they follow the current viewer,
+    // pin the current viewer at index 0 even if the following list has >200 entries.
+    const ids =
+      viewerId && !isSelf && targetFollowsMe
+        ? [viewerId, ...rawIds.filter((uid) => uid !== viewerId)]
+        : rawIds;
+
     const users = ids.length
       ? await User.find({ _id: { $in: ids }, isActive: true })
           .select('name username avatarUrl bio favoriteSport city')
           .lean()
       : [];
+    const userMap = new Map<string, any>(users.map((u: any) => [String(u._id), u]));
 
-    const viewerFollowingSet = viewerId
-      ? new Set(
-          (
-            await UserFollow.find({
-              followerUserId: viewerId,
-              followingUserId: { $in: ids },
-              status: 'ACCEPTED',
-            })
-              .select('followingUserId')
-              .lean()
-          ).map((f: any) => String(f.followingUserId))
-        )
-      : new Set<string>();
+    const viewerFollowStatusMap = new Map<string, 'ACCEPTED' | 'PENDING'>();
+    const followsViewerSet = new Set<string>();
+    const otherIds = ids.filter((uid) => uid !== viewerId);
+    if (viewerId && otherIds.length > 0) {
+      const [outgoingRows, incomingRows] = await Promise.all([
+        UserFollow.find({
+          followerUserId: viewerId,
+          followingUserId: { $in: otherIds },
+        })
+          .select('followingUserId status')
+          .lean(),
+        UserFollow.find({
+          followerUserId: { $in: otherIds },
+          followingUserId: viewerId,
+          status: 'ACCEPTED',
+        })
+          .select('followerUserId')
+          .lean(),
+      ]);
+      for (const f of outgoingRows as any[]) {
+        viewerFollowStatusMap.set(
+          String(f.followingUserId),
+          f.status === 'PENDING' ? 'PENDING' : 'ACCEPTED'
+        );
+      }
+      for (const rf of incomingRows as any[]) {
+        followsViewerSet.add(String(rf.followerUserId));
+      }
+    }
 
-    res.json({
-      users: users.map((u: any) => ({
-        id: String(u._id),
-        name: u.name,
-        username: u.username || '',
-        avatarUrl: u.avatarUrl || '',
-        bio: u.bio || '',
-        favoriteSport: u.favoriteSport || '',
-        city: u.city || '',
-        isFollowedByMe: viewerFollowingSet.has(String(u._id)),
-      })),
-    });
+    const orderedUsers = ids
+      .map((uid) => userMap.get(uid))
+      .filter(Boolean)
+      .map((u: any) => {
+        const uid = String(u._id);
+        const followStatus: 'NONE' | 'PENDING' | 'ACCEPTED' =
+          uid === viewerId ? 'NONE' : viewerFollowStatusMap.get(uid) || 'NONE';
+        const isFollowedByMe = followStatus === 'ACCEPTED';
+        const followsMe = uid !== viewerId && followsViewerSet.has(uid);
+        return {
+          id: uid,
+          name: u.name,
+          username: u.username || '',
+          avatarUrl: u.avatarUrl || '',
+          bio: u.bio || '',
+          favoriteSport: u.favoriteSport || '',
+          city: u.city || '',
+          followStatus,
+          isFollowedByMe,
+          followsMe,
+          isMutual: isFollowedByMe && followsMe,
+        };
+      });
+
+    res.json({ users: orderedUsers, targetFollowsMe });
   } catch (err) {
     console.error('[SocialProfile] Following list error:', err);
     res.status(500).json({ message: 'Failed to load following.' });

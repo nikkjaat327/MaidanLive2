@@ -161,8 +161,10 @@ export function UserProfilePage() {
 
   const [listModal, setListModal] = useState<'followers' | 'following' | null>(null);
   const [listUsers, setListUsers] = useState<FollowUserItem[]>([]);
+  const [listTargetFollowsMe, setListTargetFollowsMe] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [listFollowBusyId, setListFollowBusyId] = useState<string | null>(null);
+  const [listRemoveBusyId, setListRemoveBusyId] = useState<string | null>(null);
 
   const [profileTab, setProfileTab] = useState<'posts' | 'skills'>('posts');
   const [viewMode, setViewMode] = useState<'grid' | 'feed'>('grid');
@@ -242,6 +244,14 @@ export function UserProfilePage() {
 
   useEffect(() => retainCommunityRoom(), []);
 
+  const invalidateFollowCaches = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.reelsRoot });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.followingFeed(customerScope) });
+    refreshCustomer();
+  }, [queryClient, customerScope, refreshCustomer]);
+
   useEffect(() => {
     const socket = getSocketClient();
     const onFollowChanged = (payload: {
@@ -250,6 +260,7 @@ export function UserProfilePage() {
       targetUserId?: string;
       followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
       following?: boolean;
+      removedByTarget?: boolean;
       targetFollowersCount?: number;
       followerFollowingCount?: number;
     }) => {
@@ -291,6 +302,7 @@ export function UserProfilePage() {
               isMutual: next.followStatus === 'ACCEPTED' && isAccepted,
               followingCount: updatedFollowingCount,
             };
+            setListTargetFollowsMe(isAccepted);
           } else {
             next = { ...next, followingCount: updatedFollowingCount };
           }
@@ -307,16 +319,34 @@ export function UserProfilePage() {
           )
         );
         setListUsers((prev) =>
-          prev.map((u) => (u.id === targetId ? { ...u, isFollowedByMe: isAccepted } : u))
+          prev.map((u) =>
+            u.id === targetId
+              ? {
+                  ...u,
+                  followStatus: nextStatus,
+                  isFollowedByMe: isAccepted,
+                  isMutual: isAccepted && Boolean(u.followsMe),
+                }
+              : u
+          )
         );
+      }
+
+      if (
+        profile?.isSelf &&
+        listModal === 'followers' &&
+        targetId === profile.id &&
+        followerId &&
+        !isAccepted
+      ) {
+        setListUsers((prev) => prev.filter((u) => u.id !== followerId));
       }
 
       if (
         profile &&
         targetId === profile.id &&
-        isAccepted &&
-        !profile.canViewContent &&
-        customerUser?.id === followerId
+        customerUser?.id === followerId &&
+        ((isAccepted && !profile.canViewContent) || (!isAccepted && profile.isPrivateProfile && !profile.isSelf))
       ) {
         loadProfile();
       }
@@ -326,7 +356,17 @@ export function UserProfilePage() {
     return () => {
       socket.off('community:follow-changed', onFollowChanged);
     };
-  }, [customerUser?.id, profile?.id, profile?.canViewContent, loadProfile, setProfile, setPosts]);
+  }, [
+    customerUser?.id,
+    profile?.id,
+    profile?.isSelf,
+    profile?.isPrivateProfile,
+    profile?.canViewContent,
+    listModal,
+    loadProfile,
+    setProfile,
+    setPosts,
+  ]);
 
   async function handleFollowToggle(skipConfirm = false) {
     if (!profile) return;
@@ -359,11 +399,16 @@ export function UserProfilePage() {
           p.author ? { ...p, author: { ...p.author, isFollowedByMe: isFollowingNow } } : p
         )
       );
+      invalidateFollowCaches();
       if (res.followStatus === 'ACCEPTED' && !profile.canViewContent) {
         loadProfile();
       }
       if (res.followStatus === 'NONE') {
         showToast(`Unfollowed ${profile.username ? `@${profile.username}` : profile.name}.`);
+      } else if (res.followStatus === 'PENDING') {
+        showToast('Follow request sent.');
+      } else {
+        showToast(`Following ${profile.username ? `@${profile.username}` : profile.name}.`);
       }
     } catch (err) {
       showToast(extractApiError(err, 'Unable to update follow status.'));
@@ -377,16 +422,34 @@ export function UserProfilePage() {
       navigate('/login');
       return;
     }
+    const wasAccepted = targetUser.followStatus === 'ACCEPTED' || Boolean(targetUser.isFollowedByMe);
     setListFollowBusyId(targetUser.id);
     try {
       const res = await communityService.toggleFollowUser(targetUser.id);
       const isNowFollowing = res.followStatus === 'ACCEPTED';
-      setListUsers((prev) =>
-        prev.map((u) =>
-          u.id === targetUser.id ? { ...u, isFollowedByMe: isNowFollowing } : u
-        )
-      );
-      if (profile?.isSelf && listModal === 'following') {
+      setListUsers((prev) => {
+        const nextList = prev.map((u) =>
+          u.id === targetUser.id
+            ? {
+                ...u,
+                followStatus: res.followStatus,
+                isFollowedByMe: isNowFollowing,
+                followsMe: res.followsMe ?? u.followsMe,
+                isMutual: isNowFollowing && Boolean(res.followsMe ?? u.followsMe),
+              }
+            : u
+        );
+        if (profile?.id && listModal) {
+          queryClient.setQueryData(
+            queryKeys.followList(listModal, profile.id, customerScope),
+            listModal === 'following'
+              ? { users: nextList, targetFollowsMe: listTargetFollowsMe }
+              : nextList
+          );
+        }
+        return nextList;
+      });
+      if (profile?.isSelf && listModal === 'following' && wasAccepted !== isNowFollowing) {
         setProfile((prev) =>
           prev
             ? {
@@ -396,10 +459,48 @@ export function UserProfilePage() {
             : prev
         );
       }
+      invalidateFollowCaches();
+      if (res.followStatus === 'NONE') {
+        showToast(`Unfollowed ${targetUser.username ? `@${targetUser.username}` : targetUser.name}.`);
+      } else if (res.followStatus === 'PENDING') {
+        showToast('Follow request sent.');
+      }
     } catch (err) {
       showToast(extractApiError(err, 'Unable to update follow status.'));
     } finally {
       setListFollowBusyId(null);
+    }
+  }
+
+  async function handleRemoveFollower(followerUser: FollowUserItem) {
+    if (!customerUser || !profile?.isSelf) return;
+    setListRemoveBusyId(followerUser.id);
+    try {
+      const res = await communityService.removeFollower(followerUser.id);
+      setListUsers((prev) => {
+        const nextList = prev.filter((u) => u.id !== followerUser.id);
+        queryClient.setQueryData(
+          queryKeys.followList('followers', profile.id, customerScope),
+          nextList
+        );
+        return nextList;
+      });
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              followersCount: res.followersCount,
+            }
+          : prev
+      );
+      invalidateFollowCaches();
+      showToast(
+        `Removed ${followerUser.username ? `@${followerUser.username}` : followerUser.name} from followers.`
+      );
+    } catch (err) {
+      showToast(extractApiError(err, 'Unable to remove follower.'));
+    } finally {
+      setListRemoveBusyId(null);
     }
   }
 
@@ -431,24 +532,50 @@ export function UserProfilePage() {
     if (!profile || !profile.canViewContent) return;
     setListModal(kind);
     const cacheKey = queryKeys.followList(kind, profile.id, customerScope);
-    const cached = queryClient.getQueryData<FollowUserItem[]>(cacheKey);
-    if (cached) {
-      setListUsers(cached);
+    if (kind === 'followers') {
+      const cached = queryClient.getQueryData<FollowUserItem[]>(cacheKey);
+      if (Array.isArray(cached)) {
+        setListUsers(cached);
+      }
+      setListTargetFollowsMe(false);
+      setLoadingList(!Array.isArray(cached));
+      try {
+        const list = await queryClient.fetchQuery({
+          queryKey: cacheKey,
+          queryFn: () => communityService.listFollowers(profile.id, isLoggedIn),
+          staleTime: 0,
+          gcTime: CACHE_POLICIES.userProfile.gcTime,
+        });
+        setListUsers(list);
+      } catch {
+        if (!Array.isArray(cached)) setListUsers([]);
+      } finally {
+        setLoadingList(false);
+      }
+      return;
     }
-    setLoadingList(!cached);
+
+    const cached = queryClient.getQueryData<{ users: FollowUserItem[]; targetFollowsMe: boolean }>(
+      cacheKey
+    );
+    if (cached && Array.isArray(cached.users)) {
+      setListUsers(cached.users);
+      setListTargetFollowsMe(Boolean(cached.targetFollowsMe));
+    } else {
+      setListTargetFollowsMe(Boolean(!profile.isSelf && profile.followsMe));
+    }
+    setLoadingList(!(cached && Array.isArray(cached.users)));
     try {
-      const list = await queryClient.fetchQuery({
+      const result = await queryClient.fetchQuery({
         queryKey: cacheKey,
-        queryFn: () =>
-          kind === 'followers'
-            ? communityService.listFollowers(profile.id, isLoggedIn)
-            : communityService.listFollowing(profile.id, isLoggedIn),
-        staleTime: CACHE_POLICIES.userProfile.staleTime,
+        queryFn: () => communityService.listFollowingWithMeta(profile.id, isLoggedIn),
+        staleTime: 0,
         gcTime: CACHE_POLICIES.userProfile.gcTime,
       });
-      setListUsers(list);
+      setListUsers(result.users);
+      setListTargetFollowsMe(result.targetFollowsMe);
     } catch {
-      if (!cached) setListUsers([]);
+      if (!(cached && Array.isArray(cached.users))) setListUsers([]);
     } finally {
       setLoadingList(false);
     }
@@ -670,6 +797,15 @@ export function UserProfilePage() {
                     Follows you
                   </span>
                 )}
+                {isLoggedIn &&
+                  !profile.isSelf &&
+                  !profile.followsMe &&
+                  !profile.isBlockedByMe &&
+                  !profile.hasBlockedMe && (
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-500">
+                      Not following you
+                    </span>
+                  )}
               </div>
               {profile.username && (
                 <p className="font-mono text-xs font-semibold text-slate-500">
@@ -1372,9 +1508,16 @@ export function UserProfilePage() {
         >
           <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[75vh] flex flex-col">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="font-display font-bold text-base text-slate-900 capitalize">
-                {listModal}
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="font-display font-bold text-base text-slate-900 capitalize">
+                  {listModal}
+                </h3>
+                {profile && (
+                  <span className="text-xs font-semibold text-slate-500">
+                    ({listModal === 'followers' ? profile.followersCount : profile.followingCount})
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setListModal(null)}
@@ -1383,6 +1526,26 @@ export function UserProfilePage() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+            {isLoggedIn && profile && !profile.isSelf && listModal === 'following' && !loadingList && (
+              <div
+                className={`px-4 py-2 border-b text-xs font-semibold flex items-center justify-between gap-2 ${
+                  listTargetFollowsMe
+                    ? 'bg-emerald-50 border-emerald-100 text-emerald-800'
+                    : 'bg-amber-50/80 border-amber-100 text-amber-800'
+                }`}
+              >
+                <span>
+                  {listTargetFollowsMe
+                    ? `${profile.username ? `@${profile.username}` : profile.name} follows you`
+                    : 'Not following you'}
+                </span>
+                <span className="text-[11px] font-medium opacity-80">
+                  {listTargetFollowsMe
+                    ? 'Pinned at top'
+                    : `${profile.username ? `@${profile.username}` : profile.name} does not follow you`}
+                </span>
+              </div>
+            )}
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {loadingList ? (
                 <div className="flex justify-center py-8">
@@ -1393,11 +1556,24 @@ export function UserProfilePage() {
               ) : (
                 listUsers.map((u) => {
                   const isSelfRow = customerUser?.id === u.id;
-                  const busy = listFollowBusyId === u.id;
+                  const followStatus: 'NONE' | 'PENDING' | 'ACCEPTED' =
+                    u.followStatus || (u.isFollowedByMe ? 'ACCEPTED' : 'NONE');
+                  const isAcceptedFollow = followStatus === 'ACCEPTED';
+                  const isPendingFollow = followStatus === 'PENDING';
+                  const busyFollow = listFollowBusyId === u.id;
+                  const busyRemove = listRemoveBusyId === u.id;
+                  const isOwnFollowersModal = Boolean(profile?.isSelf && listModal === 'followers');
+                  const isPinnedSelfRow = Boolean(
+                    profile && !profile.isSelf && listModal === 'following' && isSelfRow && listTargetFollowsMe
+                  );
                   return (
                     <div
                       key={u.id}
-                      className="flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-slate-50 transition-colors"
+                      className={`flex items-center justify-between gap-2.5 p-2 rounded-xl transition-colors ${
+                        isPinnedSelfRow
+                          ? 'bg-emerald-50/75 border border-emerald-200'
+                          : 'hover:bg-slate-50'
+                      }`}
                     >
                       <Link
                         to={u.username ? `/u/${encodeURIComponent(u.username)}` : `/users/${u.id}`}
@@ -1415,7 +1591,19 @@ export function UserProfilePage() {
                           fallbackClassName="bg-slate-900 text-white"
                         />
                         <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-900 truncate">{u.name}</p>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-sm font-bold text-slate-900 truncate">{u.name}</p>
+                            {isPinnedSelfRow && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-[10px] font-bold text-emerald-700 shrink-0">
+                                You · Follows you
+                              </span>
+                            )}
+                            {!isSelfRow && !isOwnFollowersModal && u.followsMe && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600 shrink-0">
+                                Follows you
+                              </span>
+                            )}
+                          </div>
                           {u.username && (
                             <p className="text-xs font-mono text-slate-500 truncate">
                               @{u.username}
@@ -1423,18 +1611,53 @@ export function UserProfilePage() {
                           )}
                         </div>
                       </Link>
-                      {customerUser && !isSelfRow ? (
+                      {isOwnFollowersModal && !isSelfRow ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {!isAcceptedFollow && (
+                            <button
+                              type="button"
+                              disabled={busyFollow || busyRemove}
+                              onClick={() => handleToggleListUserFollow(u)}
+                              className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 transition-all active:scale-[.97] ${
+                                isPendingFollow
+                                  ? 'border border-amber-300 bg-amber-50 text-amber-800'
+                                  : 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-sm'
+                              }`}
+                            >
+                              {busyFollow ? '...' : isPendingFollow ? 'Requested' : 'Follow Back'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busyRemove || busyFollow}
+                            onClick={() => handleRemoveFollower(u)}
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold border border-red-200 bg-red-50/70 text-red-600 hover:bg-red-100 shrink-0 transition-all active:scale-[.97] disabled:opacity-50"
+                          >
+                            {busyRemove ? '...' : 'Remove'}
+                          </button>
+                        </div>
+                      ) : customerUser && !isSelfRow ? (
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busyFollow}
                           onClick={() => handleToggleListUserFollow(u)}
                           className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold shrink-0 transition-all active:scale-[.97] ${
-                            u.isFollowedByMe
+                            isAcceptedFollow
                               ? 'border border-slate-300 bg-white text-slate-700 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
-                              : 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-sm'
+                              : isPendingFollow
+                                ? 'border border-amber-300 bg-amber-50 text-amber-800'
+                                : 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-sm'
                           }`}
                         >
-                          {busy ? '...' : u.isFollowedByMe ? 'Unfollow' : 'Follow'}
+                          {busyFollow
+                            ? '...'
+                            : isAcceptedFollow
+                              ? 'Unfollow'
+                              : isPendingFollow
+                                ? 'Requested'
+                                : u.followsMe
+                                  ? 'Follow Back'
+                                  : 'Follow'}
                         </button>
                       ) : u.favoriteSport ? (
                         <span className="text-[11px] font-semibold text-[#FF6B00] shrink-0">

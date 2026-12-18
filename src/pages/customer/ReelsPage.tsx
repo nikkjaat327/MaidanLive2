@@ -517,11 +517,15 @@ export function ReelsPage() {
       navigate('/login?next=/skills');
       return;
     }
-    setFollowingOverrides((p) => ({ ...p, [authorId]: true }));
     try {
-      await communityService.toggleFollowUser(authorId);
+      const res = await communityService.toggleFollowUser(authorId);
+      const isNowFollowing = res.followStatus === 'ACCEPTED';
+      setFollowingOverrides((p) => ({ ...p, [authorId]: isNowFollowing }));
+      void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.followingFeed(customerScope) });
     } catch {
-      setFollowingOverrides((p) => ({ ...p, [authorId]: false }));
+      // keep existing state on error
     }
   }
 

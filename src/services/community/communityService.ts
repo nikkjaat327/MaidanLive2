@@ -453,6 +453,26 @@ export const communityService = {
     return data.users;
   },
 
+  async listFollowingWithMeta(userId: string, isLoggedIn: boolean): Promise<FollowingListResult> {
+    const client = authClientOrPublic(isLoggedIn);
+    const { data } = await client.get<{ users: FollowUserItem[]; targetFollowsMe?: boolean }>(
+      `/community/users/${encodeURIComponent(userId)}/following`
+    );
+    return {
+      users: data.users || [],
+      targetFollowsMe: Boolean(data.targetFollowsMe),
+    };
+  },
+
+  async removeFollower(
+    followerUserId: string
+  ): Promise<{ removed: boolean; followersCount: number }> {
+    const { data } = await customerApi.delete<{ removed: boolean; followersCount: number }>(
+      `/community/me/followers/${encodeURIComponent(followerUserId)}`
+    );
+    return data;
+  },
+
   async toggleBlockUser(userId: string): Promise<{ blocked: boolean }> {
     const { data } = await customerApi.post<{ blocked: boolean }>(
       `/community/users/${encodeURIComponent(userId)}/block`
@@ -1527,6 +1547,11 @@ export interface FollowUserItem {
   isFollowedByMe?: boolean;
   followsMe?: boolean;
   isMutual?: boolean;
+}
+
+export interface FollowingListResult {
+  users: FollowUserItem[];
+  targetFollowsMe: boolean;
 }
 
 export interface FollowRequestItem {
