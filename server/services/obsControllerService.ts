@@ -43,7 +43,7 @@ import type {
   CameraPreviewFit,
   ObsSceneTransformItem,
 } from '../../src/utils/obsTransformGeometry.ts';
-import { normalizeOverlayConfig } from '../../src/utils/overlayConfig.ts';
+import { mergeOverlayConfigPatch, normalizeOverlayConfig } from '../../src/utils/overlayConfig.ts';
 import { extractYouTubeVideoId } from '../../src/utils/youtube.ts';
 import {
   emitBroadcastStudioEvent,
@@ -6907,7 +6907,19 @@ export async function switchMatchBroadcastInObs(
       matchDetailsUpdated = true;
     }
     if (typeof d.showScoreboardOnYoutube === 'boolean') {
+      const changed = (stream.showScoreboardOnYoutube !== false) !== d.showScoreboardOnYoutube;
       stream.showScoreboardOnYoutube = d.showScoreboardOnYoutube;
+      if (changed) {
+        (stream as any).overlayConfig = mergeOverlayConfigPatch(
+          (stream as any).overlayConfig,
+          {},
+          { bumpVersion: true }
+        );
+        if (typeof (stream as any).markModified === 'function') {
+          (stream as any).markModified('overlayConfig');
+        }
+        overlayUpdated = true;
+      }
       matchDetailsUpdated = true;
     }
     if (typeof d.youtubeInput === 'string' && d.youtubeInput.trim()) {
@@ -6933,31 +6945,11 @@ export async function switchMatchBroadcastInObs(
       matchDetailsUpdated = true;
     }
     if (d.overlayPatch && typeof d.overlayPatch === 'object') {
-      const existingOverlay =
-        (stream as any).overlayConfig && typeof (stream as any).overlayConfig === 'object'
-          ? ((stream as any).overlayConfig as Record<string, unknown>)
-          : {};
-      const patchObj = d.overlayPatch as Record<string, unknown>;
-      const mergedOverlayRaw: Record<string, unknown> = {
-        ...existingOverlay,
-        ...patchObj,
-      };
-      for (const nestedKey of [
-        'sponsorAdDesign',
-        'timeoutAdDesign',
-        'fullScoreboardDesign',
-        'customScoreboardDesign',
-      ] as const) {
-        if (patchObj[nestedKey] && typeof patchObj[nestedKey] === 'object') {
-          mergedOverlayRaw[nestedKey] = {
-            ...(existingOverlay[nestedKey] && typeof existingOverlay[nestedKey] === 'object'
-              ? (existingOverlay[nestedKey] as Record<string, unknown>)
-              : {}),
-            ...(patchObj[nestedKey] as Record<string, unknown>),
-          };
-        }
-      }
-      const mergedOverlay = normalizeOverlayConfig(mergedOverlayRaw);
+      const mergedOverlay = mergeOverlayConfigPatch(
+        (stream as any).overlayConfig,
+        d.overlayPatch as Record<string, unknown>,
+        { bumpVersion: true }
+      );
       (stream as any).overlayConfig = mergedOverlay;
       if (typeof (stream as any).markModified === 'function') {
         (stream as any).markModified('overlayConfig');
@@ -6970,51 +6962,55 @@ export async function switchMatchBroadcastInObs(
   // Optional explicit copy of overlay visual style from the previous match
   if (options.copyStyleFromSourceMatch && sourceStream && (sourceStream as any).overlayConfig) {
     const srcCfg = normalizeOverlayConfig((sourceStream as any).overlayConfig);
-    const curCfg = normalizeOverlayConfig((stream as any).overlayConfig);
-    (stream as any).overlayConfig = normalizeOverlayConfig({
-      ...curCfg,
-      style: srcCfg.style,
-      fullScoreboardStyle: srcCfg.fullScoreboardStyle,
-      fullScoreboardWidthPct: srcCfg.fullScoreboardWidthPct,
-      fullScoreboardHeightPct: srcCfg.fullScoreboardHeightPct,
-      fullScoreboardHeightPx: srcCfg.fullScoreboardHeightPx,
-      fullScoreboardPosition: srcCfg.fullScoreboardPosition,
-      fullScoreboardScale: srcCfg.fullScoreboardScale,
-      fullScoreboardOffsetX: srcCfg.fullScoreboardOffsetX,
-      fullScoreboardOffsetY: srcCfg.fullScoreboardOffsetY,
-      fullScoreboardAnimation: srcCfg.fullScoreboardAnimation,
-      fullScoreboardTransition: srcCfg.fullScoreboardTransition,
-      fullScoreboardTransitionMs: srcCfg.fullScoreboardTransitionMs,
-      fullScoreboardDesign: srcCfg.fullScoreboardDesign,
-      sponsorAdLayout: srcCfg.sponsorAdLayout,
-      sponsorAdWidthPx: srcCfg.sponsorAdWidthPx,
-      sponsorAdHeightPx: srcCfg.sponsorAdHeightPx,
-      sponsorAdPosition: srcCfg.sponsorAdPosition,
-      sponsorAdScale: srcCfg.sponsorAdScale,
-      sponsorAdAnimation: srcCfg.sponsorAdAnimation,
-      sponsorAdTransition: srcCfg.sponsorAdTransition,
-      sponsorAdTransitionMs: srcCfg.sponsorAdTransitionMs,
-      sponsorAdDesign: srcCfg.sponsorAdDesign,
-      timeoutAdLayout: srcCfg.timeoutAdLayout,
-      timeoutAdPosition: srcCfg.timeoutAdPosition,
-      timeoutAdWidthPct: srcCfg.timeoutAdWidthPct,
-      timeoutAdHeightPct: srcCfg.timeoutAdHeightPct,
-      timeoutAdScale: srcCfg.timeoutAdScale,
-      timeoutAdAnimation: srcCfg.timeoutAdAnimation,
-      timeoutAdTransition: srcCfg.timeoutAdTransition,
-      timeoutAdTransitionMs: srcCfg.timeoutAdTransitionMs,
-      timeoutAdDesign: srcCfg.timeoutAdDesign,
-      position: srcCfg.position,
-      scale: srcCfg.scale,
-      customScale: srcCfg.customScale,
-      theme: srcCfg.theme,
-      customScoreboardDesign: srcCfg.customScoreboardDesign,
-      brandLogoPosition: srcCfg.brandLogoPosition,
-      brandLogoSize: srcCfg.brandLogoSize,
-      brandLogoOpacity: srcCfg.brandLogoOpacity,
-      showBrandLogo: srcCfg.showBrandLogo,
-      brandLogoUrl: srcCfg.brandLogoUrl,
-    });
+    (stream as any).overlayConfig = mergeOverlayConfigPatch(
+      (stream as any).overlayConfig,
+      {
+        style: srcCfg.style,
+        fullScoreboardStyle: srcCfg.fullScoreboardStyle,
+        fullScoreboardWidthPct: srcCfg.fullScoreboardWidthPct,
+        fullScoreboardHeightPct: srcCfg.fullScoreboardHeightPct,
+        fullScoreboardHeightPx: srcCfg.fullScoreboardHeightPx,
+        fullScoreboardPosition: srcCfg.fullScoreboardPosition,
+        fullScoreboardScale: srcCfg.fullScoreboardScale,
+        fullScoreboardOffsetX: srcCfg.fullScoreboardOffsetX,
+        fullScoreboardOffsetY: srcCfg.fullScoreboardOffsetY,
+        fullScoreboardAnimation: srcCfg.fullScoreboardAnimation,
+        fullScoreboardTransition: srcCfg.fullScoreboardTransition,
+        fullScoreboardTransitionMs: srcCfg.fullScoreboardTransitionMs,
+        fullScoreboardDesign: srcCfg.fullScoreboardDesign,
+        sponsorAdLayout: srcCfg.sponsorAdLayout,
+        sponsorAdWidthPx: srcCfg.sponsorAdWidthPx,
+        sponsorAdHeightPx: srcCfg.sponsorAdHeightPx,
+        sponsorAdPosition: srcCfg.sponsorAdPosition,
+        sponsorAdScale: srcCfg.sponsorAdScale,
+        sponsorAdAnimation: srcCfg.sponsorAdAnimation,
+        sponsorAdTransition: srcCfg.sponsorAdTransition,
+        sponsorAdTransitionMs: srcCfg.sponsorAdTransitionMs,
+        sponsorAdDesign: srcCfg.sponsorAdDesign,
+        timeoutAdLayout: srcCfg.timeoutAdLayout,
+        timeoutAdPosition: srcCfg.timeoutAdPosition,
+        timeoutAdWidthPct: srcCfg.timeoutAdWidthPct,
+        timeoutAdHeightPct: srcCfg.timeoutAdHeightPct,
+        timeoutAdScale: srcCfg.timeoutAdScale,
+        timeoutAdAnimation: srcCfg.timeoutAdAnimation,
+        timeoutAdTransition: srcCfg.timeoutAdTransition,
+        timeoutAdTransitionMs: srcCfg.timeoutAdTransitionMs,
+        timeoutAdDesign: srcCfg.timeoutAdDesign,
+        position: srcCfg.position,
+        scale: srcCfg.scale,
+        customScale: srcCfg.customScale,
+        theme: srcCfg.theme,
+        customScoreboardDesign: srcCfg.customScoreboardDesign,
+        portraitConfig: srcCfg.portraitConfig,
+        landscapeConfig: srcCfg.landscapeConfig,
+        brandLogoPosition: srcCfg.brandLogoPosition,
+        brandLogoSize: srcCfg.brandLogoSize,
+        brandLogoOpacity: srcCfg.brandLogoOpacity,
+        showBrandLogo: srcCfg.showBrandLogo,
+        brandLogoUrl: srcCfg.brandLogoUrl,
+      },
+      { bumpVersion: true }
+    );
     if (typeof (stream as any).markModified === 'function') {
       (stream as any).markModified('overlayConfig');
     }
@@ -7075,15 +7071,20 @@ export async function switchMatchBroadcastInObs(
     }
     if (overlayUpdated) {
       const normalized = normalizeOverlayConfig((stream as any).overlayConfig);
+      const serverNowIso = new Date().toISOString();
       emitStreamEvent(targetMatchId, 'overlay:config_updated', {
         streamId: targetMatchId,
         overlayConfig: normalized,
+        version: normalized.version,
         showScoreboardOnYoutube: stream.showScoreboardOnYoutube !== false,
+        serverNowIso,
       });
       emitBroadcastStudioEvent(targetMatchId, 'overlay:config_updated', {
         streamId: targetMatchId,
         overlayConfig: normalized,
+        version: normalized.version,
         showScoreboardOnYoutube: stream.showScoreboardOnYoutube !== false,
+        serverNowIso,
       });
     }
     if (scoreUpdated && liveScore) {

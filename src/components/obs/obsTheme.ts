@@ -1,4 +1,9 @@
-import type { BroadcastOverlayConfig, OverlayTheme } from '../../utils/overlayConfig.ts';
+import {
+  hexToRgba,
+  sanitizeHexColor,
+  type BroadcastOverlayConfig,
+  type OverlayTheme,
+} from '../../utils/overlayConfig.ts';
 
 export interface ObsThemeTokens {
   id: OverlayTheme;
@@ -21,6 +26,14 @@ export interface ObsThemeTokens {
   divider: string;
   isLight: boolean;
 }
+
+const THEME_BASE_HEX: Record<OverlayTheme, { bar: string; sub: string }> = {
+  maidan_dark: { bar: '#090F1E', sub: '#060A16' },
+  stadium_blue: { bar: '#071D49', sub: '#040F2A' },
+  red_broadcast: { bar: '#1D080E', sub: '#120408' },
+  minimal_white: { bar: '#F8FAFC', sub: '#F1F5F9' },
+  team_colors: { bar: '#0B1221', sub: '#070B16' },
+};
 
 export const OBS_THEME_MAP: Record<OverlayTheme, ObsThemeTokens> = {
   maidan_dark: {
@@ -131,5 +144,46 @@ export const OBS_THEME_MAP: Record<OverlayTheme, ObsThemeTokens> = {
 };
 
 export function resolveObsTheme(config: BroadcastOverlayConfig): ObsThemeTokens {
-  return OBS_THEME_MAP[config.theme] || OBS_THEME_MAP.maidan_dark;
+  const base = OBS_THEME_MAP[config.theme] || OBS_THEME_MAP.maidan_dark;
+  const hasCustomBgColor = typeof config.backgroundColor === 'string' && config.backgroundColor.trim().length > 0;
+  const hasCustomOpacity =
+    typeof config.backgroundOpacity === 'number' && Number.isFinite(config.backgroundOpacity);
+  const hasCustomBorder = typeof config.borderColor === 'string' && config.borderColor.trim().length > 0;
+  const hasCustomText = typeof config.textColor === 'string' && config.textColor.trim().length > 0;
+
+  if (!hasCustomBgColor && !hasCustomOpacity && !hasCustomBorder && !hasCustomText) {
+    return base;
+  }
+
+  const themeHex = THEME_BASE_HEX[base.id] || THEME_BASE_HEX.maidan_dark;
+  const bgHex = hasCustomBgColor ? sanitizeHexColor(config.backgroundColor, themeHex.bar) : themeHex.bar;
+  const subHex = hasCustomBgColor ? sanitizeHexColor(config.backgroundColor, themeHex.sub) : themeHex.sub;
+  const opacity = hasCustomOpacity
+    ? Math.min(1, Math.max(0.15, Number(config.backgroundOpacity)))
+    : 0.94;
+  const borderHex = hasCustomBorder ? sanitizeHexColor(config.borderColor, '#FFFFFF') : null;
+  const textHex = hasCustomText ? sanitizeHexColor(config.textColor, base.primaryText) : base.primaryText;
+
+  return {
+    ...base,
+    ...(hasCustomBgColor || hasCustomOpacity
+      ? {
+          barBg: hexToRgba(bgHex, opacity),
+          subStripBg: hexToRgba(subHex, Math.min(1, opacity)),
+        }
+      : {}),
+    ...(borderHex
+      ? {
+          barBorder: hexToRgba(borderHex, 0.8),
+          subStripBorder: hexToRgba(borderHex, 0.45),
+        }
+      : {}),
+    ...(hasCustomText
+      ? {
+          primaryText: textHex,
+          secondaryText: hexToRgba(textHex, 0.82),
+        }
+      : {}),
+  };
 }
+

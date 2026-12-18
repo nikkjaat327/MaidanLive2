@@ -70,7 +70,6 @@ import { RecentEventsStrip } from './RecentEventsStrip.tsx';
 import { PostMatchSummaryHero } from './PostMatchSummaryHero.tsx';
 import { LiveMatchesQuickStrip } from './LiveMatchesQuickStrip.tsx';
 import { BroadcastScoreboard } from './BroadcastScoreboard.tsx';
-import { BroadcastScoreboardOverlay } from '../scoreboard/broadcast/BroadcastScoreboardOverlay.tsx';
 import { BroadcastSportStrip } from './BroadcastSportStrip.tsx';
 import { BroadcastResultBar } from './BroadcastResultBar.tsx';
 import { LiveCommentaryFeed } from './LiveCommentaryFeed.tsx';
@@ -109,16 +108,17 @@ import {
   type UnifiedMatchPlayer,
 } from '../../utils/sportPositions.ts';
 import { KabaddiWinnerScreen } from '../scoreboard/kabaddi/KabaddiWinnerScreen.tsx';
+import { HotstarBroadcastOverlay } from '../obs/HotstarBroadcastOverlay.tsx';
 import { BroadcastBrandLogoBug } from '../obs/ObsBrandMark.tsx';
 import { BroadcastSponsorAdBanner } from '../obs/BroadcastSponsorAdBanner.tsx';
 import { LiveMvpBroadcastOverlay } from '../obs/LiveMvpBroadcastOverlay.tsx';
 import { TimeoutFullscreenSponsorAd } from '../obs/TimeoutFullscreenSponsorAd.tsx';
 import { JioHotstarFullScoreboard } from '../obs/JioHotstarFullScoreboard.tsx';
 import {
-  DEFAULT_VIEWER_LANDSCAPE_BOX,
-  DEFAULT_VIEWER_PORTRAIT_BOX,
-  clampScoreboardGeometryBox,
   normalizeOverlayConfig,
+  resolveEffectiveOverlayConfig,
+  resolveScoreboardVisibilityDecision,
+  type OverlayOrientation,
 } from '../../utils/overlayConfig.ts';
 import {
   resolveMatchTimeoutState,
@@ -411,27 +411,68 @@ export function LiveBroadcastView({
     () => normalizeOverlayConfig(stream.overlayConfig),
     [stream.overlayConfig]
   );
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const w = Math.round(rect.width);
+        const h = Math.round(rect.height);
+        setStageSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [stageRef, isFullscreenActive, isCssLandscapeFallback, broadcast.id]);
+
   const isPortraitViewport = layout.viewportOrientation === 'portrait' && !isFullscreenActive;
-  const canShowPortraitPlayerScoreboard =
-    normalizedOverlayConfig.showScoreboardInPortraitPlayer !== false;
-  const activeViewerBox = useMemo(
+  const playerOrientation: OverlayOrientation = useMemo(() => {
+    if (isFullscreenActive) {
+      if (!isCssLandscapeFallback && stageSize.height > stageSize.width) {
+        return 'portrait';
+      }
+      return 'landscape';
+    }
+    return isPortraitViewport ? 'portrait' : 'landscape';
+  }, [isFullscreenActive, isCssLandscapeFallback, stageSize.width, stageSize.height, isPortraitViewport]);
+
+  const resolvedPlayerOverlayConfig = useMemo(
     () =>
-      isPortraitViewport || layout.stageOrientation === 'portrait'
-        ? clampScoreboardGeometryBox(
-            normalizedOverlayConfig.viewerPortraitBox,
-            DEFAULT_VIEWER_PORTRAIT_BOX
-          )
-        : clampScoreboardGeometryBox(
-            normalizedOverlayConfig.viewerLandscapeBox,
-            DEFAULT_VIEWER_LANDSCAPE_BOX
-          ),
-    [
-      isPortraitViewport,
-      layout.stageOrientation,
-      normalizedOverlayConfig.viewerLandscapeBox,
-      normalizedOverlayConfig.viewerPortraitBox,
-    ]
+      resolveEffectiveOverlayConfig(normalizedOverlayConfig, {
+        orientation: playerOrientation,
+        destination: 'viewer',
+      }),
+    [normalizedOverlayConfig, playerOrientation]
   );
+
+  const stageCanvasGeometry = useMemo(() => {
+    const measuredW =
+      stageSize.width > 0
+        ? stageSize.width
+        : isFullscreenActive
+          ? Math.max(viewportWidth, 800)
+          : Math.min(viewportWidth, 960);
+    const measuredH =
+      stageSize.height > 0
+        ? stageSize.height
+        : Math.round((measuredW * 9) / 16);
+    const stageIsVertical = measuredH > measuredW;
+    const scale = stageIsVertical
+      ? Math.max(0.28, measuredW / 1080)
+      : Math.max(0.36, measuredW / 1920);
+    return {
+      canvasW: Math.max(320, Math.round(measuredW / scale)),
+      canvasH: Math.max(200, Math.round(measuredH / scale)),
+      scale,
+    };
+  }, [stageSize.width, stageSize.height, isFullscreenActive, viewportWidth]);
   const timeoutInfo = useMemo(
     () => resolveMatchTimeoutState(stream, score, kabaddiNowMs),
     [stream, score, kabaddiNowMs]
@@ -1219,15 +1260,41 @@ export function LiveBroadcastView({
     (wantsReplay || broadcast.status === 'ENDED') && spoilerFree && !revealedSpoiler
   );
   const matchReminded = isReminded(broadcast.id);
+  const playerVisibilityDecision = useMemo(
+    () =>
+      resolveScoreboardVisibilityDecision({
+        config: normalizedOverlayConfig,
+        showScoreboardOnYoutube: broadcast.showScoreboardOnYoutube,
+        orientation: playerOrientation,
+        videoDisabled,
+        viewerLocalVisible: scoreboardVisible,
+      }),
+    [
+      normalizedOverlayConfig,
+      broadcast.showScoreboardOnYoutube,
+      playerOrientation,
+      videoDisabled,
+      scoreboardVisible,
+    ]
+  );
+  const playerAdminVisibilityDecision = useMemo(
+    () =>
+      resolveScoreboardVisibilityDecision({
+        config: normalizedOverlayConfig,
+        showScoreboardOnYoutube: broadcast.showScoreboardOnYoutube,
+        orientation: playerOrientation,
+        videoDisabled,
+        viewerLocalVisible: true,
+      }),
+    [normalizedOverlayConfig, broadcast.showScoreboardOnYoutube, playerOrientation, videoDisabled]
+  );
   const hasBottomScoreboardOverlay = Boolean(
     canPlayVideo &&
       !videoDisabled &&
-      scoreboardVisible &&
-      !activeViewerBox.enabled &&
-      (isFullscreenActive ||
-        (!broadcast.showScoreboardOnYoutube &&
-          (!isPortraitViewport || canShowPortraitPlayerScoreboard) &&
-          (!stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM')))
+      playerVisibilityDecision.viewerVisible &&
+      !resolvedPlayerOverlayConfig.obsBox?.enabled &&
+      (!resolvedPlayerOverlayConfig.position ||
+        resolvedPlayerOverlayConfig.position.startsWith('bottom'))
   );
 
   const postMatchTopPerformer = useMemo(() => {
@@ -2043,177 +2110,32 @@ export function LiveBroadcastView({
               </button>
             )}
 
-            {/* Embedded MaidanLive Video Scoreboard Overlay (when Scoreboard on YouTube is unchecked & allowed in portrait) */}
-            {!broadcast.showScoreboardOnYoutube &&
-              !isFullscreenActive &&
-              (!isPortraitViewport || canShowPortraitPlayerScoreboard) &&
-              scoreboardVisible &&
+            {/* Unified Real-Time Scoreboard Overlay — Admin Preview is Single Source of Truth (with strict OBS duplicate prevention) */}
+            {playerVisibilityDecision.viewerVisible &&
+              !timeoutDecision.isAnyTakeoverActive &&
               canPlayVideo &&
-              !videoDisabled &&
               !(broadcast.status === 'UPCOMING' && !showUpcomingPreview) && (
-                activeViewerBox.enabled ? (
-                  <div className="pointer-events-none absolute inset-0 z-25">
-                    <div
-                      style={{
-                        position: 'absolute',
-                        left: `${activeViewerBox.xPct}%`,
-                        top: `${activeViewerBox.yPct}%`,
-                        width: `${activeViewerBox.widthPct}%`,
-                        ...(activeViewerBox.heightPx > 0
-                          ? { height: `${activeViewerBox.heightPx}px`, overflow: 'hidden' }
-                          : {}),
-                        ...(activeViewerBox.scale !== 1
-                          ? {
-                              transform: `scale(${activeViewerBox.scale})`,
-                              transformOrigin: 'top left',
-                            }
-                          : {}),
-                      }}
-                      className="pointer-events-auto max-w-full"
-                    >
-                      {score ? (
-                        <BroadcastScoreboardOverlay
-                          stream={stream}
-                          score={score}
-                          compact={layout.isCompactStage || isPortraitViewport}
-                          layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
-                          activeEventItem={activeEventItem}
-                          isEventExiting={isEventExiting}
-                          overlayConfig={normalizedOverlayConfig}
-                        />
-                      ) : (
-                        <BroadcastScoreboard
-                          broadcast={broadcast}
-                          compact
-                          layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
-                          className="w-full"
-                          activeEventItem={activeEventItem}
-                          isEventExiting={isEventExiting}
-                          overlayConfig={normalizedOverlayConfig}
-                        />
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    className={`pointer-events-none absolute z-25 flex ${
-                      !stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM'
-                        ? 'bottom-0 inset-x-0 justify-center safe-pb'
-                        : stream.scoreboardPosition === 'LEFT'
-                          ? 'top-14 inset-x-0 lg:left-4 lg:right-auto justify-start'
-                          : stream.scoreboardPosition === 'RIGHT'
-                            ? 'top-14 inset-x-0 lg:left-auto lg:right-4 justify-end'
-                            : 'top-14 inset-x-0 lg:left-4 lg:right-4 justify-center'
-                    }`}
-                  >
-                    <div
-                      className={
-                        !stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM' || isPortraitViewport
-                          ? 'pointer-events-auto w-full'
-                          : 'pointer-events-auto w-full lg:w-auto lg:max-w-full'
-                      }
-                    >
-                      {score ? (
-                        <BroadcastScoreboardOverlay
-                          stream={stream}
-                          score={score}
-                          compact={layout.isCompactStage || isPortraitViewport}
-                          layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
-                          activeEventItem={activeEventItem}
-                          isEventExiting={isEventExiting}
-                          overlayConfig={normalizedOverlayConfig}
-                        />
-                      ) : (
-                        <BroadcastScoreboard
-                          broadcast={broadcast}
-                          compact
-                          layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
-                          className="w-full"
-                          activeEventItem={activeEventItem}
-                          isEventExiting={isEventExiting}
-                          overlayConfig={normalizedOverlayConfig}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )
-              )}
-
-            {/* Fullscreen Full JioHotstar Landscape Scoreboard Overlay */}
-            {isFullscreenActive && scoreboardVisible && !videoDisabled && (
-              activeViewerBox.enabled ? (
-                <div className="pointer-events-none absolute inset-0 z-25">
+                <div className="pointer-events-none absolute inset-0 z-25 overflow-hidden flex items-center justify-center">
                   <div
                     style={{
-                      position: 'absolute',
-                      left: `${activeViewerBox.xPct}%`,
-                      top: `${activeViewerBox.yPct}%`,
-                      width: `${activeViewerBox.widthPct}%`,
-                      ...(activeViewerBox.heightPx > 0
-                        ? { height: `${activeViewerBox.heightPx}px`, overflow: 'hidden' }
-                        : {}),
-                      ...(activeViewerBox.scale !== 1
-                        ? {
-                            transform: `scale(${activeViewerBox.scale})`,
-                            transformOrigin: 'top left',
-                          }
-                        : {}),
+                      width: stageCanvasGeometry.canvasW,
+                      height: stageCanvasGeometry.canvasH,
+                      transform: `scale(${stageCanvasGeometry.scale})`,
+                      transformOrigin: 'center center',
                     }}
-                    className="pointer-events-auto max-w-full"
+                    className="shrink-0 relative bg-transparent overflow-hidden pointer-events-none"
                   >
-                    {score ? (
-                      <BroadcastScoreboardOverlay
-                        stream={stream}
-                        score={score}
-                        compact
-                        layoutMode="landscape"
-                        activeEventItem={activeEventItem}
-                        isEventExiting={isEventExiting}
-                        overlayConfig={normalizedOverlayConfig}
-                      />
-                    ) : (
-                      <BroadcastScoreboard
-                        broadcast={broadcast}
-                        compact
-                        layoutMode="landscape"
-                        hideSubStrip
-                        className="w-full"
-                        activeEventItem={activeEventItem}
-                        isEventExiting={isEventExiting}
-                        overlayConfig={normalizedOverlayConfig}
-                      />
-                    )}
+                    <HotstarBroadcastOverlay
+                      stream={stream}
+                      score={score}
+                      config={resolvedPlayerOverlayConfig}
+                      isPortrait={playerOrientation === 'portrait'}
+                      activeEventItem={activeEventItem}
+                      isEventExiting={isEventExiting}
+                    />
                   </div>
                 </div>
-              ) : (
-                <div className="pointer-events-none absolute bottom-0 inset-x-0 z-25 flex justify-center safe-pb">
-                  <div className="pointer-events-auto w-full flex justify-center">
-                    {score ? (
-                      <BroadcastScoreboardOverlay
-                        stream={stream}
-                        score={score}
-                        compact
-                        layoutMode="landscape"
-                        activeEventItem={activeEventItem}
-                        isEventExiting={isEventExiting}
-                        overlayConfig={normalizedOverlayConfig}
-                      />
-                    ) : (
-                      <BroadcastScoreboard
-                        broadcast={broadcast}
-                        compact
-                        layoutMode="landscape"
-                        hideSubStrip
-                        className="w-full"
-                        activeEventItem={activeEventItem}
-                        isEventExiting={isEventExiting}
-                        overlayConfig={normalizedOverlayConfig}
-                      />
-                    )}
-                  </div>
-                </div>
-              )
-            )}
+              )}
 
             {/* Brand Logo Bug inside Viewer Video Stage */}
             <BroadcastBrandLogoBug
@@ -2310,9 +2232,7 @@ export function LiveBroadcastView({
                 canToggleScoreboard={
                   canPlayVideo &&
                   !videoDisabled &&
-                  (isFullscreenActive ||
-                    (!broadcast.showScoreboardOnYoutube &&
-                      (!isPortraitViewport || canShowPortraitPlayerScoreboard)))
+                  playerAdminVisibilityDecision.viewerVisible
                 }
                 brightnessPct={stageBrightnessPct}
                 isNativeBrightness={isNativeBrightness}
@@ -2485,16 +2405,16 @@ export function LiveBroadcastView({
           <>
             <div className="-mx-3 lg:mx-0 space-y-2.5 lg:space-y-3">
               {scoreboardVisible &&
-                (broadcast.showScoreboardOnYoutube ||
-                  videoDisabled ||
-                  (isPortraitViewport && !canShowPortraitPlayerScoreboard)) && (
+                normalizedOverlayConfig.viewerVisible !== false &&
+                !(normalizedOverlayConfig.mode === 'hidden' && !normalizedOverlayConfig.visible) &&
+                !playerVisibilityDecision.viewerVisible && (
                 <BroadcastScoreboard
                   broadcast={broadcast}
                   layoutMode={layout.scoreboardMode}
                   hideSubStrip
                   activeEventItem={activeEventItem}
                   isEventExiting={isEventExiting}
-                  overlayConfig={normalizedOverlayConfig}
+                  overlayConfig={resolvedPlayerOverlayConfig}
                 />
               )}
               <BroadcastSportStrip broadcast={broadcast} />
@@ -2564,7 +2484,7 @@ export function LiveBroadcastView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {canPlayVideo && !broadcast.showScoreboardOnYoutube && !videoDisabled && (
+              {canPlayVideo && playerAdminVisibilityDecision.viewerVisible && !videoDisabled && (
                 <button
                   type="button"
                   onClick={() => toggleScoreboard()}

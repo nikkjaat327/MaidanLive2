@@ -3,7 +3,11 @@ import { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../types/
 import { liveStreamService } from '../services/liveStream/liveStreamService.ts';
 import { extractApiError } from '../services/api/httpClient.ts';
 import { getSocketClient, retainMatchRoom } from '../services/socket/socketClient.ts';
-import { DEFAULT_OVERLAY_CONFIG, normalizeOverlayConfig } from '../utils/overlayConfig.ts';
+import {
+  DEFAULT_OVERLAY_CONFIG,
+  normalizeOverlayConfig,
+  pickFresherOverlayConfig,
+} from '../utils/overlayConfig.ts';
 import { pickFresherScore } from '../utils/viewerCache.ts';
 import {
   recordSocketDiagEvent,
@@ -86,7 +90,7 @@ export function useObsOverlay(matchId?: string) {
         }
         return pickFresherScore(prev, res.score);
       });
-      setOverlayConfig(normalizeOverlayConfig(res.overlayConfig));
+      setOverlayConfig((prev) => pickFresherOverlayConfig(prev, res.overlayConfig));
       if (res.graphicsState) {
         setGraphicsState(res.graphicsState);
       }
@@ -120,6 +124,7 @@ export function useObsOverlay(matchId?: string) {
     seenEventIdsRef.current.clear();
     lastSequenceRef.current = 0;
     lastBootIdRef.current = null;
+    setOverlayConfig(DEFAULT_OVERLAY_CONFIG);
     if (!matchId) {
       setStream(null);
       setScore(null);
@@ -242,7 +247,7 @@ export function useObsOverlay(matchId?: string) {
         setScore((prev) => pickFresherScore(prev, updated.score!));
       }
       if (updated.overlayConfig) {
-        setOverlayConfig(normalizeOverlayConfig(updated.overlayConfig));
+        setOverlayConfig((prev) => pickFresherOverlayConfig(prev, updated.overlayConfig));
       }
     };
 
@@ -259,6 +264,7 @@ export function useObsOverlay(matchId?: string) {
     const handleOverlayConfigUpdated = (payload: {
       streamId?: string;
       overlayConfig?: BroadcastOverlayConfig;
+      version?: number;
       showScoreboardOnYoutube?: boolean;
       eventId?: string;
       serverNowIso?: string;
@@ -267,10 +273,26 @@ export function useObsOverlay(matchId?: string) {
       if (!matchesOverlayTarget(payload, matchId)) return;
       if (!shouldAcceptEvent(payload, false)) return;
       syncServerClock(payload.serverNowIso || payload.emittedAt);
-      if (payload.overlayConfig) {
-        setOverlayConfig(normalizeOverlayConfig(payload.overlayConfig));
+      const incomingCfg = payload.overlayConfig
+        ? normalizeOverlayConfig({
+            ...payload.overlayConfig,
+            ...(typeof payload.version === 'number' && !payload.overlayConfig.version
+              ? { version: payload.version }
+              : {}),
+            ...(payload.serverNowIso && !payload.overlayConfig.updatedAt
+              ? { updatedAt: payload.serverNowIso }
+              : {}),
+          })
+        : null;
+      let acceptedUpdate = true;
+      if (incomingCfg) {
+        setOverlayConfig((prev) => {
+          const picked = pickFresherOverlayConfig(prev, incomingCfg);
+          acceptedUpdate = picked.version === incomingCfg.version;
+          return picked;
+        });
       }
-      if (typeof payload.showScoreboardOnYoutube === 'boolean') {
+      if (acceptedUpdate && typeof payload.showScoreboardOnYoutube === 'boolean') {
         setStream((prev) =>
           prev ? { ...prev, showScoreboardOnYoutube: payload.showScoreboardOnYoutube } : prev
         );

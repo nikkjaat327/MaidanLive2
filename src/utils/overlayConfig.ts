@@ -862,6 +862,62 @@ export const DEFAULT_VIEWER_PORTRAIT_BOX: ScoreboardGeometryBox = {
   scale: 1,
 };
 
+export type OverlayOrientation = 'portrait' | 'landscape';
+export type OverlayDestination = 'obs' | 'viewer';
+
+export const OVERLAY_LAYOUT_STYLE_BOUNDS = {
+  marginX: { min: 0, max: 96, step: 2, defaultVal: 16 },
+  marginY: { min: 0, max: 96, step: 2, defaultVal: 20 },
+  paddingX: { min: 0, max: 40, step: 1, defaultVal: 0 },
+  paddingY: { min: 0, max: 32, step: 1, defaultVal: 0 },
+  backgroundOpacity: { min: 0.2, max: 1, step: 0.05, defaultVal: 0.94 },
+  borderWidth: { min: 0, max: 6, step: 1, defaultVal: 0 },
+  borderRadius: { min: 0, max: 32, step: 2, defaultVal: 12 },
+} as const;
+
+export interface OrientationLayoutOverrides {
+  visible?: boolean;
+  mode?: OverlayMode;
+  position?: OverlayPosition;
+  scale?: OverlayScale;
+  theme?: OverlayTheme;
+  style?: ScoreboardStyleId;
+  teamAColor?: string;
+  teamBColor?: string;
+  customScale?: number;
+  textScale?: number;
+  scoreScale?: number;
+  logoScale?: number;
+  teamNameScale?: number;
+  metaScale?: number;
+  marginX?: number;
+  marginY?: number;
+  paddingX?: number;
+  paddingY?: number;
+  backgroundColor?: string;
+  backgroundOpacity?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  textColor?: string;
+  fontFamily?: CustomScoreboardFontFamily;
+  fontWeight?: CustomScoreboardFontWeight;
+  showTournamentName?: boolean;
+  showTeamLogos?: boolean;
+  showRunRate?: boolean;
+  showRequiredRunRate?: boolean;
+  showTarget?: boolean;
+  showRunsRequired?: boolean;
+  showBallsRemaining?: boolean;
+  showBatters?: boolean;
+  showBowler?: boolean;
+  showRecentOver?: boolean;
+  showLiveIndicator?: boolean;
+  showMatchStatus?: boolean;
+  box?: ScoreboardGeometryBox;
+  customScoreboardDesign?: Partial<CustomScoreboardDesign>;
+}
+
 export interface BroadcastOverlayConfig {
   visible: boolean;
   mode: OverlayMode;
@@ -884,12 +940,28 @@ export interface BroadcastOverlayConfig {
   showLiveIndicator: boolean;
   showMatchStatus: boolean;
   showScoreboardInPortraitPlayer: boolean;
+  showScoreboardInLandscapePlayer: boolean;
+  viewerVisible: boolean;
+  version: number;
+  updatedAt?: string;
   customScale: number;
   textScale: number;
   scoreScale: number;
   logoScale: number;
   teamNameScale: number;
   metaScale: number;
+  marginX?: number;
+  marginY?: number;
+  paddingX?: number;
+  paddingY?: number;
+  backgroundColor?: string;
+  backgroundOpacity?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  textColor?: string;
+  fontFamily?: CustomScoreboardFontFamily;
+  fontWeight?: CustomScoreboardFontWeight;
   showBrandLogo: boolean;
   brandLogoUrl: string;
   brandLogoPosition: OverlayPosition;
@@ -962,6 +1034,8 @@ export interface BroadcastOverlayConfig {
   obsBox: ScoreboardGeometryBox;
   viewerLandscapeBox: ScoreboardGeometryBox;
   viewerPortraitBox: ScoreboardGeometryBox;
+  portraitConfig?: OrientationLayoutOverrides;
+  landscapeConfig?: OrientationLayoutOverrides;
 }
 
 export const OVERLAY_MODES: readonly OverlayMode[] = ['full', 'compact', 'score_only', 'hidden'];
@@ -1034,6 +1108,9 @@ export const DEFAULT_OVERLAY_CONFIG: BroadcastOverlayConfig = {
   showLiveIndicator: true,
   showMatchStatus: true,
   showScoreboardInPortraitPlayer: true,
+  showScoreboardInLandscapePlayer: true,
+  viewerVisible: true,
+  version: 1,
   customScale: 1,
   textScale: 1,
   scoreScale: 1,
@@ -1112,6 +1189,8 @@ export const DEFAULT_OVERLAY_CONFIG: BroadcastOverlayConfig = {
   obsBox: { ...DEFAULT_OBS_BOX },
   viewerLandscapeBox: { ...DEFAULT_VIEWER_LANDSCAPE_BOX },
   viewerPortraitBox: { ...DEFAULT_VIEWER_PORTRAIT_BOX },
+  portraitConfig: {},
+  landscapeConfig: {},
 };
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
@@ -1640,6 +1719,18 @@ export function normalizeOverlayConfig(
       src.showScoreboardInPortraitPlayer,
       DEFAULT_OVERLAY_CONFIG.showScoreboardInPortraitPlayer
     ),
+    showScoreboardInLandscapePlayer: bool(
+      src.showScoreboardInLandscapePlayer,
+      DEFAULT_OVERLAY_CONFIG.showScoreboardInLandscapePlayer
+    ),
+    viewerVisible: bool(src.viewerVisible, DEFAULT_OVERLAY_CONFIG.viewerVisible),
+    version:
+      typeof src.version === 'number' && Number.isFinite(src.version) && src.version >= 1
+        ? Math.floor(src.version)
+        : 1,
+    ...(typeof src.updatedAt === 'string' && src.updatedAt.trim()
+      ? { updatedAt: src.updatedAt.trim() }
+      : {}),
     customScale: clampScaleNumber(
       src.customScale,
       OVERLAY_SLIDER_BOUNDS.customScale.min,
@@ -1676,6 +1767,103 @@ export function normalizeOverlayConfig(
       OVERLAY_SLIDER_BOUNDS.metaScale.max,
       DEFAULT_OVERLAY_CONFIG.metaScale
     ),
+    ...(src.marginX !== undefined
+      ? {
+          marginX: Math.round(
+            clampScaleNumber(
+              src.marginX,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.marginX.min,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.marginX.max,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.marginX.defaultVal
+            )
+          ),
+        }
+      : {}),
+    ...(src.marginY !== undefined
+      ? {
+          marginY: Math.round(
+            clampScaleNumber(
+              src.marginY,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.marginY.min,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.marginY.max,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.marginY.defaultVal
+            )
+          ),
+        }
+      : {}),
+    ...(src.paddingX !== undefined
+      ? {
+          paddingX: Math.round(
+            clampScaleNumber(
+              src.paddingX,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.paddingX.min,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.paddingX.max,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.paddingX.defaultVal
+            )
+          ),
+        }
+      : {}),
+    ...(src.paddingY !== undefined
+      ? {
+          paddingY: Math.round(
+            clampScaleNumber(
+              src.paddingY,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.paddingY.min,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.paddingY.max,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.paddingY.defaultVal
+            )
+          ),
+        }
+      : {}),
+    ...(typeof src.backgroundColor === 'string' && HEX_COLOR_RE.test(src.backgroundColor.trim())
+      ? { backgroundColor: src.backgroundColor.trim().toUpperCase() }
+      : {}),
+    ...(src.backgroundOpacity !== undefined
+      ? {
+          backgroundOpacity: clampScaleNumber(
+            src.backgroundOpacity,
+            OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.min,
+            OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.max,
+            OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.defaultVal
+          ),
+        }
+      : {}),
+    ...(typeof src.borderColor === 'string' && HEX_COLOR_RE.test(src.borderColor.trim())
+      ? { borderColor: src.borderColor.trim().toUpperCase() }
+      : {}),
+    ...(src.borderWidth !== undefined
+      ? {
+          borderWidth: Math.round(
+            clampScaleNumber(
+              src.borderWidth,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.borderWidth.min,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.borderWidth.max,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.borderWidth.defaultVal
+            )
+          ),
+        }
+      : {}),
+    ...(src.borderRadius !== undefined
+      ? {
+          borderRadius: Math.round(
+            clampScaleNumber(
+              src.borderRadius,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.borderRadius.min,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.borderRadius.max,
+              OVERLAY_LAYOUT_STYLE_BOUNDS.borderRadius.defaultVal
+            )
+          ),
+        }
+      : {}),
+    ...(typeof src.textColor === 'string' && HEX_COLOR_RE.test(src.textColor.trim())
+      ? { textColor: src.textColor.trim().toUpperCase() }
+      : {}),
+    ...(CUSTOM_FONT_FAMILIES.includes(src.fontFamily as CustomScoreboardFontFamily)
+      ? { fontFamily: src.fontFamily as CustomScoreboardFontFamily }
+      : {}),
+    ...(CUSTOM_FONT_WEIGHTS.includes(src.fontWeight as CustomScoreboardFontWeight)
+      ? { fontWeight: src.fontWeight as CustomScoreboardFontWeight }
+      : {}),
     showBrandLogo: bool(src.showBrandLogo, DEFAULT_OVERLAY_CONFIG.showBrandLogo),
     brandLogoUrl: '',
     brandLogoPosition,
@@ -1936,7 +2124,478 @@ export function normalizeOverlayConfig(
       src.viewerPortraitBox,
       DEFAULT_VIEWER_PORTRAIT_BOX
     ),
+    portraitConfig: normalizeOrientationLayoutOverrides(
+      src.portraitConfig,
+      DEFAULT_VIEWER_PORTRAIT_BOX
+    ),
+    landscapeConfig: normalizeOrientationLayoutOverrides(
+      src.landscapeConfig,
+      DEFAULT_VIEWER_LANDSCAPE_BOX
+    ),
   };
+}
+
+const ORIENTATION_BOOL_KEYS = [
+  'visible',
+  'showTournamentName',
+  'showTeamLogos',
+  'showRunRate',
+  'showRequiredRunRate',
+  'showTarget',
+  'showRunsRequired',
+  'showBallsRemaining',
+  'showBatters',
+  'showBowler',
+  'showRecentOver',
+  'showLiveIndicator',
+  'showMatchStatus',
+] as const;
+
+export function normalizeOrientationLayoutOverrides(
+  raw: unknown,
+  defaultBox: ScoreboardGeometryBox = DEFAULT_VIEWER_LANDSCAPE_BOX
+): OrientationLayoutOverrides {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const src = raw as Record<string, unknown>;
+  const out: OrientationLayoutOverrides = {};
+
+  if (OVERLAY_MODES.includes(src.mode as OverlayMode)) {
+    out.mode = src.mode as OverlayMode;
+  }
+  if (OVERLAY_POSITIONS.includes(src.position as OverlayPosition)) {
+    out.position = src.position as OverlayPosition;
+  }
+  if (OVERLAY_SCALES.includes(src.scale as OverlayScale)) {
+    out.scale = src.scale as OverlayScale;
+  }
+  if (OVERLAY_THEMES.includes(src.theme as OverlayTheme)) {
+    out.theme = src.theme as OverlayTheme;
+  }
+  if (VALID_SCOREBOARD_STYLES.includes(src.style as ScoreboardStyleId)) {
+    out.style = src.style as ScoreboardStyleId;
+  }
+  if (typeof src.teamAColor === 'string' && HEX_COLOR_RE.test(src.teamAColor.trim())) {
+    out.teamAColor = src.teamAColor.trim().toUpperCase();
+  }
+  if (typeof src.teamBColor === 'string' && HEX_COLOR_RE.test(src.teamBColor.trim())) {
+    out.teamBColor = src.teamBColor.trim().toUpperCase();
+  }
+  for (const key of ORIENTATION_BOOL_KEYS) {
+    if (typeof src[key] === 'boolean') {
+      out[key] = src[key] as boolean;
+    }
+  }
+  const scaleFields = [
+    'customScale',
+    'textScale',
+    'scoreScale',
+    'logoScale',
+    'teamNameScale',
+    'metaScale',
+  ] as const;
+  for (const key of scaleFields) {
+    if (src[key] !== undefined && src[key] !== null && src[key] !== '') {
+      const b = OVERLAY_SLIDER_BOUNDS[key];
+      out[key] = clampScaleNumber(src[key], b.min, b.max, b.defaultVal);
+    }
+  }
+  if (src.marginX !== undefined && src.marginX !== null && src.marginX !== '') {
+    out.marginX = Math.round(
+      clampScaleNumber(
+        src.marginX,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.marginX.min,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.marginX.max,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.marginX.defaultVal
+      )
+    );
+  }
+  if (src.marginY !== undefined && src.marginY !== null && src.marginY !== '') {
+    out.marginY = Math.round(
+      clampScaleNumber(
+        src.marginY,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.marginY.min,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.marginY.max,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.marginY.defaultVal
+      )
+    );
+  }
+  if (src.paddingX !== undefined && src.paddingX !== null && src.paddingX !== '') {
+    out.paddingX = Math.round(
+      clampScaleNumber(
+        src.paddingX,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.paddingX.min,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.paddingX.max,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.paddingX.defaultVal
+      )
+    );
+  }
+  if (src.paddingY !== undefined && src.paddingY !== null && src.paddingY !== '') {
+    out.paddingY = Math.round(
+      clampScaleNumber(
+        src.paddingY,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.paddingY.min,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.paddingY.max,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.paddingY.defaultVal
+      )
+    );
+  }
+  if (typeof src.backgroundColor === 'string' && HEX_COLOR_RE.test(src.backgroundColor.trim())) {
+    out.backgroundColor = src.backgroundColor.trim().toUpperCase();
+  }
+  if (
+    src.backgroundOpacity !== undefined &&
+    src.backgroundOpacity !== null &&
+    src.backgroundOpacity !== ''
+  ) {
+    out.backgroundOpacity = clampScaleNumber(
+      src.backgroundOpacity,
+      OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.min,
+      OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.max,
+      OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.defaultVal
+    );
+  }
+  if (typeof src.borderColor === 'string' && HEX_COLOR_RE.test(src.borderColor.trim())) {
+    out.borderColor = src.borderColor.trim().toUpperCase();
+  }
+  if (src.borderWidth !== undefined && src.borderWidth !== null && src.borderWidth !== '') {
+    out.borderWidth = Math.round(
+      clampScaleNumber(
+        src.borderWidth,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.borderWidth.min,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.borderWidth.max,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.borderWidth.defaultVal
+      )
+    );
+  }
+  if (src.borderRadius !== undefined && src.borderRadius !== null && src.borderRadius !== '') {
+    out.borderRadius = Math.round(
+      clampScaleNumber(
+        src.borderRadius,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.borderRadius.min,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.borderRadius.max,
+        OVERLAY_LAYOUT_STYLE_BOUNDS.borderRadius.defaultVal
+      )
+    );
+  }
+  if (typeof src.textColor === 'string' && HEX_COLOR_RE.test(src.textColor.trim())) {
+    out.textColor = src.textColor.trim().toUpperCase();
+  }
+  if (CUSTOM_FONT_FAMILIES.includes(src.fontFamily as CustomScoreboardFontFamily)) {
+    out.fontFamily = src.fontFamily as CustomScoreboardFontFamily;
+  }
+  if (CUSTOM_FONT_WEIGHTS.includes(src.fontWeight as CustomScoreboardFontWeight)) {
+    out.fontWeight = src.fontWeight as CustomScoreboardFontWeight;
+  }
+  if (src.box && typeof src.box === 'object') {
+    out.box = clampScoreboardGeometryBox(src.box as Record<string, unknown>, defaultBox);
+  }
+  if (src.customScoreboardDesign && typeof src.customScoreboardDesign === 'object') {
+    out.customScoreboardDesign = normalizeCustomScoreboardDesign(src.customScoreboardDesign);
+  }
+  return out;
+}
+
+/**
+ * Single Source of Truth resolver used identically by Admin Preview, OBS Browser Source,
+ * and MaidanLive Video Player (Portrait & Landscape).
+ */
+export function resolveEffectiveOverlayConfig(
+  config: Partial<BroadcastOverlayConfig> | null | undefined,
+  options: {
+    orientation: OverlayOrientation;
+    destination: OverlayDestination;
+  }
+): BroadcastOverlayConfig {
+  const base = normalizeOverlayConfig(config);
+  const { orientation, destination } = options;
+  const overrides: OrientationLayoutOverrides =
+    orientation === 'portrait' ? base.portraitConfig || {} : base.landscapeConfig || {};
+
+  const merged: BroadcastOverlayConfig = {
+    ...base,
+    ...overrides,
+    customScoreboardDesign: normalizeCustomScoreboardDesign({
+      ...base.customScoreboardDesign,
+      ...(overrides.customScoreboardDesign || {}),
+      ...(overrides.backgroundColor ? { backgroundColor: overrides.backgroundColor } : {}),
+      ...(overrides.backgroundOpacity !== undefined
+        ? { backgroundOpacity: overrides.backgroundOpacity }
+        : {}),
+      ...(overrides.borderColor ? { borderColor: overrides.borderColor } : {}),
+      ...(overrides.borderWidth !== undefined
+        ? { borderWidth: overrides.borderWidth, showBorders: overrides.borderWidth > 0 }
+        : {}),
+      ...(overrides.borderRadius !== undefined ? { borderRadius: overrides.borderRadius } : {}),
+      ...(overrides.textColor ? { textColor: overrides.textColor } : {}),
+      ...(overrides.fontFamily ? { fontFamily: overrides.fontFamily } : {}),
+      ...(overrides.fontWeight ? { fontWeight: overrides.fontWeight } : {}),
+    }),
+    sponsorAdDesign: { ...base.sponsorAdDesign },
+    timeoutAdDesign: { ...base.timeoutAdDesign },
+    fullScoreboardDesign: { ...base.fullScoreboardDesign },
+    eventAnimations: normalizeEventAnimationsConfig(base.eventAnimations),
+  };
+
+  if (merged.mode === 'hidden') {
+    merged.visible = false;
+  } else if (overrides.mode && overrides.visible === undefined) {
+    merged.visible = true;
+  }
+
+  // Pick the target geometry box cleanly so HotstarBroadcastOverlay renders identically everywhere
+  if (destination === 'obs') {
+    const chosenObsBox =
+      overrides.box?.enabled
+        ? overrides.box
+        : orientation === 'portrait' && !base.obsBox.enabled && base.viewerPortraitBox.enabled
+          ? base.viewerPortraitBox
+          : base.obsBox;
+    merged.obsBox = clampScoreboardGeometryBox(chosenObsBox, DEFAULT_OBS_BOX);
+  } else if (orientation === 'portrait') {
+    const chosenPortraitBox =
+      overrides.box?.enabled
+        ? overrides.box
+        : base.viewerPortraitBox.enabled
+          ? base.viewerPortraitBox
+          : base.obsBox.enabled
+            ? base.obsBox
+            : DEFAULT_VIEWER_PORTRAIT_BOX;
+    merged.obsBox = clampScoreboardGeometryBox(chosenPortraitBox, DEFAULT_VIEWER_PORTRAIT_BOX);
+  } else {
+    const chosenLandscapeBox =
+      overrides.box?.enabled
+        ? overrides.box
+        : base.viewerLandscapeBox.enabled
+          ? base.viewerLandscapeBox
+          : base.obsBox.enabled
+            ? base.obsBox
+            : DEFAULT_VIEWER_LANDSCAPE_BOX;
+    merged.obsBox = clampScoreboardGeometryBox(
+      chosenLandscapeBox,
+      DEFAULT_VIEWER_LANDSCAPE_BOX
+    );
+  }
+
+  return merged;
+}
+
+export interface ScoreboardVisibilityDecision {
+  obsVisible: boolean;
+  obsEmbeddingIntoBroadcast: boolean;
+  viewerVisible: boolean;
+  duplicateSuppressed: boolean;
+}
+
+/**
+ * Authoritative visibility & duplicate-prevention evaluator across OBS/YouTube and MaidanLive Video Player.
+ */
+export function resolveScoreboardVisibilityDecision(params: {
+  config: Partial<BroadcastOverlayConfig> | null | undefined;
+  showScoreboardOnYoutube?: boolean;
+  orientation: OverlayOrientation;
+  obsQueryHidden?: boolean;
+  videoDisabled?: boolean;
+  viewerLocalVisible?: boolean;
+}): ScoreboardVisibilityDecision {
+  const base = normalizeOverlayConfig(params.config);
+  const obsCfg = resolveEffectiveOverlayConfig(base, {
+    orientation: params.orientation,
+    destination: 'obs',
+  });
+  const viewerCfg = resolveEffectiveOverlayConfig(base, {
+    orientation: params.orientation,
+    destination: 'viewer',
+  });
+
+  const obsAllowedOnYoutube = params.showScoreboardOnYoutube !== false;
+  const obsOverlayEnabled = Boolean(obsCfg.visible) && obsCfg.mode !== 'hidden';
+  const obsEmbeddingIntoBroadcast = obsAllowedOnYoutube && obsOverlayEnabled;
+  const obsVisible = obsEmbeddingIntoBroadcast && !params.obsQueryHidden;
+
+  const orientationAllowed =
+    params.orientation === 'portrait'
+      ? base.showScoreboardInPortraitPlayer !== false
+      : base.showScoreboardInLandscapePlayer !== false;
+  const viewerEnabled =
+    base.viewerVisible !== false &&
+    Boolean(viewerCfg.visible) &&
+    viewerCfg.mode !== 'hidden' &&
+    orientationAllowed &&
+    params.viewerLocalVisible !== false;
+
+  if (obsEmbeddingIntoBroadcast && !params.videoDisabled) {
+    return {
+      obsVisible,
+      obsEmbeddingIntoBroadcast,
+      viewerVisible: false,
+      duplicateSuppressed: viewerEnabled,
+    };
+  }
+
+  return {
+    obsVisible,
+    obsEmbeddingIntoBroadcast,
+    viewerVisible: !params.videoDisabled && viewerEnabled,
+    duplicateSuppressed: false,
+  };
+}
+
+export function isIncomingOverlayConfigNewer(
+  current: Partial<BroadcastOverlayConfig> | null | undefined,
+  incoming: Partial<BroadcastOverlayConfig> | null | undefined
+): boolean {
+  if (!incoming || typeof incoming !== 'object') return false;
+  if (!current || typeof current !== 'object') return true;
+  const curVer =
+    typeof current.version === 'number' && Number.isFinite(current.version) ? current.version : 0;
+  const incVer =
+    typeof incoming.version === 'number' && Number.isFinite(incoming.version) ? incoming.version : 0;
+  if (incVer > curVer) return true;
+  if (incVer > 0 && curVer > 0 && incVer < curVer) return false;
+  const curTs = typeof current.updatedAt === 'string' ? Date.parse(current.updatedAt) : NaN;
+  const incTs = typeof incoming.updatedAt === 'string' ? Date.parse(incoming.updatedAt) : NaN;
+  if (Number.isFinite(curTs) && Number.isFinite(incTs)) {
+    return incTs >= curTs;
+  }
+  return true;
+}
+
+export function pickFresherOverlayConfig(
+  current: Partial<BroadcastOverlayConfig> | null | undefined,
+  incoming: Partial<BroadcastOverlayConfig> | null | undefined
+): BroadcastOverlayConfig {
+  if (!current) return normalizeOverlayConfig(incoming);
+  if (!incoming) return normalizeOverlayConfig(current);
+  return isIncomingOverlayConfigNewer(current, incoming)
+    ? normalizeOverlayConfig(incoming)
+    : normalizeOverlayConfig(current);
+}
+
+export interface OverlayConfigPatchInput extends Partial<Omit<BroadcastOverlayConfig, 'portraitConfig' | 'landscapeConfig' | 'customScoreboardDesign' | 'sponsorAdDesign' | 'timeoutAdDesign' | 'fullScoreboardDesign' | 'obsBox' | 'viewerLandscapeBox' | 'viewerPortraitBox'>> {
+  customScoreboardDesign?: Partial<CustomScoreboardDesign>;
+  sponsorAdDesign?: Partial<SponsorAdDesignConfig>;
+  timeoutAdDesign?: Partial<TimeoutAdDesignConfig>;
+  fullScoreboardDesign?: Partial<FullScoreboardDesignConfig>;
+  obsBox?: Partial<ScoreboardGeometryBox>;
+  viewerLandscapeBox?: Partial<ScoreboardGeometryBox>;
+  viewerPortraitBox?: Partial<ScoreboardGeometryBox>;
+  portraitConfig?: Partial<OrientationLayoutOverrides> | null;
+  landscapeConfig?: Partial<OrientationLayoutOverrides> | null;
+}
+
+/**
+ * Safely deep-merges partial overlay updates into an existing config without wiping
+ * sibling nested fields (e.g., portraitConfig, landscapeConfig, customScoreboardDesign, geometry boxes).
+ * Passing `portraitConfig: null` or `landscapeConfig: null` clears that orientation's overrides.
+ */
+export function mergeOverlayConfigPatch(
+  current: Partial<BroadcastOverlayConfig> | null | undefined,
+  patch: OverlayConfigPatchInput | Record<string, unknown> | null | undefined,
+  options?: {
+    bumpVersion?: boolean;
+    updatedAt?: string;
+  }
+): BroadcastOverlayConfig {
+  const base = normalizeOverlayConfig(current);
+  const src = (patch && typeof patch === 'object' ? patch : {}) as Record<string, unknown>;
+
+  const mergeBox = (
+    curBox: ScoreboardGeometryBox,
+    patchBox: unknown,
+    defBox: ScoreboardGeometryBox
+  ): ScoreboardGeometryBox => {
+    if (!patchBox || typeof patchBox !== 'object') return curBox;
+    return clampScoreboardGeometryBox({ ...curBox, ...(patchBox as Record<string, unknown>) }, defBox);
+  };
+
+  const mergeOrientation = (
+    curOri: OrientationLayoutOverrides | undefined,
+    patchOri: unknown,
+    defBox: ScoreboardGeometryBox
+  ): OrientationLayoutOverrides => {
+    if (patchOri === null) return {};
+    if (!patchOri || typeof patchOri !== 'object' || Array.isArray(patchOri)) {
+      return curOri || {};
+    }
+    const pOri = patchOri as Record<string, unknown>;
+    const mergedRaw: Record<string, unknown> = {
+      ...(curOri || {}),
+      ...pOri,
+    };
+    if (pOri.box && typeof pOri.box === 'object') {
+      mergedRaw.box = {
+        ...(curOri?.box || defBox),
+        ...(pOri.box as Record<string, unknown>),
+      };
+    }
+    if (pOri.customScoreboardDesign && typeof pOri.customScoreboardDesign === 'object') {
+      mergedRaw.customScoreboardDesign = {
+        ...(curOri?.customScoreboardDesign || {}),
+        ...(pOri.customScoreboardDesign as Record<string, unknown>),
+      };
+    }
+    return normalizeOrientationLayoutOverrides(mergedRaw, defBox);
+  };
+
+  const mergedCandidate: Record<string, unknown> = {
+    ...base,
+    ...src,
+    customScoreboardDesign:
+      src.customScoreboardDesign && typeof src.customScoreboardDesign === 'object'
+        ? {
+            ...base.customScoreboardDesign,
+            ...(src.customScoreboardDesign as Record<string, unknown>),
+          }
+        : base.customScoreboardDesign,
+    sponsorAdDesign:
+      src.sponsorAdDesign && typeof src.sponsorAdDesign === 'object'
+        ? { ...base.sponsorAdDesign, ...(src.sponsorAdDesign as Record<string, unknown>) }
+        : base.sponsorAdDesign,
+    timeoutAdDesign:
+      src.timeoutAdDesign && typeof src.timeoutAdDesign === 'object'
+        ? { ...base.timeoutAdDesign, ...(src.timeoutAdDesign as Record<string, unknown>) }
+        : base.timeoutAdDesign,
+    fullScoreboardDesign:
+      src.fullScoreboardDesign && typeof src.fullScoreboardDesign === 'object'
+        ? {
+            ...base.fullScoreboardDesign,
+            ...(src.fullScoreboardDesign as Record<string, unknown>),
+          }
+        : base.fullScoreboardDesign,
+    obsBox: mergeBox(base.obsBox, src.obsBox, DEFAULT_OBS_BOX),
+    viewerLandscapeBox: mergeBox(
+      base.viewerLandscapeBox,
+      src.viewerLandscapeBox,
+      DEFAULT_VIEWER_LANDSCAPE_BOX
+    ),
+    viewerPortraitBox: mergeBox(
+      base.viewerPortraitBox,
+      src.viewerPortraitBox,
+      DEFAULT_VIEWER_PORTRAIT_BOX
+    ),
+    portraitConfig: mergeOrientation(
+      base.portraitConfig,
+      Object.prototype.hasOwnProperty.call(src, 'portraitConfig') ? src.portraitConfig : undefined,
+      DEFAULT_VIEWER_PORTRAIT_BOX
+    ),
+    landscapeConfig: mergeOrientation(
+      base.landscapeConfig,
+      Object.prototype.hasOwnProperty.call(src, 'landscapeConfig') ? src.landscapeConfig : undefined,
+      DEFAULT_VIEWER_LANDSCAPE_BOX
+    ),
+  };
+
+  const normalized = normalizeOverlayConfig(mergedCandidate);
+  if (options?.bumpVersion) {
+    const incomingVer =
+      typeof src.version === 'number' && Number.isFinite(src.version) ? Math.floor(src.version) : 0;
+    normalized.version = Math.max(base.version + 1, incomingVer, 1);
+    normalized.updatedAt = options.updatedAt || new Date().toISOString();
+  } else if (options?.updatedAt) {
+    normalized.updatedAt = options.updatedAt;
+  }
+
+  return normalized;
 }
 
 export function applyOverlayQueryParams(
@@ -2319,6 +2978,11 @@ export function computeOverlayMetrics(
     ? 100
     : Math.round(Math.min(98, Math.max(46, 32 + overallScale * 38)));
 
+  const extraPadX =
+    typeof config.paddingX === 'number' && Number.isFinite(config.paddingX) ? config.paddingX : 0;
+  const extraPadY =
+    typeof config.paddingY === 'number' && Number.isFinite(config.paddingY) ? config.paddingY : 0;
+
   return {
     overallScale,
     barWidthPct,
@@ -2331,15 +2995,15 @@ export function computeOverlayMetrics(
     logoSmPx: clampPx(26 * overallScale * logo, 15, 88),
     brandIconPx: clampPx(17 * overallScale * logo, 10, 56),
     brandFontPx: clampPx(12 * overallScale * text, 8, 36),
-    brandPadX: clampPx(13 * overallScale, 6, 46),
-    brandPadY: clampPx(8 * overallScale, 4, 30),
+    brandPadX: clampPx(13 * overallScale + extraPadX * 0.5, 6, 56),
+    brandPadY: clampPx(8 * overallScale + extraPadY * 0.5, 4, 38),
     pillFontPx: clampPx(10.5 * overallScale * text * meta, 7.5, 32),
     pillPadX: clampPx(10 * overallScale, 5, 30),
     pillPadY: clampPx(4.5 * overallScale, 2.5, 18),
-    stripPadX: clampPx(15 * overallScale, 7, 48),
-    stripPadY: clampPx(9 * overallScale, 4, 34),
-    subStripPadX: clampPx(15 * overallScale, 7, 48),
-    subStripPadY: clampPx(6.5 * overallScale, 3, 24),
+    stripPadX: clampPx(15 * overallScale + extraPadX, 7, 72),
+    stripPadY: clampPx(9 * overallScale + extraPadY, 4, 52),
+    subStripPadX: clampPx(15 * overallScale + extraPadX, 7, 72),
+    subStripPadY: clampPx(6.5 * overallScale + extraPadY * 0.5, 3, 36),
     sectionGapPx: clampPx(13 * overallScale, 5, 42),
     scorePillPadX: clampPx(13 * overallScale, 6, 42),
     scorePillPadY: clampPx(6.5 * overallScale, 3, 26),

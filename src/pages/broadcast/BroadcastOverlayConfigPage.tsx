@@ -37,11 +37,14 @@ import { ClearableNumberInput } from '../../components/common/ClearableNumberInp
 import { useObsOverlay } from '../../hooks/useObsOverlay.ts';
 import { SPORT_OPTIONS, type SportOption } from '../../constants/sports.ts';
 import {
+  CUSTOM_FONT_FAMILIES,
+  CUSTOM_FONT_WEIGHTS,
   DEFAULT_OBS_BOX,
   DEFAULT_OVERLAY_CONFIG,
   DEFAULT_VIEWER_LANDSCAPE_BOX,
   DEFAULT_VIEWER_PORTRAIT_BOX,
   FULL_SCOREBOARD_STYLES,
+  OVERLAY_LAYOUT_STYLE_BOUNDS,
   OVERLAY_MODES,
   OVERLAY_POSITIONS,
   OVERLAY_SCALES,
@@ -54,10 +57,18 @@ import {
   PRESET_SCALE_MULTIPLIERS,
   SCOREBOARD_BOX_BOUNDS,
   SCOREBOARD_STYLES,
+  type CustomScoreboardFontFamily,
+  type CustomScoreboardFontWeight,
+  type OverlayConfigPatchInput,
+  type OverlayDestination,
+  type OverlayOrientation,
   type ScoreboardGeometryBox,
   clampScoreboardGeometryBox,
   computeOverlayMetrics,
+  mergeOverlayConfigPatch,
   normalizeOverlayConfig,
+  resolveEffectiveOverlayConfig,
+  resolveScoreboardVisibilityDecision,
 } from '../../utils/overlayConfig.ts';
 import { computeCricketChaseState, formatCricketOvers, normalizeCricketDetails } from '../../utils/cricketScoring.ts';
 import { isMatchCompletedLocked } from '../../utils/matchCompletionLock.ts';
@@ -185,6 +196,96 @@ const TOGGLE_FIELDS: Array<{
   { key: 'showMatchStatus', label: 'Match Status / Timer' },
 ];
 
+type EditingScope = 'shared' | 'landscape' | 'portrait';
+
+const SCOPED_LAYOUT_KEYS = new Set<string>([
+  'visible',
+  'mode',
+  'position',
+  'scale',
+  'theme',
+  'style',
+  'teamAColor',
+  'teamBColor',
+  'customScale',
+  'textScale',
+  'scoreScale',
+  'logoScale',
+  'teamNameScale',
+  'metaScale',
+  'marginX',
+  'marginY',
+  'paddingX',
+  'paddingY',
+  'backgroundColor',
+  'backgroundOpacity',
+  'borderColor',
+  'borderWidth',
+  'borderRadius',
+  'textColor',
+  'fontFamily',
+  'fontWeight',
+  'showTournamentName',
+  'showTeamLogos',
+  'showRunRate',
+  'showRequiredRunRate',
+  'showTarget',
+  'showRunsRequired',
+  'showBallsRemaining',
+  'showBatters',
+  'showBowler',
+  'showRecentOver',
+  'showLiveIndicator',
+  'showMatchStatus',
+  'customScoreboardDesign',
+]);
+
+function hasCustomOrientationOverrides(
+  overrides: BroadcastOverlayConfig['portraitConfig']
+): boolean {
+  if (!overrides || typeof overrides !== 'object') return false;
+  return Object.entries(overrides).some(([k, v]) => {
+    if (v === undefined) return false;
+    if (k === 'box' && v && typeof v === 'object') {
+      return Boolean((v as ScoreboardGeometryBox).enabled);
+    }
+    if (k === 'customScoreboardDesign' && v && typeof v === 'object') {
+      return Object.keys(v).length > 0;
+    }
+    return true;
+  });
+}
+
+function buildScopedOverlayPatch(
+  partial: OverlayConfigPatchInput,
+  scope: EditingScope
+): OverlayConfigPatchInput {
+  if (
+    scope === 'shared' ||
+    Object.prototype.hasOwnProperty.call(partial, 'portraitConfig') ||
+    Object.prototype.hasOwnProperty.call(partial, 'landscapeConfig')
+  ) {
+    return partial;
+  }
+  const scopedBucket: Record<string, unknown> = {};
+  const topLevelBucket: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(partial)) {
+    if (value === undefined) continue;
+    if (SCOPED_LAYOUT_KEYS.has(key)) {
+      scopedBucket[key] = value;
+    } else {
+      topLevelBucket[key] = value;
+    }
+  }
+  if (Object.keys(scopedBucket).length === 0) {
+    return partial;
+  }
+  return {
+    ...(topLevelBucket as OverlayConfigPatchInput),
+    [scope === 'portrait' ? 'portraitConfig' : 'landscapeConfig']: scopedBucket,
+  };
+}
+
 export function BroadcastOverlayConfigPage() {
   const { matchId } = useParams<{ matchId: string }>();
   const navigate = useNavigate();
@@ -209,7 +310,10 @@ export function BroadcastOverlayConfigPage() {
   useEffect(() => {
     setTurfBackdropFailed(false);
   }, [backdrops.emptyArena]);
-  const [previewOrientation, setPreviewOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [previewOrientation, setPreviewOrientation] = useState<OverlayOrientation>('landscape');
+  const [previewDestination, setPreviewDestination] = useState<OverlayDestination>('obs');
+  const [editingScope, setEditingScope] = useState<EditingScope>('shared');
+  const [enforceVisibilityInPreview, setEnforceVisibilityInPreview] = useState<boolean>(false);
   const [customBackdropUrl, setCustomBackdropUrl] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -219,7 +323,7 @@ export function BroadcastOverlayConfigPage() {
   const sliderDebounceRef = useRef<number | null>(null);
   const sliderClearDraftRef = useRef<number | null>(null);
   const lastSliderEditAtRef = useRef<number>(0);
-  const [sliderDraft, setSliderDraft] = useState<Partial<BroadcastOverlayConfig> | null>(null);
+  const [sliderDraft, setSliderDraft] = useState<OverlayConfigPatchInput | null>(null);
 
   const {
     stream,
@@ -426,8 +530,7 @@ export function BroadcastOverlayConfigPage() {
       Boolean(boxDraft.viewerLandscapeBox) ||
       Boolean(boxDraft.viewerPortraitBox);
     if (!sliderDraft && !eventAnimationsDraft && !hasBoxDraft) return overlayConfig;
-    return normalizeOverlayConfig({
-      ...overlayConfig,
+    return mergeOverlayConfigPatch(overlayConfig, {
       ...(sliderDraft || {}),
       ...(eventAnimationsDraft ? { eventAnimations: eventAnimationsDraft } : {}),
       ...(boxDraft.obsBox ? { obsBox: boxDraft.obsBox } : {}),
@@ -439,6 +542,23 @@ export function BroadcastOverlayConfigPage() {
         : {}),
     });
   }, [overlayConfig, sliderDraft, eventAnimationsDraft, boxDraft]);
+
+  const scopedOverlayConfig = useMemo(() => {
+    if (editingScope === 'shared') return effectiveOverlayConfig;
+    return resolveEffectiveOverlayConfig(effectiveOverlayConfig, {
+      orientation: editingScope,
+      destination: editingScope === 'portrait' ? 'viewer' : previewDestination,
+    });
+  }, [effectiveOverlayConfig, editingScope, previewDestination]);
+
+  const portraitCustomized = useMemo(
+    () => hasCustomOrientationOverrides(effectiveOverlayConfig.portraitConfig),
+    [effectiveOverlayConfig.portraitConfig]
+  );
+  const landscapeCustomized = useMemo(
+    () => hasCustomOrientationOverrides(effectiveOverlayConfig.landscapeConfig),
+    [effectiveOverlayConfig.landscapeConfig]
+  );
 
   const activeBoxDraft = useMemo(
     () =>
@@ -512,7 +632,7 @@ export function BroadcastOverlayConfigPage() {
     return () => window.clearInterval(id);
   }, [timeoutInfo.isTimeout]);
 
-  const pendingSliderPatchRef = useRef<Partial<BroadcastOverlayConfig>>({});
+  const pendingSliderPatchRef = useRef<OverlayConfigPatchInput>({});
 
   const {
     activeItem: activeEventItem,
@@ -524,49 +644,45 @@ export function BroadcastOverlayConfigPage() {
   });
 
   async function persistOverlayPatch(
-    partial: Partial<BroadcastOverlayConfig>,
-    customNotice?: string
+    partial: OverlayConfigPatchInput,
+    customNotice?: string,
+    overrideScope?: EditingScope
   ) {
     if (!matchId) return;
     const prev = overlayConfig;
-    const apiPatch: Partial<BroadcastOverlayConfig> = { ...partial };
-    if (partial.mode === 'hidden') apiPatch.visible = false;
-    else if (partial.mode && partial.visible === undefined) apiPatch.visible = true;
-    if (partial.visible === true && (partial.mode ?? effectiveOverlayConfig.mode) === 'hidden') {
+    const scopedPartial = buildScopedOverlayPatch(partial, overrideScope ?? editingScope);
+    const apiPatch: OverlayConfigPatchInput = { ...scopedPartial };
+    if (apiPatch.mode === 'hidden') apiPatch.visible = false;
+    else if (apiPatch.mode && apiPatch.visible === undefined) apiPatch.visible = true;
+    if (apiPatch.visible === true && (apiPatch.mode ?? effectiveOverlayConfig.mode) === 'hidden') {
       apiPatch.mode = 'full';
     }
-    if (partial.customScoreboardDesign) {
-      apiPatch.customScoreboardDesign = {
-        ...effectiveOverlayConfig.customScoreboardDesign,
-        ...partial.customScoreboardDesign,
-      };
-    }
-    if (partial.eventAnimations) {
+    if (apiPatch.eventAnimations) {
       apiPatch.eventAnimations = normalizeEventAnimationsConfig({
         ...effectiveOverlayConfig.eventAnimations,
-        ...partial.eventAnimations,
+        ...apiPatch.eventAnimations,
       });
     }
-    if (partial.obsBox) {
+    if (apiPatch.obsBox) {
       apiPatch.obsBox = clampScoreboardGeometryBox(
-        { ...effectiveOverlayConfig.obsBox, ...partial.obsBox },
+        { ...effectiveOverlayConfig.obsBox, ...apiPatch.obsBox },
         DEFAULT_OBS_BOX
       );
     }
-    if (partial.viewerLandscapeBox) {
+    if (apiPatch.viewerLandscapeBox) {
       apiPatch.viewerLandscapeBox = clampScoreboardGeometryBox(
-        { ...effectiveOverlayConfig.viewerLandscapeBox, ...partial.viewerLandscapeBox },
+        { ...effectiveOverlayConfig.viewerLandscapeBox, ...apiPatch.viewerLandscapeBox },
         DEFAULT_VIEWER_LANDSCAPE_BOX
       );
     }
-    if (partial.viewerPortraitBox) {
+    if (apiPatch.viewerPortraitBox) {
       apiPatch.viewerPortraitBox = clampScoreboardGeometryBox(
-        { ...effectiveOverlayConfig.viewerPortraitBox, ...partial.viewerPortraitBox },
+        { ...effectiveOverlayConfig.viewerPortraitBox, ...apiPatch.viewerPortraitBox },
         DEFAULT_VIEWER_PORTRAIT_BOX
       );
     }
 
-    const next = normalizeOverlayConfig({ ...effectiveOverlayConfig, ...apiPatch });
+    const next = mergeOverlayConfigPatch(effectiveOverlayConfig, apiPatch);
     pendingSliderPatchRef.current = {};
     setSliderDraft(null);
     setOverlayConfig(next);
@@ -590,7 +706,7 @@ export function BroadcastOverlayConfigPage() {
           return updated;
         });
       }
-      setSaveNotice(customNotice || 'Synced to live OBS sources');
+      setSaveNotice(customNotice || 'Synced to live OBS & MaidanLive players');
       window.setTimeout(() => setSaveNotice(null), 2400);
     } catch (err) {
       setOverlayConfig(prev);
@@ -708,10 +824,46 @@ export function BroadcastOverlayConfigPage() {
   function handleSliderChange(key: SliderFieldKey, val: number) {
     if (!matchId) return;
     lastSliderEditAtRef.current = Date.now();
-    const nextDraft = { ...(sliderDraft || {}), [key]: val };
-    pendingSliderPatchRef.current = { ...pendingSliderPatchRef.current, [key]: val };
-    setSliderDraft(nextDraft);
-    const next = normalizeOverlayConfig({ ...overlayConfig, ...nextDraft });
+    // Keep only the active patch keys so mergeOverlayConfigPatch doesn't clobber sibling fields
+    const combinedDraft: OverlayConfigPatchInput = {
+      ...(sliderDraft || {}),
+      ...(editingScope === 'shared'
+        ? { [key]: val }
+        : editingScope === 'portrait'
+          ? {
+              portraitConfig: {
+                ...(sliderDraft?.portraitConfig || {}),
+                [key]: val,
+              },
+            }
+          : {
+              landscapeConfig: {
+                ...(sliderDraft?.landscapeConfig || {}),
+                [key]: val,
+              },
+            }),
+    };
+    if (editingScope === 'shared') {
+      pendingSliderPatchRef.current = { ...pendingSliderPatchRef.current, [key]: val };
+    } else if (editingScope === 'portrait') {
+      pendingSliderPatchRef.current = {
+        ...pendingSliderPatchRef.current,
+        portraitConfig: {
+          ...(pendingSliderPatchRef.current.portraitConfig || {}),
+          [key]: val,
+        },
+      };
+    } else {
+      pendingSliderPatchRef.current = {
+        ...pendingSliderPatchRef.current,
+        landscapeConfig: {
+          ...(pendingSliderPatchRef.current.landscapeConfig || {}),
+          [key]: val,
+        },
+      };
+    }
+    setSliderDraft(combinedDraft);
+    const next = mergeOverlayConfigPatch(overlayConfig, combinedDraft);
     setOverlayConfig(next);
 
     if (sliderDebounceRef.current !== null) {
@@ -733,7 +885,7 @@ export function BroadcastOverlayConfigPage() {
         if (Date.now() - lastSliderEditAtRef.current >= 350) {
           setOverlayConfig(normalizeOverlayConfig(res.overlayConfig));
         }
-        setSaveNotice('Synced slider sizes to live OBS');
+        setSaveNotice('Synced slider sizes to live OBS & players');
         window.setTimeout(() => setSaveNotice(null), 1800);
       } catch (err) {
         setActionError(extractApiError(err, 'Failed to sync slider scale.'));
@@ -795,23 +947,65 @@ export function BroadcastOverlayConfigPage() {
   const stageCanvasW = isPreviewPortrait ? 1080 : 1920;
   const stageCanvasH = isPreviewPortrait ? 1920 : 1080;
   const previewScale = Math.max(0.15, previewWidth / stageCanvasW);
+  const previewVisibilityDecision = useMemo(
+    () =>
+      resolveScoreboardVisibilityDecision({
+        config: effectiveOverlayConfig,
+        showScoreboardOnYoutube: stream?.showScoreboardOnYoutube,
+        orientation: previewOrientation,
+      }),
+    [effectiveOverlayConfig, stream?.showScoreboardOnYoutube, previewOrientation]
+  );
+  const landscapeVisibilityDecision = useMemo(
+    () =>
+      resolveScoreboardVisibilityDecision({
+        config: effectiveOverlayConfig,
+        showScoreboardOnYoutube: stream?.showScoreboardOnYoutube,
+        orientation: 'landscape',
+      }),
+    [effectiveOverlayConfig, stream?.showScoreboardOnYoutube]
+  );
+  const portraitVisibilityDecision = useMemo(
+    () =>
+      resolveScoreboardVisibilityDecision({
+        config: effectiveOverlayConfig,
+        showScoreboardOnYoutube: stream?.showScoreboardOnYoutube,
+        orientation: 'portrait',
+      }),
+    [effectiveOverlayConfig, stream?.showScoreboardOnYoutube]
+  );
   const previewOverlayConfig = useMemo<BroadcastOverlayConfig>(() => {
-    const targetPreviewBox =
-      activeBoxTarget === 'obsBox'
-        ? effectiveOverlayConfig.obsBox
-        : activeBoxTarget === 'viewerLandscapeBox'
-          ? effectiveOverlayConfig.viewerLandscapeBox
-          : effectiveOverlayConfig.viewerPortraitBox;
+    const resolved = resolveEffectiveOverlayConfig(effectiveOverlayConfig, {
+      orientation: previewOrientation,
+      destination: previewDestination,
+    });
+    const matchesActiveBox =
+      (activeBoxTarget === 'obsBox' && previewDestination === 'obs') ||
+      (activeBoxTarget === 'viewerLandscapeBox' &&
+        previewDestination === 'viewer' &&
+        previewOrientation === 'landscape') ||
+      (activeBoxTarget === 'viewerPortraitBox' &&
+        previewDestination === 'viewer' &&
+        previewOrientation === 'portrait');
+    const resolvedBox = matchesActiveBox ? activeBoxDraft : resolved.obsBox;
     return {
-      ...effectiveOverlayConfig,
-      obsBox: targetPreviewBox,
+      ...resolved,
+      obsBox: resolvedBox,
       visible: true,
-      mode:
-        effectiveOverlayConfig.mode === 'hidden'
-          ? 'full'
-          : effectiveOverlayConfig.mode || 'full',
+      mode: resolved.mode === 'hidden' ? 'full' : resolved.mode || 'full',
     };
-  }, [effectiveOverlayConfig, activeBoxTarget]);
+  }, [
+    effectiveOverlayConfig,
+    previewOrientation,
+    previewDestination,
+    activeBoxTarget,
+    activeBoxDraft,
+  ]);
+  const previewShouldRenderScoreboard =
+    !enforceVisibilityInPreview ||
+    (previewDestination === 'obs'
+      ? previewVisibilityDecision.obsVisible
+      : previewVisibilityDecision.viewerVisible);
   const previewMetrics = useMemo(
     () => computeOverlayMetrics(previewOverlayConfig, isPreviewPortrait),
     [previewOverlayConfig, isPreviewPortrait]
@@ -973,7 +1167,7 @@ export function BroadcastOverlayConfigPage() {
             {stream && (
               <>
                 <select
-                  value={overlayConfig.visible ? overlayConfig.mode : 'hidden'}
+                  value={scopedOverlayConfig.visible ? scopedOverlayConfig.mode : 'hidden'}
                   disabled={saving}
                   onChange={(e) => {
                     const nextMode = e.target.value as OverlayMode;
@@ -996,13 +1190,17 @@ export function BroadcastOverlayConfigPage() {
                   type="button"
                   disabled={saving}
                   onClick={() =>
-                    persistOverlayPatch({
-                      visible: !overlayConfig.visible,
-                      mode:
-                        !overlayConfig.visible && overlayConfig.mode === 'hidden'
-                          ? 'full'
-                          : overlayConfig.mode,
-                    })
+                    persistOverlayPatch(
+                      {
+                        visible: !overlayConfig.visible,
+                        mode:
+                          !overlayConfig.visible && overlayConfig.mode === 'hidden'
+                            ? 'full'
+                            : overlayConfig.mode,
+                      },
+                      undefined,
+                      'shared'
+                    )
                   }
                   className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                     overlayConfig.visible && overlayConfig.mode !== 'hidden'
@@ -1013,12 +1211,16 @@ export function BroadcastOverlayConfigPage() {
                   {overlayConfig.visible && overlayConfig.mode !== 'hidden' ? (
                     <>
                       <Eye className="w-3.5 h-3.5" />
-                      <span>Scoreboard Show in OBS/YouTube</span>
+                      <span>
+                        {stream.showScoreboardOnYoutube === false
+                          ? 'Scoreboard ON (Player Only)'
+                          : 'Scoreboard ON (OBS & Live)'}
+                      </span>
                     </>
                   ) : (
                     <>
                       <EyeOff className="w-3.5 h-3.5" />
-                      <span>Scoreboard Hidden in OBS/YouTube</span>
+                      <span>Master Scoreboard Hidden</span>
                     </>
                   )}
                 </button>
@@ -1147,9 +1349,13 @@ export function BroadcastOverlayConfigPage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <Monitor className="w-4 h-4 text-[#EA580C]" />
                       <h2 className="font-display text-sm font-bold uppercase tracking-wide text-white">
-                        {isPreviewPortrait
-                          ? 'Live 9:16 Portrait Stage Preview (1080 x 1920)'
-                          : 'Live 16:9 OBS Stage Preview (1920 x 1080)'}
+                        {previewDestination === 'obs'
+                          ? isPreviewPortrait
+                            ? 'Live 9:16 OBS Preview (1080 x 1920)'
+                            : 'Live 16:9 OBS Preview (1920 x 1080)'
+                          : isPreviewPortrait
+                            ? 'Live 9:16 MaidanLive Player Preview'
+                            : 'Live 16:9 MaidanLive Player Preview'}
                       </h2>
                       <span
                         className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold ${
@@ -1183,10 +1389,48 @@ export function BroadcastOverlayConfigPage() {
                           </option>
                         ))}
                       </select>
+                      <div className="inline-flex rounded border border-slate-700 bg-slate-950 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewDestination('obs');
+                            setActiveBoxTarget('obsBox');
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                            previewDestination === 'obs'
+                              ? 'bg-sky-500 text-slate-950'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <span>OBS</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewDestination('viewer');
+                            setActiveBoxTarget(
+                              previewOrientation === 'portrait'
+                                ? 'viewerPortraitBox'
+                                : 'viewerLandscapeBox'
+                            );
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                            previewDestination === 'viewer'
+                              ? 'bg-sky-500 text-slate-950'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <span>Player</span>
+                        </button>
+                      </div>
                       <div className="inline-flex rounded border border-slate-700 bg-slate-950 p-0.5 mr-1">
                         <button
                           type="button"
-                          onClick={() => setPreviewOrientation('landscape')}
+                          onClick={() => {
+                            setPreviewOrientation('landscape');
+                            if (editingScope === 'portrait') setEditingScope('landscape');
+                            if (previewDestination === 'viewer') setActiveBoxTarget('viewerLandscapeBox');
+                          }}
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
                             !isPreviewPortrait
                               ? 'bg-[#EA580C] text-white'
@@ -1198,7 +1442,11 @@ export function BroadcastOverlayConfigPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setPreviewOrientation('portrait')}
+                          onClick={() => {
+                            setPreviewOrientation('portrait');
+                            if (editingScope === 'landscape') setEditingScope('portrait');
+                            if (previewDestination === 'viewer') setActiveBoxTarget('viewerPortraitBox');
+                          }}
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
                             isPreviewPortrait
                               ? 'bg-[#EA580C] text-white'
@@ -1209,6 +1457,19 @@ export function BroadcastOverlayConfigPage() {
                           <span>9:16</span>
                         </button>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setEnforceVisibilityInPreview((p) => !p)}
+                        title="Toggle between Always Preview Styling vs Live Output Visibility Gate"
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                          enforceVisibilityInPreview
+                            ? 'bg-amber-500/20 text-amber-200 border-amber-500/50'
+                            : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
+                        }`}
+                      >
+                        {enforceVisibilityInPreview ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                        <span>{enforceVisibilityInPreview ? 'Output Gate' : 'Always Show'}</span>
+                      </button>
 
                       <button
                         type="button"
@@ -1265,15 +1526,56 @@ export function BroadcastOverlayConfigPage() {
                     </div>
                   </div>
 
+                  {/* Live Output Destination & Duplicate-Suppression Readout */}
+                  <div className="px-4 py-2 bg-slate-950/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono font-bold ${
+                          previewVisibilityDecision.obsVisible
+                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                            : 'bg-slate-800 text-slate-400 border border-slate-700'
+                        }`}
+                      >
+                        OBS/YT: {previewVisibilityDecision.obsVisible ? 'ON' : 'OFF'}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono font-bold ${
+                          previewVisibilityDecision.viewerVisible
+                            ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                            : previewVisibilityDecision.duplicateSuppressed
+                              ? 'bg-amber-500/15 text-amber-200 border border-amber-500/30'
+                              : 'bg-slate-800 text-slate-400 border border-slate-700'
+                        }`}
+                      >
+                        Player ({previewOrientation}):{' '}
+                        {previewVisibilityDecision.viewerVisible
+                          ? 'ON (HTML Overlay)'
+                          : previewVisibilityDecision.duplicateSuppressed
+                            ? 'Deduped (OBS Embedded)'
+                            : 'OFF'}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-500">
+                        v{effectiveOverlayConfig.version || 1}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-slate-400">
+                      Source of truth: Admin Preview → OBS + Player ({previewOverlayConfig.style})
+                    </span>
+                  </div>
+
                   {/* Simulated 16:9 Landscape or 9:16 Portrait Stage Container */}
                   {stream.showScoreboardOnYoutube === false && (
                     <div className="px-4 py-2 bg-amber-500/15 border-b border-amber-500/30 text-[11px] font-medium text-amber-200">
-                      <strong>Scoreboard on YouTube is UNCHECKED:</strong> Live OBS Browser Source stays blank so YouTube video stays clean; viewers see the scoreboard only inside MaidanLive&apos;s embedded video player.
+                      <strong>Scoreboard on YouTube is UNCHECKED:</strong> Live OBS Browser Source stays blank so YouTube video stays clean; MaidanLive Player renders this synced HTML/CSS scoreboard directly.
                     </div>
                   )}
-                  {(!overlayConfig.visible || overlayConfig.mode === 'hidden') && (
+                  {(previewDestination === 'obs'
+                    ? !previewVisibilityDecision.obsVisible
+                    : !previewVisibilityDecision.viewerVisible) && (
                     <div className="px-4 py-1.5 bg-slate-800/80 border-b border-slate-700/70 text-[11px] font-medium text-slate-300">
-                      OBS/YouTube output is currently hidden — live stage preview continues showing the scoreboard for styling.
+                      {enforceVisibilityInPreview
+                        ? `Live Output Gate active: ${previewDestination.toUpperCase()} (${previewOrientation}) output is currently hidden.`
+                        : `Currently hidden on ${previewDestination.toUpperCase()} (${previewOrientation}) — preview kept visible for styling (click "Always Show" to test Output Gate).`}
                     </div>
                   )}
                   <div className={isPreviewPortrait ? 'py-4 bg-slate-950/90 flex justify-center' : ''}>
@@ -1344,7 +1646,7 @@ export function BroadcastOverlayConfigPage() {
                           zIndex={26}
                           suppress={stageTimeoutDecision.isAnyTakeoverActive}
                         />
-                        {!stageTimeoutDecision.isAnyTakeoverActive && (
+                        {!stageTimeoutDecision.isAnyTakeoverActive && previewShouldRenderScoreboard && (
                           <HotstarBroadcastOverlay
                             stream={stageStream}
                             score={stageScore}
@@ -1463,7 +1765,17 @@ export function BroadcastOverlayConfigPage() {
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => persistOverlayPatch(DEFAULT_OVERLAY_CONFIG)}
+                    onClick={() =>
+                      persistOverlayPatch(
+                        {
+                          ...DEFAULT_OVERLAY_CONFIG,
+                          portraitConfig: null,
+                          landscapeConfig: null,
+                        },
+                        'Reset all scoreboard & orientation settings to default',
+                        'shared'
+                      )
+                    }
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-300 bg-slate-950 border border-slate-700 rounded-lg hover:bg-slate-800 whitespace-nowrap"
                   >
                     <RotateCcw className="w-3 h-3" />
@@ -1471,51 +1783,184 @@ export function BroadcastOverlayConfigPage() {
                   </button>
                 </div>
 
-                {/* Scoreboard Destination (YouTube + Website vs Website Embedded Only) */}
-                <label className="flex items-start gap-2.5 p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 cursor-pointer hover:border-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={stream.showScoreboardOnYoutube !== false}
-                    disabled={saving || stream.status === 'ENDED'}
-                    onChange={(e) => handleToggleScoreboardOnYoutube(e.target.checked)}
-                    className="w-4 h-4 mt-0.5 rounded border-slate-600 text-[#EA580C] shrink-0"
-                  />
-                  <span className="leading-snug">
-                    <strong className="text-white block">
-                      Scoreboard on YouTube (OBS Broadcast Overlay)
-                    </strong>
-                    <span className="text-[11px] text-slate-400">
-                      {stream.showScoreboardOnYoutube !== false
-                        ? 'Checked: Shown on YouTube Live (via OBS Browser Source) & MaidanLive.'
-                        : 'Unchecked: Hidden on YouTube Live — shown only inside MaidanLive embedded video.'}
+                {/* Independent Visibility Matrix (OBS / YouTube vs MaidanLive Player Portrait & Landscape) */}
+                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                      Unified Visibility &amp; Duplicate Control
                     </span>
-                  </span>
-                </label>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      L: {landscapeVisibilityDecision.obsVisible ? 'OBS' : landscapeVisibilityDecision.viewerVisible ? 'Player' : 'Off'} · P: {portraitVisibilityDecision.obsVisible ? 'OBS' : portraitVisibilityDecision.viewerVisible ? 'Player' : 'Off'}
+                    </span>
+                  </div>
 
-                {/* Admin Control: Portrait Video Player Scoreboard Visibility */}
-                <label className="flex items-start gap-2.5 p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 cursor-pointer hover:border-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={overlayConfig.showScoreboardInPortraitPlayer !== false}
-                    disabled={saving}
-                    onChange={(e) =>
-                      void persistOverlayPatch({
-                        showScoreboardInPortraitPlayer: e.target.checked,
-                      })
-                    }
-                    className="w-4 h-4 mt-0.5 rounded border-slate-600 text-[#EA580C] shrink-0"
-                  />
-                  <span className="leading-snug">
-                    <strong className="text-white block">
-                      Portrait Video Player Scoreboard
-                    </strong>
-                    <span className="text-[11px] text-slate-400">
-                      {overlayConfig.showScoreboardInPortraitPlayer !== false
-                        ? 'Enabled: Full 100% width scoreboard shows inside the portrait video player (when embedded overlay is active).'
-                        : 'Disabled: Portrait video player stays clean without embedded scoreboard (full-width scoreboard still shows below video).'}
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 text-xs text-slate-200 cursor-pointer hover:border-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={stream.showScoreboardOnYoutube !== false}
+                      disabled={saving || stream.status === 'ENDED'}
+                      onChange={(e) => handleToggleScoreboardOnYoutube(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 rounded border-slate-600 text-[#EA580C] shrink-0"
+                    />
+                    <span className="leading-snug">
+                      <strong className="text-white block">
+                        Scoreboard on YouTube / OBS Broadcast
+                      </strong>
+                      <span className="text-[11px] text-slate-400">
+                        {stream.showScoreboardOnYoutube !== false
+                          ? 'ON: Embedded via OBS into YouTube & broadcast video (MaidanLive Player auto-suppresses duplicate).'
+                          : 'OFF: YouTube / OBS stays clean — MaidanLive Player displays this synced HTML/CSS scoreboard.'}
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 text-xs text-slate-200 cursor-pointer hover:border-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={effectiveOverlayConfig.viewerVisible !== false}
+                      disabled={saving}
+                      onChange={(e) =>
+                        void persistOverlayPatch(
+                          { viewerVisible: e.target.checked },
+                          e.target.checked
+                            ? 'MaidanLive Video Player scoreboard enabled'
+                            : 'MaidanLive Video Player scoreboard hidden',
+                          'shared'
+                        )
+                      }
+                      className="w-4 h-4 mt-0.5 rounded border-slate-600 text-[#EA580C] shrink-0"
+                    />
+                    <span className="leading-snug">
+                      <strong className="text-white block">
+                        Scoreboard on MaidanLive Video Player
+                      </strong>
+                      <span className="text-[11px] text-slate-400">
+                        {effectiveOverlayConfig.viewerVisible !== false
+                          ? 'Enabled: Shows inside MaidanLive Portrait & Landscape players when not already burned in by OBS.'
+                          : 'Disabled: Hidden on MaidanLive Video Player even when YouTube OBS overlay is OFF.'}
+                      </span>
+                    </span>
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 text-xs text-slate-200 cursor-pointer hover:border-slate-700">
+                      <span className="min-w-0">
+                        <strong className="text-white block truncate">Landscape Player</strong>
+                        <span className="text-[10px] text-slate-400 block truncate">
+                          16:9 / fullscreen player
+                        </span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={effectiveOverlayConfig.showScoreboardInLandscapePlayer !== false}
+                        disabled={saving}
+                        onChange={(e) =>
+                          void persistOverlayPatch(
+                            { showScoreboardInLandscapePlayer: e.target.checked },
+                            undefined,
+                            'shared'
+                          )
+                        }
+                        className="w-4 h-4 rounded border-slate-600 text-[#EA580C] shrink-0"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 text-xs text-slate-200 cursor-pointer hover:border-slate-700">
+                      <span className="min-w-0">
+                        <strong className="text-white block truncate">Portrait Player</strong>
+                        <span className="text-[10px] text-slate-400 block truncate">
+                          9:16 mobile vertical player
+                        </span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={effectiveOverlayConfig.showScoreboardInPortraitPlayer !== false}
+                        disabled={saving}
+                        onChange={(e) =>
+                          void persistOverlayPatch(
+                            { showScoreboardInPortraitPlayer: e.target.checked },
+                            undefined,
+                            'shared'
+                          )
+                        }
+                        className="w-4 h-4 rounded border-slate-600 text-[#EA580C] shrink-0"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Layout Editing Scope: Shared Defaults vs Landscape vs Portrait Overrides */}
+                <div className="p-3 rounded-xl bg-slate-950 border border-cyan-500/30 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                      Editing Scope (Independent Orientation Config)
+                    </span>
+                    {editingScope !== 'shared' && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() =>
+                          void persistOverlayPatch(
+                            editingScope === 'portrait'
+                              ? { portraitConfig: null }
+                              : { landscapeConfig: null },
+                            `Cleared custom ${editingScope} overrides (inheriting Shared Defaults)`,
+                            'shared'
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700"
+                      >
+                        <RotateCcw className="w-2.5 h-2.5" />
+                        <span>Inherit Shared</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'shared', label: 'Shared Defaults', activeDot: false },
+                        { id: 'landscape', label: 'Landscape 16:9', activeDot: landscapeCustomized },
+                        { id: 'portrait', label: 'Portrait 9:16', activeDot: portraitCustomized },
+                      ] as const
+                    ).map((scopeItem) => {
+                      const active = editingScope === scopeItem.id;
+                      return (
+                        <button
+                          key={scopeItem.id}
+                          type="button"
+                          onClick={() => {
+                            setEditingScope(scopeItem.id);
+                            if (scopeItem.id === 'portrait') {
+                              setPreviewOrientation('portrait');
+                              setPreviewDestination('viewer');
+                              setActiveBoxTarget('viewerPortraitBox');
+                            } else if (scopeItem.id === 'landscape') {
+                              setPreviewOrientation('landscape');
+                            }
+                          }}
+                          className={`min-h-[36px] px-2 py-1.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                            active
+                              ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                              : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="truncate">{scopeItem.label}</span>
+                          {scopeItem.activeDot && (
+                            <span
+                              title="Has custom overrides"
+                              className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10px] text-slate-400">
+                    {editingScope === 'shared'
+                      ? 'Changes below apply to OBS, Landscape, and Portrait unless overridden in an orientation tab.'
+                      : `Saving layout, style, sliders, colors, borders & typography into ${editingScope === 'portrait' ? 'Portrait (9:16)' : 'Landscape (16:9)'} only.`}
+                  </p>
+                </div>
 
                 {/* Scoreboard Style */}
                 <div className="space-y-2">
@@ -1524,11 +1969,11 @@ export function BroadcastOverlayConfigPage() {
                       Scoreboard Style ({SCOREBOARD_STYLES.length} Layouts + Custom Designer)
                     </label>
                     <span className="text-[10px] font-mono text-purple-300">
-                      {overlayConfig.style || 'broadcast_classic'}
+                      {scopedOverlayConfig.style || 'broadcast_classic'}
                     </span>
                   </div>
                   <ScoreboardStyleSelector
-                    value={overlayConfig.style || 'broadcast_classic'}
+                    value={scopedOverlayConfig.style || 'broadcast_classic'}
                     disabled={saving}
                     darkSurface
                     onChange={(style) => persistOverlayPatch({ style })}
@@ -1537,7 +1982,7 @@ export function BroadcastOverlayConfigPage() {
 
                 {/* Brand Logo Position/Size & Custom Scoreboard Builder */}
                 <CustomScoreboardDesigner
-                  config={effectiveOverlayConfig}
+                  config={scopedOverlayConfig}
                   serverLogoUrl={brandLogoUrl}
                   disabled={saving}
                   darkSurface
@@ -1737,7 +2182,8 @@ export function BroadcastOverlayConfigPage() {
                   <div className="grid grid-cols-2 gap-2">
                     {OVERLAY_MODES.map((mode) => {
                       const active =
-                        (overlayConfig.visible ? overlayConfig.mode : 'hidden') === mode;
+                        (scopedOverlayConfig.visible ? scopedOverlayConfig.mode : 'hidden') ===
+                        mode;
                       return (
                         <button
                           key={mode}
@@ -1769,7 +2215,7 @@ export function BroadcastOverlayConfigPage() {
                   </label>
                   <div className="grid grid-cols-3 gap-2">
                     {OVERLAY_POSITIONS.map((pos) => {
-                      const active = overlayConfig.position === pos;
+                      const active = scopedOverlayConfig.position === pos;
                       return (
                         <button
                           key={pos}
@@ -1801,7 +2247,7 @@ export function BroadcastOverlayConfigPage() {
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     {OVERLAY_SCALES.map((sc) => {
-                      const active = overlayConfig.scale === sc;
+                      const active = scopedOverlayConfig.scale === sc;
                       return (
                         <button
                           key={sc}
@@ -1848,9 +2294,13 @@ export function BroadcastOverlayConfigPage() {
                           type="button"
                           onClick={() => {
                             setActiveBoxTarget(tab.id);
-                            if (tab.id === 'viewerPortraitBox') {
+                            if (tab.id === 'obsBox') {
+                              setPreviewDestination('obs');
+                            } else if (tab.id === 'viewerPortraitBox') {
+                              setPreviewDestination('viewer');
                               setPreviewOrientation('portrait');
                             } else if (tab.id === 'viewerLandscapeBox') {
+                              setPreviewDestination('viewer');
                               setPreviewOrientation('landscape');
                             }
                           }}
@@ -2044,7 +2494,7 @@ export function BroadcastOverlayConfigPage() {
                   <div className="max-h-[340px] overflow-y-auto pr-1.5 space-y-3">
                     {SLIDER_FIELDS.map((field) => {
                       const bounds = OVERLAY_SLIDER_BOUNDS[field.key];
-                      const currentVal = effectiveOverlayConfig[field.key];
+                      const currentVal = scopedOverlayConfig[field.key];
                       const pct = Math.round(currentVal * 100);
                       return (
                         <div
@@ -2080,6 +2530,237 @@ export function BroadcastOverlayConfigPage() {
                   </div>
                 </div>
 
+                {/* Container Margins, Padding, Transparency, Borders & Typography */}
+                <div className="space-y-3 pt-3 border-t border-slate-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                      Margins, Surface, Borders &amp; Typography
+                    </label>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        void persistOverlayPatch({
+                          marginX: OVERLAY_LAYOUT_STYLE_BOUNDS.marginX.defaultVal,
+                          marginY: OVERLAY_LAYOUT_STYLE_BOUNDS.marginY.defaultVal,
+                          paddingX: OVERLAY_LAYOUT_STYLE_BOUNDS.paddingX.defaultVal,
+                          paddingY: OVERLAY_LAYOUT_STYLE_BOUNDS.paddingY.defaultVal,
+                          backgroundColor: '',
+                          backgroundOpacity: OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.defaultVal,
+                          borderColor: '',
+                          borderWidth: OVERLAY_LAYOUT_STYLE_BOUNDS.borderWidth.defaultVal,
+                          borderRadius: OVERLAY_LAYOUT_STYLE_BOUNDS.borderRadius.defaultVal,
+                          textColor: '',
+                          fontFamily: 'display',
+                          fontWeight: 'extrabold',
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-slate-300 bg-slate-950 border border-slate-700 rounded hover:bg-slate-800"
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" />
+                      <span>Reset Surface</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(
+                      [
+                        { key: 'marginX', label: 'Margin X', bounds: OVERLAY_LAYOUT_STYLE_BOUNDS.marginX, unit: 'px' },
+                        { key: 'marginY', label: 'Margin Y', bounds: OVERLAY_LAYOUT_STYLE_BOUNDS.marginY, unit: 'px' },
+                        { key: 'paddingX', label: 'Pad X', bounds: OVERLAY_LAYOUT_STYLE_BOUNDS.paddingX, unit: 'px' },
+                        { key: 'paddingY', label: 'Pad Y', bounds: OVERLAY_LAYOUT_STYLE_BOUNDS.paddingY, unit: 'px' },
+                        { key: 'borderWidth', label: 'Border', bounds: OVERLAY_LAYOUT_STYLE_BOUNDS.borderWidth, unit: 'px' },
+                        { key: 'borderRadius', label: 'Radius', bounds: OVERLAY_LAYOUT_STYLE_BOUNDS.borderRadius, unit: 'px' },
+                      ] as const
+                    ).map((item) => {
+                      const val = Number(scopedOverlayConfig[item.key] ?? item.bounds.defaultVal);
+                      return (
+                        <div key={item.key} className="p-2 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className="font-semibold text-slate-300">{item.label}</span>
+                            <span className="font-mono text-[#FB923C]">
+                              {val}
+                              {item.unit}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={item.bounds.min}
+                            max={item.bounds.max}
+                            step={item.bounds.step}
+                            value={val}
+                            onChange={(e) =>
+                              void persistOverlayPatch({ [item.key]: Number(e.target.value) })
+                            }
+                            aria-label={item.label}
+                            className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-[#EA580C]"
+                          />
+                        </div>
+                      );
+                    })}
+
+                    <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 space-y-1 col-span-2">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-semibold text-slate-300">Background Opacity</span>
+                        <span className="font-mono text-[#FB923C]">
+                          {Math.round((scopedOverlayConfig.backgroundOpacity ?? 0.94) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.min}
+                        max={OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.max}
+                        step={OVERLAY_LAYOUT_STYLE_BOUNDS.backgroundOpacity.step}
+                        value={scopedOverlayConfig.backgroundOpacity ?? 0.94}
+                        onChange={(e) =>
+                          void persistOverlayPatch({
+                            backgroundOpacity: Number(e.target.value),
+                          })
+                        }
+                        aria-label="Background Opacity"
+                        className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-[#EA580C]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-semibold text-slate-300">Surface Bg</span>
+                        {scopedOverlayConfig.backgroundColor && (
+                          <button
+                            type="button"
+                            onClick={() => void persistOverlayPatch({ backgroundColor: '' })}
+                            className="text-[9px] text-slate-400 hover:text-white underline"
+                          >
+                            Theme
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={scopedOverlayConfig.backgroundColor || '#090D1A'}
+                          onChange={(e) =>
+                            void persistOverlayPatch({ backgroundColor: e.target.value })
+                          }
+                          aria-label="Surface background color"
+                          className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                        />
+                        <span className="font-mono text-[10px] text-slate-300 truncate">
+                          {scopedOverlayConfig.backgroundColor || 'Theme Default'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-semibold text-slate-300">Border Color</span>
+                        {scopedOverlayConfig.borderColor && (
+                          <button
+                            type="button"
+                            onClick={() => void persistOverlayPatch({ borderColor: '' })}
+                            className="text-[9px] text-slate-400 hover:text-white underline"
+                          >
+                            Theme
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={scopedOverlayConfig.borderColor || '#334155'}
+                          onChange={(e) =>
+                            void persistOverlayPatch({ borderColor: e.target.value })
+                          }
+                          aria-label="Border color"
+                          className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                        />
+                        <span className="font-mono text-[10px] text-slate-300 truncate">
+                          {scopedOverlayConfig.borderColor || 'Theme Default'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-semibold text-slate-300">Text Color</span>
+                        {scopedOverlayConfig.textColor && (
+                          <button
+                            type="button"
+                            onClick={() => void persistOverlayPatch({ textColor: '' })}
+                            className="text-[9px] text-slate-400 hover:text-white underline"
+                          >
+                            Theme
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={scopedOverlayConfig.textColor || '#FFFFFF'}
+                          onChange={(e) =>
+                            void persistOverlayPatch({ textColor: e.target.value })
+                          }
+                          aria-label="Text color"
+                          className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                        />
+                        <span className="font-mono text-[10px] text-slate-300 truncate">
+                          {scopedOverlayConfig.textColor || 'Theme Default'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Font Family
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {CUSTOM_FONT_FAMILIES.map((ff: CustomScoreboardFontFamily) => (
+                          <button
+                            key={ff}
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void persistOverlayPatch({ fontFamily: ff })}
+                            className={`py-1.5 rounded text-[11px] font-semibold border transition-colors ${
+                              (scopedOverlayConfig.fontFamily || 'display') === ff
+                                ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                                : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
+                            }`}
+                          >
+                            {ff === 'display' ? 'Display' : ff === 'sans' ? 'Sans' : 'Mono'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Font Weight
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {CUSTOM_FONT_WEIGHTS.map((fw: CustomScoreboardFontWeight) => (
+                          <button
+                            key={fw}
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void persistOverlayPatch({ fontWeight: fw })}
+                            className={`py-1.5 rounded text-[11px] font-semibold border transition-colors ${
+                              (scopedOverlayConfig.fontWeight || 'extrabold') === fw
+                                ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                                : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
+                            }`}
+                          >
+                            {fw === 'bold' ? 'Bold' : fw === 'extrabold' ? 'Extra' : 'Black'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 {/* Theme Presets */}
                 <div className="space-y-2">
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -2088,7 +2769,7 @@ export function BroadcastOverlayConfigPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {OVERLAY_THEMES.map((themeKey: OverlayTheme) => {
                       const t = OBS_THEME_MAP[themeKey];
-                      const active = overlayConfig.theme === themeKey;
+                      const active = scopedOverlayConfig.theme === themeKey;
                       return (
                         <button
                           key={themeKey}
@@ -2121,12 +2802,12 @@ export function BroadcastOverlayConfigPage() {
                     <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5">
                       <input
                         type="color"
-                        value={overlayConfig.teamAColor}
+                        value={scopedOverlayConfig.teamAColor}
                         onChange={(e) => persistOverlayPatch({ teamAColor: e.target.value })}
                         className="w-7 h-7 rounded border-0 bg-transparent cursor-pointer shrink-0"
                       />
                       <span className="font-mono text-xs text-slate-200">
-                        {overlayConfig.teamAColor}
+                        {scopedOverlayConfig.teamAColor}
                       </span>
                     </div>
                   </div>
@@ -2137,12 +2818,12 @@ export function BroadcastOverlayConfigPage() {
                     <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5">
                       <input
                         type="color"
-                        value={overlayConfig.teamBColor}
+                        value={scopedOverlayConfig.teamBColor}
                         onChange={(e) => persistOverlayPatch({ teamBColor: e.target.value })}
                         className="w-7 h-7 rounded border-0 bg-transparent cursor-pointer shrink-0"
                       />
                       <span className="font-mono text-xs text-slate-200">
-                        {overlayConfig.teamBColor}
+                        {scopedOverlayConfig.teamBColor}
                       </span>
                     </div>
                   </div>
@@ -2158,7 +2839,7 @@ export function BroadcastOverlayConfigPage() {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {TOGGLE_FIELDS.map((item) => {
-                      const checked = overlayConfig[item.key];
+                      const checked = scopedOverlayConfig[item.key];
                       return (
                         <label
                           key={item.key}

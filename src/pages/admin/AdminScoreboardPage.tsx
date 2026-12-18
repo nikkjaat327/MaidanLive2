@@ -23,6 +23,7 @@ import {
   DEFAULT_OVERLAY_CONFIG,
   computeOverlayMetrics,
   normalizeOverlayConfig,
+  pickFresherOverlayConfig,
 } from '../../utils/overlayConfig.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
@@ -218,7 +219,7 @@ export function AdminScoreboardPage() {
       overlayConfig?: BroadcastOverlayConfig;
     }) => {
       if (payload?.streamId !== selectedId || !payload.overlayConfig) return;
-      setObsOverlayConfig(normalizeOverlayConfig(payload.overlayConfig));
+      setObsOverlayConfig((prev) => pickFresherOverlayConfig(prev, payload.overlayConfig));
     };
     socket.on('overlay:config_updated', handleOverlayUpdated);
     return () => {

@@ -14,6 +14,7 @@ import {
 } from '../../types/index.ts';
 import { adminApi, getViewerApi, publicApi } from '../api/httpClient.ts';
 import type { BroadcastGraphicsStateData } from '../../types/broadcastGraphics.ts';
+import type { OverlayConfigPatchInput } from '../../utils/overlayConfig.ts';
 
 export interface MatchDetailBundleResponse {
   stream: LiveStreamData;
@@ -284,7 +285,7 @@ export const liveStreamService = {
 
   async updateOverlayConfig(
     id: string,
-    overlayConfig: Partial<BroadcastOverlayConfig>
+    overlayConfig: OverlayConfigPatchInput | Partial<BroadcastOverlayConfig>
   ): Promise<{
     streamId: string;
     overlayConfig: BroadcastOverlayConfig;

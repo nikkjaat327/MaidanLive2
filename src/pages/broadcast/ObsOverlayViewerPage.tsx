@@ -4,7 +4,11 @@ import { SlidersHorizontal } from 'lucide-react';
 import { useObsOverlay } from '../../hooks/useObsOverlay.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
-import { applyOverlayQueryParams } from '../../utils/overlayConfig.ts';
+import {
+  applyOverlayQueryParams,
+  resolveEffectiveOverlayConfig,
+  resolveScoreboardVisibilityDecision,
+} from '../../utils/overlayConfig.ts';
 import { computeObsLayoutBoxes } from '../../utils/obsLayoutGeometry.ts';
 import {
   resolveMatchTimeoutState,
@@ -192,6 +196,27 @@ export function ObsOverlayViewerPage() {
   }, [timeoutInfo.isTimeout]);
 
   const isPortrait = viewport.h > viewport.w;
+  const orientation = isPortrait ? 'portrait' : 'landscape';
+
+  const resolvedObsConfig = useMemo(
+    () =>
+      resolveEffectiveOverlayConfig(effectiveConfig, {
+        orientation,
+        destination: 'obs',
+      }),
+    [effectiveConfig, orientation]
+  );
+
+  const obsVisibilityDecision = useMemo(
+    () =>
+      resolveScoreboardVisibilityDecision({
+        config: effectiveConfig,
+        showScoreboardOnYoutube: stream?.showScoreboardOnYoutube,
+        orientation,
+        obsQueryHidden: sbOff,
+      }),
+    [effectiveConfig, stream?.showScoreboardOnYoutube, orientation, sbOff]
+  );
 
   const { canvasWidth, canvasHeight, scale } = useMemo(() => {
     if (isPortrait) {
@@ -290,11 +315,11 @@ export function ObsOverlayViewerPage() {
           suppress={timeoutDecision.isAnyTakeoverActive}
         />
 
-        {showScoreboardOnYoutube && !sbOff && !timeoutDecision.isAnyTakeoverActive && (
+        {obsVisibilityDecision.obsVisible && !timeoutDecision.isAnyTakeoverActive && (
           <HotstarBroadcastOverlay
             stream={stream}
             score={score}
-            config={effectiveConfig}
+            config={resolvedObsConfig}
             isPortrait={isPortrait}
             serverClockOffsetMs={serverClockOffsetMs}
             activeEventItem={activeEventItem}

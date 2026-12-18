@@ -79,7 +79,7 @@ import {
   validateVolleyballRules,
 } from '../../src/utils/volleyballScoring.ts';
 import type { VolleyballRules } from '../../src/utils/volleyballScoring.ts';
-import { normalizeOverlayConfig } from '../../src/utils/overlayConfig.ts';
+import { mergeOverlayConfigPatch, normalizeOverlayConfig } from '../../src/utils/overlayConfig.ts';
 import {
   BROADCAST_EVENT_KEYS,
   BroadcastEventKey,
@@ -1192,79 +1192,37 @@ router.patch(
             )
           : currentConfig.eventAnimations;
 
-      const mergedRaw: Record<string, unknown> = {
-        ...currentConfig,
+      const patchWithAnimations: Record<string, unknown> = {
         ...incoming,
-        sponsorAdDesign:
-          incoming.sponsorAdDesign && typeof incoming.sponsorAdDesign === 'object'
-            ? {
-                ...currentConfig.sponsorAdDesign,
-                ...incoming.sponsorAdDesign,
-              }
-            : currentConfig.sponsorAdDesign,
-        timeoutAdDesign:
-          incoming.timeoutAdDesign && typeof incoming.timeoutAdDesign === 'object'
-            ? {
-                ...currentConfig.timeoutAdDesign,
-                ...incoming.timeoutAdDesign,
-              }
-            : currentConfig.timeoutAdDesign,
-        fullScoreboardDesign:
-          incoming.fullScoreboardDesign && typeof incoming.fullScoreboardDesign === 'object'
-            ? {
-                ...currentConfig.fullScoreboardDesign,
-                ...incoming.fullScoreboardDesign,
-              }
-            : currentConfig.fullScoreboardDesign,
-        customScoreboardDesign:
-          incoming.customScoreboardDesign && typeof incoming.customScoreboardDesign === 'object'
-            ? {
-                ...currentConfig.customScoreboardDesign,
-                ...incoming.customScoreboardDesign,
-              }
-            : currentConfig.customScoreboardDesign,
-        obsBox:
-          incoming.obsBox && typeof incoming.obsBox === 'object'
-            ? {
-                ...currentConfig.obsBox,
-                ...incoming.obsBox,
-              }
-            : currentConfig.obsBox,
-        viewerLandscapeBox:
-          incoming.viewerLandscapeBox && typeof incoming.viewerLandscapeBox === 'object'
-            ? {
-                ...currentConfig.viewerLandscapeBox,
-                ...incoming.viewerLandscapeBox,
-              }
-            : currentConfig.viewerLandscapeBox,
-        viewerPortraitBox:
-          incoming.viewerPortraitBox && typeof incoming.viewerPortraitBox === 'object'
-            ? {
-                ...currentConfig.viewerPortraitBox,
-                ...incoming.viewerPortraitBox,
-              }
-            : currentConfig.viewerPortraitBox,
         eventAnimations: mergedEventAnimations,
       };
 
-      // Keep visible & mode coherent
+      // Keep visible & mode coherent without wiping independent viewerVisible
       if (typeof incoming.mode === 'string') {
         if (incoming.mode === 'hidden') {
-          mergedRaw.visible = false;
+          patchWithAnimations.visible = false;
         } else if (
           ['full', 'compact', 'score_only'].includes(incoming.mode) &&
           incoming.visible === undefined
         ) {
-          mergedRaw.visible = true;
+          patchWithAnimations.visible = true;
         }
       }
       if (typeof incoming.visible === 'boolean') {
-        if (incoming.visible && mergedRaw.mode === 'hidden') {
-          mergedRaw.mode = 'full';
+        if (incoming.visible && (patchWithAnimations.mode ?? currentConfig.mode) === 'hidden') {
+          patchWithAnimations.mode = 'full';
         }
       }
 
-      const nextConfig = normalizeOverlayConfig(mergedRaw);
+      if (typeof req.body.showScoreboardOnYoutube === 'boolean') {
+        stream.showScoreboardOnYoutube = req.body.showScoreboardOnYoutube;
+      }
+
+      const serverNowIso = new Date().toISOString();
+      const nextConfig = mergeOverlayConfigPatch(currentConfig, patchWithAnimations, {
+        bumpVersion: true,
+        updatedAt: serverNowIso,
+      });
       (stream as any).overlayConfig = { ...nextConfig };
       if (typeof (stream as any).markModified === 'function') {
         (stream as any).markModified('overlayConfig');
@@ -1277,28 +1235,34 @@ router.patch(
         'UPDATE_OVERLAY_CONFIG',
         'LiveStream',
         stream._id.toString(),
-        `Updated OBS broadcast overlay (${nextConfig.visible ? nextConfig.mode : 'hidden'} · ${nextConfig.position} · ${nextConfig.theme})`,
+        `Updated broadcast overlay v${nextConfig.version} (${nextConfig.visible ? nextConfig.mode : 'hidden'} · ${nextConfig.position} · ${nextConfig.style})`,
         {
           previousValue: { ...currentConfig } as Record<string, unknown>,
           newValue: { ...nextConfig } as Record<string, unknown>,
         }
       );
 
-      const serverNowIso = new Date().toISOString();
+      const showScoreboardOnYoutube = stream.showScoreboardOnYoutube !== false;
       emitStreamEvent(id, 'overlay:config_updated', {
         streamId: id,
         overlayConfig: nextConfig,
+        version: nextConfig.version,
+        showScoreboardOnYoutube,
         serverNowIso,
       });
       emitBroadcastStudioEvent(id, 'overlay:config_updated', {
         streamId: id,
         overlayConfig: nextConfig,
+        version: nextConfig.version,
+        showScoreboardOnYoutube,
         serverNowIso,
       });
 
       res.json({
         streamId: id,
         overlayConfig: nextConfig,
+        version: nextConfig.version,
+        showScoreboardOnYoutube,
         serverNowIso,
       });
     } catch (err) {
@@ -2020,6 +1984,13 @@ router.patch(
       if (typeof req.body.highlightsEnabled === 'boolean') {
         stream.highlightsEnabled = req.body.highlightsEnabled;
       }
+      if (showOnYoutubeUpdated) {
+        const bumped = mergeOverlayConfigPatch((stream as any).overlayConfig, {}, { bumpVersion: true });
+        (stream as any).overlayConfig = { ...bumped };
+        if (typeof (stream as any).markModified === 'function') {
+          (stream as any).markModified('overlayConfig');
+        }
+      }
 
       stream.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       await stream.save();
@@ -2135,15 +2106,20 @@ router.patch(
         runBackgroundTask('updateStreamEndStudioState', emitFullStudioState(id));
       }
       if (showOnYoutubeUpdated) {
-        emitRoomOnlyEvent(id, 'overlay:config_updated', {
+        const serverNowIso = new Date().toISOString();
+        emitStreamEvent(id, 'overlay:config_updated', {
           streamId: id,
           overlayConfig: payload.overlayConfig,
+          version: payload.overlayConfig?.version ?? 1,
           showScoreboardOnYoutube: payload.showScoreboardOnYoutube,
+          serverNowIso,
         });
         emitBroadcastStudioEvent(id, 'overlay:config_updated', {
           streamId: id,
           overlayConfig: payload.overlayConfig,
+          version: payload.overlayConfig?.version ?? 1,
           showScoreboardOnYoutube: payload.showScoreboardOnYoutube,
+          serverNowIso,
         });
         runBackgroundTask('updateStreamStudioState', emitFullStudioState(id));
       }

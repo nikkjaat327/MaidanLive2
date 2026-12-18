@@ -7,6 +7,10 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../types/index.ts';
+import {
+  resolveEffectiveOverlayConfig,
+  resolveScoreboardVisibilityDecision,
+} from '../../utils/overlayConfig.ts';
 import type {
   BroadcastCameraData,
   ObsControllerProfileData,
@@ -97,14 +101,16 @@ function ScaledScoreboardOverlayLayer({
 
   if (!stream) return null;
   const scale = width > 0 ? width / 1920 : 0.35;
-  const showScoreboard =
-    stream.showScoreboardOnYoutube !== false &&
-    config.visible &&
-    config.mode !== 'hidden';
-  const previewConfig: BroadcastOverlayConfig = {
-    ...config,
-    visible: showScoreboard,
-  };
+  const visibility = resolveScoreboardVisibilityDecision({
+    config,
+    showScoreboardOnYoutube: stream.showScoreboardOnYoutube,
+    orientation: 'landscape',
+  });
+  const showScoreboard = visibility.obsVisible;
+  const previewConfig: BroadcastOverlayConfig = resolveEffectiveOverlayConfig(config, {
+    orientation: 'landscape',
+    destination: 'obs',
+  });
 
   const normalizedStream: LiveStreamData = {
     youtubeInput: '',

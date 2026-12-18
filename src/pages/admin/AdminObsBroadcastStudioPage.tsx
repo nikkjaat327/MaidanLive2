@@ -91,6 +91,7 @@ import type {
 import {
   FULL_SCOREBOARD_STYLES,
   SCOREBOARD_STYLES,
+  mergeOverlayConfigPatch,
   normalizeOverlayConfig,
   type FullScoreboardStyleId,
   type ScoreboardStyleId,
@@ -2637,7 +2638,7 @@ export function AdminObsBroadcastStudioPage() {
         ...(patch.fullScoreboardDesign as Record<string, unknown>),
       };
     }
-    const next = normalizeOverlayConfig({ ...current, ...apiPatch });
+    const next = mergeOverlayConfigPatch(current, apiPatch);
 
     setStudio((prev) =>
       prev ? { ...prev, match: { ...prev.match, overlayConfig: next } } : prev

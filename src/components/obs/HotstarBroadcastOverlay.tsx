@@ -55,17 +55,50 @@ export function HotstarBroadcastOverlay({
     : null;
   const slideOffsetY = position.startsWith('top') ? -14 : 14;
   const isPortraitEdgeToEdge = isPortrait && isFullWidthBar && metrics.barWidthPct >= 98;
-  const containerPaddingClass = isPortraitEdgeToEdge
-    ? 'px-0 py-3'
-    : isPortrait
-      ? 'p-3'
-      : 'px-4 py-7';
+  const hasCustomMarginX = typeof config.marginX === 'number' && Number.isFinite(config.marginX);
+  const hasCustomMarginY = typeof config.marginY === 'number' && Number.isFinite(config.marginY);
+  const containerPaddingClass =
+    hasCustomMarginX || hasCustomMarginY
+      ? ''
+      : isPortraitEdgeToEdge
+        ? 'px-0 py-3'
+        : isPortrait
+          ? 'p-3'
+          : 'px-4 py-7';
+
+  const containerStyle: React.CSSProperties | undefined =
+    !obsBox && (hasCustomMarginX || hasCustomMarginY)
+      ? {
+          paddingLeft: hasCustomMarginX ? `${config.marginX}px` : isPortraitEdgeToEdge ? '0px' : isPortrait ? '12px' : '16px',
+          paddingRight: hasCustomMarginX ? `${config.marginX}px` : isPortraitEdgeToEdge ? '0px' : isPortrait ? '12px' : '16px',
+          paddingTop: hasCustomMarginY ? `${config.marginY}px` : isPortrait ? '12px' : '28px',
+          paddingBottom: hasCustomMarginY ? `${config.marginY}px` : isPortrait ? '12px' : '28px',
+        }
+      : undefined;
 
   const wrapperWidthClass = obsBox
     ? 'w-full'
     : isFullWidthBar
       ? 'w-full'
       : 'w-auto max-w-[95%]';
+
+  const fontFamilyStyle: React.CSSProperties | undefined =
+    config.fontFamily === 'mono'
+      ? { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }
+      : config.fontFamily === 'sans'
+        ? { fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }
+        : config.fontFamily === 'display'
+          ? { fontFamily: '"Rajdhani", "Plus Jakarta Sans", system-ui, sans-serif' }
+          : undefined;
+
+  const fontWeightStyle: React.CSSProperties | undefined =
+    config.fontWeight === 'black'
+      ? { fontWeight: 900 }
+      : config.fontWeight === 'extrabold'
+        ? { fontWeight: 800 }
+        : config.fontWeight === 'bold'
+          ? { fontWeight: 700 }
+          : undefined;
 
   const wrapperStyle: React.CSSProperties | undefined = obsBox
     ? {
@@ -78,13 +111,40 @@ export function HotstarBroadcastOverlay({
         ...(obsBox.scale !== 1
           ? { transform: `scale(${obsBox.scale})`, transformOrigin: 'top left' }
           : {}),
+        ...fontFamilyStyle,
+        ...fontWeightStyle,
       }
-    : isFullWidthBar
-      ? { width: `${metrics.barWidthPct}%`, maxWidth: `${metrics.barWidthPct}%` }
-      : undefined;
+    : {
+        ...(isFullWidthBar
+          ? { width: `${metrics.barWidthPct}%`, maxWidth: `${metrics.barWidthPct}%` }
+          : {}),
+        ...fontFamilyStyle,
+        ...fontWeightStyle,
+      };
+
+  const hasCustomRadius = typeof config.borderRadius === 'number' && Number.isFinite(config.borderRadius);
+  const hasCustomBorderWidth = typeof config.borderWidth === 'number' && Number.isFinite(config.borderWidth) && config.borderWidth > 0;
+  const shellStyle: React.CSSProperties = {
+    ...(hasCustomRadius ? { borderRadius: `${config.borderRadius}px` } : {}),
+    ...(hasCustomBorderWidth
+      ? {
+          borderWidth: `${config.borderWidth}px`,
+          borderStyle: 'solid',
+          borderColor: config.borderColor || theme.barBorder,
+        }
+      : {}),
+    ...(typeof config.backgroundOpacity === 'number' &&
+    Number.isFinite(config.backgroundOpacity) &&
+    config.backgroundOpacity < 0.99
+      ? {
+          opacity: Math.max(0.25, Math.min(1, config.backgroundOpacity + 0.08)),
+        }
+      : {}),
+  };
 
   return (
     <div
+      style={containerStyle}
       className={`relative w-full h-full pointer-events-none select-none ${
         obsBox ? '' : `flex ${containerPaddingClass} ${POSITION_CLASSES[position]}`
       } ${className}`}
@@ -97,7 +157,10 @@ export function HotstarBroadcastOverlay({
           style={wrapperStyle}
           className={`pointer-events-auto min-w-0 transition-[width,max-width] duration-200 ease-out ${wrapperWidthClass}`}
         >
-          <div className="relative overflow-hidden rounded-xl w-full">
+          <div
+            style={shellStyle}
+            className={`relative overflow-hidden w-full ${hasCustomRadius ? '' : 'rounded-xl'}`}
+          >
             <ScoreboardStyleRenderer
               stream={stream}
               score={score}

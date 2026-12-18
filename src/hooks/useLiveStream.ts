@@ -3,6 +3,10 @@ import { LiveStreamData } from '../types/index.ts';
 import { liveStreamService } from '../services/liveStream/liveStreamService.ts';
 import { extractApiError } from '../services/api/httpClient.ts';
 import { getSocketClient } from '../services/socket/socketClient.ts';
+import {
+  isIncomingOverlayConfigNewer,
+  pickFresherOverlayConfig,
+} from '../utils/overlayConfig.ts';
 
 export function useLiveStream(
   streamId?: string,
@@ -33,7 +37,25 @@ export function useLiveStream(
       setError(null);
       setErrorStatus(null);
       const data = await liveStreamService.getStreamById(streamId);
-      setStream(data);
+      setStream((prev) => {
+        if (!prev) return data;
+        const freshOverlay =
+          prev.overlayConfig || data.overlayConfig
+            ? pickFresherOverlayConfig(prev.overlayConfig, data.overlayConfig)
+            : undefined;
+        const keepPrevYoutubeToggle =
+          prev.overlayConfig &&
+          data.overlayConfig &&
+          !isIncomingOverlayConfigNewer(prev.overlayConfig, data.overlayConfig);
+        return {
+          ...prev,
+          ...data,
+          ...(freshOverlay ? { overlayConfig: freshOverlay } : {}),
+          ...(keepPrevYoutubeToggle
+            ? { showScoreboardOnYoutube: prev.showScoreboardOnYoutube }
+            : {}),
+        };
+      });
     } catch (err: any) {
       const status = typeof err?.response?.status === 'number' ? err.response.status : null;
       setErrorStatus(status);
@@ -72,9 +94,26 @@ export function useLiveStream(
     const handleUpdated = (updated: LiveStreamData & { streamId?: string }) => {
       const targetId = updated?.id || updated?._id || updated?.streamId;
       if (targetId === streamId) {
-        setStream((prev) =>
-          prev ? { ...prev, ...updated, score: updated.score ?? prev.score } : updated
-        );
+        setStream((prev) => {
+          if (!prev) return updated;
+          const freshOverlay =
+            prev.overlayConfig || updated.overlayConfig
+              ? pickFresherOverlayConfig(prev.overlayConfig, updated.overlayConfig)
+              : undefined;
+          const keepPrevYoutubeToggle =
+            prev.overlayConfig &&
+            updated.overlayConfig &&
+            !isIncomingOverlayConfigNewer(prev.overlayConfig, updated.overlayConfig);
+          return {
+            ...prev,
+            ...updated,
+            score: updated.score ?? prev.score,
+            ...(freshOverlay ? { overlayConfig: freshOverlay } : {}),
+            ...(keepPrevYoutubeToggle
+              ? { showScoreboardOnYoutube: prev.showScoreboardOnYoutube }
+              : {}),
+          };
+        });
       }
     };
 
@@ -169,20 +208,37 @@ export function useLiveStream(
     const handleOverlayConfigUpdated = (payload: {
       streamId?: string;
       overlayConfig?: LiveStreamData['overlayConfig'];
+      version?: number;
       showScoreboardOnYoutube?: boolean;
+      serverNowIso?: string;
     }) => {
       if (payload?.streamId !== streamId) return;
-      setStream((prev) =>
-        prev
+      setStream((prev) => {
+        if (!prev) return prev;
+        const incomingCfg = payload.overlayConfig
           ? {
-              ...prev,
-              ...(payload.overlayConfig ? { overlayConfig: payload.overlayConfig } : {}),
-              ...(typeof payload.showScoreboardOnYoutube === 'boolean'
-                ? { showScoreboardOnYoutube: payload.showScoreboardOnYoutube }
+              ...payload.overlayConfig,
+              ...(typeof payload.version === 'number' && !payload.overlayConfig.version
+                ? { version: payload.version }
+                : {}),
+              ...(payload.serverNowIso && !payload.overlayConfig.updatedAt
+                ? { updatedAt: payload.serverNowIso }
                 : {}),
             }
-          : prev
-      );
+          : undefined;
+        if (incomingCfg && !isIncomingOverlayConfigNewer(prev.overlayConfig, incomingCfg)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          ...(incomingCfg
+            ? { overlayConfig: pickFresherOverlayConfig(prev.overlayConfig, incomingCfg) }
+            : {}),
+          ...(typeof payload.showScoreboardOnYoutube === 'boolean'
+            ? { showScoreboardOnYoutube: payload.showScoreboardOnYoutube }
+            : {}),
+        };
+      });
     };
 
     let hasConnectedOnce = socket.connected;

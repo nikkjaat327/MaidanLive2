@@ -31,6 +31,10 @@ import {
   pickFresherScore,
   setCachedViewerData,
 } from '../../utils/viewerCache.ts';
+import {
+  isIncomingOverlayConfigNewer,
+  pickFresherOverlayConfig,
+} from '../../utils/overlayConfig.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMatchDetailQuery } from '../../hooks/queries/useMatchesQueries.ts';
@@ -130,7 +134,23 @@ export function LiveMatchDetailPage() {
     (bundle: MatchDetailBundleResponse, fromCache = false) => {
       setStream((prev) => {
         if (!prev) return bundle.stream;
-        return fromCache ? prev : { ...prev, ...bundle.stream };
+        if (fromCache) return prev;
+        const freshOverlay =
+          prev.overlayConfig || bundle.stream.overlayConfig
+            ? pickFresherOverlayConfig(prev.overlayConfig, bundle.stream.overlayConfig)
+            : undefined;
+        const keepPrevYoutubeToggle =
+          prev.overlayConfig &&
+          bundle.stream.overlayConfig &&
+          !isIncomingOverlayConfigNewer(prev.overlayConfig, bundle.stream.overlayConfig);
+        return {
+          ...prev,
+          ...bundle.stream,
+          ...(freshOverlay ? { overlayConfig: freshOverlay } : {}),
+          ...(keepPrevYoutubeToggle
+            ? { showScoreboardOnYoutube: prev.showScoreboardOnYoutube }
+            : {}),
+        };
       });
       setScore((prev) => pickFresherScore(prev, bundle.score));
       setHistory((prev) => (fromCache && prev.length > 0 ? prev : bundle.history || []));

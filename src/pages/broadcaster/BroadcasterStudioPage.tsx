@@ -37,6 +37,7 @@ import type {
 } from '../../types/obs.ts';
 import type { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../types/index.ts';
 import type { BroadcastGraphicsStateData } from '../../types/broadcastGraphics.ts';
+import { resolveEffectiveOverlayConfig } from '../../utils/overlayConfig.ts';
 import {
   MAX_CONTROL_ROOM_CAMERAS,
   type ObsLayoutType,
@@ -195,10 +196,14 @@ function LiveCameraScoreboardLayer({
 }) {
   if (!stream || containerWidth <= 0) return null;
   const scale = containerWidth / 1920;
+  const resolved = resolveEffectiveOverlayConfig(overlayConfig, {
+    orientation: 'landscape',
+    destination: 'obs',
+  });
   const tileConfig: BroadcastOverlayConfig = {
-    ...overlayConfig,
+    ...resolved,
     visible: true,
-    mode: overlayConfig.mode === 'hidden' ? 'compact' : overlayConfig.mode || 'full',
+    mode: resolved.mode === 'hidden' ? 'compact' : resolved.mode || 'full',
   };
   const timeoutInfo = resolveMatchTimeoutState(stream, score);
   const timeoutDecision = resolveTimeoutOverlayDecision(tileConfig, timeoutInfo);
