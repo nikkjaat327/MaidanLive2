@@ -619,7 +619,7 @@ export const ScoreboardSummary = memo(function ScoreboardSummary({
     <section
       aria-label={`${sportType} Scoreboard Summary`}
       className={`bg-white border-slate-200 ${
-        fullWidthMobile ? 'border-y sm:border rounded-none sm:rounded-xl' : 'border rounded-xl'
+        fullWidthMobile ? 'border-y lg:border rounded-none lg:rounded-xl' : 'border rounded-xl'
       } ${isCompact ? 'p-3' : 'px-3.5 py-4 sm:p-5'} ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">

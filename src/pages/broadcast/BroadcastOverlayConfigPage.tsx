@@ -1492,6 +1492,31 @@ export function BroadcastOverlayConfigPage() {
                   </span>
                 </label>
 
+                {/* Admin Control: Portrait Video Player Scoreboard Visibility */}
+                <label className="flex items-start gap-2.5 p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 cursor-pointer hover:border-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={overlayConfig.showScoreboardInPortraitPlayer !== false}
+                    disabled={saving}
+                    onChange={(e) =>
+                      void persistOverlayPatch({
+                        showScoreboardInPortraitPlayer: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 mt-0.5 rounded border-slate-600 text-[#EA580C] shrink-0"
+                  />
+                  <span className="leading-snug">
+                    <strong className="text-white block">
+                      Portrait Video Player Scoreboard
+                    </strong>
+                    <span className="text-[11px] text-slate-400">
+                      {overlayConfig.showScoreboardInPortraitPlayer !== false
+                        ? 'Enabled: Full 100% width scoreboard shows inside the portrait video player (when embedded overlay is active).'
+                        : 'Disabled: Portrait video player stays clean without embedded scoreboard (full-width scoreboard still shows below video).'}
+                    </span>
+                  </span>
+                </label>
+
                 {/* Scoreboard Style */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">

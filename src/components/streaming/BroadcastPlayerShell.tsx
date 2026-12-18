@@ -73,6 +73,7 @@ export function BroadcastPlayerShell({
 
   const [showUpcomingVideoPreview, setShowUpcomingVideoPreview] = useState(false);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+  const lastTouchInteractionRef = React.useRef<number>(0);
 
   const {
     stageRef: containerRef,
@@ -90,7 +91,7 @@ export function BroadcastPlayerShell({
     showLockedHintBriefly,
     toggleFullscreen,
   } = useImmersivePlayer({
-    autoHideMs: 3000,
+    autoHideMs: 5000,
     initiallyVisible: true,
     onFullscreenFallbackNotice: setFallbackNotice,
   });
@@ -124,8 +125,11 @@ export function BroadcastPlayerShell({
 
   const position: ScoreboardPosition = stream.scoreboardPosition || 'BOTTOM';
   const normalizedOverlayConfig = normalizeOverlayConfig(stream.overlayConfig);
+  const isPortraitViewport = layout.viewportOrientation === 'portrait' && !activeExpanded;
+  const canShowPortraitPlayerScoreboard =
+    normalizedOverlayConfig.showScoreboardInPortraitPlayer !== false;
   const activeViewerBox =
-    layout.stageOrientation === 'portrait'
+    isPortraitViewport || layout.stageOrientation === 'portrait'
       ? clampScoreboardGeometryBox(
           normalizedOverlayConfig.viewerPortraitBox,
           DEFAULT_VIEWER_PORTRAIT_BOX
@@ -146,24 +150,35 @@ export function BroadcastPlayerShell({
       case 'BOTTOM':
         return 'bottom-0 inset-x-0 flex justify-center safe-pb';
       case 'LEFT':
-        return 'top-14 inset-x-0 sm:inset-x-auto sm:left-3 sm:max-w-[65%]';
+        return 'top-14 inset-x-0 lg:inset-x-auto lg:left-3 lg:max-w-[65%]';
       case 'RIGHT':
-        return 'top-14 inset-x-0 sm:inset-x-auto sm:right-3 sm:max-w-[65%] flex justify-end';
+        return 'top-14 inset-x-0 lg:inset-x-auto lg:right-3 lg:max-w-[65%] flex justify-end';
       case 'TOP':
       default:
-        return 'top-14 inset-x-0 sm:left-2 sm:right-2 flex justify-center';
+        return 'top-14 inset-x-0 lg:left-2 lg:right-2 flex justify-center';
     }
   };
 
   const showHud = controlsVisible && !touchLocked;
 
   return (
-    <div className="w-full bg-slate-950 rounded-xl overflow-hidden border border-slate-800">
+    <div className="w-full bg-slate-950 lg:rounded-xl overflow-hidden border-y lg:border border-slate-800">
       {/* Shared Parent Container for YouTube Iframe + Broadcast Scoreboard Overlay */}
       <div
         ref={containerRef}
-        onMouseMove={() => {
-          if (!touchLocked) showControlsTemporarily();
+        onPointerDownCapture={(e) => {
+          if (e.pointerType !== 'mouse') {
+            lastTouchInteractionRef.current = Date.now();
+          }
+        }}
+        onPointerMove={(e) => {
+          if (
+            e.pointerType === 'mouse' &&
+            Date.now() - lastTouchInteractionRef.current > 900 &&
+            !touchLocked
+          ) {
+            showControlsTemporarily();
+          }
         }}
         className={
           isExpandedFallback
@@ -358,7 +373,9 @@ export function BroadcastPlayerShell({
           )}
 
           {/* Smart Positioned Container-Aware Scoreboard Overlay */}
-          {scoreboardVisible && score && (
+          {scoreboardVisible &&
+            score &&
+            (!isPortraitViewport || canShowPortraitPlayerScoreboard) && (
             activeViewerBox.enabled ? (
               <div className="pointer-events-none absolute inset-0 z-20">
                 <div
@@ -382,8 +399,8 @@ export function BroadcastPlayerShell({
                   <BroadcastScoreboardOverlay
                     stream={stream}
                     score={score}
-                    compact={layout.isCompactStage}
-                    layoutMode={layout.stageOrientation}
+                    compact={layout.isCompactStage || isPortraitViewport}
+                    layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
                     activeEventItem={activeEventItem}
                     isEventExiting={isEventExiting}
                     overlayConfig={normalizedOverlayConfig}
@@ -394,16 +411,16 @@ export function BroadcastPlayerShell({
               <div className={`pointer-events-none absolute z-20 ${getScoreboardAnchorClass()}`}>
                 <div
                   className={
-                    position === 'BOTTOM'
+                    position === 'BOTTOM' || isPortraitViewport
                       ? 'pointer-events-auto w-full'
-                      : 'pointer-events-auto w-full sm:w-auto sm:inline-block sm:max-w-full'
+                      : 'pointer-events-auto w-full lg:w-auto lg:inline-block lg:max-w-full'
                   }
                 >
                   <BroadcastScoreboardOverlay
                     stream={stream}
                     score={score}
-                    compact={layout.isCompactStage}
-                    layoutMode={layout.stageOrientation}
+                    compact={layout.isCompactStage || isPortraitViewport}
+                    layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
                     activeEventItem={activeEventItem}
                     isEventExiting={isEventExiting}
                     overlayConfig={normalizedOverlayConfig}

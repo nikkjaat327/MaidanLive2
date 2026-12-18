@@ -1,14 +1,13 @@
-import { memo, type ReactNode, useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Trophy } from 'lucide-react';
 import { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../../types/index.ts';
 import type { ActiveBroadcastEventItem } from '../../../hooks/useBroadcastEventQueue.ts';
-import { CricketBroadcastBar } from './CricketBroadcastBar.tsx';
-import { KabaddiBroadcastBar } from './KabaddiBroadcastBar.tsx';
-import { VolleyballBroadcastBar } from './VolleyballBroadcastBar.tsx';
-import { FootballBroadcastBar } from './FootballBroadcastBar.tsx';
-import { GenericBroadcastBar } from './GenericBroadcastBar.tsx';
 import { BroadcastScoreboard } from '../../broadcast/BroadcastScoreboard.tsx';
-import { ScoreboardEventTakeoverOverlay } from '../../obs/ScoreboardEventTakeoverOverlay.tsx';
+import { KabaddiAnimations } from '../kabaddi/KabaddiAnimations.tsx';
+import {
+  computeEffectiveKabaddiClock,
+  normalizeKabaddiDetails,
+} from '../../../utils/kabaddiScoring.ts';
 import { normalizeBroadcast } from '../../../utils/normalizeBroadcast.ts';
 import { normalizeOverlayConfig } from '../../../utils/overlayConfig.ts';
 
@@ -36,92 +35,76 @@ export const BroadcastScoreboardOverlay = memo(function BroadcastScoreboardOverl
     () => normalizeOverlayConfig(overlayConfig || stream.overlayConfig),
     [overlayConfig, stream.overlayConfig]
   );
-  const portraitNormalized = useMemo(
-    () => (layoutMode === 'portrait' ? normalizeBroadcast(stream, score) : null),
-    [layoutMode, stream, score]
+
+  const isKabaddi = score.sportType === 'Kabaddi' || stream.gameName === 'Kabaddi';
+  const kabaddiDetails = useMemo(
+    () => (isKabaddi ? normalizeKabaddiDetails(score.sportSpecificDetails) : null),
+    [isKabaddi, score.sportSpecificDetails]
+  );
+  const isClockActive = Boolean(
+    kabaddiDetails &&
+      !kabaddiDetails.matchCompleted &&
+      (kabaddiDetails.clock.status === 'RUNNING' ||
+        kabaddiDetails.clock.status === 'EXTRA_TIME' ||
+        kabaddiDetails.clock.status === 'BREAK' ||
+        kabaddiDetails.clock.timeoutActive ||
+        kabaddiDetails.clock.raidRunning ||
+        kabaddiDetails.doOrDie.active ||
+        Boolean(kabaddiDetails.lastAllOut?.triggeredAtIso))
   );
 
-  const renderSportBar = () => {
-    if (layoutMode === 'portrait' && portraitNormalized) {
-      return (
-        <BroadcastScoreboard
-          broadcast={portraitNormalized}
-          compact={compact}
-          layoutMode="portrait"
-          className="w-full"
-          activeEventItem={activeEventItem}
-          isEventExiting={isEventExiting}
-          overlayConfig={overlayCfg}
-        />
-      );
-    }
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!isClockActive) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [isClockActive]);
 
-    let barContent: ReactNode;
-    switch (score.sportType) {
-      case 'Cricket':
-        barContent = (
-          <CricketBroadcastBar
-            stream={stream}
-            score={score}
-            compact={compact}
-            isPortrait={false}
-          />
-        );
-        break;
-      case 'Kabaddi':
-        barContent = (
-          <KabaddiBroadcastBar
-            stream={stream}
-            score={score}
-            compact={compact}
-            isPortrait={false}
-          />
-        );
-        break;
-      case 'Volleyball':
-        barContent = (
-          <VolleyballBroadcastBar
-            stream={stream}
-            score={score}
-            compact={compact}
-            isPortrait={false}
-          />
-        );
-        break;
-      case 'Football':
-        barContent = (
-          <FootballBroadcastBar
-            stream={stream}
-            score={score}
-            isPortrait={false}
-          />
-        );
-        break;
-      default:
-        barContent = <GenericBroadcastBar stream={stream} score={score} />;
-        break;
-    }
-
-    return (
-      <div className="relative w-full rounded-md overflow-hidden">
-        {barContent}
-        <ScoreboardEventTakeoverOverlay
-          activeItem={activeEventItem}
-          isExiting={isEventExiting}
-          overlayConfig={overlayCfg}
-          compact={compact}
-          isPortrait={false}
-        />
-      </div>
-    );
-  };
+  const normalized = useMemo(
+    () => normalizeBroadcast(stream, score, nowMs),
+    [stream, score, nowMs]
+  );
+  const kabaddiEff = useMemo(
+    () => (kabaddiDetails ? computeEffectiveKabaddiClock(kabaddiDetails, nowMs) : null),
+    [kabaddiDetails, nowMs]
+  );
 
   return (
     <div
       data-overlay-mode={layoutMode}
       className="flex flex-col items-stretch w-full gap-1 max-w-full"
     >
-      {renderSportBar()}
+      {kabaddiDetails && kabaddiEff && (
+        <KabaddiAnimations
+          streamId={stream.id}
+          teamAName={stream.teamAName || 'Team A'}
+          teamBName={stream.teamBName || 'Team B'}
+          doOrDie={kabaddiDetails.doOrDie}
+          doOrDieVisible={kabaddiEff.doOrDieVisible}
+          doOrDieRemainingSec={kabaddiEff.doOrDieRemainingSec}
+          lastAllOut={kabaddiDetails.lastAllOut}
+          allOutDurationSec={kabaddiDetails.rules.allOutBannerDurationSec}
+          timeoutActive={kabaddiDetails.clock.timeoutActive}
+          timeoutTeam={kabaddiDetails.clock.timeoutTeam}
+          timeoutRemainingSec={kabaddiEff.timeoutRemainingSec}
+          displaySettings={kabaddiDetails.viewerDisplaySettings}
+          compact
+          showTimer={false}
+        />
+      )}
+
+      <BroadcastScoreboard
+        broadcast={normalized}
+        compact={compact}
+        layoutMode={layoutMode}
+        hideSubStrip={compact}
+        className="w-full"
+        activeEventItem={activeEventItem}
+        isEventExiting={isEventExiting}
+        overlayConfig={overlayCfg}
+      />
+
       {resultDeclared && (
         <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] sm:text-[11px] font-bold tracking-wide shadow-md max-w-full">
           <Trophy className="w-3 h-3 shrink-0" />

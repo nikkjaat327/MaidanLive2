@@ -883,6 +883,7 @@ export interface BroadcastOverlayConfig {
   showRecentOver: boolean;
   showLiveIndicator: boolean;
   showMatchStatus: boolean;
+  showScoreboardInPortraitPlayer: boolean;
   customScale: number;
   textScale: number;
   scoreScale: number;
@@ -1032,6 +1033,7 @@ export const DEFAULT_OVERLAY_CONFIG: BroadcastOverlayConfig = {
   showRecentOver: true,
   showLiveIndicator: true,
   showMatchStatus: true,
+  showScoreboardInPortraitPlayer: true,
   customScale: 1,
   textScale: 1,
   scoreScale: 1,
@@ -1634,6 +1636,10 @@ export function normalizeOverlayConfig(
     showRecentOver: bool(src.showRecentOver, DEFAULT_OVERLAY_CONFIG.showRecentOver),
     showLiveIndicator: bool(src.showLiveIndicator, DEFAULT_OVERLAY_CONFIG.showLiveIndicator),
     showMatchStatus: bool(src.showMatchStatus, DEFAULT_OVERLAY_CONFIG.showMatchStatus),
+    showScoreboardInPortraitPlayer: bool(
+      src.showScoreboardInPortraitPlayer,
+      DEFAULT_OVERLAY_CONFIG.showScoreboardInPortraitPlayer
+    ),
     customScale: clampScaleNumber(
       src.customScale,
       OVERLAY_SLIDER_BOUNDS.customScale.min,
@@ -2099,6 +2105,7 @@ export function applyOverlayQueryParams(
     'showRecentOver',
     'showLiveIndicator',
     'showMatchStatus',
+    'showScoreboardInPortraitPlayer',
     'showBrandLogo',
     'sponsorAdVisible',
     'sponsorAdRepeatContinuously',
@@ -2309,9 +2316,7 @@ export function computeOverlayMetrics(
   const overallScale = Math.round(Math.min(2.4, Math.max(0.5, preset * custom * portraitDamp)) * 100) / 100;
 
   const barWidthPct = isPortrait
-    ? overallScale < 0.92
-      ? Math.round(Math.min(100, Math.max(72, 62 + overallScale * 36)))
-      : 100
+    ? 100
     : Math.round(Math.min(98, Math.max(46, 32 + overallScale * 38)));
 
   return {

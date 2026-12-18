@@ -59,7 +59,7 @@ export const BroadcastSportStrip = memo(function BroadcastSportStrip({
 
   return (
     <div
-      className={`bg-slate-900 border-y sm:border border-slate-800 rounded-none sm:rounded-xl px-3.5 py-3 text-xs text-slate-300 space-y-2.5 ${className}`}
+      className={`bg-slate-900 border-y lg:border border-slate-800 rounded-none lg:rounded-xl px-3.5 py-3 text-xs text-slate-300 space-y-2.5 ${className}`}
     >
       {displayStripItems.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">

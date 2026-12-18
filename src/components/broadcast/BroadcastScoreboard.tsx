@@ -1,8 +1,6 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { BroadcastOverlayConfig, NormalizedBroadcast } from '../../types/index.ts';
 import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
-import { BroadcastTeamWing } from './BroadcastTeamWing.tsx';
-import { BroadcastCenterShield } from './BroadcastCenterShield.tsx';
 import { ScoreboardEventTakeoverOverlay } from '../obs/ScoreboardEventTakeoverOverlay.tsx';
 import { TeamAvatar } from '../common/TeamAvatar.tsx';
 import { normalizeOverlayConfig, resolveBrandLogoUrl } from '../../utils/overlayConfig.ts';
@@ -97,228 +95,119 @@ export const BroadcastScoreboard = memo(function BroadcastScoreboard({
     broadcast.teamB.primaryText
   );
 
-  if (isPortrait) {
-    if (!compact) {
-      return (
-        <section
-          aria-label={`${broadcast.sport} Portrait Live Scoreboard`}
-          data-scoreboard-layout="portrait"
-          className={`relative w-full bg-[#0A1120] border-y sm:border border-slate-700/85 rounded-none sm:rounded-xl overflow-hidden shadow-2xl text-white ${className}`}
-        >
-          {/* Full-Width Portrait Top Meta Bar (Status, Clock, Period, Logo) */}
-          <div className="flex items-center justify-between gap-2.5 px-3.5 py-2 bg-slate-950 border-b border-slate-800/90">
-            <div className="flex items-center gap-2 min-w-0">
-              {cfg.showBrandLogo && logoUrl && !logoFailed && (
-                <img
-                  src={logoUrl}
-                  alt="Broadcast Logo"
-                  referrerPolicy="no-referrer"
-                  onError={() => setLogoFailed(true)}
-                  style={{
-                    height: `${Math.max(18, Math.min(26, Math.round(cfg.brandLogoSize * 0.3)))}px`,
-                    opacity: cfg.brandLogoOpacity,
-                  }}
-                  className="w-auto object-contain shrink-0"
-                />
-              )}
-              <div className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 bg-[#EA580C]/20 border border-[#EA580C]/45 shrink-0">
-                {broadcast.centerMeta.isLive && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
-                )}
-                <span className="font-display text-[10px] font-extrabold uppercase tracking-wider text-orange-300">
-                  {broadcast.centerMeta.statusLabel}
-                </span>
-              </div>
-              <span className="text-xs font-semibold text-slate-300 truncate">
-                {broadcast.centerMeta.periodLabel || broadcast.sport}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {broadcast.centerMeta.timerOrClock ? (
-                <span className="font-mono text-sm font-bold tabular-nums text-white">
-                  {broadcast.centerMeta.timerOrClock}
-                </span>
-              ) : (
-                broadcast.tournamentName && (
-                  <span className="text-[11px] font-display font-bold uppercase tracking-wider text-slate-400 truncate max-w-[140px]">
-                    {broadcast.tournamentName}
-                  </span>
-                )
-              )}
-            </div>
-          </div>
-
-          {/* Full-Width Stacked Team Rows for Effortless Portrait Readability */}
-          <div className="divide-y divide-white/10">
-            <div className="bg-gradient-to-r from-[#0B3B8C] via-[#102E6B] to-[#0E1F47] px-3.5 py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <TeamAvatar
-                  name={broadcast.teamA.name}
-                  logoUrl={broadcast.teamA.logoUrl}
-                  size="md"
-                />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-display text-[15px] font-bold tracking-tight text-white truncate">
-                      {broadcast.teamA.name}
-                    </span>
-                    {broadcast.teamA.badgeText && (
-                      <span className="inline-flex px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
-                        {broadcast.teamA.badgeText}
-                      </span>
-                    )}
-                  </div>
-                  {broadcast.teamA.playerLine && (
-                    <p className="text-xs font-medium text-blue-100/95 truncate mt-0.5">
-                      {broadcast.teamA.playerLine}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="text-right shrink-0">
-                <span
-                  className={`block font-display text-2xl font-extrabold text-white tabular-nums leading-none ${
-                    pulseA ? 'ml-score-pulse' : ''
-                  }`}
-                >
-                  {broadcast.teamA.primaryText}
-                </span>
-                {broadcast.teamA.secondaryText && (
-                  <p className="font-mono text-xs text-blue-200/95 tabular-nums mt-1">
-                    {broadcast.teamA.secondaryText}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="bg-gradient-to-r from-[#991B1B] via-[#7A1822] to-[#3B1221] px-3.5 py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <TeamAvatar
-                  name={broadcast.teamB.name}
-                  logoUrl={broadcast.teamB.logoUrl}
-                  size="md"
-                />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-display text-[15px] font-bold tracking-tight text-white truncate">
-                      {broadcast.teamB.name}
-                    </span>
-                    {broadcast.teamB.badgeText && (
-                      <span className="inline-flex px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
-                        {broadcast.teamB.badgeText}
-                      </span>
-                    )}
-                  </div>
-                  {broadcast.teamB.playerLine && (
-                    <p className="text-xs font-medium text-red-100/95 truncate mt-0.5">
-                      {broadcast.teamB.playerLine}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="text-right shrink-0">
-                <span
-                  className={`block font-display text-2xl font-extrabold text-white tabular-nums leading-none ${
-                    pulseB ? 'ml-score-pulse' : ''
-                  }`}
-                >
-                  {broadcast.teamB.primaryText}
-                </span>
-                {broadcast.teamB.secondaryText && (
-                  <p className="font-mono text-xs text-red-100/95 tabular-nums mt-1">
-                    {broadcast.teamB.secondaryText}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Portrait Sub-Info Strip (Equation / CRR / Raid Clock / Set Scores) */}
-          {!hideSubStrip && broadcast.subStripItems.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3.5 py-2 bg-slate-950/90 border-t border-slate-800/90 text-xs">
-              {broadcast.subStripItems.map((item, idx) => (
-                <span key={`${item.label}-${idx}`} className="inline-flex items-center gap-1.5">
-                  <span className="text-slate-400 font-semibold uppercase text-[10px]">
-                    {item.label}:
-                  </span>
-                  <span
-                    className={`font-mono font-bold tabular-nums ${
-                      item.accent === 'red'
-                        ? 'text-red-300'
-                        : item.accent === 'emerald'
-                          ? 'text-emerald-300'
-                          : item.accent === 'orange'
-                            ? 'text-orange-300'
-                            : item.accent === 'blue'
-                              ? 'text-sky-300'
-                              : 'text-white'
-                    }`}
-                  >
-                    {item.value}
-                  </span>
-                </span>
-              ))}
-            </div>
-          )}
-
-          <ScoreboardEventTakeoverOverlay
-            activeItem={activeEventItem}
-            isExiting={isEventExiting}
-            overlayConfig={cfg}
-            compact={false}
-            isPortrait
-          />
-        </section>
-      );
-    }
-
+  // Unified 100%-width stacked Broadcast Scoreboard layout across BOTH Portrait and Landscape
+  if (compact) {
     return (
       <section
-        aria-label={`${broadcast.sport} Portrait Live Scoreboard`}
-        data-scoreboard-layout="portrait"
-        className={`relative w-full bg-[#0A1120] border border-slate-700/85 rounded-md sm:rounded-xl overflow-hidden shadow-2xl text-white ${className}`}
+        aria-label={`${broadcast.sport} Live Scoreboard`}
+        data-scoreboard-layout={isPortrait ? 'portrait' : 'landscape'}
+        className={`relative w-full bg-[#0A1120]/95 backdrop-blur-md border-y border-slate-700/85 rounded-none overflow-hidden shadow-2xl text-white ${className}`}
       >
-        {/* Symmetrical Equal-Width Portrait Score Strip for Compact Video Overlay */}
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch">
-          <BroadcastTeamWing
-            side="left"
-            name={broadcast.teamA.name}
-            shortName={broadcast.teamA.shortName}
-            logoUrl={broadcast.teamA.logoUrl}
-            primaryText={broadcast.teamA.primaryText}
-            secondaryText={broadcast.teamA.secondaryText}
-            playerLine={broadcast.teamA.playerLine}
-            badgeText={broadcast.teamA.badgeText}
-            compact
-            isPortrait
-            pulseScore={pulseA}
-          />
+        <div className="flex items-center justify-between gap-2 px-2.5 py-0.5 bg-slate-950/95 border-b border-slate-800/90">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {cfg.showBrandLogo && logoUrl && !logoFailed && (
+              <img
+                src={logoUrl}
+                alt="Broadcast Logo"
+                referrerPolicy="no-referrer"
+                onError={() => setLogoFailed(true)}
+                style={{
+                  height: '14px',
+                  opacity: cfg.brandLogoOpacity,
+                }}
+                className="w-auto object-contain shrink-0"
+              />
+            )}
+            <div className="inline-flex items-center gap-1 rounded px-1.5 py-[1px] bg-[#EA580C]/20 border border-[#EA580C]/45 shrink-0">
+              {broadcast.centerMeta.isLive && (
+                <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
+              )}
+              <span className="font-display text-[9px] font-extrabold uppercase tracking-wider text-orange-300">
+                {broadcast.centerMeta.statusLabel}
+              </span>
+            </div>
+            <span className="text-[10px] font-semibold text-slate-300 truncate">
+              {broadcast.centerMeta.periodLabel || broadcast.sport}
+            </span>
+          </div>
 
-          <BroadcastCenterShield
-            sport={broadcast.sport}
-            statusLabel={broadcast.centerMeta.statusLabel}
-            timerOrClock={broadcast.centerMeta.timerOrClock}
-            periodLabel={broadcast.centerMeta.periodLabel}
-            isLive={broadcast.centerMeta.isLive}
-            compact
-          />
+          <div className="flex items-center gap-2 shrink-0">
+            {broadcast.centerMeta.timerOrClock ? (
+              <span className="font-mono text-[11px] font-bold tabular-nums text-white">
+                {broadcast.centerMeta.timerOrClock}
+              </span>
+            ) : (
+              broadcast.tournamentName && (
+                <span className="text-[9px] font-display font-bold uppercase tracking-wider text-slate-400 truncate max-w-[120px]">
+                  {broadcast.tournamentName}
+                </span>
+              )
+            )}
+          </div>
+        </div>
 
-          <BroadcastTeamWing
-            side="right"
-            name={broadcast.teamB.name}
-            shortName={broadcast.teamB.shortName}
-            logoUrl={broadcast.teamB.logoUrl}
-            primaryText={broadcast.teamB.primaryText}
-            secondaryText={broadcast.teamB.secondaryText}
-            playerLine={broadcast.teamB.playerLine}
-            badgeText={broadcast.teamB.badgeText}
-            compact
-            isPortrait
-            pulseScore={pulseB}
-          />
+        <div className="divide-y divide-white/10">
+          <div className="bg-gradient-to-r from-[#0B3B8C] via-[#102E6B] to-[#0E1F47] px-2.5 py-1 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <TeamAvatar name={broadcast.teamA.name} logoUrl={broadcast.teamA.logoUrl} size="sm" />
+              <div className="min-w-0 flex items-center gap-1.5">
+                <span className="font-display text-xs font-bold tracking-tight text-white truncate">
+                  {broadcast.teamA.name}
+                </span>
+                {broadcast.teamA.badgeText && (
+                  <span className="inline-flex px-1 py-[1px] rounded bg-white/15 text-[8px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
+                    {broadcast.teamA.badgeText}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-baseline gap-1.5 shrink-0">
+              {broadcast.teamA.secondaryText && (
+                <span className="font-mono text-[10px] text-blue-200/90 tabular-nums">
+                  {broadcast.teamA.secondaryText}
+                </span>
+              )}
+              <span
+                className={`font-display text-base font-extrabold text-white tabular-nums leading-none ${
+                  pulseA ? 'ml-score-pulse' : ''
+                }`}
+              >
+                {broadcast.teamA.primaryText}
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-gradient-to-r from-[#991B1B] via-[#7A1822] to-[#3B1221] px-2.5 py-1 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <TeamAvatar name={broadcast.teamB.name} logoUrl={broadcast.teamB.logoUrl} size="sm" />
+              <div className="min-w-0 flex items-center gap-1.5">
+                <span className="font-display text-xs font-bold tracking-tight text-white truncate">
+                  {broadcast.teamB.name}
+                </span>
+                {broadcast.teamB.badgeText && (
+                  <span className="inline-flex px-1 py-[1px] rounded bg-white/15 text-[8px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
+                    {broadcast.teamB.badgeText}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-baseline gap-1.5 shrink-0">
+              {broadcast.teamB.secondaryText && (
+                <span className="font-mono text-[10px] text-red-100/90 tabular-nums">
+                  {broadcast.teamB.secondaryText}
+                </span>
+              )}
+              <span
+                className={`font-display text-base font-extrabold text-white tabular-nums leading-none ${
+                  pulseB ? 'ml-score-pulse' : ''
+                }`}
+              >
+                {broadcast.teamB.primaryText}
+              </span>
+            </div>
+          </div>
         </div>
 
         <ScoreboardEventTakeoverOverlay
@@ -326,77 +215,144 @@ export const BroadcastScoreboard = memo(function BroadcastScoreboard({
           isExiting={isEventExiting}
           overlayConfig={cfg}
           compact
-          isPortrait
+          isPortrait={isPortrait}
         />
       </section>
     );
   }
 
   return (
-    <div
-      data-scoreboard-layout="landscape"
-      className={`relative bg-[#0A1120] border border-slate-700/80 rounded-xl overflow-hidden shadow-2xl ${className}`}
+    <section
+      aria-label={`${broadcast.sport} Live Scoreboard`}
+      data-scoreboard-layout={isPortrait ? 'portrait' : 'landscape'}
+      className={`relative w-full bg-[#0A1120] border-y lg:border border-slate-700/85 rounded-none lg:rounded-xl overflow-hidden shadow-2xl text-white ${className}`}
     >
-      {cfg.showBrandLogo && logoUrl && !logoFailed && (
-        <div className="flex items-center justify-between px-3 py-1 bg-slate-950/90 border-b border-slate-800/80">
-          <img
-            src={logoUrl}
-            alt="Broadcast Logo"
-            referrerPolicy="no-referrer"
-            onError={() => setLogoFailed(true)}
-            style={{
-              height: `${Math.max(18, Math.min(34, Math.round(cfg.brandLogoSize * 0.34)))}px`,
-              opacity: cfg.brandLogoOpacity,
-            }}
-            className="w-auto object-contain"
-          />
-          {broadcast.tournamentName && (
-            <span className="text-[10px] font-display font-bold uppercase tracking-wider text-slate-300 truncate max-w-[65%]">
-              {broadcast.tournamentName}
+      {/* Top Meta Bar (Status, Clock, Period, Logo) — identical across Portrait & Landscape */}
+      <div className="flex items-center justify-between gap-2.5 px-3.5 py-2 bg-slate-950 border-b border-slate-800/90">
+        <div className="flex items-center gap-2 min-w-0">
+          {cfg.showBrandLogo && logoUrl && !logoFailed && (
+            <img
+              src={logoUrl}
+              alt="Broadcast Logo"
+              referrerPolicy="no-referrer"
+              onError={() => setLogoFailed(true)}
+              style={{
+                height: `${Math.max(18, Math.min(26, Math.round(cfg.brandLogoSize * 0.3)))}px`,
+                opacity: cfg.brandLogoOpacity,
+              }}
+              className="w-auto object-contain shrink-0"
+            />
+          )}
+          <div className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 bg-[#EA580C]/20 border border-[#EA580C]/45 shrink-0">
+            {broadcast.centerMeta.isLive && (
+              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
+            )}
+            <span className="font-display text-[10px] font-extrabold uppercase tracking-wider text-orange-300">
+              {broadcast.centerMeta.statusLabel}
             </span>
+          </div>
+          <span className="text-xs font-semibold text-slate-300 truncate">
+            {broadcast.centerMeta.periodLabel || broadcast.sport}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {broadcast.centerMeta.timerOrClock ? (
+            <span className="font-mono text-sm font-bold tabular-nums text-white">
+              {broadcast.centerMeta.timerOrClock}
+            </span>
+          ) : (
+            broadcast.tournamentName && (
+              <span className="text-[11px] font-display font-bold uppercase tracking-wider text-slate-400 truncate max-w-[180px]">
+                {broadcast.tournamentName}
+              </span>
+            )
           )}
         </div>
-      )}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch">
-        <BroadcastTeamWing
-          side="left"
-          name={broadcast.teamA.name}
-          shortName={broadcast.teamA.shortName}
-          logoUrl={broadcast.teamA.logoUrl}
-          primaryText={broadcast.teamA.primaryText}
-          secondaryText={broadcast.teamA.secondaryText}
-          playerLine={broadcast.teamA.playerLine}
-          badgeText={broadcast.teamA.badgeText}
-          compact={compact}
-          isPortrait={false}
-          pulseScore={pulseA}
-        />
-
-        <BroadcastCenterShield
-          sport={broadcast.sport}
-          statusLabel={broadcast.centerMeta.statusLabel}
-          timerOrClock={broadcast.centerMeta.timerOrClock}
-          periodLabel={broadcast.centerMeta.periodLabel}
-          isLive={broadcast.centerMeta.isLive}
-          compact={compact}
-        />
-
-        <BroadcastTeamWing
-          side="right"
-          name={broadcast.teamB.name}
-          shortName={broadcast.teamB.shortName}
-          logoUrl={broadcast.teamB.logoUrl}
-          primaryText={broadcast.teamB.primaryText}
-          secondaryText={broadcast.teamB.secondaryText}
-          playerLine={broadcast.teamB.playerLine}
-          badgeText={broadcast.teamB.badgeText}
-          compact={compact}
-          isPortrait={false}
-          pulseScore={pulseB}
-        />
       </div>
-      {!hideSubStrip && broadcast.subStripItems.length > 0 && !compact && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3.5 py-1.5 bg-slate-950/90 border-t border-slate-800/90 text-[11px]">
+
+      {/* Full-Width Stacked Team Rows */}
+      <div className="divide-y divide-white/10">
+        <div className="bg-gradient-to-r from-[#0B3B8C] via-[#102E6B] to-[#0E1F47] px-3.5 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <TeamAvatar name={broadcast.teamA.name} logoUrl={broadcast.teamA.logoUrl} size="md" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-display text-[15px] font-bold tracking-tight text-white truncate">
+                  {broadcast.teamA.name}
+                </span>
+                {broadcast.teamA.badgeText && (
+                  <span className="inline-flex px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
+                    {broadcast.teamA.badgeText}
+                  </span>
+                )}
+              </div>
+              {broadcast.teamA.playerLine && (
+                <p className="text-xs font-medium text-blue-100/95 truncate mt-0.5">
+                  {broadcast.teamA.playerLine}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <span
+              className={`block font-display text-2xl font-extrabold text-white tabular-nums leading-none ${
+                pulseA ? 'ml-score-pulse' : ''
+              }`}
+            >
+              {broadcast.teamA.primaryText}
+            </span>
+            {broadcast.teamA.secondaryText && (
+              <p className="font-mono text-xs text-blue-200/95 tabular-nums mt-1">
+                {broadcast.teamA.secondaryText}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="bg-gradient-to-r from-[#991B1B] via-[#7A1822] to-[#3B1221] px-3.5 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <TeamAvatar name={broadcast.teamB.name} logoUrl={broadcast.teamB.logoUrl} size="md" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-display text-[15px] font-bold tracking-tight text-white truncate">
+                  {broadcast.teamB.name}
+                </span>
+                {broadcast.teamB.badgeText && (
+                  <span className="inline-flex px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
+                    {broadcast.teamB.badgeText}
+                  </span>
+                )}
+              </div>
+              {broadcast.teamB.playerLine && (
+                <p className="text-xs font-medium text-red-100/95 truncate mt-0.5">
+                  {broadcast.teamB.playerLine}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <span
+              className={`block font-display text-2xl font-extrabold text-white tabular-nums leading-none ${
+                pulseB ? 'ml-score-pulse' : ''
+              }`}
+            >
+              {broadcast.teamB.primaryText}
+            </span>
+            {broadcast.teamB.secondaryText && (
+              <p className="font-mono text-xs text-red-100/95 tabular-nums mt-1">
+                {broadcast.teamB.secondaryText}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-Info Strip (Equation / CRR / Raid Clock / Set Scores) */}
+      {!hideSubStrip && broadcast.subStripItems.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3.5 py-2 bg-slate-950/90 border-t border-slate-800/90 text-xs">
           {broadcast.subStripItems.map((item, idx) => (
             <span key={`${item.label}-${idx}`} className="inline-flex items-center gap-1.5">
               <span className="text-slate-400 font-semibold uppercase text-[10px]">
@@ -421,13 +377,14 @@ export const BroadcastScoreboard = memo(function BroadcastScoreboard({
           ))}
         </div>
       )}
+
       <ScoreboardEventTakeoverOverlay
         activeItem={activeEventItem}
         isExiting={isEventExiting}
         overlayConfig={cfg}
-        compact={compact}
-        isPortrait={false}
+        compact={false}
+        isPortrait={isPortrait}
       />
-    </div>
+    </section>
   );
 });

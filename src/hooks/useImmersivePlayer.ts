@@ -106,9 +106,14 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
   const lockHintTimerRef = useRef<number | null>(null);
   const autoHidePausedRef = useRef(false);
   const enteredFromPortraitRef = useRef(false);
+  const isPausedRef = useRef(isPaused);
+  isPausedRef.current = isPaused;
   const wasPausedRef = useRef(isPaused);
+  const initiallyVisibleRef = useRef(initiallyVisible);
 
   const [controlsVisible, setControlsVisible] = useState(initiallyVisible);
+  const controlsVisibleRef = useRef(controlsVisible);
+  controlsVisibleRef.current = controlsVisible;
   const [touchLocked, setTouchLocked] = useState(false);
   const [lockedHintVisible, setLockedHintVisible] = useState(false);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
@@ -137,38 +142,43 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
 
   const scheduleAutoHide = useCallback(() => {
     clearAutoHideTimer();
-    if (autoHidePausedRef.current || isPaused) return;
+    if (autoHidePausedRef.current || isPausedRef.current) return;
     autoHideTimerRef.current = window.setTimeout(() => {
+      autoHideTimerRef.current = null;
+      controlsVisibleRef.current = false;
       setControlsVisible(false);
     }, autoHideMs);
-  }, [autoHideMs, clearAutoHideTimer, isPaused]);
+  }, [autoHideMs, clearAutoHideTimer]);
 
   const showControlsTemporarily = useCallback(() => {
+    controlsVisibleRef.current = true;
     setControlsVisible(true);
     scheduleAutoHide();
   }, [scheduleAutoHide]);
 
   const hideControls = useCallback(() => {
     clearAutoHideTimer();
+    controlsVisibleRef.current = false;
     setControlsVisible(false);
   }, [clearAutoHideTimer]);
 
   const toggleControls = useCallback(() => {
-    setControlsVisible((prev) => {
-      if (prev) {
-        clearAutoHideTimer();
-        return false;
-      }
+    if (controlsVisibleRef.current) {
+      clearAutoHideTimer();
+      controlsVisibleRef.current = false;
+      setControlsVisible(false);
+    } else {
+      controlsVisibleRef.current = true;
+      setControlsVisible(true);
       scheduleAutoHide();
-      return true;
-    });
+    }
   }, [clearAutoHideTimer, scheduleAutoHide]);
 
   const notifyUserInteraction = useCallback(() => {
-    if (controlsVisible) {
+    if (controlsVisibleRef.current) {
       scheduleAutoHide();
     }
-  }, [controlsVisible, scheduleAutoHide]);
+  }, [scheduleAutoHide]);
 
   const pauseAutoHide = useCallback(() => {
     autoHidePausedRef.current = true;
@@ -177,10 +187,10 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
 
   const resumeAutoHide = useCallback(() => {
     autoHidePausedRef.current = false;
-    if (controlsVisible) {
+    if (controlsVisibleRef.current) {
       scheduleAutoHide();
     }
-  }, [controlsVisible, scheduleAutoHide]);
+  }, [scheduleAutoHide]);
 
   const showLockedHintBriefly = useCallback(() => {
     setLockedHintVisible(true);
@@ -197,10 +207,12 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
       const next = !prev;
       if (next) {
         clearAutoHideTimer();
+        controlsVisibleRef.current = false;
         setControlsVisible(false);
         showLockedHintBriefly();
       } else {
         setLockedHintVisible(false);
+        controlsVisibleRef.current = true;
         setControlsVisible(true);
         scheduleAutoHide();
       }
@@ -208,9 +220,9 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
     });
   }, [clearAutoHideTimer, scheduleAutoHide, showLockedHintBriefly]);
 
-  // Initial mount: show briefly for autoHideMs then hide cleanly (unless paused)
+  // Initial mount: show for autoHideMs (5s) then hide cleanly (unless paused)
   useEffect(() => {
-    if (initiallyVisible) {
+    if (initiallyVisibleRef.current) {
       scheduleAutoHide();
     }
     return () => {
@@ -219,16 +231,17 @@ export function useImmersivePlayer(options: UseImmersivePlayerOptions = {}) {
         window.clearTimeout(lockHintTimerRef.current);
       }
     };
-  }, [initiallyVisible, scheduleAutoHide, clearAutoHideTimer]);
+  }, [clearAutoHideTimer, scheduleAutoHide]);
 
-  // Keep controls visible when transitioning to paused, and start 5s timer when playback resumes
+  // Keep controls visible when paused, and run full autoHideMs timer when playback resumes
   useEffect(() => {
     if (wasPausedRef.current === isPaused) return;
     wasPausedRef.current = isPaused;
     if (isPaused) {
       clearAutoHideTimer();
+      controlsVisibleRef.current = true;
       setControlsVisible(true);
-    } else {
+    } else if (controlsVisibleRef.current) {
       scheduleAutoHide();
     }
   }, [isPaused, clearAutoHideTimer, scheduleAutoHide]);

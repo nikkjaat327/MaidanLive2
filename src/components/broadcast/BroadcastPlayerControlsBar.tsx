@@ -749,8 +749,8 @@ export function BroadcastPlayerControlsBar({
         } ${
           hasScoreboardBottomOverlay
             ? isFullscreenActive
-              ? 'mb-[4.4rem] sm:mb-[4.9rem]'
-              : 'mb-11 sm:mb-13'
+              ? 'mb-[5.25rem] sm:mb-[5.75rem]'
+              : 'mb-[4.35rem] sm:mb-[4.75rem]'
             : ''
         } space-y-2`}
       >

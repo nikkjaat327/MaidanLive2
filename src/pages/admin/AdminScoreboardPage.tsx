@@ -414,6 +414,47 @@ export function AdminScoreboardPage() {
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!stream?.id) return;
+                  const nextVal = obsOverlayConfig.showScoreboardInPortraitPlayer === false;
+                  setObsOverlayConfig((prev) => ({
+                    ...prev,
+                    showScoreboardInPortraitPlayer: nextVal,
+                  }));
+                  try {
+                    const res = await liveStreamService.updateOverlayConfig(stream.id, {
+                      showScoreboardInPortraitPlayer: nextVal,
+                    });
+                    if (res?.overlayConfig) {
+                      setObsOverlayConfig(normalizeOverlayConfig(res.overlayConfig));
+                    }
+                  } catch {
+                    setObsOverlayConfig((prev) => ({
+                      ...prev,
+                      showScoreboardInPortraitPlayer: !nextVal,
+                    }));
+                  }
+                }}
+                aria-pressed={obsOverlayConfig.showScoreboardInPortraitPlayer !== false}
+                title="Control whether scoreboard displays inside the portrait video player"
+                className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                  obsOverlayConfig.showScoreboardInPortraitPlayer !== false
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                    : 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {obsOverlayConfig.showScoreboardInPortraitPlayer !== false ? (
+                  <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <EyeOff className="w-3.5 h-3.5 text-slate-500" />
+                )}
+                <span>
+                  Portrait Video SB:{' '}
+                  {obsOverlayConfig.showScoreboardInPortraitPlayer !== false ? 'ON' : 'OFF'}
+                </span>
+              </button>
               <Link
                 to="/admin/live-streams"
                 className="font-semibold text-slate-600 hover:text-slate-900 whitespace-nowrap"

@@ -274,6 +274,7 @@ export function LiveBroadcastView({
     triggered: boolean;
     previewTargetSec: number;
   } | null>(null);
+  const lastTouchInteractionRef = useRef<number>(0);
 
   const {
     stageRef,
@@ -299,7 +300,12 @@ export function LiveBroadcastView({
   } = useImmersivePlayer({
     autoHideMs: 5000,
     initiallyVisible: true,
-    isPaused: !playbackState.playing,
+    isPaused: Boolean(
+      playbackState.ready &&
+        !playbackState.playing &&
+        !playbackState.buffering &&
+        !playbackState.unstarted
+    ),
     onFullscreenFallbackNotice: setFullscreenNotice,
   });
 
@@ -405,9 +411,12 @@ export function LiveBroadcastView({
     () => normalizeOverlayConfig(stream.overlayConfig),
     [stream.overlayConfig]
   );
+  const isPortraitViewport = layout.viewportOrientation === 'portrait' && !isFullscreenActive;
+  const canShowPortraitPlayerScoreboard =
+    normalizedOverlayConfig.showScoreboardInPortraitPlayer !== false;
   const activeViewerBox = useMemo(
     () =>
-      layout.stageOrientation === 'portrait'
+      isPortraitViewport || layout.stageOrientation === 'portrait'
         ? clampScoreboardGeometryBox(
             normalizedOverlayConfig.viewerPortraitBox,
             DEFAULT_VIEWER_PORTRAIT_BOX
@@ -417,6 +426,7 @@ export function LiveBroadcastView({
             DEFAULT_VIEWER_LANDSCAPE_BOX
           ),
     [
+      isPortraitViewport,
       layout.stageOrientation,
       normalizedOverlayConfig.viewerLandscapeBox,
       normalizedOverlayConfig.viewerPortraitBox,
@@ -1216,6 +1226,7 @@ export function LiveBroadcastView({
       !activeViewerBox.enabled &&
       (isFullscreenActive ||
         (!broadcast.showScoreboardOnYoutube &&
+          (!isPortraitViewport || canShowPortraitPlayerScoreboard) &&
           (!stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM')))
   );
 
@@ -1321,6 +1332,9 @@ export function LiveBroadcastView({
 
   const handleStagePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType !== 'mouse') {
+        lastTouchInteractionRef.current = Date.now();
+      }
       if (videoDisabled || showDockedMiniPlayer || touchLocked || pinchRef.current?.active) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -1490,6 +1504,7 @@ export function LiveBroadcastView({
 
   const handleStageTouchStart = useCallback(
     (e: React.TouchEvent<HTMLDivElement>) => {
+      lastTouchInteractionRef.current = Date.now();
       if (!isFullscreenActive || touchLocked || videoDisabled) return;
       if (e.touches.length === 2) {
         const t1 = e.touches[0];
@@ -1624,7 +1639,7 @@ export function LiveBroadcastView({
         className={
           isFullscreenActive
             ? 'relative z-[70] bg-black'
-            : 'relative isolate z-10 bg-slate-950 sm:rounded-xl overflow-hidden border-y sm:border border-slate-800 shadow-lg'
+            : 'relative isolate z-10 bg-slate-950 lg:rounded-xl overflow-hidden border-y lg:border border-slate-800 shadow-lg'
         }
       >
         <div
@@ -1648,10 +1663,29 @@ export function LiveBroadcastView({
           )}
           <div
             ref={stageRef}
-            onMouseMove={() => {
-              if (!touchLocked) showControlsTemporarily();
+            onPointerDownCapture={(e) => {
+              if (e.pointerType !== 'mouse') {
+                lastTouchInteractionRef.current = Date.now();
+              }
             }}
-            onClick={() => {
+            onPointerMove={(e) => {
+              if (
+                e.pointerType === 'mouse' &&
+                Date.now() - lastTouchInteractionRef.current > 900 &&
+                !touchLocked
+              ) {
+                showControlsTemporarily();
+              }
+            }}
+            onClick={(e) => {
+              const targetEl = e.target as HTMLElement | null;
+              if (
+                targetEl?.closest(
+                  '[data-player-gesture-layer], [data-player-hud-root], [data-player-bottom-bar], button, a, input, [role="slider"]'
+                )
+              ) {
+                return;
+              }
               if (touchLocked) {
                 showLockedHintBriefly();
                 return;
@@ -2009,9 +2043,10 @@ export function LiveBroadcastView({
               </button>
             )}
 
-            {/* Embedded MaidanLive Video Scoreboard Overlay (when Scoreboard on YouTube is unchecked) */}
+            {/* Embedded MaidanLive Video Scoreboard Overlay (when Scoreboard on YouTube is unchecked & allowed in portrait) */}
             {!broadcast.showScoreboardOnYoutube &&
               !isFullscreenActive &&
+              (!isPortraitViewport || canShowPortraitPlayerScoreboard) &&
               scoreboardVisible &&
               canPlayVideo &&
               !videoDisabled &&
@@ -2040,8 +2075,8 @@ export function LiveBroadcastView({
                         <BroadcastScoreboardOverlay
                           stream={stream}
                           score={score}
-                          compact={layout.isCompactStage}
-                          layoutMode={layout.stageOrientation}
+                          compact={layout.isCompactStage || isPortraitViewport}
+                          layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
                           activeEventItem={activeEventItem}
                           isEventExiting={isEventExiting}
                           overlayConfig={normalizedOverlayConfig}
@@ -2050,7 +2085,7 @@ export function LiveBroadcastView({
                         <BroadcastScoreboard
                           broadcast={broadcast}
                           compact
-                          layoutMode={layout.stageOrientation}
+                          layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
                           className="w-full"
                           activeEventItem={activeEventItem}
                           isEventExiting={isEventExiting}
@@ -2065,25 +2100,25 @@ export function LiveBroadcastView({
                       !stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM'
                         ? 'bottom-0 inset-x-0 justify-center safe-pb'
                         : stream.scoreboardPosition === 'LEFT'
-                          ? 'top-14 inset-x-0 sm:left-4 sm:right-auto justify-start'
+                          ? 'top-14 inset-x-0 lg:left-4 lg:right-auto justify-start'
                           : stream.scoreboardPosition === 'RIGHT'
-                            ? 'top-14 inset-x-0 sm:left-auto sm:right-4 justify-end'
-                            : 'top-14 inset-x-0 sm:left-4 sm:right-4 justify-center'
+                            ? 'top-14 inset-x-0 lg:left-auto lg:right-4 justify-end'
+                            : 'top-14 inset-x-0 lg:left-4 lg:right-4 justify-center'
                     }`}
                   >
                     <div
                       className={
-                        !stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM'
+                        !stream.scoreboardPosition || stream.scoreboardPosition === 'BOTTOM' || isPortraitViewport
                           ? 'pointer-events-auto w-full'
-                          : 'pointer-events-auto w-full sm:w-auto sm:max-w-full'
+                          : 'pointer-events-auto w-full lg:w-auto lg:max-w-full'
                       }
                     >
                       {score ? (
                         <BroadcastScoreboardOverlay
                           stream={stream}
                           score={score}
-                          compact={layout.isCompactStage}
-                          layoutMode={layout.stageOrientation}
+                          compact={layout.isCompactStage || isPortraitViewport}
+                          layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
                           activeEventItem={activeEventItem}
                           isEventExiting={isEventExiting}
                           overlayConfig={normalizedOverlayConfig}
@@ -2092,7 +2127,8 @@ export function LiveBroadcastView({
                         <BroadcastScoreboard
                           broadcast={broadcast}
                           compact
-                          layoutMode={layout.stageOrientation}
+                          layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
+                          className="w-full"
                           activeEventItem={activeEventItem}
                           isEventExiting={isEventExiting}
                           overlayConfig={normalizedOverlayConfig}
@@ -2129,7 +2165,7 @@ export function LiveBroadcastView({
                       <BroadcastScoreboardOverlay
                         stream={stream}
                         score={score}
-                        compact={false}
+                        compact
                         layoutMode="landscape"
                         activeEventItem={activeEventItem}
                         isEventExiting={isEventExiting}
@@ -2138,9 +2174,9 @@ export function LiveBroadcastView({
                     ) : (
                       <BroadcastScoreboard
                         broadcast={broadcast}
-                        compact={false}
+                        compact
                         layoutMode="landscape"
-                        hideSubStrip={false}
+                        hideSubStrip
                         className="w-full"
                         activeEventItem={activeEventItem}
                         isEventExiting={isEventExiting}
@@ -2156,7 +2192,7 @@ export function LiveBroadcastView({
                       <BroadcastScoreboardOverlay
                         stream={stream}
                         score={score}
-                        compact={false}
+                        compact
                         layoutMode="landscape"
                         activeEventItem={activeEventItem}
                         isEventExiting={isEventExiting}
@@ -2165,9 +2201,9 @@ export function LiveBroadcastView({
                     ) : (
                       <BroadcastScoreboard
                         broadcast={broadcast}
-                        compact={false}
+                        compact
                         layoutMode="landscape"
-                        hideSubStrip={false}
+                        hideSubStrip
                         className="w-full"
                         activeEventItem={activeEventItem}
                         isEventExiting={isEventExiting}
@@ -2274,7 +2310,9 @@ export function LiveBroadcastView({
                 canToggleScoreboard={
                   canPlayVideo &&
                   !videoDisabled &&
-                  (isFullscreenActive || !broadcast.showScoreboardOnYoutube)
+                  (isFullscreenActive ||
+                    (!broadcast.showScoreboardOnYoutube &&
+                      (!isPortraitViewport || canShowPortraitPlayerScoreboard)))
                 }
                 brightnessPct={stageBrightnessPct}
                 isNativeBrightness={isNativeBrightness}
@@ -2362,7 +2400,7 @@ export function LiveBroadcastView({
 
       {/* Sticky Top Score Strip when scrolled far down past video player */}
       {isScrolledPastStage && !isFullscreenActive && !isReplaySpoilerHidden && (
-        <div className="sticky top-14 md:top-16 z-25 mx-0 rounded-none sm:rounded-xl bg-slate-950/95 backdrop-blur-md border-y sm:border border-slate-800 px-3.5 py-2 text-white shadow-lg flex items-center justify-between gap-2">
+        <div className="sticky top-14 md:top-16 z-25 mx-0 rounded-none lg:rounded-xl bg-slate-950/95 backdrop-blur-md border-y lg:border border-slate-800 px-3.5 py-2 text-white shadow-lg flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 text-xs">
             <MatchStatusBadge stream={stream} score={score} dark compact />
             <span className="font-display font-bold truncate">
@@ -2398,7 +2436,7 @@ export function LiveBroadcastView({
       )}
 
       {/* 2. CONTAINER/ORIENTATION-AWARE SCOREBOARD -> SPORT STRIP -> RECENT -> FAN CHEERS -> SUMMARY */}
-      <div className="px-3 sm:px-0 space-y-3">
+      <div className="px-3 lg:px-0 space-y-3">
         {(!connected || resyncing) && (
           <div
             role="status"
@@ -2445,8 +2483,11 @@ export function LiveBroadcastView({
           </div>
         ) : (
           <>
-            <div className="-mx-3 sm:mx-0 space-y-2.5 sm:space-y-3">
-              {scoreboardVisible && (broadcast.showScoreboardOnYoutube || videoDisabled) && (
+            <div className="-mx-3 lg:mx-0 space-y-2.5 lg:space-y-3">
+              {scoreboardVisible &&
+                (broadcast.showScoreboardOnYoutube ||
+                  videoDisabled ||
+                  (isPortraitViewport && !canShowPortraitPlayerScoreboard)) && (
                 <BroadcastScoreboard
                   broadcast={broadcast}
                   layoutMode={layout.scoreboardMode}
@@ -2477,7 +2518,7 @@ export function LiveBroadcastView({
                   : undefined
               }
             />
-            <div className="-mx-3 sm:mx-0 space-y-3">
+            <div className="-mx-3 lg:mx-0 space-y-3">
               <ScoreboardSummary stream={stream} score={score} variant="detail" fullWidthMobile />
               <BroadcastResultBar broadcast={broadcast} />
             </div>
