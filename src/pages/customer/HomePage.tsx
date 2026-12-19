@@ -787,6 +787,8 @@ export function HomePage() {
                   }
                   alt="Community sports ground under evening floodlights"
                   referrerPolicy="no-referrer"
+                  fetchPriority="high"
+                  decoding="async"
                   onError={() => {
                     if (
                       !heroImgFailed &&
@@ -865,6 +867,8 @@ export function HomePage() {
                       src={thumbUrl}
                       alt={displayTitle}
                       referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
                       onError={(e) => {
                         const nextYt = getNextYouTubeThumbnailFallback(
                           e.currentTarget.src,
@@ -1061,6 +1065,8 @@ export function HomePage() {
                       src={sportShortcutIcons[sp]}
                       alt=""
                       aria-hidden="true"
+                      loading="lazy"
+                      decoding="async"
                       draggable={false}
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-110"
                     />

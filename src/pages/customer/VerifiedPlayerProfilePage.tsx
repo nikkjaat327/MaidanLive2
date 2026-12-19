@@ -1235,6 +1235,8 @@ export function VerifiedPlayerProfilePage() {
                               <img
                                 src={resolveApiMediaUrl(ac.logoUrl)}
                                 alt={ac.name}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-full h-full object-cover"
                               />
                             ) : (
@@ -1649,6 +1651,8 @@ export function VerifiedPlayerProfilePage() {
                           <img
                             src={resolveApiMediaUrl(t.logoUrl)}
                             alt={t.name}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover"
                           />
                         ) : (
@@ -1702,6 +1706,8 @@ export function VerifiedPlayerProfilePage() {
                           <img
                             src={resolveApiMediaUrl(ac.logoUrl)}
                             alt={ac.name}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover"
                           />
                         ) : (

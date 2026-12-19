@@ -6,6 +6,7 @@ import { NotificationData, NotificationPreferences } from '../../types/index.ts'
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
 import { resolveNotificationTarget } from '../../utils/notificationNav.ts';
@@ -74,6 +75,7 @@ export function NotificationsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { customerScope } = useViewerScope();
+  const { t } = useLanguage();
   const { customerUser, customerLoading, refreshNotifications, updateCustomerUser } = useAuth();
   const notifQuery = useNotificationsQuery('customer', Boolean(customerUser));
   const notifications = useMemo(
@@ -249,7 +251,7 @@ export function NotificationsPage() {
     return (
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
         <div className="p-8 bg-white border border-slate-200 rounded-xl text-sm text-slate-500">
-          Loading notifications...
+          {t('notifications.loading')}
         </div>
       </div>
     );
@@ -288,7 +290,7 @@ export function NotificationsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-            Notifications
+            {t('notifications.title')}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             Real-time match start, weather delay, followed team, and result alerts.
@@ -299,10 +301,10 @@ export function NotificationsPage() {
           <button
             type="button"
             onClick={handleMarkAllRead}
-            className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors"
           >
             <CheckCheck className="w-3.5 h-3.5" />
-            <span>Read All ({unreadCount})</span>
+            <span>{t('notifications.markAllRead')} ({unreadCount})</span>
           </button>
         )}
       </div>
@@ -314,7 +316,7 @@ export function NotificationsPage() {
         <div className="lg:col-span-8 space-y-3">
           <div className="flex items-center gap-1.5 flex-wrap">
             {[
-              { id: 'all' as const, label: `All (${notifications.length})` },
+              { id: 'all' as const, label: `${t('updates.all')} (${notifications.length})` },
               { id: 'unread' as const, label: `Unread (${unreadCount})` },
               { id: 'read' as const, label: `Read (${notifications.length - unreadCount})` },
             ].map((tab) => (
@@ -322,7 +324,7 @@ export function NotificationsPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setFilterTab(tab.id)}
-                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
                   filterTab === tab.id
                     ? 'bg-slate-900 text-white border-slate-900'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'

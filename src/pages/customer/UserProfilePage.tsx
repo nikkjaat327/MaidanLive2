@@ -67,6 +67,7 @@ import { usePostsFeedInfiniteQuery } from '../../hooks/queries/useCommunityQueri
 import { useUserProfileQuery } from '../../hooks/queries/useUserQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { useUndoToast } from '../../context/UndoToastContext.tsx';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 type PostsFeedPage = Awaited<ReturnType<typeof communityService.listPosts>>;
 
@@ -78,6 +79,7 @@ export function UserProfilePage() {
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
   const { showUndoToast } = useUndoToast();
+  const { t } = useLanguage();
   const isLoggedIn = Boolean(customerUser);
 
   const profileQuery = useUserProfileQuery(identifier, Boolean(identifier));
@@ -789,12 +791,12 @@ export function UserProfilePage() {
                 </h1>
                 {profile.isMutual && (
                   <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
-                    Mutual
+                    {t('follow.mutual', 'Mutual')}
                   </span>
                 )}
                 {!profile.isMutual && profile.followsMe && (
                   <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-semibold text-slate-600">
-                    Follows you
+                    {t('follow.followsYou', 'Follows you')}
                   </span>
                 )}
                 {isLoggedIn &&
@@ -803,7 +805,7 @@ export function UserProfilePage() {
                   !profile.isBlockedByMe &&
                   !profile.hasBlockedMe && (
                     <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-500">
-                      Not following you
+                      {t('follow.notFollowingYou', 'Not following you')}
                     </span>
                   )}
               </div>
@@ -880,17 +882,21 @@ export function UserProfilePage() {
                   {profile.followStatus === 'ACCEPTED' ? (
                     <>
                       <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>Following</span>
+                      <span>{t('follow.following', 'Following')}</span>
                     </>
                   ) : profile.followStatus === 'PENDING' ? (
                     <>
                       <Clock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Requested</span>
+                      <span>{t('follow.requested', 'Requested')}</span>
                     </>
                   ) : (
                     <>
                       <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>{profile.followsMe ? 'Follow Back' : 'Follow'}</span>
+                      <span>
+                        {profile.followsMe
+                          ? t('follow.followBack', 'Follow Back')
+                          : t('follow.follow', 'Follow')}
+                      </span>
                     </>
                   )}
                 </button>
@@ -1485,14 +1491,14 @@ export function UserProfilePage() {
               className="w-full min-h-[46px] px-4 text-sm font-bold text-red-600 hover:bg-red-50 border-b border-slate-100 flex items-center justify-center gap-2 transition-colors"
             >
               <UserMinus className="w-4 h-4" />
-              <span>Unfollow</span>
+              <span>{t('follow.unfollow', 'Unfollow')}</span>
             </button>
             <button
               type="button"
               onClick={() => setUnfollowSheetOpen(false)}
               className="w-full min-h-[46px] px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
             >
-              Cancel
+              {t('common.cancel', 'Cancel')}
             </button>
           </div>
         </div>
@@ -1509,8 +1515,10 @@ export function UserProfilePage() {
           <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[75vh] flex flex-col">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <h3 className="font-display font-bold text-base text-slate-900 capitalize">
-                  {listModal}
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  {listModal === 'followers'
+                    ? t('follow.followers', 'Followers')
+                    : t('follow.following', 'Following')}
                 </h3>
                 {profile && (
                   <span className="text-xs font-semibold text-slate-500">
@@ -1520,8 +1528,9 @@ export function UserProfilePage() {
               </div>
               <button
                 type="button"
+                aria-label={t('common.cancel', 'Close')}
                 onClick={() => setListModal(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition-colors"
+                className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1536,13 +1545,13 @@ export function UserProfilePage() {
               >
                 <span>
                   {listTargetFollowsMe
-                    ? `${profile.username ? `@${profile.username}` : profile.name} follows you`
-                    : 'Not following you'}
+                    ? `${profile.username ? `@${profile.username}` : profile.name} · ${t('follow.followsYou', 'Follows you')}`
+                    : t('follow.notFollowingYou', 'Not following you')}
                 </span>
                 <span className="text-[11px] font-medium opacity-80">
                   {listTargetFollowsMe
-                    ? 'Pinned at top'
-                    : `${profile.username ? `@${profile.username}` : profile.name} does not follow you`}
+                    ? t('follow.pinnedAtTop', 'Pinned at top')
+                    : `${profile.username ? `@${profile.username}` : profile.name} · ${t('follow.notFollowingYou', 'Not following you')}`}
                 </span>
               </div>
             )}
@@ -1552,7 +1561,9 @@ export function UserProfilePage() {
                   <Loader2 className="w-5 h-5 animate-spin text-[#FF6B00]" />
                 </div>
               ) : listUsers.length === 0 ? (
-                <p className="text-xs text-slate-500 text-center py-8">No users yet.</p>
+                <p className="text-xs text-slate-500 text-center py-8">
+                  {t('follow.noUsersYet', 'No users yet.')}
+                </p>
               ) : (
                 listUsers.map((u) => {
                   const isSelfRow = customerUser?.id === u.id;
@@ -1595,12 +1606,12 @@ export function UserProfilePage() {
                             <p className="text-sm font-bold text-slate-900 truncate">{u.name}</p>
                             {isPinnedSelfRow && (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-[10px] font-bold text-emerald-700 shrink-0">
-                                You · Follows you
+                                {t('follow.youFollowsYou', 'You · Follows you')}
                               </span>
                             )}
                             {!isSelfRow && !isOwnFollowersModal && u.followsMe && (
                               <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600 shrink-0">
-                                Follows you
+                                {t('follow.followsYou', 'Follows you')}
                               </span>
                             )}
                           </div>
@@ -1618,22 +1629,26 @@ export function UserProfilePage() {
                               type="button"
                               disabled={busyFollow || busyRemove}
                               onClick={() => handleToggleListUserFollow(u)}
-                              className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 transition-all active:scale-[.97] ${
+                              className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 transition-all active:scale-[.97] ${
                                 isPendingFollow
                                   ? 'border border-amber-300 bg-amber-50 text-amber-800'
                                   : 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-sm'
                               }`}
                             >
-                              {busyFollow ? '...' : isPendingFollow ? 'Requested' : 'Follow Back'}
+                              {busyFollow
+                                ? '...'
+                                : isPendingFollow
+                                  ? t('follow.requested', 'Requested')
+                                  : t('follow.followBack', 'Follow Back')}
                             </button>
                           )}
                           <button
                             type="button"
                             disabled={busyRemove || busyFollow}
                             onClick={() => handleRemoveFollower(u)}
-                            className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold border border-red-200 bg-red-50/70 text-red-600 hover:bg-red-100 shrink-0 transition-all active:scale-[.97] disabled:opacity-50"
+                            className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold border border-red-200 bg-red-50/70 text-red-600 hover:bg-red-100 shrink-0 transition-all active:scale-[.97] disabled:opacity-50"
                           >
-                            {busyRemove ? '...' : 'Remove'}
+                            {busyRemove ? '...' : t('follow.remove', 'Remove')}
                           </button>
                         </div>
                       ) : customerUser && !isSelfRow ? (
@@ -1641,7 +1656,7 @@ export function UserProfilePage() {
                           type="button"
                           disabled={busyFollow}
                           onClick={() => handleToggleListUserFollow(u)}
-                          className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold shrink-0 transition-all active:scale-[.97] ${
+                          className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold shrink-0 transition-all active:scale-[.97] ${
                             isAcceptedFollow
                               ? 'border border-slate-300 bg-white text-slate-700 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
                               : isPendingFollow
@@ -1652,12 +1667,12 @@ export function UserProfilePage() {
                           {busyFollow
                             ? '...'
                             : isAcceptedFollow
-                              ? 'Unfollow'
+                              ? t('follow.unfollow', 'Unfollow')
                               : isPendingFollow
-                                ? 'Requested'
+                                ? t('follow.requested', 'Requested')
                                 : u.followsMe
-                                  ? 'Follow Back'
-                                  : 'Follow'}
+                                  ? t('follow.followBack', 'Follow Back')
+                                  : t('follow.follow', 'Follow')}
                         </button>
                       ) : u.favoriteSport ? (
                         <span className="text-[11px] font-semibold text-[#FF6B00] shrink-0">

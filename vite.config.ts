@@ -31,7 +31,7 @@ export default defineConfig(async ({ command, mode }) => {
       tailwindcss(),
       {
         name: 'maidanlive-env-head-assets',
-        transformIndexHtml(html) {
+        transformIndexHtml(html: string) {
           const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
           let out = html;
           if (faviconIcoUrl) out = out.replace('href="/favicon.ico"', `href="${esc(faviconIcoUrl)}"`);
@@ -163,11 +163,11 @@ export default defineConfig(async ({ command, mode }) => {
         : [
             {
               name: 'maidanlive-dev-pwa-stub',
-              resolveId(id) {
+              resolveId(id: string) {
                 if (id === 'virtual:pwa-register') return '\0virtual:pwa-register';
                 return undefined;
               },
-              load(id) {
+              load(id: string) {
                 if (id === '\0virtual:pwa-register') {
                   return 'export function registerSW() { return () => Promise.resolve(); }';
                 }

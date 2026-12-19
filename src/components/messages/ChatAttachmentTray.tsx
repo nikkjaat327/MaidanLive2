@@ -54,7 +54,7 @@ export function ChatAttachmentTray({
     { limit: 12 },
     open && subPicker === 'match'
   );
-  const streams = streamsQuery.data?.streams || [];
+  const streams = Array.isArray(streamsQuery.data) ? streamsQuery.data : [];
 
   if (!open) return null;
 

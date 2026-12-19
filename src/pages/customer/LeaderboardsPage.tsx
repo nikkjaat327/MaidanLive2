@@ -10,12 +10,14 @@ import { OfflineState } from "../../components/common/OfflineState.tsx";
 import { TableSkeleton } from "../../components/common/LoadingSkeleton.tsx";
 import { TeamAvatar } from "../../components/common/TeamAvatar.tsx";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus.ts";
+import { useLanguage } from "../../context/LanguageContext.tsx";
 import { useTournamentsListQuery } from "../../hooks/queries/useTournamentsQueries.ts";
 import { useLeaderboardsQuery } from "../../hooks/queries/useEngagementQueries.ts";
 import { useScrollRestoration } from "../../hooks/useScrollRestoration.ts";
 
 export function LeaderboardsPage() {
   const isOnline = useOnlineStatus();
+  const { t } = useLanguage();
   const [sportType, setSportType] = useState<string>("Cricket");
   const [tournamentId, setTournamentId] = useState<string>("");
   const [errorDismissed, setErrorDismissed] = useState(false);
@@ -126,14 +128,13 @@ export function LeaderboardsPage() {
         <div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-amber-600">
             <Trophy className="w-3.5 h-3.5" />
-            Official Rankings
+            {t("leaderboards.badge")}
           </span>
           <h1 className="font-display text-[1.45rem] sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1">
-            Player Leaderboards
+            {t("leaderboards.title")}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-xl leading-relaxed">
-            Rankings calculated exclusively from verified match statistics and
-            official events.
+            {t("leaderboards.subtitle")}
           </p>
         </div>
       </header>
@@ -148,7 +149,7 @@ export function LeaderboardsPage() {
             value={sportType}
             onChange={(e) => setSportType(e.target.value)}
             aria-label="Filter leaderboard by sport"
-            className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
+            className="w-full min-w-0 min-h-[42px] px-2.5 py-1.5 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
           >
             {SPORT_OPTIONS.filter((s) => s !== "Other").map((sp) => (
               <option key={sp} value={sp}>
@@ -161,12 +162,12 @@ export function LeaderboardsPage() {
             value={tournamentId}
             onChange={(e) => setTournamentId(e.target.value)}
             aria-label="Filter leaderboard by tournament"
-            className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition truncate"
+            className="w-full min-w-0 min-h-[42px] px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition truncate"
           >
-            <option value="">All Tournaments</option>
-            {tournaments.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
+            <option value="">{t("common.allTournaments")}</option>
+            {tournaments.map((tr) => (
+              <option key={tr.id} value={tr.id}>
+                {tr.name}
               </option>
             ))}
           </select>
@@ -217,21 +218,26 @@ export function LeaderboardsPage() {
                       >
                         #{rank}
                       </span>
-                      <Link
-                        to={`/players/${entry.playerId}`}
-                        className="flex items-center gap-2.5 min-w-0 group"
-                      >
-                        <TeamAvatar
-                          name={entry.playerName}
-                          logoUrl={entry.avatarUrl}
-                          size="sm"
-                          variant="player"
-                          fallbackMode="initials"
-                        />
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Link
+                          to={`/players/${entry.playerId}`}
+                          className="shrink-0"
+                        >
+                          <TeamAvatar
+                            name={entry.playerName}
+                            logoUrl={entry.avatarUrl}
+                            size="sm"
+                            variant="player"
+                            fallbackMode="initials"
+                          />
+                        </Link>
                         <div className="min-w-0">
-                          <p className="font-bold text-sm text-slate-900 truncate group-hover:text-emerald-700 transition-colors">
+                          <Link
+                            to={`/players/${entry.playerId}`}
+                            className="block font-bold text-sm text-slate-900 truncate hover:text-emerald-700 transition-colors"
+                          >
                             {entry.playerName}
-                          </p>
+                          </Link>
                           <p className="text-[11px] text-slate-500 truncate flex items-center gap-1">
                             <Users className="w-3 h-3 shrink-0" />
                             {entry.teamId ? (
@@ -246,13 +252,13 @@ export function LeaderboardsPage() {
                             )}
                           </p>
                         </div>
-                      </Link>
+                      </div>
                     </div>
 
-                    {entry.mvpAwards > 0 && (
+                    {(entry.mvpAwards ?? 0) > 0 && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold shrink-0">
                         <Medal className="w-3 h-3" />
-                        {entry.mvpAwards} MVP
+                        {entry.mvpAwards ?? 0} MVP
                       </span>
                     )}
                   </div>

@@ -1023,6 +1023,144 @@ html[data-customer-theme="dark"] .text-blue-900 {
   color: #dbeafe;
 }
 
+/* Extended Dark Arena overrides for translucent, pastel, hover, and subtle border utilities */
+html[data-customer-theme="dark"] .bg-white\/95,
+html[data-customer-theme="dark"] .bg-white\/90,
+html[data-customer-theme="dark"] .bg-white\/85,
+html[data-customer-theme="dark"] .bg-white\/80,
+html[data-customer-theme="dark"] .bg-white\/70 {
+  background-color: rgba(18, 25, 39, 0.92);
+}
+
+html[data-customer-theme="dark"] .bg-slate-50\/40,
+html[data-customer-theme="dark"] .bg-slate-50\/50,
+html[data-customer-theme="dark"] .bg-slate-50\/60,
+html[data-customer-theme="dark"] .bg-slate-50\/70,
+html[data-customer-theme="dark"] .bg-slate-50\/90 {
+  background-color: rgba(14, 20, 33, 0.85);
+}
+
+html[data-customer-theme="dark"] .bg-slate-100\/70,
+html[data-customer-theme="dark"] .bg-slate-100\/80 {
+  background-color: rgba(26, 34, 52, 0.85);
+}
+
+html[data-customer-theme="dark"] .border-slate-200\/90,
+html[data-customer-theme="dark"] .border-slate-200\/80,
+html[data-customer-theme="dark"] .border-slate-200\/70,
+html[data-customer-theme="dark"] .border-slate-200\/60 {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-customer-theme="dark"] .bg-emerald-50\/45,
+html[data-customer-theme="dark"] .bg-emerald-50\/70,
+html[data-customer-theme="dark"] .bg-emerald-50\/75,
+html[data-customer-theme="dark"] .bg-emerald-50\/90 {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+html[data-customer-theme="dark"] .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.22);
+}
+html[data-customer-theme="dark"] .border-emerald-100 {
+  border-color: rgba(52, 211, 153, 0.28);
+}
+html[data-customer-theme="dark"] .text-emerald-600 {
+  color: #6ee7b7;
+}
+
+html[data-customer-theme="dark"] .bg-amber-50\/90 {
+  background-color: rgba(245, 158, 11, 0.16);
+}
+html[data-customer-theme="dark"] .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.24);
+}
+html[data-customer-theme="dark"] .border-amber-100 {
+  border-color: rgba(251, 191, 36, 0.28);
+}
+html[data-customer-theme="dark"] .text-amber-700 {
+  color: #fcd34d;
+}
+
+html[data-customer-theme="dark"] .bg-sky-50\/90 {
+  background-color: rgba(14, 165, 233, 0.16);
+}
+html[data-customer-theme="dark"] .bg-sky-100 {
+  background-color: rgba(14, 165, 233, 0.24);
+}
+html[data-customer-theme="dark"] .border-sky-100 {
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+html[data-customer-theme="dark"] .bg-red-50\/60,
+html[data-customer-theme="dark"] .bg-red-50\/70 {
+  background-color: rgba(239, 68, 68, 0.15);
+}
+html[data-customer-theme="dark"] .bg-red-100 {
+  background-color: rgba(239, 68, 68, 0.24);
+}
+html[data-customer-theme="dark"] .border-red-100 {
+  border-color: rgba(248, 113, 113, 0.28);
+}
+html[data-customer-theme="dark"] .text-red-600 {
+  color: #fca5a5;
+}
+
+html[data-customer-theme="dark"] .bg-orange-50\/50,
+html[data-customer-theme="dark"] .bg-orange-50\/70 {
+  background-color: rgba(234, 88, 12, 0.15);
+}
+html[data-customer-theme="dark"] .bg-orange-100 {
+  background-color: rgba(234, 88, 12, 0.24);
+}
+html[data-customer-theme="dark"] .border-orange-100 {
+  border-color: rgba(251, 146, 60, 0.3);
+}
+html[data-customer-theme="dark"] .text-orange-700 {
+  color: #fdba74;
+}
+
+html[data-customer-theme="dark"] .bg-indigo-50,
+html[data-customer-theme="dark"] .bg-indigo-50\/70 {
+  background-color: rgba(99, 102, 241, 0.16);
+}
+html[data-customer-theme="dark"] .border-indigo-200 {
+  border-color: rgba(129, 140, 248, 0.35);
+}
+html[data-customer-theme="dark"] .text-indigo-700,
+html[data-customer-theme="dark"] .text-indigo-800 {
+  color: #c7d2fe;
+}
+
+html[data-customer-theme="dark"] .bg-purple-50 {
+  background-color: rgba(168, 85, 247, 0.16);
+}
+html[data-customer-theme="dark"] .border-purple-200 {
+  border-color: rgba(192, 132, 252, 0.35);
+}
+html[data-customer-theme="dark"] .text-purple-700 {
+  color: #e9d5ff;
+}
+
+html[data-customer-theme="dark"] .hover\:bg-slate-50\/70:hover,
+html[data-customer-theme="dark"] .hover\:bg-slate-50\/80:hover,
+html[data-customer-theme="dark"] .hover\:bg-slate-200\/70:hover {
+  background-color: #1e293b;
+}
+html[data-customer-theme="dark"] .hover\:bg-red-50:hover,
+html[data-customer-theme="dark"] .hover\:bg-red-100:hover {
+  background-color: rgba(239, 68, 68, 0.24);
+}
+html[data-customer-theme="dark"] .hover\:bg-orange-50:hover {
+  background-color: rgba(234, 88, 12, 0.22);
+}
+html[data-customer-theme="dark"] .hover\:bg-white\/70:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+html[data-customer-theme="dark"] .hover\:text-slate-800:hover,
+html[data-customer-theme="dark"] .hover\:text-slate-700:hover {
+  color: #f8fafc;
+}
+
 .cv-auto {
   content-visibility: auto;
   contain-intrinsic-size: auto 460px;

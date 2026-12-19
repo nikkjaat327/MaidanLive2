@@ -19,6 +19,7 @@ import { FeedbackBanner } from "../../components/common/FeedbackBanner.tsx";
 import { MatchStatusBadge } from "../../components/common/MatchStatusBadge.tsx";
 import { NearMeControl } from "../../components/common/NearMeControl.tsx";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus.ts";
+import { useLanguage } from "../../context/LanguageContext.tsx";
 import {
   getCachedViewerData,
   setCachedViewerData,
@@ -34,6 +35,7 @@ import {
 
 export function LiveStreamsPage() {
   const isOnline = useOnlineStatus();
+  const { t } = useLanguage();
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
@@ -169,7 +171,7 @@ export function LiveStreamsPage() {
               Live &amp; Scheduled Broadcasts
             </h1>
             <p className="text-sm text-slate-500 mt-1 max-w-xl">
-              Tap any stream to watch the live feed with instant score updates.
+              {t("live.subtitle")}
             </p>
           </div>
 
@@ -179,7 +181,7 @@ export function LiveStreamsPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search teams, match, location..."
+              placeholder={t("live.searchPlaceholder")}
               className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-2xl shadow-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
             />
           </div>
@@ -192,7 +194,7 @@ export function LiveStreamsPage() {
           <div className="flex items-center gap-2">
             <Heart className="w-4 h-4 text-[#FF6B00]" />
             <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Followed Teams
+              {t("live.followedTeams")}
             </p>
           </div>
           <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
@@ -253,19 +255,19 @@ export function LiveStreamsPage() {
                       type="button"
                       aria-pressed={active}
                       onClick={() => setStatusFilter(st)}
-                      className={`min-h-[38px] px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 active:scale-[.97] ${
+                      className={`min-h-[40px] px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 active:scale-[.97] ${
                         active
                           ? "bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/20"
                           : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
                       }`}
                     >
                       {st === "ALL"
-                        ? "All Streams"
+                        ? t("live.allStreams")
                         : st === "LIVE"
-                        ? "Live Now"
+                        ? t("live.liveNow")
                         : st === "UPCOMING"
-                        ? "Upcoming"
-                        : "Ended"}
+                        ? t("live.upcoming")
+                        : t("live.ended")}
                     </button>
                   );
                 })}

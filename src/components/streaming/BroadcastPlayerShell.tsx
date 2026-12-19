@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ExternalLink,
   Eye,
@@ -73,7 +73,7 @@ export function BroadcastPlayerShell({
 
   const [showUpcomingVideoPreview, setShowUpcomingVideoPreview] = useState(false);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
-  const lastTouchInteractionRef = React.useRef<number>(0);
+  const lastTouchInteractionRef = useRef<number>(0);
 
   const {
     stageRef: containerRef,

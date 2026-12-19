@@ -21,6 +21,7 @@ const { Team } = await import('../models/Team.ts');
 const { Huddle } = await import('../models/Huddle.ts');
 const { Notification } = await import('../models/Notification.ts');
 const { PlayerMatchStat } = await import('../models/PlayerMatchStat.ts');
+const { PlayerProfile } = await import('../models/PlayerProfile.ts');
 const { TeamMembership } = await import('../models/TeamSocial.ts');
 const { signAuthToken } = await import('../middleware/auth.ts');
 const {
@@ -436,6 +437,30 @@ describe('MaidanLive Community, Huddles, DMs, Team Invites & Moderation', () => 
 
     const bobMemBefore = await TeamMembership.findOne({ teamId, userId: bobId }).lean();
     assert.equal(bobMemBefore, null);
+
+    // Without a completed Player ID, joining MUST fail with 412 PLAYER_ID_REQUIRED
+    const joinWithoutProfile = await apiJson('POST', `/team-invites/${inviteToken}/respond`, bobToken, {
+      action: 'JOIN',
+    });
+    assert.equal(joinWithoutProfile.status, 412);
+    assert.equal(joinWithoutProfile.json.code, 'PLAYER_ID_REQUIRED');
+
+    // Provision an approved PlayerProfile for Bob
+    await PlayerProfile.create({
+      userId: bobId,
+      uniquePlayerId: 'ML-TST-0001',
+      uniquePlayerSeq: 1,
+      fullName: 'Bob Striker',
+      dateOfBirth: '2000-01-15',
+      isMinor: false,
+      gender: 'Male',
+      mobileNumber: '9999900001',
+      email: 'bob@example.com',
+      city: 'Jaipur',
+      state: 'Rajasthan',
+      country: 'India',
+      approvalStatus: 'APPROVED',
+    });
 
     // Explicit JOIN adds Bob to squad & My Teams
     const joinRes = await apiJson('POST', `/team-invites/${inviteToken}/respond`, bobToken, {

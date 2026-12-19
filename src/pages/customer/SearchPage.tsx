@@ -33,6 +33,7 @@ import {
   retainFeedRoom,
 } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
@@ -78,6 +79,7 @@ function saveRecentSearch(term: string): string[] {
 
 export function SearchPage() {
   const isOnline = useOnlineStatus();
+  const { t } = useLanguage();
   const { customerUser } = useAuth();
   const { scope } = useViewerScope();
   const queryClient = useQueryClient();
@@ -317,10 +319,10 @@ export function SearchPage() {
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
       <div className="space-y-3">
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-          Search MaidanLive
+          {t('search.title')}
         </h1>
         <p className="text-sm text-slate-500">
-          Find live matches, tournaments, teams, players, grounds, and local organizers.
+          {t('search.subtitle')}
         </p>
 
         <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5 max-w-2xl">
@@ -330,7 +332,7 @@ export function SearchPage() {
               type="search"
               value={queryInput}
               onChange={(e) => setQueryInput(e.target.value)}
-              placeholder="Search team, player, cricket cup, venue or city..."
+              placeholder={t('search.placeholder')}
               className="w-full min-h-[46px] pl-10 pr-4 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]/25 focus:border-[#EA580C]"
             />
           </div>
@@ -338,7 +340,7 @@ export function SearchPage() {
             type="submit"
             className="min-h-[46px] px-6 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 whitespace-nowrap"
           >
-            Search
+            {t('nav.search')}
           </button>
         </form>
 
@@ -346,14 +348,14 @@ export function SearchPage() {
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-xs font-semibold text-slate-500 inline-flex items-center gap-1">
               <Clock className="w-3.5 h-3.5" />
-              <span>Recent:</span>
+              <span>{t('search.recent')}</span>
             </span>
             {recentSearches.map((term) => (
               <button
                 key={term}
                 type="button"
                 onClick={() => handleSelectQuick(term)}
-                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:border-[#EA580C] hover:text-[#EA580C]"
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:border-[#EA580C] hover:text-[#EA580C] transition-colors"
               >
                 {term}
               </button>
@@ -362,10 +364,10 @@ export function SearchPage() {
               type="button"
               onClick={handleClearRecent}
               aria-label="Clear recent searches"
-              className="text-[11px] text-slate-400 hover:text-slate-700 inline-flex items-center gap-0.5 ml-1"
+              className="min-h-[34px] px-2 text-xs font-medium text-slate-500 hover:text-slate-700 inline-flex items-center gap-1 ml-1 transition-colors"
             >
-              <X className="w-3 h-3" />
-              <span>Clear</span>
+              <X className="w-3.5 h-3.5" />
+              <span>{t('common.clear')}</span>
             </button>
           </div>
         )}
@@ -375,16 +377,16 @@ export function SearchPage() {
 
       {/* Category Filter Tabs */}
       {activeQuery && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           {[
-            { id: 'all' as const, label: 'All Results' },
+            { id: 'all' as const, label: t('search.allResults') },
             { id: 'users' as const, label: `People (${results?.users?.length ?? 0})` },
             { id: 'matches' as const, label: `Matches (${results?.matches.length ?? 0})` },
-            { id: 'tournaments' as const, label: `Tournaments (${results?.tournaments.length ?? 0})` },
-            { id: 'teams' as const, label: `Teams (${results?.teams.length ?? 0})` },
-            { id: 'players' as const, label: `Players (${results?.players.length ?? 0})` },
-            { id: 'academies' as const, label: `Academies (${results?.academies?.length ?? 0})` },
-            { id: 'posts' as const, label: `Updates (${results?.posts?.length ?? 0})` },
+            { id: 'tournaments' as const, label: `${t('nav.tournaments')} (${results?.tournaments.length ?? 0})` },
+            { id: 'teams' as const, label: `${t('nav.teams')} (${results?.teams.length ?? 0})` },
+            { id: 'players' as const, label: `${t('nav.players')} (${results?.players.length ?? 0})` },
+            { id: 'academies' as const, label: `${t('nav.academies')} (${results?.academies?.length ?? 0})` },
+            { id: 'posts' as const, label: `${t('nav.updates')} (${results?.posts?.length ?? 0})` },
             { id: 'venues' as const, label: `Venues (${results?.venues.length ?? 0})` },
             { id: 'organizers' as const, label: `Organizers (${results?.organizers.length ?? 0})` },
           ].map((tab) => (
@@ -409,8 +411,8 @@ export function SearchPage() {
         <EmptyState
           variant="matches"
           icon={<SearchIcon className="w-6 h-6" />}
-          title="Search across the entire sports network"
-          description="Type a match title, player name, squad, tournament cup, or ground city above."
+          title={t('search.emptyTitle')}
+          description={t('search.emptyDesc')}
         />
       ) : loading ? (
         <ListSkeleton count={5} />
