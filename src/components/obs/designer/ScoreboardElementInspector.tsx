@@ -87,8 +87,14 @@ export function ScoreboardElementInspector({
         max={max}
         step={step}
         disabled={disabled || element.locked}
-        value={Number(element[key] ?? 0)}
-        onChange={(e) => onChange({ [key]: Number(e.target.value) })}
+        value={Number.isFinite(Number(element[key])) ? Number(element[key]) : ''}
+        onChange={(e) => {
+          const raw = e.target.value;
+          if (raw === '' || raw === '-') return;
+          const parsed = Number(raw);
+          if (!Number.isFinite(parsed)) return;
+          onChange({ [key]: Math.min(max, Math.max(min, parsed)) });
+        }}
         className="w-full min-h-[28px] px-2 text-[11px] font-mono rounded border border-slate-700 bg-slate-900 text-slate-100"
       />
     </label>
@@ -167,8 +173,8 @@ export function ScoreboardElementInspector({
       <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
         {numInput('X (px)', 'x', -400, 3840)}
         {numInput('Y (px)', 'y', -400, 2160)}
-        {numInput('Width', 'width', 4, 3840)}
-        {numInput('Height', 'height', 2, 2160)}
+        {numInput('Width (px)', 'width', 4, 3840)}
+        {numInput('Height (px)', 'height', 2, 2160)}
         {numInput('Rotate°', 'rotation', -360, 360)}
         {numInput('Layer Z', 'zIndex', 0, 500)}
       </div>

@@ -28,6 +28,7 @@ interface ScoreboardStyleRendererProps {
   isPortrait?: boolean;
   serverClockOffsetMs?: number;
   brandLogoUrl?: string;
+  fitBox?: boolean;
 }
 
 function BallChips({
@@ -246,6 +247,7 @@ export function ScoreboardStyleRenderer({
   isPortrait = false,
   serverClockOffsetMs = 0,
   brandLogoUrl,
+  fitBox = false,
 }: ScoreboardStyleRendererProps) {
   const styleId: ScoreboardStyleId = config.style || 'broadcast_classic';
   const sport = score?.sportType || stream.gameName || 'Other';
@@ -292,6 +294,7 @@ export function ScoreboardStyleRenderer({
       isPortrait={isPortrait}
       serverClockOffsetMs={serverClockOffsetMs}
       brandLogoUrl={brandLogoUrl}
+      fitBox={fitBox}
       styleId={styleId}
     />
   );
@@ -305,6 +308,7 @@ function AlternativeScoreboardStyles({
   isPortrait = false,
   serverClockOffsetMs = 0,
   brandLogoUrl,
+  fitBox = false,
   styleId,
 }: ScoreboardStyleRendererProps & { styleId: Exclude<ScoreboardStyleId, 'broadcast_classic'> }) {
   const m = computeOverlayMetrics(config, isPortrait);
@@ -396,6 +400,7 @@ function AlternativeScoreboardStyles({
         isPortrait={isPortrait}
         brandLogoUrl={brandLogoUrl}
         nowMs={effectiveNowMs}
+        fitBox={fitBox}
       />
     );
   }

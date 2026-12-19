@@ -422,10 +422,10 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
     assert.ok(LOWER_THIRD_PRIORITY.MANUAL_ANNOUNCEMENT > LOWER_THIRD_PRIORITY.MANUAL_AD);
     assert.ok(LOWER_THIRD_PRIORITY.MANUAL_AD > LOWER_THIRD_PRIORITY.SCHEDULED_OVERLAY);
 
-    const emergencyOv = createDefaultLowerThirdOverlay('emergency_info');
-    const promoOv = createDefaultLowerThirdOverlay('promotional_offer');
-    const overEndAdOv = createDefaultLowerThirdOverlay('advertisement');
     const allEight = categories.map((cat) => createDefaultLowerThirdOverlay(cat));
+    const emergencyOv = allEight.find((o) => o.category === 'emergency_info')!;
+    const promoOv = allEight.find((o) => o.category === 'promotional_offer')!;
+    const overEndAdOv = allEight.find((o) => o.category === 'advertisement')!;
 
     // Save 8-category overlays + OVER_END auto rule
     const saveLib = await apiJson('PUT', `/api/live/${cricketMatchId}/overlay/lower-third/library`, adminToken, {

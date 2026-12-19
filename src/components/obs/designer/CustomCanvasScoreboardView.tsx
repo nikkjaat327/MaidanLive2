@@ -16,6 +16,7 @@ interface CustomCanvasScoreboardViewProps {
   isPortrait?: boolean;
   brandLogoUrl?: string;
   nowMs?: number;
+  fitBox?: boolean;
 }
 
 function renderIconGlyph(iconName?: string) {
@@ -36,6 +37,7 @@ export const CustomCanvasScoreboardView = memo(function CustomCanvasScoreboardVi
   isPortrait = false,
   brandLogoUrl,
   nowMs,
+  fitBox = false,
 }: CustomCanvasScoreboardViewProps) {
   const envBrandLogo = useEnvBrandLogo(brandLogoUrl);
   const resolvedBrandLogo = resolveBrandLogoUrl(config, envBrandLogo) || BRAND_ASSETS.logoWhite;
@@ -60,7 +62,8 @@ export const CustomCanvasScoreboardView = memo(function CustomCanvasScoreboardVi
   return (
     <div
       style={{
-        width: '100%',
+        width: fitBox ? '100%' : `${w}px`,
+        maxWidth: '100%',
         aspectRatio: `${w} / ${h}`,
         background: rootBg,
         borderRadius: `${canvas.borderRadius ?? 12}px`,

@@ -79,9 +79,13 @@ export function ScoreboardCanvasEditor({
     y: null,
   });
 
+  const [liveDragCanvas, setLiveDragCanvas] = useState<CustomScoreboardCanvasConfig | null>(null);
+  const [dragBadge, setDragBadge] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [canvasSizeDraft, setCanvasSizeDraft] = useState<{ w?: string; h?: string }>({});
+
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{
-    mode: 'move' | 'resize';
+    mode: 'move' | 'resize' | 'resize-w' | 'resize-h';
     elementId: string;
     startClientX: number;
     startClientY: number;
@@ -89,20 +93,24 @@ export function ScoreboardCanvasEditor({
     origY: number;
     origW: number;
     origH: number;
+    didChange: boolean;
+    lastCanvas: CustomScoreboardCanvasConfig;
     snapshotCanvas: CustomScoreboardCanvasConfig;
   } | null>(null);
 
+  const activeCanvas = liveDragCanvas || canvas;
+
   const canvasW = Math.max(
     240,
-    canvas.canvasWidth ||
+    activeCanvas.canvasWidth ||
       (orientation === 'portrait' ? DEFAULT_CANVAS_PORTRAIT_WIDTH : DEFAULT_CANVAS_LANDSCAPE_WIDTH)
   );
   const canvasH = Math.max(
     48,
-    canvas.canvasHeight ||
+    activeCanvas.canvasHeight ||
       (orientation === 'portrait' ? DEFAULT_CANVAS_PORTRAIT_HEIGHT : DEFAULT_CANVAS_LANDSCAPE_HEIGHT)
   );
-  const gridStep = Math.max(4, canvas.gridSize || 10);
+  const gridStep = Math.max(4, activeCanvas.gridSize || 10);
 
   const commitCanvas = useCallback(
     (next: CustomScoreboardCanvasConfig, recordHistory = true) => {
@@ -115,45 +123,97 @@ export function ScoreboardCanvasEditor({
     [canvas, onChange]
   );
 
-  const handleUndo = () => {
-    if (pastHistory.length === 0) return;
-    const prevState = pastHistory[pastHistory.length - 1];
-    setPastHistory((prev) => prev.slice(0, -1));
-    setFutureHistory((prev) => [canvas, ...prev.slice(0, 24)]);
-    onChange(prevState);
-  };
+  const handleUndo = useCallback(() => {
+    setPastHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const prevState = prev[prev.length - 1];
+      setFutureHistory((f) => [canvas, ...f.slice(0, 24)]);
+      onChange(prevState);
+      return prev.slice(0, -1);
+    });
+  }, [canvas, onChange]);
 
-  const handleRedo = () => {
-    if (futureHistory.length === 0) return;
-    const nextState = futureHistory[0];
-    setFutureHistory((prev) => prev.slice(1));
-    setPastHistory((prev) => [...prev.slice(-24), canvas]);
-    onChange(nextState);
-  };
+  const handleRedo = useCallback(() => {
+    setFutureHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const nextState = prev[0];
+      setPastHistory((p) => [...p.slice(-24), canvas]);
+      onChange(nextState);
+      return prev.slice(1);
+    });
+  }, [canvas, onChange]);
+
+  // Clear local width/height typing buffers when switching orientation or canvas resets externally
+  useEffect(() => {
+    setCanvasSizeDraft({});
+  }, [orientation, canvas.canvasWidth, canvas.canvasHeight]);
+
+  // Undo / Redo keyboard shortcuts (safe: skip when focused in inputs/textareas/selects)
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, handleRedo]);
 
   const selectedPrimaryId = selectedIds[selectedIds.length - 1] || null;
   const selectedElement = useMemo(
-    () => canvas.elements.find((e) => e.id === selectedPrimaryId) || null,
-    [canvas.elements, selectedPrimaryId]
+    () => activeCanvas.elements.find((e) => e.id === selectedPrimaryId) || null,
+    [activeCanvas.elements, selectedPrimaryId]
   );
 
   const sortedElements = useMemo(
-    () => [...canvas.elements].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)),
-    [canvas.elements]
+    () => [...activeCanvas.elements].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)),
+    [activeCanvas.elements]
   );
+
+  const dragOptsRef = useRef({
+    zoom,
+    snapToGrid: canvas.snapToGrid,
+    gridStep,
+    canvasW,
+    canvasH,
+    onChange,
+  });
+  dragOptsRef.current = {
+    zoom,
+    snapToGrid: canvas.snapToGrid,
+    gridStep,
+    canvasW,
+    canvasH,
+    onChange,
+  };
 
   useEffect(() => {
     function onPointerMove(ev: PointerEvent) {
       const drag = dragStateRef.current;
       if (!drag) return;
-      const dx = (ev.clientX - drag.startClientX) / zoom;
-      const dy = (ev.clientY - drag.startClientY) / zoom;
+      const opts = dragOptsRef.current;
+      const dx = (ev.clientX - drag.startClientX) / opts.zoom;
+      const dy = (ev.clientY - drag.startClientY) / opts.zoom;
 
       const snapVal = (v: number) =>
-        canvas.snapToGrid ? Math.round(v / gridStep) * gridStep : Math.round(v);
+        opts.snapToGrid ? Math.round(v / opts.gridStep) * opts.gridStep : Math.round(v);
 
       let guideX: number | null = null;
       let guideY: number | null = null;
+      let badge: { x: number; y: number; text: string } | null = null;
 
       const nextElements = drag.snapshotCanvas.elements.map((el) => {
         if (el.id !== drag.elementId) return el;
@@ -162,43 +222,60 @@ export function ScoreboardCanvasEditor({
           let nextY = snapVal(drag.origY + dy);
           const centerX = nextX + el.width / 2;
           const centerY = nextY + el.height / 2;
-          if (Math.abs(centerX - canvasW / 2) <= 8) {
-            nextX = Math.round(canvasW / 2 - el.width / 2);
-            guideX = Math.round(canvasW / 2);
+          if (Math.abs(centerX - opts.canvasW / 2) <= 8) {
+            nextX = Math.round(opts.canvasW / 2 - el.width / 2);
+            guideX = Math.round(opts.canvasW / 2);
           }
-          if (Math.abs(centerY - canvasH / 2) <= 8) {
-            nextY = Math.round(canvasH / 2 - el.height / 2);
-            guideY = Math.round(canvasH / 2);
+          if (Math.abs(centerY - opts.canvasH / 2) <= 8) {
+            nextY = Math.round(opts.canvasH / 2 - el.height / 2);
+            guideY = Math.round(opts.canvasH / 2);
           }
+          badge = { x: nextX, y: Math.max(0, nextY - 22), text: `X: ${nextX}  Y: ${nextY}` };
           return { ...el, x: nextX, y: nextY };
         }
+        const nextW =
+          drag.mode === 'resize-h' ? drag.origW : Math.max(8, snapVal(drag.origW + dx));
+        const nextH =
+          drag.mode === 'resize-w' ? drag.origH : Math.max(6, snapVal(drag.origH + dy));
+        badge = { x: el.x, y: Math.max(0, el.y - 22), text: `W: ${nextW}px × H: ${nextH}px` };
         return {
           ...el,
-          width: Math.max(8, snapVal(drag.origW + dx)),
-          height: Math.max(6, snapVal(drag.origH + dy)),
+          width: nextW,
+          height: nextH,
         };
       });
 
+      const nextCanvas = { ...drag.snapshotCanvas, elements: nextElements };
+      drag.didChange = true;
+      drag.lastCanvas = nextCanvas;
       setGuideLines({ x: guideX, y: guideY });
-      onChange({ ...drag.snapshotCanvas, elements: nextElements });
+      setDragBadge(badge);
+      setLiveDragCanvas(nextCanvas);
     }
 
-    function onPointerUp() {
+    function finishDrag() {
       const drag = dragStateRef.current;
       if (!drag) return;
       dragStateRef.current = null;
       setGuideLines({ x: null, y: null });
-      setPastHistory((prev) => [...prev.slice(-24), drag.snapshotCanvas]);
-      setFutureHistory([]);
+      setDragBadge(null);
+      setLiveDragCanvas(null);
+      if (drag.didChange) {
+        setPastHistory((prev) => [...prev.slice(-24), drag.snapshotCanvas]);
+        setFutureHistory([]);
+        dragOptsRef.current.onChange(drag.lastCanvas);
+      }
     }
 
     window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
     };
-  }, [zoom, canvas.snapToGrid, gridStep, canvasW, canvasH, onChange]);
+  }, []);
 
   const handleLoadStarter = () => {
     const els = createStarterCanvasElements(sport, orientation === 'portrait');
@@ -238,20 +315,48 @@ export function ScoreboardCanvasEditor({
     });
   };
 
-  const duplicateSelected = () => {
-    if (!selectedElement) return;
+  const duplicateById = (id: string) => {
+    const target = canvas.elements.find((e) => e.id === id);
+    if (!target) return;
     const maxZ = canvas.elements.reduce((acc, el) => Math.max(acc, el.zIndex || 0), 1);
     const copy: CustomScoreboardElement = {
-      ...selectedElement,
+      ...target,
       id: `el_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-      layerName: `${selectedElement.layerName} Copy`,
-      x: selectedElement.x + 16,
-      y: selectedElement.y + 12,
+      layerName: `${target.layerName} Copy`,
+      x: target.x + 16,
+      y: target.y + 12,
       zIndex: maxZ + 1,
       locked: false,
     };
     commitCanvas({ ...canvas, elements: [...canvas.elements, copy] });
     setSelectedIds([copy.id]);
+  };
+
+  const duplicateSelected = () => {
+    if (!selectedElement) return;
+    duplicateById(selectedElement.id);
+  };
+
+  const updateCanvasDimensions = (patch: { canvasWidth?: number; canvasHeight?: number }) => {
+    commitCanvas(
+      {
+        ...canvas,
+        ...(patch.canvasWidth !== undefined
+          ? { canvasWidth: Math.min(1920, Math.max(240, Math.round(patch.canvasWidth))) }
+          : {}),
+        ...(patch.canvasHeight !== undefined
+          ? { canvasHeight: Math.min(1080, Math.max(48, Math.round(patch.canvasHeight))) }
+          : {}),
+      },
+      false
+    );
+  };
+
+  const resetCanvasDimensions = () => {
+    const w = orientation === 'portrait' ? DEFAULT_CANVAS_PORTRAIT_WIDTH : DEFAULT_CANVAS_LANDSCAPE_WIDTH;
+    const h = orientation === 'portrait' ? DEFAULT_CANVAS_PORTRAIT_HEIGHT : DEFAULT_CANVAS_LANDSCAPE_HEIGHT;
+    setCanvasSizeDraft({});
+    commitCanvas({ ...canvas, canvasWidth: w, canvasHeight: h });
   };
 
   const deleteSelected = () => {
@@ -477,7 +582,7 @@ export function ScoreboardCanvasEditor({
           className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-slate-950 text-[10px] font-bold ml-auto"
         >
           <Layers className="w-3 h-3" />
-          Layers ({canvas.elements.length})
+          Layers ({activeCanvas.elements.length})
         </button>
         <button
           type="button"
@@ -493,6 +598,114 @@ export function ScoreboardCanvasEditor({
         </button>
       </div>
 
+      {/* Independent Scoreboard Width & Height Controls */}
+      <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900/70">
+        <div className="flex items-center gap-2 min-w-[200px] flex-1">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-300 whitespace-nowrap">
+            Width (px)
+          </label>
+          <input
+            type="number"
+            min={240}
+            max={1920}
+            step={1}
+            disabled={disabled}
+            value={canvasSizeDraft.w ?? String(canvasW)}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setCanvasSizeDraft((prev) => ({ ...prev, w: raw }));
+              if (raw.trim() === '') return;
+              const n = Number(raw);
+              if (Number.isFinite(n) && n >= 240 && n <= 1920) {
+                updateCanvasDimensions({ canvasWidth: n });
+              }
+            }}
+            onBlur={() => {
+              const raw = canvasSizeDraft.w;
+              setCanvasSizeDraft((prev) => ({ ...prev, w: undefined }));
+              if (raw !== undefined && raw.trim() !== '') {
+                const n = Number(raw);
+                if (Number.isFinite(n)) updateCanvasDimensions({ canvasWidth: n });
+              }
+            }}
+            className="w-[68px] px-2 py-1 rounded border border-slate-700 bg-slate-950 text-[11px] font-mono font-bold text-white"
+          />
+          <input
+            type="range"
+            min={240}
+            max={1920}
+            step={10}
+            disabled={disabled}
+            value={canvasW}
+            onChange={(e) => {
+              setCanvasSizeDraft((prev) => ({ ...prev, w: undefined }));
+              updateCanvasDimensions({ canvasWidth: Number(e.target.value) });
+            }}
+            className="flex-1 min-w-[70px] h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-orange-500"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 min-w-[200px] flex-1">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-300 whitespace-nowrap">
+            Height (px)
+          </label>
+          <input
+            type="number"
+            min={48}
+            max={1080}
+            step={1}
+            disabled={disabled}
+            value={canvasSizeDraft.h ?? String(canvasH)}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setCanvasSizeDraft((prev) => ({ ...prev, h: raw }));
+              if (raw.trim() === '') return;
+              const n = Number(raw);
+              if (Number.isFinite(n) && n >= 48 && n <= 1080) {
+                updateCanvasDimensions({ canvasHeight: n });
+              }
+            }}
+            onBlur={() => {
+              const raw = canvasSizeDraft.h;
+              setCanvasSizeDraft((prev) => ({ ...prev, h: undefined }));
+              if (raw !== undefined && raw.trim() !== '') {
+                const n = Number(raw);
+                if (Number.isFinite(n)) updateCanvasDimensions({ canvasHeight: n });
+              }
+            }}
+            className="w-[68px] px-2 py-1 rounded border border-slate-700 bg-slate-950 text-[11px] font-mono font-bold text-white"
+          />
+          <input
+            type="range"
+            min={48}
+            max={1080}
+            step={4}
+            disabled={disabled}
+            value={canvasH}
+            onChange={(e) => {
+              setCanvasSizeDraft((prev) => ({ ...prev, h: undefined }));
+              updateCanvasDimensions({ canvasHeight: Number(e.target.value) });
+            }}
+            className="flex-1 min-w-[70px] h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-cyan-500"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[10px] font-mono font-bold text-orange-300 bg-slate-950 border border-slate-800 px-2 py-1 rounded">
+            {canvasW} × {canvasH} px
+          </span>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={resetCanvasDimensions}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-slate-950 hover:bg-slate-800 text-[10px] font-semibold text-slate-300"
+          >
+            <RotateCcw className="w-2.5 h-2.5" />
+            Reset Size
+          </button>
+        </div>
+      </div>
+
       {/* Interactive Stage */}
       <div className="rounded-xl border border-slate-800 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] bg-slate-950 p-3 overflow-x-auto">
         <div
@@ -502,7 +715,7 @@ export function ScoreboardCanvasEditor({
             height: `${canvasH * zoom}px`,
           }}
           onClick={() => setSelectedIds([])}
-          className="relative mx-auto rounded-lg border border-slate-700/80 bg-slate-900/85 overflow-hidden shadow-2xl"
+          className="relative mx-auto rounded-lg border border-slate-700/80 bg-slate-900/85 overflow-hidden shadow-2xl select-none"
         >
           <div
             style={{
@@ -510,10 +723,10 @@ export function ScoreboardCanvasEditor({
               height: `${canvasH}px`,
               transform: `scale(${zoom})`,
               transformOrigin: 'top left',
-              backgroundImage: canvas.showGrid
+              backgroundImage: activeCanvas.showGrid
                 ? `linear-gradient(to right, rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.12) 1px, transparent 1px)`
                 : undefined,
-              backgroundSize: canvas.showGrid ? `${gridStep}px ${gridStep}px` : undefined,
+              backgroundSize: activeCanvas.showGrid ? `${gridStep}px ${gridStep}px` : undefined,
             }}
             className="relative"
           >
@@ -528,6 +741,15 @@ export function ScoreboardCanvasEditor({
                 style={{ top: `${guideLines.y}px` }}
                 className="absolute left-0 right-0 h-px bg-cyan-400 z-[999] pointer-events-none"
               />
+            )}
+
+            {dragBadge && (
+              <div
+                style={{ left: `${dragBadge.x}px`, top: `${dragBadge.y}px` }}
+                className="absolute z-[1000] px-1.5 py-0.5 rounded bg-slate-950/95 border border-orange-400 text-[10px] font-mono font-bold text-orange-300 whitespace-nowrap pointer-events-none shadow-lg"
+              >
+                {dragBadge.text}
+              </div>
             )}
 
             {sortedElements.map((el) => {
@@ -560,6 +782,7 @@ export function ScoreboardCanvasEditor({
                     if (e.shiftKey) return;
                     setSelectedIds([el.id]);
                     if (el.locked) return;
+                    e.currentTarget.setPointerCapture?.(e.pointerId);
                     dragStateRef.current = {
                       mode: 'move',
                       elementId: el.id,
@@ -569,6 +792,8 @@ export function ScoreboardCanvasEditor({
                       origY: el.y,
                       origW: el.width,
                       origH: el.height,
+                      didChange: false,
+                      lastCanvas: canvas,
                       snapshotCanvas: canvas,
                     };
                   }}
@@ -630,24 +855,74 @@ export function ScoreboardCanvasEditor({
                   )}
 
                   {isSelected && !el.locked && (
-                    <div
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        dragStateRef.current = {
-                          mode: 'resize',
-                          elementId: el.id,
-                          startClientX: e.clientX,
-                          startClientY: e.clientY,
-                          origX: el.x,
-                          origY: el.y,
-                          origW: el.width,
-                          origH: el.height,
-                          snapshotCanvas: canvas,
-                        };
-                      }}
-                      title="Drag to resize"
-                      className="w-3.5 h-3.5 rounded-sm bg-orange-500 border border-white absolute -right-1.5 -bottom-1.5 cursor-nwse-resize"
-                    />
+                    <>
+                      {/* Right-edge resize width only */}
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.setPointerCapture?.(e.pointerId);
+                          dragStateRef.current = {
+                            mode: 'resize-w',
+                            elementId: el.id,
+                            startClientX: e.clientX,
+                            startClientY: e.clientY,
+                            origX: el.x,
+                            origY: el.y,
+                            origW: el.width,
+                            origH: el.height,
+                            didChange: false,
+                            lastCanvas: canvas,
+                            snapshotCanvas: canvas,
+                          };
+                        }}
+                        title="Drag to resize width"
+                        className="w-2.5 h-5 rounded-sm bg-cyan-400 border border-slate-950 absolute -right-1.5 top-1/2 -translate-y-1/2 cursor-ew-resize"
+                      />
+                      {/* Bottom-edge resize height only */}
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.setPointerCapture?.(e.pointerId);
+                          dragStateRef.current = {
+                            mode: 'resize-h',
+                            elementId: el.id,
+                            startClientX: e.clientX,
+                            startClientY: e.clientY,
+                            origX: el.x,
+                            origY: el.y,
+                            origW: el.width,
+                            origH: el.height,
+                            didChange: false,
+                            lastCanvas: canvas,
+                            snapshotCanvas: canvas,
+                          };
+                        }}
+                        title="Drag to resize height"
+                        className="w-5 h-2.5 rounded-sm bg-cyan-400 border border-slate-950 absolute left-1/2 -translate-x-1/2 -bottom-1.5 cursor-ns-resize"
+                      />
+                      {/* Corner resize width & height */}
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.setPointerCapture?.(e.pointerId);
+                          dragStateRef.current = {
+                            mode: 'resize',
+                            elementId: el.id,
+                            startClientX: e.clientX,
+                            startClientY: e.clientY,
+                            origX: el.x,
+                            origY: el.y,
+                            origW: el.width,
+                            origH: el.height,
+                            didChange: false,
+                            lastCanvas: canvas,
+                            snapshotCanvas: canvas,
+                          };
+                        }}
+                        title="Drag to resize width & height"
+                        className="w-3.5 h-3.5 rounded-sm bg-orange-500 border border-white absolute -right-1.5 -bottom-1.5 cursor-nwse-resize"
+                      />
+                    </>
                   )}
                 </div>
               );
@@ -719,8 +994,7 @@ export function ScoreboardCanvasEditor({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelectedIds([el.id]);
-                          duplicateSelected();
+                          duplicateById(el.id);
                         }}
                         className="p-0.5 text-slate-400 hover:text-sky-300"
                       >

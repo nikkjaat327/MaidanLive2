@@ -52,7 +52,12 @@ export function HotstarBroadcastOverlay({
   const position = config.position || 'bottom-center';
   const theme = resolveObsTheme(config);
   const styleId = config.style || 'broadcast_classic';
+  const isCustomCanvas =
+    styleId === 'custom_designer' &&
+    Boolean(config.customScoreboardDesign?.canvasLayout?.useCanvasLayout) &&
+    (config.customScoreboardDesign?.canvasLayout?.elements?.length || 0) > 0;
   const isFullWidthBar =
+    !isCustomCanvas &&
     (config.mode === 'full' || config.mode === 'compact') &&
     styleId !== 'minimal_corner_bug';
 
@@ -121,9 +126,11 @@ export function HotstarBroadcastOverlay({
 
   const wrapperWidthClass = obsBox
     ? 'w-full'
-    : isFullWidthBar
-      ? 'w-full'
-      : 'w-auto max-w-[95%]';
+    : isCustomCanvas
+      ? 'w-auto max-w-full'
+      : isFullWidthBar
+        ? 'w-full'
+        : 'w-auto max-w-[95%]';
 
   const fontFamilyStyle: React.CSSProperties | undefined =
     config.fontFamily === 'mono'
@@ -240,6 +247,7 @@ export function HotstarBroadcastOverlay({
                   isPortrait={isPortrait}
                   serverClockOffsetMs={serverClockOffsetMs}
                   brandLogoUrl={brandLogoUrl}
+                  fitBox={Boolean(obsBox)}
                 />
                 <ScoreboardEventTakeoverOverlay
                   activeItem={activeEventItem}

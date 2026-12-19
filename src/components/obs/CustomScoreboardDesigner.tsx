@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   Image as ImageIcon,
   Layers,
   LayoutGrid,
   Palette,
   RotateCcw,
+  Save,
   Sparkles,
   Type,
 } from 'lucide-react';
@@ -23,6 +25,7 @@ import {
   CUSTOM_LAYOUT_VARIANTS,
   DEFAULT_CUSTOM_SCOREBOARD_DESIGN,
   OVERLAY_POSITIONS,
+  mergeOverlayConfigPatch,
   normalizeCustomScoreboardDesign,
   resolveBrandLogoUrl,
   type CustomScoreboardDesign,
@@ -40,9 +43,89 @@ import { buildOverlayPreviewMockData } from '../../utils/overlayPreviewMockData.
 import { ScoreboardCanvasEditor } from './designer/ScoreboardCanvasEditor.tsx';
 import { ScoreboardTemplatesPanel } from './designer/ScoreboardTemplatesPanel.tsx';
 
+function mergeDesignerDraftPatch(
+  baseConfig: BroadcastOverlayConfig,
+  prevDraft: Partial<BroadcastOverlayConfig> | null,
+  nextPatch: Partial<BroadcastOverlayConfig>
+): Partial<BroadcastOverlayConfig> {
+  const prev = prevDraft || {};
+  const merged: Partial<BroadcastOverlayConfig> = {
+    ...prev,
+    ...nextPatch,
+  };
+
+  if (nextPatch.customScoreboardDesign) {
+    const baseDesign = prev.customScoreboardDesign || baseConfig.customScoreboardDesign;
+    merged.customScoreboardDesign = normalizeCustomScoreboardDesign({
+      ...baseDesign,
+      ...nextPatch.customScoreboardDesign,
+      canvasLayout: nextPatch.customScoreboardDesign.canvasLayout
+        ? {
+            ...(baseDesign?.canvasLayout || DEFAULT_CUSTOM_CANVAS_CONFIG),
+            ...nextPatch.customScoreboardDesign.canvasLayout,
+          }
+        : baseDesign?.canvasLayout,
+    });
+  }
+
+  if (nextPatch.portraitConfig) {
+    const basePortrait = prev.portraitConfig || baseConfig.portraitConfig || {};
+    merged.portraitConfig = {
+      ...basePortrait,
+      ...nextPatch.portraitConfig,
+      ...(nextPatch.portraitConfig.customScoreboardDesign
+        ? {
+            customScoreboardDesign: {
+              ...(basePortrait.customScoreboardDesign || {}),
+              ...nextPatch.portraitConfig.customScoreboardDesign,
+              ...(nextPatch.portraitConfig.customScoreboardDesign.canvasLayout
+                ? {
+                    canvasLayout: {
+                      ...(basePortrait.customScoreboardDesign?.canvasLayout ||
+                        DEFAULT_CUSTOM_CANVAS_CONFIG),
+                      ...nextPatch.portraitConfig.customScoreboardDesign.canvasLayout,
+                    },
+                  }
+                : {}),
+            },
+          }
+        : {}),
+    };
+  }
+
+  if (nextPatch.landscapeConfig) {
+    const baseLandscape = prev.landscapeConfig || baseConfig.landscapeConfig || {};
+    merged.landscapeConfig = {
+      ...baseLandscape,
+      ...nextPatch.landscapeConfig,
+      ...(nextPatch.landscapeConfig.customScoreboardDesign
+        ? {
+            customScoreboardDesign: {
+              ...(baseLandscape.customScoreboardDesign || {}),
+              ...nextPatch.landscapeConfig.customScoreboardDesign,
+              ...(nextPatch.landscapeConfig.customScoreboardDesign.canvasLayout
+                ? {
+                    canvasLayout: {
+                      ...(baseLandscape.customScoreboardDesign?.canvasLayout ||
+                        DEFAULT_CUSTOM_CANVAS_CONFIG),
+                      ...nextPatch.landscapeConfig.customScoreboardDesign.canvasLayout,
+                    },
+                  }
+                : {}),
+            },
+          }
+        : {}),
+    };
+  }
+
+  return merged;
+}
+
 interface CustomScoreboardDesignerProps {
   config: BroadcastOverlayConfig;
   onChange: (patch: Partial<BroadcastOverlayConfig>) => void;
+  onDraftChange?: (patch: Partial<BroadcastOverlayConfig> | null) => void;
+  onSave?: (patch: Partial<BroadcastOverlayConfig>) => Promise<boolean> | boolean | void;
   onApplyFullConfig?: (nextConfig: BroadcastOverlayConfig) => void;
   disabled?: boolean;
   darkSurface?: boolean;
@@ -193,6 +276,8 @@ const COLOR_FIELDS: Array<{
 export function CustomScoreboardDesigner({
   config,
   onChange,
+  onDraftChange,
+  onSave,
   onApplyFullConfig,
   disabled = false,
   darkSurface = true,
@@ -205,15 +290,27 @@ export function CustomScoreboardDesigner({
   const [builderSubTab, setBuilderSubTab] = useState<'canvas' | 'templates' | 'frame'>('canvas');
   const [canvasOrientation, setCanvasOrientation] = useState<'landscape' | 'portrait'>('landscape');
   const [logoThumbFailed, setLogoThumbFailed] = useState(false);
-  const [localLogoDraft, setLocalLogoDraft] = useState<{
-    brandLogoSize?: number;
-    brandLogoOpacity?: number;
-    brandLogoOffsetX?: number;
-    brandLogoOffsetY?: number;
-  }>({});
-  const [localDesignDraft, setLocalDesignDraft] = useState<Partial<CustomScoreboardDesign> | null>(null);
-  const debounceTimerRef = useRef<number | null>(null);
-  const pendingPatchRef = useRef<Partial<BroadcastOverlayConfig>>({});
+  const [draftPatch, setDraftPatch] = useState<Partial<BroadcastOverlayConfig> | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
+
+  const draftPatchRef = useRef<Partial<BroadcastOverlayConfig> | null>(null);
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  const savingDraftRef = useRef(savingDraft);
+  savingDraftRef.current = savingDraft;
+
+  const isDirty = Boolean(draftPatch && Object.keys(draftPatch).length > 0);
+
+  const effectiveConfig = useMemo(
+    () => (draftPatch ? mergeOverlayConfigPatch(config, draftPatch) : config),
+    [config, draftPatch]
+  );
 
   const fallbackMock = useMemo(
     () => buildOverlayPreviewMockData(sport === 'All' ? 'Cricket' : (sport as any)),
@@ -223,7 +320,7 @@ export function CustomScoreboardDesigner({
   const activeScore = score !== undefined ? score : fallbackMock.score;
 
   const envLogoUrl = useEnvBrandLogo(serverLogoUrl);
-  const effectiveLogoUrl = resolveBrandLogoUrl(config, envLogoUrl) || BRAND_ASSETS.logoWhite;
+  const effectiveLogoUrl = resolveBrandLogoUrl(effectiveConfig, envLogoUrl) || BRAND_ASSETS.logoWhite;
   const previewLogoUrl = logoThumbFailed ? BRAND_ASSETS.logoWhite : effectiveLogoUrl;
   const hasExplicitEnvLogo =
     Boolean((serverLogoUrl || '').trim()) || (Boolean(envLogoUrl) && envLogoUrl !== BRAND_ASSETS.logoWhite);
@@ -232,83 +329,92 @@ export function CustomScoreboardDesigner({
     setLogoThumbFailed(false);
   }, [effectiveLogoUrl]);
 
+  // Reset unsaved draft when switching match
   useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current !== null) {
-        window.clearTimeout(debounceTimerRef.current);
-      }
-    };
+    draftPatchRef.current = null;
+    setDraftPatch(null);
+    onDraftChangeRef.current?.(null);
+  }, [matchId]);
+
+  const design = normalizeCustomScoreboardDesign(effectiveConfig.customScoreboardDesign);
+  const logoSize = effectiveConfig.brandLogoSize ?? BRAND_LOGO_BOUNDS.brandLogoSize.defaultVal;
+  const logoOpacity =
+    effectiveConfig.brandLogoOpacity ?? BRAND_LOGO_BOUNDS.brandLogoOpacity.defaultVal;
+  const logoOffsetX =
+    effectiveConfig.brandLogoOffsetX ?? BRAND_LOGO_BOUNDS.brandLogoOffsetX.defaultVal;
+  const logoOffsetY =
+    effectiveConfig.brandLogoOffsetY ?? BRAND_LOGO_BOUNDS.brandLogoOffsetY.defaultVal;
+
+  const stageDraftPatch = useCallback(
+    (patch: Partial<BroadcastOverlayConfig>) => {
+      const nextDraft = mergeDesignerDraftPatch(config, draftPatchRef.current, patch);
+      draftPatchRef.current = nextDraft;
+      setDraftPatch(nextDraft);
+      onDraftChangeRef.current?.(nextDraft);
+    },
+    [config]
+  );
+
+  const discardDraft = useCallback(() => {
+    draftPatchRef.current = null;
+    setDraftPatch(null);
+    onDraftChangeRef.current?.(null);
   }, []);
 
-  const design = normalizeCustomScoreboardDesign({
-    ...config.customScoreboardDesign,
-    ...(localDesignDraft || {}),
-  });
-  const logoSize = localLogoDraft.brandLogoSize ?? config.brandLogoSize ?? BRAND_LOGO_BOUNDS.brandLogoSize.defaultVal;
-  const logoOpacity =
-    localLogoDraft.brandLogoOpacity ?? config.brandLogoOpacity ?? BRAND_LOGO_BOUNDS.brandLogoOpacity.defaultVal;
-  const logoOffsetX =
-    localLogoDraft.brandLogoOffsetX ?? config.brandLogoOffsetX ?? BRAND_LOGO_BOUNDS.brandLogoOffsetX.defaultVal;
-  const logoOffsetY =
-    localLogoDraft.brandLogoOffsetY ?? config.brandLogoOffsetY ?? BRAND_LOGO_BOUNDS.brandLogoOffsetY.defaultVal;
+  const triggerSave = useCallback(async () => {
+    const payload = draftPatchRef.current;
+    if (!payload || Object.keys(payload).length === 0) return;
+    if (disabledRef.current || savingDraftRef.current) return;
 
-  function flushPatchDebounced(patch: Partial<BroadcastOverlayConfig>) {
-    pendingPatchRef.current = {
-      ...pendingPatchRef.current,
-      ...patch,
-      ...(patch.customScoreboardDesign
-        ? {
-            customScoreboardDesign: normalizeCustomScoreboardDesign({
-              ...(pendingPatchRef.current.customScoreboardDesign || config.customScoreboardDesign),
-              ...patch.customScoreboardDesign,
-            }),
-          }
-        : {}),
-    };
-
-    if (debounceTimerRef.current !== null) {
-      window.clearTimeout(debounceTimerRef.current);
-    }
-
-    debounceTimerRef.current = window.setTimeout(() => {
-      debounceTimerRef.current = null;
-      const toSend = { ...pendingPatchRef.current };
-      pendingPatchRef.current = {};
-      setLocalLogoDraft({});
-      setLocalDesignDraft(null);
-      if (Object.keys(toSend).length > 0) {
-        onChange(toSend);
+    setSavingDraft(true);
+    try {
+      if (onSaveRef.current) {
+        const result = await onSaveRef.current(payload);
+        if (result === false) {
+          return;
+        }
+      } else {
+        onChangeRef.current(payload);
       }
-    }, 180);
-  }
+      // Only clear draft if nothing newer was edited while saving
+      if (draftPatchRef.current === payload) {
+        draftPatchRef.current = null;
+        setDraftPatch(null);
+        onDraftChangeRef.current?.(null);
+      }
+    } finally {
+      setSavingDraft(false);
+    }
+  }, []);
 
-  function updateDesignField(
-    patch: Partial<CustomScoreboardDesign>,
-    debounce = false
-  ) {
+  // Global Ctrl+S / Cmd+S shortcut to save custom scoreboard (works even inside inputs)
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void triggerSave();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [triggerSave]);
+
+  function updateDesignField(patch: Partial<CustomScoreboardDesign>) {
     const mergedDesign = normalizeCustomScoreboardDesign({
       ...design,
       ...patch,
     });
-    const fullPatch: Partial<BroadcastOverlayConfig> = {
+    stageDraftPatch({
       style: 'custom_designer',
       customScoreboardDesign: mergedDesign,
-    };
-    if (debounce) {
-      setLocalDesignDraft((prev) => ({ ...(prev || {}), ...patch }));
-      flushPatchDebounced(fullPatch);
-    } else {
-      setLocalDesignDraft(null);
-      onChange(fullPatch);
-    }
+    });
   }
 
   function updateLogoNumberField(
     key: 'brandLogoSize' | 'brandLogoOpacity' | 'brandLogoOffsetX' | 'brandLogoOffsetY',
     value: number
   ) {
-    setLocalLogoDraft((prev) => ({ ...prev, [key]: value }));
-    flushPatchDebounced({ [key]: value });
+    stageDraftPatch({ [key]: value });
   }
 
   const cardBg = darkSurface
@@ -324,6 +430,66 @@ export function CustomScoreboardDesigner({
 
   return (
     <div className="space-y-4">
+      {/* STICKY MANUAL SAVE BAR (NO AUTO-SAVE) */}
+      <div
+        className={`sticky top-2 z-20 rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xl backdrop-blur-md transition-colors ${
+          isDirty
+            ? 'bg-amber-950/90 border-amber-500/60 text-amber-100'
+            : darkSurface
+              ? 'bg-slate-950/90 border-slate-800 text-slate-200'
+              : 'bg-white/95 border-slate-200 text-slate-800'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {isDirty ? (
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <div className="min-w-0">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider truncate">
+              {savingDraft
+                ? 'Saving Changes...'
+                : isDirty
+                  ? 'Unsaved Custom Scoreboard Changes'
+                  : 'All Changes Saved'}
+            </p>
+            <p className={`text-[10px] truncate ${isDirty ? 'text-amber-200/80' : labelMuted}`}>
+              {isDirty
+                ? 'Live editing is local & smooth — press Save or Ctrl+S to publish.'
+                : 'Auto-save is off. Edit freely, then save once with Save or Ctrl+S.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {isDirty && (
+            <button
+              type="button"
+              disabled={disabled || savingDraft}
+              onClick={discardDraft}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-400/40 bg-slate-950/60 hover:bg-slate-900 text-[11px] font-bold text-amber-100 disabled:opacity-50"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Discard
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!isDirty || disabled || savingDraft}
+            onClick={() => void triggerSave()}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider transition-all ${
+              isDirty && !disabled && !savingDraft
+                ? 'bg-orange-500 hover:bg-orange-400 text-slate-950 shadow-lg shadow-orange-500/25 cursor-pointer'
+                : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+            }`}
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{savingDraft ? 'Saving...' : 'Save Changes (Ctrl+S)'}</span>
+          </button>
+        </div>
+      </div>
+
       {/* SECTION 1: BROADCAST BRAND LOGO PLACEMENT & SIZE */}
       <div className={`rounded-xl border p-3.5 space-y-3 ${cardBg}`}>
         <div className="flex items-center justify-between gap-2">
@@ -341,9 +507,9 @@ export function CustomScoreboardDesigner({
           <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0">
             <input
               type="checkbox"
-              checked={config.showBrandLogo !== false}
+              checked={effectiveConfig.showBrandLogo !== false}
               disabled={disabled}
-              onChange={(e) => onChange({ showBrandLogo: e.target.checked })}
+              onChange={(e) => stageDraftPatch({ showBrandLogo: e.target.checked })}
               className="w-4 h-4 rounded border-slate-500 text-pink-500"
             />
             <span>Show</span>
@@ -384,13 +550,13 @@ export function CustomScoreboardDesigner({
           </span>
           <div className="grid grid-cols-3 gap-1.5">
             {OVERLAY_POSITIONS.map((pos) => {
-              const active = (config.brandLogoPosition || 'top-left') === pos;
+              const active = (effectiveConfig.brandLogoPosition || 'top-left') === pos;
               return (
                 <button
                   key={pos}
                   type="button"
                   disabled={disabled}
-                  onClick={() => onChange({ brandLogoPosition: pos })}
+                  onClick={() => stageDraftPatch({ brandLogoPosition: pos })}
                   className={`min-h-[32px] px-2 py-1 text-[11px] font-semibold rounded-lg border transition-colors ${
                     active
                       ? 'bg-pink-600 text-white border-pink-500'
@@ -492,11 +658,11 @@ export function CustomScoreboardDesigner({
           </div>
 
           <div className="flex items-center gap-1.5">
-            {config.style !== 'custom_designer' && (
+            {effectiveConfig.style !== 'custom_designer' && (
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => onChange({ style: 'custom_designer' })}
+                onClick={() => stageDraftPatch({ style: 'custom_designer' })}
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-lg bg-purple-600 hover:bg-purple-500 text-white"
               >
                 <Sparkles className="w-3 h-3" />
@@ -507,7 +673,7 @@ export function CustomScoreboardDesigner({
               type="button"
               disabled={disabled}
               onClick={() =>
-                onChange({
+                stageDraftPatch({
                   style: 'custom_designer',
                   customScoreboardDesign: { ...DEFAULT_CUSTOM_SCOREBOARD_DESIGN },
                 })
@@ -552,38 +718,38 @@ export function CustomScoreboardDesigner({
         {builderSubTab === 'canvas' && (() => {
           const activeCanvas: CustomScoreboardCanvasConfig =
             canvasOrientation === 'portrait'
-              ? config.portraitConfig?.customScoreboardDesign?.canvasLayout ||
-                config.customScoreboardDesign.canvasLayout ||
+              ? effectiveConfig.portraitConfig?.customScoreboardDesign?.canvasLayout ||
+                effectiveConfig.customScoreboardDesign.canvasLayout ||
                 DEFAULT_CUSTOM_CANVAS_CONFIG
-              : config.landscapeConfig?.customScoreboardDesign?.canvasLayout ||
-                config.customScoreboardDesign.canvasLayout ||
+              : effectiveConfig.landscapeConfig?.customScoreboardDesign?.canvasLayout ||
+                effectiveConfig.customScoreboardDesign.canvasLayout ||
                 DEFAULT_CUSTOM_CANVAS_CONFIG;
 
           const handleCanvasChange = (nextCanvas: CustomScoreboardCanvasConfig) => {
             if (canvasOrientation === 'portrait') {
-              onChange({
+              stageDraftPatch({
                 style: 'custom_designer',
                 portraitConfig: {
-                  ...(config.portraitConfig || {}),
+                  ...(effectiveConfig.portraitConfig || {}),
                   style: 'custom_designer',
                   customScoreboardDesign: {
-                    ...(config.portraitConfig?.customScoreboardDesign || {}),
+                    ...(effectiveConfig.portraitConfig?.customScoreboardDesign || {}),
                     canvasLayout: nextCanvas,
                   },
                 },
               });
             } else {
-              onChange({
+              stageDraftPatch({
                 style: 'custom_designer',
                 customScoreboardDesign: {
-                  ...config.customScoreboardDesign,
+                  ...effectiveConfig.customScoreboardDesign,
                   canvasLayout: nextCanvas,
                 },
                 landscapeConfig: {
-                  ...(config.landscapeConfig || {}),
+                  ...(effectiveConfig.landscapeConfig || {}),
                   style: 'custom_designer',
                   customScoreboardDesign: {
-                    ...(config.landscapeConfig?.customScoreboardDesign || {}),
+                    ...(effectiveConfig.landscapeConfig?.customScoreboardDesign || {}),
                     canvasLayout: nextCanvas,
                   },
                 },
@@ -599,10 +765,10 @@ export function CustomScoreboardDesigner({
               matchId={matchId}
               stream={activeStream}
               score={activeScore}
-              config={config}
+              config={effectiveConfig}
               onChange={handleCanvasChange}
               onOrientationChange={setCanvasOrientation}
-              disabled={disabled}
+              disabled={disabled || savingDraft}
             />
           );
         })()}
@@ -611,9 +777,10 @@ export function CustomScoreboardDesigner({
           <ScoreboardTemplatesPanel
             matchId={matchId || activeStream.id}
             sport={sport}
-            config={config}
-            disabled={disabled}
+            config={effectiveConfig}
+            disabled={disabled || savingDraft}
             onApplyLiveResult={(nextCfg) => {
+              discardDraft();
               if (onApplyFullConfig) {
                 onApplyFullConfig(nextCfg);
               } else {
@@ -638,7 +805,7 @@ export function CustomScoreboardDesigner({
                 type="button"
                 disabled={disabled}
                 onClick={() =>
-                  onChange({
+                  stageDraftPatch({
                     style: 'custom_designer',
                     customScoreboardDesign: { ...preset.design },
                   })
@@ -699,7 +866,7 @@ export function CustomScoreboardDesigner({
                   type="color"
                   value={design[cf.key]}
                   disabled={disabled}
-                  onChange={(e) => updateDesignField({ [cf.key]: e.target.value.toUpperCase() }, true)}
+                  onChange={(e) => updateDesignField({ [cf.key]: e.target.value.toUpperCase() })}
                   className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer shrink-0"
                 />
                 <div className="min-w-0">
@@ -728,7 +895,7 @@ export function CustomScoreboardDesigner({
               max={CUSTOM_DESIGN_BOUNDS.backgroundOpacity.max}
               step={CUSTOM_DESIGN_BOUNDS.backgroundOpacity.step}
               value={design.backgroundOpacity}
-              onChange={(e) => updateDesignField({ backgroundOpacity: Number(e.target.value) }, true)}
+              onChange={(e) => updateDesignField({ backgroundOpacity: Number(e.target.value) })}
               className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-purple-500"
             />
           </div>
@@ -744,7 +911,7 @@ export function CustomScoreboardDesigner({
               max={CUSTOM_DESIGN_BOUNDS.borderRadius.max}
               step={CUSTOM_DESIGN_BOUNDS.borderRadius.step}
               value={design.borderRadius}
-              onChange={(e) => updateDesignField({ borderRadius: Number(e.target.value) }, true)}
+              onChange={(e) => updateDesignField({ borderRadius: Number(e.target.value) })}
               className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-purple-500"
             />
           </div>
@@ -760,7 +927,7 @@ export function CustomScoreboardDesigner({
               max={CUSTOM_DESIGN_BOUNDS.borderWidth.max}
               step={CUSTOM_DESIGN_BOUNDS.borderWidth.step}
               value={design.borderWidth}
-              onChange={(e) => updateDesignField({ borderWidth: Number(e.target.value) }, true)}
+              onChange={(e) => updateDesignField({ borderWidth: Number(e.target.value) })}
               className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-purple-500"
             />
           </div>
@@ -776,7 +943,7 @@ export function CustomScoreboardDesigner({
               max={CUSTOM_DESIGN_BOUNDS.glowIntensity.max}
               step={CUSTOM_DESIGN_BOUNDS.glowIntensity.step}
               value={design.glowIntensity}
-              onChange={(e) => updateDesignField({ glowIntensity: Number(e.target.value) }, true)}
+              onChange={(e) => updateDesignField({ glowIntensity: Number(e.target.value) })}
               className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-purple-500"
             />
           </div>

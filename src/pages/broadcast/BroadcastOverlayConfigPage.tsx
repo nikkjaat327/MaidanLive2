@@ -358,6 +358,8 @@ export function BroadcastOverlayConfigPage() {
   const [eventAnimationsDraft, setEventAnimationsDraft] = useState<EventAnimationConfigMap | null>(
     null
   );
+  const [customDesignerDraft, setCustomDesignerDraft] =
+    useState<OverlayConfigPatchInput | null>(null);
   const [activeBoxTarget, setActiveBoxTarget] = useState<GeometryBoxTarget>('obsBox');
   const [boxDraft, setBoxDraft] = useState<
     Partial<Record<GeometryBoxTarget, ScoreboardGeometryBox>>
@@ -374,6 +376,7 @@ export function BroadcastOverlayConfigPage() {
 
   useEffect(() => {
     setEventAnimationsDraft(null);
+    setCustomDesignerDraft(null);
     setBoxDraft({});
   }, [matchId]);
 
@@ -533,8 +536,10 @@ export function BroadcastOverlayConfigPage() {
       Boolean(boxDraft.obsBox) ||
       Boolean(boxDraft.viewerLandscapeBox) ||
       Boolean(boxDraft.viewerPortraitBox);
-    if (!sliderDraft && !eventAnimationsDraft && !hasBoxDraft) return overlayConfig;
-    return mergeOverlayConfigPatch(overlayConfig, {
+    if (!sliderDraft && !eventAnimationsDraft && !customDesignerDraft && !hasBoxDraft) {
+      return overlayConfig;
+    }
+    let next = mergeOverlayConfigPatch(overlayConfig, {
       ...(sliderDraft || {}),
       ...(eventAnimationsDraft ? { eventAnimations: eventAnimationsDraft } : {}),
       ...(boxDraft.obsBox ? { obsBox: boxDraft.obsBox } : {}),
@@ -545,7 +550,20 @@ export function BroadcastOverlayConfigPage() {
         ? { viewerPortraitBox: boxDraft.viewerPortraitBox }
         : {}),
     });
-  }, [overlayConfig, sliderDraft, eventAnimationsDraft, boxDraft]);
+    if (customDesignerDraft) {
+      const scopedCustomDraft = buildScopedOverlayPatch(customDesignerDraft, editingScope);
+      next = mergeOverlayConfigPatch(next, scopedCustomDraft);
+    }
+    return next;
+  }, [overlayConfig, sliderDraft, eventAnimationsDraft, customDesignerDraft, boxDraft, editingScope]);
+
+  const savedScopedConfig = useMemo(() => {
+    if (editingScope === 'shared') return overlayConfig;
+    return resolveEffectiveOverlayConfig(overlayConfig, {
+      orientation: editingScope,
+      destination: editingScope === 'portrait' ? 'viewer' : previewDestination,
+    });
+  }, [overlayConfig, editingScope, previewDestination]);
 
   const scopedOverlayConfig = useMemo(() => {
     if (editingScope === 'shared') return effectiveOverlayConfig;
@@ -651,8 +669,8 @@ export function BroadcastOverlayConfigPage() {
     partial: OverlayConfigPatchInput,
     customNotice?: string,
     overrideScope?: EditingScope
-  ) {
-    if (!matchId) return;
+  ): Promise<boolean> {
+    if (!matchId) return false;
     const prev = overlayConfig;
     const scopedPartial = buildScopedOverlayPatch(partial, overrideScope ?? editingScope);
     const apiPatch: OverlayConfigPatchInput = { ...scopedPartial };
@@ -712,9 +730,11 @@ export function BroadcastOverlayConfigPage() {
       }
       setSaveNotice(customNotice || 'Synced to live OBS & MaidanLive players');
       window.setTimeout(() => setSaveNotice(null), 2400);
+      return true;
     } catch (err) {
       setOverlayConfig(prev);
       setActionError(extractApiError(err, 'Failed to save overlay configuration.'));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -2120,7 +2140,7 @@ export function BroadcastOverlayConfigPage() {
 
                 {/* Brand Logo Position/Size & Custom Scoreboard Builder */}
                 <CustomScoreboardDesigner
-                  config={scopedOverlayConfig}
+                  config={savedScopedConfig}
                   serverLogoUrl={brandLogoUrl}
                   matchId={stream.id}
                   sport={sport as ScoreboardDesignerSport}
@@ -2128,8 +2148,15 @@ export function BroadcastOverlayConfigPage() {
                   score={stageScore}
                   disabled={saving}
                   darkSurface
+                  onDraftChange={setCustomDesignerDraft}
+                  onSave={(patch) =>
+                    persistOverlayPatch(patch, 'Saved custom scoreboard changes to live OBS & players')
+                  }
                   onChange={(patch) => void persistOverlayPatch(patch)}
-                  onApplyFullConfig={(next) => setOverlayConfig(normalizeOverlayConfig(next))}
+                  onApplyFullConfig={(next) => {
+                    setCustomDesignerDraft(null);
+                    setOverlayConfig(normalizeOverlayConfig(next));
+                  }}
                 />
 
                 {/* Live Sponsor Advertisement (1-Button Toggle across OBS + MaidanLive) */}
