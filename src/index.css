@@ -369,6 +369,16 @@ html[data-obs-overlay-view="true"] #root {
   from { opacity: 1; transform: translate3d(0, 0, 0); }
   to { opacity: 0; transform: translate3d(0, 40px, 0); }
 }
+@keyframes mlTakeoverSlideInUp {
+  0% { opacity: 0; transform: translate3d(0, 110%, 0); }
+  20% { opacity: 1; }
+  100% { opacity: 1; transform: translate3d(0, 0%, 0); }
+}
+@keyframes mlTakeoverSlideOutDown {
+  0% { opacity: 1; transform: translate3d(0, 0%, 0); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(0, 110%, 0); }
+}
 @keyframes mlGfxZoomIn {
   from { opacity: 0; transform: scale3d(0.84, 0.84, 1); }
   to { opacity: 1; transform: scale3d(1, 1, 1); }

@@ -62,6 +62,7 @@ import { ObsGraphicsLayer } from '../../components/obsGraphics/ObsGraphicsLayer.
 import {
   useBroadcastEventQueue,
   type ActiveBroadcastEventItem,
+  type BroadcastEventPhase,
 } from '../../hooks/useBroadcastEventQueue.ts';
 import { BroadcastEventAnimationLayer } from '../../components/obs/BroadcastEventAnimationLayer.tsx';
 import {
@@ -184,6 +185,7 @@ function LiveCameraScoreboardLayer({
   containerWidth,
   activeEventItem,
   isEventExiting,
+  eventPhase,
 }: {
   stream: LiveStreamData | null;
   score: LiveScoreData | null;
@@ -193,6 +195,7 @@ function LiveCameraScoreboardLayer({
   containerWidth: number;
   activeEventItem: ActiveBroadcastEventItem | null;
   isEventExiting: boolean;
+  eventPhase?: BroadcastEventPhase;
 }) {
   if (!stream || containerWidth <= 0) return null;
   const scale = containerWidth / 1920;
@@ -237,6 +240,7 @@ function LiveCameraScoreboardLayer({
             isPortrait={false}
             activeEventItem={activeEventItem}
             isEventExiting={isEventExiting}
+            eventPhase={eventPhase}
           />
         )}
         <JioHotstarFullScoreboard
@@ -302,6 +306,7 @@ function ConnectedCameraTile({
   matchId,
   activeEventItem,
   isEventExiting,
+  eventPhase,
   onTileClick,
   onToggleAudio,
 }: {
@@ -325,6 +330,7 @@ function ConnectedCameraTile({
   matchId: string;
   activeEventItem: ActiveBroadcastEventItem | null;
   isEventExiting: boolean;
+  eventPhase?: BroadcastEventPhase;
   onTileClick: (cam: BroadcastCameraData) => void;
   onToggleAudio: (cam: BroadcastCameraData) => void;
 }) {
@@ -456,6 +462,7 @@ function ConnectedCameraTile({
             containerWidth={frameWidth}
             activeEventItem={activeEventItem}
             isEventExiting={isEventExiting}
+            eventPhase={eventPhase}
           />
         </div>
 
@@ -668,7 +675,11 @@ export function BroadcasterStudioPage() {
     graphicsState,
   } = useObsOverlay(activeMatchId || undefined);
 
-  const { activeItem: activeEventItem, isExiting: isEventExiting } = useBroadcastEventQueue({
+  const {
+    activeItem: activeEventItem,
+    isExiting: isEventExiting,
+    eventPhase,
+  } = useBroadcastEventQueue({
     matchId: activeMatchId || undefined,
     overlayConfig,
   });
@@ -1487,6 +1498,7 @@ export function BroadcasterStudioPage() {
                   matchId={activeMatchId}
                   activeEventItem={activeEventItem}
                   isEventExiting={isEventExiting}
+                  eventPhase={eventPhase}
                   onTileClick={handleTileClick}
                   onToggleAudio={(target) => void handleToggleAudio(target)}
                 />

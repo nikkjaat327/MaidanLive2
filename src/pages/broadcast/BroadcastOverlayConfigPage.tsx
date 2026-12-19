@@ -411,7 +411,7 @@ export function BroadcastOverlayConfigPage() {
   const [selectedEventKey, setSelectedEventKey] =
     useState<BroadcastEventKey>("SUPER_RAID");
   const [stagePickActive, setStagePickActive] = useState<boolean>(false);
-  const [pinPreview, setPinPreview] = useState<boolean>(true);
+  const [pinPreview, setPinPreview] = useState<boolean>(false);
   const [stageDataSource, setStageDataSource] = useState<"live" | "mock">(
     "live",
   );
@@ -763,6 +763,7 @@ export function BroadcastOverlayConfigPage() {
   const {
     activeItem: activeEventItem,
     isExiting: isEventExiting,
+    eventPhase,
     triggerLocalPreview,
   } = useBroadcastEventQueue({
     matchId,
@@ -2046,6 +2047,7 @@ export function BroadcastOverlayConfigPage() {
                                 serverClockOffsetMs={serverClockOffsetMs}
                                 activeEventItem={activeEventItem}
                                 isEventExiting={isEventExiting}
+                                eventPhase={eventPhase}
                                 destination={previewDestination}
                                 brandLogoUrl={brandLogoUrl}
                               />

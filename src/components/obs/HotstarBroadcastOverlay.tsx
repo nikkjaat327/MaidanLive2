@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../types/index.ts';
-import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
+import type {
+  ActiveBroadcastEventItem,
+  BroadcastEventPhase,
+} from '../../hooks/useBroadcastEventQueue.ts';
 import {
   DEFAULT_OBS_BOX,
   clampScoreboardGeometryBox,
   computeOverlayMetrics,
+  shouldShowScoreboardTakeover,
   type OverlayPosition,
 } from '../../utils/overlayConfig.ts';
 import { normalizeLowerThirdSystemConfig } from '../../utils/scoreboardCanvasNormalizer.ts';
@@ -23,6 +27,7 @@ interface HotstarBroadcastOverlayProps {
   className?: string;
   activeEventItem?: ActiveBroadcastEventItem | null;
   isEventExiting?: boolean;
+  eventPhase?: BroadcastEventPhase;
   destination?: 'obs' | 'viewer';
   brandLogoUrl?: string;
 }
@@ -45,6 +50,7 @@ export function HotstarBroadcastOverlay({
   className = '',
   activeEventItem = null,
   isEventExiting = false,
+  eventPhase,
   destination = 'obs',
   brandLogoUrl,
 }: HotstarBroadcastOverlayProps) {
@@ -179,7 +185,11 @@ export function HotstarBroadcastOverlay({
 
   const hasCustomRadius = typeof config.borderRadius === 'number' && Number.isFinite(config.borderRadius);
   const hasCustomBorderWidth = typeof config.borderWidth === 'number' && Number.isFinite(config.borderWidth) && config.borderWidth > 0;
-  const shellStyle: React.CSSProperties = {
+  const clipShellStyle: React.CSSProperties = {
+    ...(hasCustomRadius ? { borderRadius: `${config.borderRadius}px` } : {}),
+  };
+
+  const scoreboardBorderStyle: React.CSSProperties = {
     ...(hasCustomRadius ? { borderRadius: `${config.borderRadius}px` } : {}),
     ...(hasCustomBorderWidth
       ? {
@@ -195,6 +205,32 @@ export function HotstarBroadcastOverlay({
           opacity: Math.max(0.25, Math.min(1, config.backgroundOpacity + 0.08)),
         }
       : {}),
+  };
+
+  const takeoverEnabled = shouldShowScoreboardTakeover(config);
+  const resolvedEventPhase: BroadcastEventPhase =
+    eventPhase ?? (activeEventItem ? (isEventExiting ? 'event_exit' : 'event_active') : 'idle');
+  const isScoreboardHiddenBelow =
+    takeoverEnabled &&
+    (resolvedEventPhase === 'scoreboard_exit' ||
+      resolvedEventPhase === 'event_active' ||
+      resolvedEventPhase === 'event_exit');
+
+  const scoreboardSlideStyle: React.CSSProperties = {
+    ...scoreboardBorderStyle,
+    transform: isScoreboardHiddenBelow ? 'translate3d(0, 110%, 0)' : 'translate3d(0, 0%, 0)',
+    opacity: isScoreboardHiddenBelow
+      ? 0
+      : typeof scoreboardBorderStyle.opacity === 'number'
+        ? scoreboardBorderStyle.opacity
+        : 1,
+    transition:
+      resolvedEventPhase === 'scoreboard_exit'
+        ? 'transform 280ms cubic-bezier(0.4, 0, 1, 1), opacity 210ms ease-in'
+        : resolvedEventPhase === 'scoreboard_enter'
+          ? 'transform 300ms cubic-bezier(0.16, 1, 0.3, 1), opacity 230ms ease-out'
+          : 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1), opacity 210ms ease-out',
+    willChange: 'transform, opacity',
   };
 
   const nonSlotAlignClass = (() => {
@@ -254,22 +290,25 @@ export function HotstarBroadcastOverlay({
               className={`pointer-events-auto min-w-0 transition-[width,max-width] duration-200 ease-out ${wrapperWidthClass}`}
             >
               <div
-                style={shellStyle}
+                style={clipShellStyle}
                 className={`relative overflow-hidden w-full ${hasCustomRadius ? '' : 'rounded-xl'}`}
               >
-                <ScoreboardStyleRenderer
-                  stream={stream}
-                  score={score}
-                  config={config}
-                  theme={theme}
-                  isPortrait={isPortrait}
-                  serverClockOffsetMs={serverClockOffsetMs}
-                  brandLogoUrl={brandLogoUrl}
-                  fitBox={Boolean(obsBox)}
-                />
+                <div style={scoreboardSlideStyle} className="relative w-full overflow-hidden">
+                  <ScoreboardStyleRenderer
+                    stream={stream}
+                    score={score}
+                    config={config}
+                    theme={theme}
+                    isPortrait={isPortrait}
+                    serverClockOffsetMs={serverClockOffsetMs}
+                    brandLogoUrl={brandLogoUrl}
+                    fitBox={Boolean(obsBox)}
+                  />
+                </div>
                 <ScoreboardEventTakeoverOverlay
                   activeItem={activeEventItem}
                   isExiting={isEventExiting}
+                  phase={resolvedEventPhase}
                   overlayConfig={config}
                   compact={config.mode === 'compact' || config.mode === 'score_only'}
                   isPortrait={isPortrait}

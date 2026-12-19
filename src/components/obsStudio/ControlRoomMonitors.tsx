@@ -137,7 +137,11 @@ function ScaledScoreboardOverlayLayer({
 
   const timeoutInfo = resolveMatchTimeoutState(normalizedStream, score);
   const timeoutDecision = resolveTimeoutOverlayDecision(config, timeoutInfo);
-  const { activeItem: activeEventItem, isExiting: isEventExiting } = useBroadcastEventQueue({
+  const {
+    activeItem: activeEventItem,
+    isExiting: isEventExiting,
+    eventPhase,
+  } = useBroadcastEventQueue({
     matchId: stream.id,
     overlayConfig: config,
   });
@@ -172,6 +176,7 @@ function ScaledScoreboardOverlayLayer({
             isPortrait={false}
             activeEventItem={activeEventItem}
             isEventExiting={isEventExiting}
+            eventPhase={eventPhase}
           />
         )}
         <JioHotstarFullScoreboard

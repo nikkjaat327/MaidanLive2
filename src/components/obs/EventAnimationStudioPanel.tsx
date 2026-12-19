@@ -213,11 +213,12 @@ export function EventAnimationStudioPanel({
 
   const handleSelectEventWithAutoPreview = (key: BroadcastEventKey) => {
     onSelectEventKey(key);
+    if (pinPreview) onTogglePinPreview(false);
     if (autoPreviewOnEdit) {
       const targetRule = normalizedMap[key];
       onPreviewOnStage(buildSamplePayload(key, targetRule), normalizedMap, {
         replayEntry: true,
-        sticky: pinPreview,
+        sticky: false,
       });
     }
   };
@@ -232,7 +233,7 @@ export function EventAnimationStudioPanel({
     if (autoPreviewOnEdit) {
       onPreviewOnStage(buildSamplePayload(selectedEventKey, nextRule), nextMap, {
         replayEntry: true,
-        sticky: pinPreview,
+        sticky: false,
       });
     }
   };
@@ -438,7 +439,7 @@ export function EventAnimationStudioPanel({
                     onPreviewOnStage(
                       buildSamplePayload(selectedEventKey, activeRule),
                       normalizedMap,
-                      { replayEntry: true, sticky: pinPreview }
+                      { replayEntry: true, sticky: false }
                     );
                   }
                 }}
@@ -620,9 +621,10 @@ export function EventAnimationStudioPanel({
                     onClick={(e) => {
                       e.stopPropagation();
                       onSelectEventKey(key);
+                      if (pinPreview) onTogglePinPreview(false);
                       onPreviewOnStage(buildSamplePayload(key, rule), normalizedMap, {
                         replayEntry: true,
-                        sticky: pinPreview,
+                        sticky: false,
                       });
                     }}
                     className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-400 flex items-center justify-center text-cyan-300 shrink-0"

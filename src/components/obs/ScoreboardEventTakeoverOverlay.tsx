@@ -6,11 +6,12 @@ import {
   resolveEventStyleOption,
 } from '../../utils/eventAnimations.ts';
 import { shouldShowScoreboardTakeover } from '../../utils/overlayConfig.ts';
-import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
+import type {
+  ActiveBroadcastEventItem,
+  BroadcastEventPhase,
+} from '../../hooks/useBroadcastEventQueue.ts';
 import {
   EMBER_OFFSETS,
-  getEntryTransitionCss,
-  getExitTransitionCss,
   getIdleAnimationCss,
   hexToRgba,
   renderPatternBackdrop,
@@ -26,6 +27,7 @@ import {
 interface ScoreboardEventTakeoverOverlayProps {
   activeItem?: ActiveBroadcastEventItem | null;
   isExiting?: boolean;
+  phase?: BroadcastEventPhase;
   overlayConfig: BroadcastOverlayConfig;
   compact?: boolean;
   isPortrait?: boolean;
@@ -35,12 +37,14 @@ interface ScoreboardEventTakeoverOverlayProps {
 
 /**
  * Floodlit stadium broadcast scoreboard-area takeover graphic.
- * Replaces live scoreboard figures inside the scoreboard container (`absolute inset-0`)
- * for the configured duration, honoring all Admin alignment, transition, motion, size & color settings.
+ * Slides up from bottom to top into the scoreboard slot after the scoreboard
+ * slides down, holds for the configured duration, then slides back down to bottom
+ * before the scoreboard slides back up to its original position.
  */
 export function ScoreboardEventTakeoverOverlay({
   activeItem = null,
   isExiting = false,
+  phase,
   overlayConfig,
   compact = false,
   isPortrait = false,
@@ -74,7 +78,14 @@ export function ScoreboardEventTakeoverOverlay({
   );
 
   const takeoverEnabled = forceShow || shouldShowScoreboardTakeover(overlayConfig);
-  if (!activeItem || !takeoverEnabled) {
+  const resolvedPhase: BroadcastEventPhase =
+    phase ?? (activeItem ? (isExiting ? 'event_exit' : 'event_active') : 'idle');
+  const shouldRenderTakeover =
+    Boolean(activeItem) &&
+    takeoverEnabled &&
+    (resolvedPhase === 'event_active' || resolvedPhase === 'event_exit');
+
+  if (!shouldRenderTakeover || !activeItem) {
     return null;
   }
 
@@ -155,8 +166,9 @@ export function ScoreboardEventTakeoverOverlay({
   const padX = Math.max(8, Math.min(36, Math.round((rule.containerPaddingX || 24) * 0.65)));
   const padY = Math.max(3, Math.min(12, Math.round((rule.containerPaddingY || 16) * 0.25)));
 
-  const entryCss = getEntryTransitionCss(rule.entryTransition || 'slam_3d');
-  const exitCss = getExitTransitionCss(rule.exitTransition || 'slam_out');
+  const entryCss = 'mlTakeoverSlideInUp 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards';
+  const exitCss = 'mlTakeoverSlideOutDown 320ms cubic-bezier(0.4, 0, 1, 1) forwards';
+  const effectiveExiting = resolvedPhase === 'event_exit' || isExiting;
 
   const metaLine = (
     <div
@@ -231,8 +243,8 @@ export function ScoreboardEventTakeoverOverlay({
           borderWidthPx > 0
             ? `inset 0 0 0 ${borderWidthPx}px ${hexToRgba(borderColorHex, 0.78)}, inset 0 0 28px ${hexToRgba(primaryHex, 0.45)}`
             : `inset 0 0 28px ${hexToRgba(primaryHex, 0.45)}`,
-        animation: isExiting ? exitCss : entryCss,
-        willChange: 'transform, opacity, filter',
+        animation: effectiveExiting ? exitCss : entryCss,
+        willChange: 'transform, opacity',
       }}
       className="absolute inset-0 overflow-hidden pointer-events-none select-none flex flex-col justify-between"
       aria-live="polite"

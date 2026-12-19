@@ -15,8 +15,17 @@ export interface ActiveBroadcastEventItem {
   sticky?: boolean;
 }
 
+export type BroadcastEventPhase =
+  | 'idle'
+  | 'scoreboard_exit'
+  | 'event_active'
+  | 'event_exit'
+  | 'scoreboard_enter';
+
 const VALID_EVENT_KEY_SET = new Set<string>(BROADCAST_EVENT_KEYS);
-const EXIT_TRANSITION_MS = 440;
+export const SCOREBOARD_EXIT_MS = 280;
+export const EVENT_EXIT_MS = 320;
+export const SCOREBOARD_ENTER_MS = 300;
 
 export function useBroadcastEventQueue({
   matchId,
@@ -28,23 +37,41 @@ export function useBroadcastEventQueue({
   allowLiveSocket?: boolean;
 }) {
   const [queue, setQueue] = useState<BroadcastEventTriggerPayload[]>([]);
-  const [activeItem, setActiveItem] = useState<ActiveBroadcastEventItem | null>(null);
-  const [isExiting, setIsExiting] = useState<boolean>(false);
+  const [stagedItem, setStagedItem] = useState<ActiveBroadcastEventItem | null>(null);
+  const [eventPhase, setEventPhase] = useState<BroadcastEventPhase>('idle');
 
   const seenEventIdsRef = useRef<Set<string>>(new Set());
   const eventAnimationsRef = useRef(normalizeEventAnimationsConfig(overlayConfig?.eventAnimations));
+  const phaseRef = useRef<BroadcastEventPhase>('idle');
+  const timersRef = useRef<number[]>([]);
+
+  phaseRef.current = eventPhase;
+
+  const clearPhaseTimers = useCallback(() => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
+    }
+    timersRef.current = [];
+  }, []);
 
   useEffect(() => {
     eventAnimationsRef.current = normalizeEventAnimationsConfig(overlayConfig?.eventAnimations);
   }, [overlayConfig?.eventAnimations]);
 
+  useEffect(() => {
+    return () => {
+      clearPhaseTimers();
+    };
+  }, [clearPhaseTimers]);
+
   // Clear queue if match changes
   useEffect(() => {
+    clearPhaseTimers();
     seenEventIdsRef.current.clear();
     setQueue([]);
-    setActiveItem(null);
-    setIsExiting(false);
-  }, [matchId]);
+    setStagedItem(null);
+    setEventPhase('idle');
+  }, [matchId, clearPhaseTimers]);
 
   const enqueuePayload = useCallback(
     (payload: BroadcastEventTriggerPayload, options?: { bypassEnabledCheck?: boolean; bypassDedup?: boolean }) => {
@@ -89,42 +116,68 @@ export function useBroadcastEventQueue({
     };
   }, [allowLiveSocket, matchId, enqueuePayload]);
 
-  // Pop next item when idle
+  // Pop next item when fully idle (after previous scoreboard_enter has finished)
   useEffect(() => {
-    if (activeItem || queue.length === 0) return;
+    if (eventPhase !== 'idle' || stagedItem || queue.length === 0) return;
     const [next, ...rest] = queue;
     const rule = eventAnimationsRef.current[next.eventKey];
     const durationSec = rule?.durationSeconds ?? 4;
     const durationMs = Math.max(1500, Math.min(15000, Math.round(durationSec * 1000)));
     setQueue(rest);
-    setIsExiting(false);
-    setActiveItem({
+    setStagedItem({
       payload: next,
       durationMs,
       instanceKey: `${next.eventId || next.eventKey}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       sticky: false,
     });
-  }, [activeItem, queue]);
+    setEventPhase('scoreboard_exit');
+  }, [eventPhase, stagedItem, queue]);
 
-  // Run hold -> exit -> advance lifecycle strictly for Admin-configured duration (unless pinned/sticky in studio)
+  // Sequential 4-phase choreography:
+  // 1) scoreboard_exit (scoreboard slides down)
+  // 2) event_active (event slides up from bottom & holds for durationMs - EVENT_EXIT_MS)
+  // 3) event_exit (event slides down to bottom)
+  // 4) scoreboard_enter (scoreboard slides up from bottom to original position)
+  // -> idle
   useEffect(() => {
-    if (!activeItem || activeItem.sticky) return;
-    const exitDelayMs = Math.max(500, activeItem.durationMs - EXIT_TRANSITION_MS);
+    clearPhaseTimers();
 
-    const exitTimer = window.setTimeout(() => {
-      setIsExiting(true);
-    }, exitDelayMs);
+    if (eventPhase === 'scoreboard_exit' && stagedItem) {
+      const id = window.setTimeout(() => {
+        setEventPhase('event_active');
+      }, SCOREBOARD_EXIT_MS);
+      timersRef.current.push(id);
+      return clearPhaseTimers;
+    }
 
-    const doneTimer = window.setTimeout(() => {
-      setActiveItem(null);
-      setIsExiting(false);
-    }, activeItem.durationMs);
+    if (eventPhase === 'event_active' && stagedItem && !stagedItem.sticky) {
+      const holdMs = Math.max(500, stagedItem.durationMs - EVENT_EXIT_MS);
+      const id = window.setTimeout(() => {
+        setEventPhase('event_exit');
+      }, holdMs);
+      timersRef.current.push(id);
+      return clearPhaseTimers;
+    }
 
-    return () => {
-      window.clearTimeout(exitTimer);
-      window.clearTimeout(doneTimer);
-    };
-  }, [activeItem]);
+    if (eventPhase === 'event_exit') {
+      const id = window.setTimeout(() => {
+        setStagedItem(null);
+        setEventPhase('scoreboard_enter');
+      }, EVENT_EXIT_MS);
+      timersRef.current.push(id);
+      return clearPhaseTimers;
+    }
+
+    if (eventPhase === 'scoreboard_enter') {
+      const id = window.setTimeout(() => {
+        setEventPhase('idle');
+      }, SCOREBOARD_ENTER_MS);
+      timersRef.current.push(id);
+      return clearPhaseTimers;
+    }
+
+    return clearPhaseTimers;
+  }, [eventPhase, stagedItem, clearPhaseTimers]);
 
   const triggerLocalPreview = useCallback(
     (
@@ -133,8 +186,8 @@ export function useBroadcastEventQueue({
       options?: { sticky?: boolean; replayEntry?: boolean; durationMsOverride?: number }
     ) => {
       if (replaceCurrent) {
+        clearPhaseTimers();
         setQueue([]);
-        setIsExiting(false);
         const sticky = Boolean(options?.sticky);
         const replayEntry = options?.replayEntry !== false;
         const rule = eventAnimationsRef.current[payload.eventKey];
@@ -144,7 +197,9 @@ export function useBroadcastEventQueue({
             ? Math.max(1100, Math.min(15000, Math.round(options.durationMsOverride)))
             : Math.max(1500, Math.min(15000, Math.round(durationSec * 1000)));
 
-        setActiveItem((prev) => {
+        const currentPhase = phaseRef.current;
+
+        setStagedItem((prev) => {
           const keepInstance =
             !replayEntry &&
             prev &&
@@ -159,22 +214,39 @@ export function useBroadcastEventQueue({
               : `preview-${payload.eventKey}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           };
         });
+
+        // If the scoreboard is already hidden in event_active, swap cleanly in place;
+        // otherwise slide the scoreboard down first before bringing the event up.
+        if (currentPhase === 'event_active') {
+          setEventPhase('event_active');
+        } else {
+          setEventPhase('scoreboard_exit');
+        }
         return;
       }
       enqueuePayload(payload, { bypassEnabledCheck: true, bypassDedup: true });
     },
-    [enqueuePayload]
+    [enqueuePayload, clearPhaseTimers]
   );
 
   const clearQueue = useCallback(() => {
+    clearPhaseTimers();
     setQueue([]);
-    setActiveItem(null);
-    setIsExiting(false);
-  }, []);
+    setStagedItem(null);
+    if (phaseRef.current !== 'idle') {
+      setEventPhase('scoreboard_enter');
+    }
+  }, [clearPhaseTimers]);
+
+  // Only expose activeItem while the event itself should be visible (event_active / event_exit)
+  const activeItem =
+    eventPhase === 'event_active' || eventPhase === 'event_exit' ? stagedItem : null;
+  const isExiting = eventPhase === 'event_exit';
 
   return {
     activeItem,
     isExiting,
+    eventPhase,
     queueLength: queue.length,
     triggerLocalPreview,
     clearQueue,

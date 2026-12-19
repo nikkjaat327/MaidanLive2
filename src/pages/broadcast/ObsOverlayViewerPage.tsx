@@ -173,7 +173,11 @@ export function ObsOverlayViewerPage() {
     [overlayConfig, location.search]
   );
 
-  const { activeItem: activeEventItem, isExiting: isEventExiting } = useBroadcastEventQueue({
+  const {
+    activeItem: activeEventItem,
+    isExiting: isEventExiting,
+    eventPhase,
+  } = useBroadcastEventQueue({
     matchId: effectiveMatchId,
     overlayConfig: effectiveConfig,
   });
@@ -324,6 +328,7 @@ export function ObsOverlayViewerPage() {
             serverClockOffsetMs={serverClockOffsetMs}
             activeEventItem={activeEventItem}
             isEventExiting={isEventExiting}
+            eventPhase={eventPhase}
             destination="obs"
             brandLogoUrl={brandLogoUrl}
           />

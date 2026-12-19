@@ -74,7 +74,11 @@ export function AdminScoreboardPage() {
   const [obsOverlayConfig, setObsOverlayConfig] = useState<BroadcastOverlayConfig>(DEFAULT_OVERLAY_CONFIG);
 
   const selectedId = id || streams[0]?.id || '';
-  const { activeItem: activeEventItem, isExiting: isEventExiting } = useBroadcastEventQueue({
+  const {
+    activeItem: activeEventItem,
+    isExiting: isEventExiting,
+    eventPhase,
+  } = useBroadcastEventQueue({
     matchId: selectedId || undefined,
     overlayConfig: obsOverlayConfig,
   });
@@ -482,6 +486,7 @@ export function AdminScoreboardPage() {
                 score={score}
                 activeEventItem={activeEventItem}
                 isEventExiting={isEventExiting}
+                eventPhase={eventPhase}
                 overlayConfig={obsOverlayConfig}
               />
             </div>

@@ -482,7 +482,11 @@ export function LiveBroadcastView({
     [normalizedOverlayConfig, timeoutInfo]
   );
 
-  const { activeItem: activeEventItem, isExiting: isEventExiting } = useBroadcastEventQueue({
+  const {
+    activeItem: activeEventItem,
+    isExiting: isEventExiting,
+    eventPhase,
+  } = useBroadcastEventQueue({
     matchId: broadcast.id,
     overlayConfig: normalizedOverlayConfig,
   });
@@ -2132,6 +2136,7 @@ export function LiveBroadcastView({
                       isPortrait={playerOrientation === 'portrait'}
                       activeEventItem={activeEventItem}
                       isEventExiting={isEventExiting}
+                      eventPhase={eventPhase}
                       destination="viewer"
                     />
                   </div>
@@ -2415,6 +2420,7 @@ export function LiveBroadcastView({
                   hideSubStrip
                   activeEventItem={activeEventItem}
                   isEventExiting={isEventExiting}
+                  eventPhase={eventPhase}
                   overlayConfig={resolvedPlayerOverlayConfig}
                 />
               )}

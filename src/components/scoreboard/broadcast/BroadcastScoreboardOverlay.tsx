@@ -1,7 +1,10 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Trophy } from 'lucide-react';
 import { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../../types/index.ts';
-import type { ActiveBroadcastEventItem } from '../../../hooks/useBroadcastEventQueue.ts';
+import type {
+  ActiveBroadcastEventItem,
+  BroadcastEventPhase,
+} from '../../../hooks/useBroadcastEventQueue.ts';
 import { BroadcastScoreboard } from '../../broadcast/BroadcastScoreboard.tsx';
 import { KabaddiAnimations } from '../kabaddi/KabaddiAnimations.tsx';
 import {
@@ -18,6 +21,7 @@ interface BroadcastScoreboardOverlayProps {
   layoutMode?: 'portrait' | 'landscape';
   activeEventItem?: ActiveBroadcastEventItem | null;
   isEventExiting?: boolean;
+  eventPhase?: BroadcastEventPhase;
   overlayConfig?: BroadcastOverlayConfig;
 }
 
@@ -28,6 +32,7 @@ export const BroadcastScoreboardOverlay = memo(function BroadcastScoreboardOverl
   layoutMode = 'landscape',
   activeEventItem = null,
   isEventExiting = false,
+  eventPhase,
   overlayConfig,
 }: BroadcastScoreboardOverlayProps) {
   const resultDeclared = Boolean(score.resultStatus && score.resultStatus !== 'NOT_DECLARED');
@@ -102,6 +107,7 @@ export const BroadcastScoreboardOverlay = memo(function BroadcastScoreboardOverl
         className="w-full"
         activeEventItem={activeEventItem}
         isEventExiting={isEventExiting}
+        eventPhase={eventPhase}
         overlayConfig={overlayCfg}
       />
 

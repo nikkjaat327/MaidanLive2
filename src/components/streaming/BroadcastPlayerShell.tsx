@@ -140,7 +140,11 @@ export function BroadcastPlayerShell({
         );
   const timeoutInfo = resolveMatchTimeoutState(stream, score);
   const timeoutDecision = resolveTimeoutOverlayDecision(normalizedOverlayConfig, timeoutInfo);
-  const { activeItem: activeEventItem, isExiting: isEventExiting } = useBroadcastEventQueue({
+  const {
+    activeItem: activeEventItem,
+    isExiting: isEventExiting,
+    eventPhase,
+  } = useBroadcastEventQueue({
     matchId: stream.id || stream._id,
     overlayConfig: normalizedOverlayConfig,
   });
@@ -403,6 +407,7 @@ export function BroadcastPlayerShell({
                     layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
                     activeEventItem={activeEventItem}
                     isEventExiting={isEventExiting}
+                    eventPhase={eventPhase}
                     overlayConfig={normalizedOverlayConfig}
                   />
                 </div>
@@ -423,6 +428,7 @@ export function BroadcastPlayerShell({
                     layoutMode={isPortraitViewport ? 'portrait' : layout.stageOrientation}
                     activeEventItem={activeEventItem}
                     isEventExiting={isEventExiting}
+                    eventPhase={eventPhase}
                     overlayConfig={normalizedOverlayConfig}
                   />
                 </div>

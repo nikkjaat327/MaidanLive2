@@ -1,9 +1,16 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { BroadcastOverlayConfig, NormalizedBroadcast } from '../../types/index.ts';
-import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
+import type {
+  ActiveBroadcastEventItem,
+  BroadcastEventPhase,
+} from '../../hooks/useBroadcastEventQueue.ts';
 import { ScoreboardEventTakeoverOverlay } from '../obs/ScoreboardEventTakeoverOverlay.tsx';
 import { TeamAvatar } from '../common/TeamAvatar.tsx';
-import { normalizeOverlayConfig, resolveBrandLogoUrl } from '../../utils/overlayConfig.ts';
+import {
+  normalizeOverlayConfig,
+  resolveBrandLogoUrl,
+  shouldShowScoreboardTakeover,
+} from '../../utils/overlayConfig.ts';
 import { useEnvBrandLogo } from '../../hooks/useEnvBrandLogo.ts';
 
 interface BroadcastScoreboardProps {
@@ -14,6 +21,7 @@ interface BroadcastScoreboardProps {
   className?: string;
   activeEventItem?: ActiveBroadcastEventItem | null;
   isEventExiting?: boolean;
+  eventPhase?: BroadcastEventPhase;
   overlayConfig?: BroadcastOverlayConfig;
 }
 
@@ -78,6 +86,7 @@ export const BroadcastScoreboard = memo(function BroadcastScoreboard({
   className = '',
   activeEventItem = null,
   isEventExiting = false,
+  eventPhase,
   overlayConfig,
 }: BroadcastScoreboardProps) {
   const cfg = normalizeOverlayConfig(overlayConfig || broadcast.raw?.overlayConfig);
@@ -95,14 +104,38 @@ export const BroadcastScoreboard = memo(function BroadcastScoreboard({
     broadcast.teamB.primaryText
   );
 
+  const takeoverEnabled = shouldShowScoreboardTakeover(cfg);
+  const resolvedEventPhase: BroadcastEventPhase =
+    eventPhase ?? (activeEventItem ? (isEventExiting ? 'event_exit' : 'event_active') : 'idle');
+  const isScoreboardHiddenBelow =
+    takeoverEnabled &&
+    (resolvedEventPhase === 'scoreboard_exit' ||
+      resolvedEventPhase === 'event_active' ||
+      resolvedEventPhase === 'event_exit');
+  const scoreboardSlideStyle: React.CSSProperties = {
+    transform: isScoreboardHiddenBelow ? 'translate3d(0, 110%, 0)' : 'translate3d(0, 0%, 0)',
+    opacity: isScoreboardHiddenBelow ? 0 : 1,
+    transition:
+      resolvedEventPhase === 'scoreboard_exit'
+        ? 'transform 280ms cubic-bezier(0.4, 0, 1, 1), opacity 210ms ease-in'
+        : resolvedEventPhase === 'scoreboard_enter'
+          ? 'transform 300ms cubic-bezier(0.16, 1, 0.3, 1), opacity 230ms ease-out'
+          : 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1), opacity 210ms ease-out',
+    willChange: 'transform, opacity',
+  };
+
   // Unified 100%-width stacked Broadcast Scoreboard layout across BOTH Portrait and Landscape
   if (compact) {
     return (
       <section
         aria-label={`${broadcast.sport} Live Scoreboard`}
         data-scoreboard-layout={isPortrait ? 'portrait' : 'landscape'}
-        className={`relative w-full bg-[#0A1120]/95 backdrop-blur-md border-y border-slate-700/85 rounded-none overflow-hidden shadow-2xl text-white ${className}`}
+        className={`relative w-full rounded-none overflow-hidden text-white ${className}`}
       >
+        <div
+          style={scoreboardSlideStyle}
+          className="relative w-full bg-[#0A1120]/95 backdrop-blur-md border-y border-slate-700/85 shadow-2xl overflow-hidden"
+        >
         <div className="flex items-center justify-between gap-2 px-2.5 py-0.5 bg-slate-950/95 border-b border-slate-800/90">
           <div className="flex items-center gap-1.5 min-w-0">
             {cfg.showBrandLogo && logoUrl && !logoFailed && (
@@ -210,9 +243,12 @@ export const BroadcastScoreboard = memo(function BroadcastScoreboard({
           </div>
         </div>
 
+        </div>
+
         <ScoreboardEventTakeoverOverlay
           activeItem={activeEventItem}
           isExiting={isEventExiting}
+          phase={resolvedEventPhase}
           overlayConfig={cfg}
           compact
           isPortrait={isPortrait}
@@ -225,8 +261,12 @@ export const BroadcastScoreboard = memo(function BroadcastScoreboard({
     <section
       aria-label={`${broadcast.sport} Live Scoreboard`}
       data-scoreboard-layout={isPortrait ? 'portrait' : 'landscape'}
-      className={`relative w-full bg-[#0A1120] border-y lg:border border-slate-700/85 rounded-none lg:rounded-xl overflow-hidden shadow-2xl text-white ${className}`}
+      className={`relative w-full rounded-none lg:rounded-xl overflow-hidden text-white ${className}`}
     >
+      <div
+        style={scoreboardSlideStyle}
+        className="relative w-full bg-[#0A1120] border-y lg:border border-slate-700/85 rounded-none lg:rounded-xl shadow-2xl overflow-hidden"
+      >
       {/* Top Meta Bar (Status, Clock, Period, Logo) — identical across Portrait & Landscape */}
       <div className="flex items-center justify-between gap-2.5 px-3.5 py-2 bg-slate-950 border-b border-slate-800/90">
         <div className="flex items-center gap-2 min-w-0">
@@ -378,9 +418,12 @@ export const BroadcastScoreboard = memo(function BroadcastScoreboard({
         </div>
       )}
 
+      </div>
+
       <ScoreboardEventTakeoverOverlay
         activeItem={activeEventItem}
         isExiting={isEventExiting}
+        phase={resolvedEventPhase}
         overlayConfig={cfg}
         compact={false}
         isPortrait={isPortrait}
