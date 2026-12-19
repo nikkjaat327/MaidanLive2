@@ -22,10 +22,12 @@ import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useFollowingFeedQuery } from '../../hooks/queries/useEngagementQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import type { FollowingFeedPayload } from '../../services/engagement/engagementService.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function FollowingPage() {
   const isOnline = useOnlineStatus();
   const { customerUser, customerLoading, updateCustomerUser } = useAuth();
+  const { t } = useLanguage();
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
   const feedQuery = useFollowingFeedQuery(Boolean(customerUser));
@@ -305,14 +307,14 @@ export function FollowingPage() {
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-12">
         <EmptyState
           icon={<Bell className="w-6 h-6" />}
-          title="Sign in for My Favorites"
+          title={t('following.signInTitle', 'Sign in for My Favorites')}
           description="Follow your favorite local teams, players, and tournaments to get a personalized hub of live streams, schedules, and results."
           action={
             <Link
               to="/login"
               className="min-h-[42px] inline-flex items-center px-5 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
             >
-              Sign In
+              {t('nav.signIn', 'Sign In')}
             </Link>
           }
         />
@@ -328,10 +330,10 @@ export function FollowingPage() {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 inline-flex items-center gap-2">
             <Heart className="w-6 h-6 text-[#EA580C]" />
-            <span>My Favorites &amp; Following</span>
+            <span>{t('following.title', 'My Favorites & Following')}</span>
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Matches, stats, and schedules for your followed teams, players, and tournaments.
+            {t('following.subtitle', 'Matches, stats, and schedules for your followed teams, players, and tournaments.')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -340,21 +342,21 @@ export function FollowingPage() {
             className="min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
           >
             <Users className="w-4 h-4" />
-            <span>Teams</span>
+            <span>{t('nav.teams', 'Teams')}</span>
           </Link>
           <Link
             to="/players"
             className="min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
           >
             <UserCheck className="w-4 h-4" />
-            <span>Players</span>
+            <span>{t('nav.players', 'Players')}</span>
           </Link>
           <Link
             to="/tournaments"
             className="min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
           >
             <Trophy className="w-4 h-4" />
-            <span>Tournaments</span>
+            <span>{t('nav.tournaments', 'Tournaments')}</span>
           </Link>
         </div>
       </div>
@@ -369,7 +371,7 @@ export function FollowingPage() {
         <EmptyState
           variant="teams"
           icon={<Heart className="w-6 h-6" />}
-          title="You aren't following any teams, players, or tournaments yet"
+          title={t('following.emptyTitle', "You aren't following any teams, players, or tournaments yet")}
           description="Tap Follow on any team, player profile, or tournament page to build your personalized sports feed."
           action={
             <div className="flex flex-wrap justify-center gap-2">

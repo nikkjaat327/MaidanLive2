@@ -39,6 +39,7 @@ import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMatchDetailQuery } from '../../hooks/queries/useMatchesQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function LiveMatchDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -47,6 +48,7 @@ export function LiveMatchDetailPage() {
   const urlStartParam = Number(searchParams.get('start'));
 
   const isOnline = useOnlineStatus();
+  const { t } = useLanguage();
   const queryClient = useQueryClient();
   const { scope } = useViewerScope();
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
@@ -361,7 +363,7 @@ export function LiveMatchDetailPage() {
           <OfflineState onRetry={refreshMatchDetail} />
         ) : (
           <ErrorState
-            title="Unable to load live stream"
+            title={t('liveMatch.loadError', 'Unable to load live stream')}
             message={detailError || 'Live stream not found.'}
             onRetry={refreshMatchDetail}
           />

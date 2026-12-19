@@ -15,6 +15,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { useReplaysListQuery } from '../../hooks/queries/useMatchesQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function ReplaysPage() {
   const isOnline = useOnlineStatus();
@@ -22,6 +23,7 @@ export function ReplaysPage() {
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
   const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
+  const { t } = useLanguage();
 
   const [sportFilter, setSportFilter] = useState('');
   const [search, setSearch] = useState('');
@@ -66,10 +68,10 @@ export function ReplaysPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-            Verified Match Replays
+            {t('replays.title', 'Verified Match Replays')}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Watch full-match YouTube replays paired with preserved final scoreboards &amp; key highlights.
+            {t('replays.subtitle', 'Watch full-match YouTube replays paired with preserved final scoreboards & key highlights.')}
           </p>
         </div>
 
@@ -89,7 +91,7 @@ export function ReplaysPage() {
             ) : (
               <Eye className="w-4 h-4 text-slate-500" />
             )}
-            <span>Spoiler-Free: {spoilerFree ? 'ON' : 'OFF'}</span>
+            <span>{t('replays.spoilerFree', 'Spoiler-Free')}: {spoilerFree ? 'ON' : 'OFF'}</span>
           </button>
 
           {isAuthenticated && (
@@ -99,7 +101,7 @@ export function ReplaysPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search replays..."
+                placeholder={t('replays.searchPlaceholder', 'Search replays...')}
                 className="min-h-[44px] pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg w-full sm:w-56"
               />
             </div>
@@ -118,7 +120,7 @@ export function ReplaysPage() {
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
             }`}
           >
-            All Sports
+            {t('common.allSports', 'All Sports')}
           </button>
           {SPORT_OPTIONS.map((sp) => (
             <button
@@ -145,7 +147,7 @@ export function ReplaysPage() {
       ) : !isAuthenticated ? (
         <EmptyState
           icon={<Lock className="w-6 h-6 text-[#EA580C]" />}
-          title="Sign in required for Match Replays"
+          title={t('replays.signInTitle', 'Sign in required for Match Replays')}
           description="Sign in with your MaidanLive account to watch full-match replays and jump to timestamped match highlights."
           action={
             <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -153,13 +155,13 @@ export function ReplaysPage() {
                 to="/login?next=%2Freplays"
                 className="min-h-[42px] inline-flex items-center px-5 py-2 rounded-lg bg-[#EA580C] text-white text-sm font-semibold hover:bg-orange-700"
               >
-                Sign In to Watch
+                {t('nav.signIn', 'Sign In')}
               </Link>
               <Link
                 to="/register?next=%2Freplays"
                 className="min-h-[42px] inline-flex items-center px-5 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
               >
-                Create Account
+                {t('auth.createAccount', 'Create Account')}
               </Link>
             </div>
           }
@@ -172,7 +174,7 @@ export function ReplaysPage() {
         <EmptyState
           variant="matches"
           icon={<PlaySquare className="w-6 h-6" />}
-          title="No replays published yet"
+          title={t('replays.emptyTitle', 'No replays published yet')}
           description="Only verified, available YouTube replays published by admins appear here."
         />
       ) : (

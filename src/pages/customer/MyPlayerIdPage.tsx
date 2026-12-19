@@ -55,9 +55,11 @@ import {
   buildPlayerRegistrationRedirectPath,
   isPlayerIdRequiredApiError,
 } from '../../utils/playerIdGate.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function MyPlayerIdPage() {
   const { customerUser } = useAuth();
+  const { t } = useLanguage();
   const { customerScope } = useViewerScope();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -146,13 +148,15 @@ export function MyPlayerIdPage() {
   if (!customerUser) {
     return (
       <div className="max-w-xl mx-auto px-4 py-12 text-center space-y-4">
-        <h1 className="font-display text-2xl font-bold text-slate-900">Sign in Required</h1>
+        <h1 className="font-display text-2xl font-bold text-slate-900">
+          {t('auth.signInRequired', 'Sign in Required')}
+        </h1>
         <p className="text-sm text-slate-600">Sign in to view your MaidanLive Verified Player ID.</p>
         <Link
           to="/login"
           className="inline-flex px-5 py-2.5 rounded-lg bg-[#EA580C] text-white text-sm font-semibold"
         >
-          Sign In
+          {t('nav.signIn', 'Sign In')}
         </Link>
       </div>
     );
@@ -321,7 +325,7 @@ export function MyPlayerIdPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-            My Player ID &amp; Verification Dashboard
+            {t('playerId.title', 'My Player ID')}
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
             Manage your official player credentials, achievements, and privacy visibility.

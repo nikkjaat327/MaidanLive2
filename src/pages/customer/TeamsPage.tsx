@@ -30,10 +30,12 @@ import {
   hasCompletedPlayerId,
   isPlayerIdRequiredApiError,
 } from '../../utils/playerIdGate.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function TeamsPage() {
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
+  const { t } = useLanguage();
   const { customerScope } = useViewerScope();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -228,13 +230,13 @@ export function TeamsPage() {
         <div className="min-w-0">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-600">
             <Users className="w-3.5 h-3.5" />
-            Squads &amp; Clubs
+            {t('teams.badge', 'Squads & Clubs')}
           </span>
           <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.1rem] font-extrabold tracking-tight text-slate-900 mt-1">
-            Teams
+            {t('teams.title', 'Teams')}
           </h1>
           <p className="text-sm text-slate-500 mt-1 max-w-xl">
-            Registered squads and clubs competing across MaidanLive broadcasts.
+            {t('teams.subtitle', 'Registered squads and clubs competing across MaidanLive broadcasts.')}
           </p>
         </div>
 
@@ -249,7 +251,7 @@ export function TeamsPage() {
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            <span>All Teams</span>
+            <span>{t('teams.allTeams', 'All Teams')}</span>
             <span className="font-mono text-[10px] opacity-80">({teams.length})</span>
           </button>
 

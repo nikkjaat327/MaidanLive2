@@ -8,6 +8,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { BrandLogo } from '../../components/common/BrandLogo.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { resolveConfiguredDefaultRoute } from '../../utils/defaultTab.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 function getSafeNextPath(raw: string | null): string {
   if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
@@ -19,6 +20,7 @@ function getSafeNextPath(raw: string | null): string {
 export function CustomerLoginPage() {
   const { customerUser, loginCustomer, authNotice, clearAuthNotice } = useAuth();
   const { theme } = useCustomerTheme();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextPath = getSafeNextPath(searchParams.get('next'));
@@ -102,15 +104,15 @@ export function CustomerLoginPage() {
           </div>
           <h1 className="font-display text-2xl font-bold text-slate-900">
             {mode === 'login'
-              ? 'Sign In to MaidanLive'
+              ? t('auth.signInTitle', 'Sign In to MaidanLive')
               : mode === 'forgot'
-                ? 'Forgot Password'
-                : 'Reset Your Password'}
+                ? t('auth.forgotTitle', 'Forgot Password')
+                : t('auth.resetTitle', 'Reset Your Password')}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             {mode === 'login'
-              ? 'Access your profile, live streams, highlights, replays, team registrations, and tournament requests.'
-              : 'Recover access to your MaidanLive account securely.'}
+              ? t('auth.signInSubtitle', 'Access your profile, live streams, highlights, replays, team registrations, and tournament requests.')
+              : t('auth.recoverSubtitle', 'Recover access to your MaidanLive account securely.')}
           </p>
         </div>
 

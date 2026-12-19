@@ -92,9 +92,14 @@ export function HotstarBroadcastOverlay({
   const scoreboardAllowed =
     isVisible && lowerThirdSystem.scoreboardVisible !== false && !replacesScoreboard;
 
+  const activeLowerThirdGeom = validActiveOverlay
+    ? isPortrait
+      ? validActiveOverlay.overlay.portrait
+      : validActiveOverlay.overlay.landscape
+    : null;
+  const activeLowerThirdPreset = activeLowerThirdGeom?.positionPreset || 'scoreboard_area';
   const lowerThirdInScoreboardSlot = Boolean(
-    validActiveOverlay &&
-      (validActiveOverlay.overlay.positionPreset === 'scoreboard_area' || !validActiveOverlay.overlay.positionPreset)
+    validActiveOverlay && activeLowerThirdPreset === 'scoreboard_area'
   );
 
   const metrics = computeOverlayMetrics(config, isPortrait);
@@ -192,11 +197,24 @@ export function HotstarBroadcastOverlay({
       : {}),
   };
 
-  const nonSlotPositionKey =
-    validActiveOverlay &&
-    validActiveOverlay.overlay.positionPreset !== 'scoreboard_area'
-      ? (validActiveOverlay.overlay.positionPreset as OverlayPosition)
-      : 'bottom-center';
+  const nonSlotAlignClass = (() => {
+    switch (activeLowerThirdPreset) {
+      case 'top-left':
+      case 'top-center':
+      case 'top-right':
+      case 'bottom-left':
+      case 'bottom-center':
+      case 'bottom-right':
+        return POSITION_CLASSES[activeLowerThirdPreset];
+      case 'center':
+        return 'items-center justify-center';
+      default:
+        return POSITION_CLASSES['bottom-center'];
+    }
+  })();
+  const isCustomPositionedLowerThird = Boolean(
+    validActiveOverlay && activeLowerThirdPreset === 'custom' && activeLowerThirdGeom
+  );
 
   return (
     <div
@@ -265,20 +283,39 @@ export function HotstarBroadcastOverlay({
       {/* Independent-position Lower-Third Overlay (when positionPreset != scoreboard_area) */}
       <AnimatePresence>
         {validActiveOverlay && !lowerThirdInScoreboardSlot && (
-          <div
-            key={`lt-pos-${validActiveOverlay.instanceId}`}
-            className={`absolute inset-0 pointer-events-none flex ${
-              isPortrait ? 'p-3' : 'px-4 py-7'
-            } ${POSITION_CLASSES[nonSlotPositionKey] || POSITION_CLASSES['bottom-center']}`}
-          >
-            <LowerThirdReplacementView
-              activeState={validActiveOverlay}
-              config={config}
-              isPortrait={isPortrait}
-              destination={destination}
-              serverClockOffsetMs={serverClockOffsetMs}
-            />
-          </div>
+          isCustomPositionedLowerThird && activeLowerThirdGeom ? (
+            <div
+              key={`lt-pos-${validActiveOverlay.instanceId}`}
+              style={{
+                left: `${activeLowerThirdGeom.xPct}%`,
+                top: `${activeLowerThirdGeom.yPct}%`,
+              }}
+              className="absolute pointer-events-none"
+            >
+              <LowerThirdReplacementView
+                activeState={validActiveOverlay}
+                config={config}
+                isPortrait={isPortrait}
+                destination={destination}
+                serverClockOffsetMs={serverClockOffsetMs}
+              />
+            </div>
+          ) : (
+            <div
+              key={`lt-pos-${validActiveOverlay.instanceId}`}
+              className={`absolute inset-0 pointer-events-none flex ${
+                isPortrait ? 'p-3' : 'px-4 py-7'
+              } ${nonSlotAlignClass}`}
+            >
+              <LowerThirdReplacementView
+                activeState={validActiveOverlay}
+                config={config}
+                isPortrait={isPortrait}
+                destination={destination}
+                serverClockOffsetMs={serverClockOffsetMs}
+              />
+            </div>
+          )
         )}
       </AnimatePresence>
     </div>

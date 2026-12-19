@@ -130,7 +130,7 @@ export function resolveScoreboardBindingValue(
     case 'teamB.score':
       return { text: vm.secondaryScore };
     case 'teamB.subLine':
-      return { text: vm.rightBowlerLine || vm.secondarySub || '' };
+      return { text: vm.rightPlayerLine || vm.secondarySub || '' };
 
     case 'cricket.runs': {
       if (!cricketDetails) return { text: String(score?.teamAScore ?? 0) };
@@ -150,7 +150,7 @@ export function resolveScoreboardBindingValue(
       if (!cricketDetails) return { text: '0.0' };
       const balls =
         cricketDetails.battingTeam === 'A' ? cricketDetails.teamABalls : cricketDetails.teamBBalls;
-      return { text: `${formatCricketOvers(balls)}/${cricketDetails.maxOvers}` };
+      return { text: `${formatCricketOvers(balls)}/${cricketDetails.oversLimit}` };
     }
     case 'cricket.crr':
       return { text: cricketChase ? `CRR ${cricketChase.crr}` : 'CRR 0.00' };
@@ -168,18 +168,28 @@ export function resolveScoreboardBindingValue(
       };
     case 'cricket.batsmen':
       return { text: vm.leftPlayerLine || 'BATTERS' };
-    case 'cricket.batsman1':
+    case 'cricket.batsman1': {
+      const strip = vm.cricketStripDetail;
+      if (strip?.strikerName) {
+        return {
+          text: `* ${strip.strikerName} ${strip.strikerRuns}(${strip.strikerBalls})`,
+        };
+      }
       return {
-        text: cricketDetails?.strikerName
-          ? `* ${cricketDetails.strikerName} ${cricketDetails.strikerRuns}(${cricketDetails.strikerBalls})`
-          : '* STRIKER',
+        text: cricketDetails?.batsman1 ? `* ${cricketDetails.batsman1}` : '* STRIKER',
       };
-    case 'cricket.batsman2':
+    }
+    case 'cricket.batsman2': {
+      const strip = vm.cricketStripDetail;
+      if (strip?.nonStrikerName) {
+        return {
+          text: `${strip.nonStrikerName} ${strip.nonStrikerRuns}(${strip.nonStrikerBalls})`,
+        };
+      }
       return {
-        text: cricketDetails?.nonStrikerName
-          ? `${cricketDetails.nonStrikerName} ${cricketDetails.nonStrikerRuns}(${cricketDetails.nonStrikerBalls})`
-          : 'NON-STRIKER',
+        text: cricketDetails?.batsman2 || 'NON-STRIKER',
       };
+    }
     case 'cricket.bowler':
       return {
         text: cricketDetails ? getCricketBowlerLine(cricketDetails) || 'BOWLER' : 'BOWLER',
@@ -213,9 +223,14 @@ export function resolveScoreboardBindingValue(
     case 'football.goalEvents': {
       if (!footballDetails || !Array.isArray(footballDetails.events)) return { text: '' };
       const goals = footballDetails.events
-        .filter((e) => e.type === 'GOAL')
+        .filter(
+          (e) =>
+            e.eventType === 'GOAL' ||
+            e.eventType === 'PENALTY_GOAL' ||
+            e.eventType === 'OWN_GOAL'
+        )
         .slice(-3)
-        .map((e) => `${e.minute}' ${e.playerName || e.team}`);
+        .map((e) => `${e.minuteLabel} ${e.playerName || e.team}`);
       return { text: goals.join(' · ') || 'NO GOALS YET' };
     }
 
@@ -226,36 +241,40 @@ export function resolveScoreboardBindingValue(
     case 'kabaddi.raidPoints':
       return {
         text: kabaddiDetails
-          ? `RAID ${kabaddiDetails.teamARaidPoints} - ${kabaddiDetails.teamBRaidPoints}`
+          ? `RAID ${kabaddiDetails.teamA.raidPoints} - ${kabaddiDetails.teamB.raidPoints}`
           : 'RAID 0 - 0',
       };
     case 'kabaddi.tacklePoints':
       return {
         text: kabaddiDetails
-          ? `TACKLE ${kabaddiDetails.teamATacklePoints} - ${kabaddiDetails.teamBTacklePoints}`
+          ? `TACKLE ${kabaddiDetails.teamA.tacklePoints} - ${kabaddiDetails.teamB.tacklePoints}`
           : 'TACKLE 0 - 0',
       };
     case 'kabaddi.bonusAllOut':
       return {
         text: kabaddiDetails
-          ? `B ${kabaddiDetails.teamABonusPoints}/AO ${kabaddiDetails.teamAAllOutPoints} · B ${kabaddiDetails.teamBBonusPoints}/AO ${kabaddiDetails.teamBAllOutPoints}`
+          ? `B ${kabaddiDetails.teamA.bonusPoints}/AO ${kabaddiDetails.teamA.allOutPoints} · B ${kabaddiDetails.teamB.bonusPoints}/AO ${kabaddiDetails.teamB.allOutPoints}`
           : 'B 0/AO 0',
       };
     case 'kabaddi.clock':
       return {
-        text: kabaddiClock
-          ? `${String(Math.floor(kabaddiClock.remainingSeconds / 60)).padStart(2, '0')}:${String(
-              kabaddiClock.remainingSeconds % 60
-            ).padStart(2, '0')}`
-          : vm.centerPrimary || '20:00',
+        text: kabaddiClock?.formattedClock || vm.centerPrimary || '20:00',
       };
     case 'kabaddi.half':
-      return { text: kabaddiDetails?.halfLabel || vm.centerSecondary || '1ST HALF' };
+      return {
+        text:
+          kabaddiDetails?.clock?.halfLabel ||
+          kabaddiDetails?.half ||
+          vm.centerSecondary ||
+          '1ST HALF',
+      };
     case 'kabaddi.raidTimer':
       return {
         text:
-          kabaddiDetails?.raidClockRunning && kabaddiDetails?.raidClockRemainingSeconds
-            ? `RAID ${kabaddiDetails.raidClockRemainingSeconds}s`
+          kabaddiDetails?.clock?.raidRunning &&
+          kabaddiClock &&
+          kabaddiClock.raidRemainingSec > 0
+            ? `RAID ${kabaddiClock.raidRemainingSec}s`
             : 'MAT LIVE',
       };
 
@@ -265,14 +284,22 @@ export function resolveScoreboardBindingValue(
           ? `SETS ${volleyballDetails.teamASetsWon} - ${volleyballDetails.teamBSetsWon}`
           : `SETS ${score?.teamAScore ?? 0} - ${score?.teamBScore ?? 0}`,
       };
-    case 'volleyball.currentSetPointsA':
+    case 'volleyball.currentSetPointsA': {
+      const currentSetRow = volleyballDetails?.setScores?.find(
+        (s) => s.set === volleyballDetails.currentSet
+      );
       return {
-        text: String(volleyballDetails?.currentSetPointsA ?? score?.teamAScore ?? 0),
+        text: String(currentSetRow?.teamA ?? score?.teamAScore ?? 0),
       };
-    case 'volleyball.currentSetPointsB':
+    }
+    case 'volleyball.currentSetPointsB': {
+      const currentSetRow = volleyballDetails?.setScores?.find(
+        (s) => s.set === volleyballDetails.currentSet
+      );
       return {
-        text: String(volleyballDetails?.currentSetPointsB ?? score?.teamBScore ?? 0),
+        text: String(currentSetRow?.teamB ?? score?.teamBScore ?? 0),
       };
+    }
     case 'volleyball.servingIndicator':
       return {
         text:

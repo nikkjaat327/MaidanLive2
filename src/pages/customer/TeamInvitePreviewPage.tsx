@@ -25,6 +25,7 @@ import {
   hasCompletedPlayerId,
   isPlayerIdRequiredApiError,
 } from '../../utils/playerIdGate.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function TeamInvitePreviewPage() {
   const { token = '' } = useParams<{ token: string }>();
@@ -32,6 +33,7 @@ export function TeamInvitePreviewPage() {
   const [searchParams] = useSearchParams();
   const viaQr = searchParams.get('qr') === '1';
   const { customerUser } = useAuth();
+  const { t } = useLanguage();
   const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
   const playerIdComplete = hasCompletedPlayerId(playerSummaryQuery.data);
   const currentInvitePath = `/teams/invite/${token}${viaQr ? '?qr=1' : ''}`;
@@ -93,7 +95,7 @@ export function TeamInvitePreviewPage() {
         className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
       >
         <ArrowLeft className="w-4 h-4" />
-        <span>All Teams</span>
+        <span>{t('teams.allTeams', 'All Teams')}</span>
       </Link>
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
@@ -108,7 +110,7 @@ export function TeamInvitePreviewPage() {
         <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
           <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
           <h1 className="font-display text-xl font-bold text-slate-900">
-            Team Invite Unavailable
+            {t('invite.teamUnavailable', 'Team Invite Unavailable')}
           </h1>
           <p className="text-sm text-slate-600">
             {error || 'This team invite link is invalid, revoked, or has expired.'}
@@ -117,7 +119,7 @@ export function TeamInvitePreviewPage() {
             to="/teams"
             className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-slate-900 text-white text-sm font-semibold"
           >
-            Browse Teams
+            {t('invite.browseTeams', 'Browse Teams')}
           </Link>
         </div>
       ) : (

@@ -22,6 +22,7 @@ import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { usePostDetailQuery } from '../../hooks/queries/useCommunityQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { useUndoToast } from '../../context/UndoToastContext.tsx';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function PostDetailPage() {
   const { postId = '' } = useParams<{ postId: string }>();
@@ -30,6 +31,7 @@ export function PostDetailPage() {
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
   const { showUndoToast } = useUndoToast();
+  const { t } = useLanguage();
 
   const postQuery = usePostDetailQuery(postId);
   const post = postQuery.data ?? null;
@@ -223,7 +225,7 @@ export function PostDetailPage() {
           className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-slate-900"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to Updates</span>
+          <span>{t('post.backToUpdates', 'Back to Updates')}</span>
         </Link>
       </div>
 

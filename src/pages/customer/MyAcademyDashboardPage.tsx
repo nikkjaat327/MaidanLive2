@@ -38,6 +38,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { queryKeys } from '../../cache/queryKeys.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMyAcademiesQuery, useMyEnquiriesQuery } from '../../hooks/queries/useEngagementQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
@@ -58,6 +59,7 @@ function upsertSortedThread(
 
 export function MyAcademyDashboardPage() {
   const { customerUser } = useAuth();
+  const { t } = useLanguage();
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -427,9 +429,11 @@ export function MyAcademyDashboardPage() {
   if (!customerUser) {
     return (
       <div className="max-w-xl mx-auto px-4 py-12 text-center space-y-4">
-        <h1 className="font-display text-2xl font-bold text-slate-900">Sign in Required</h1>
+        <h1 className="font-display text-2xl font-bold text-slate-900">
+          {t('auth.signInRequired', 'Sign in Required')}
+        </h1>
         <Link to="/login" className="inline-flex px-5 py-2.5 rounded-lg bg-[#EA580C] text-white text-sm font-semibold">
-          Sign In
+          {t('nav.signIn', 'Sign In')}
         </Link>
       </div>
     );
@@ -533,7 +537,7 @@ export function MyAcademyDashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-            My Academy &amp; Admission Enquiries
+            {t('academy.dashboardTitle', 'My Academy Dashboard')}
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
             Manage admission open/closed status, update details, and reply live to student enquiries.

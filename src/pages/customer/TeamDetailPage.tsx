@@ -77,12 +77,14 @@ import {
   hasCompletedPlayerId,
   isPlayerIdRequiredApiError,
 } from '../../utils/playerIdGate.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function TeamDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
+  const { t } = useLanguage();
   const { scope, customerScope } = useViewerScope();
   const queryClient = useQueryClient();
 
@@ -875,13 +877,13 @@ export function TeamDetailPage() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
         <Link to="/teams" className="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900">
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to Teams</span>
+          <span>{t('teams.allTeams', 'All Teams')}</span>
         </Link>
         {!isOnline ? (
           <OfflineState onRetry={() => void loadTeamProfile(false)} />
         ) : (
           <ErrorState
-            title="Team unavailable"
+            title={t('teams.unavailable', 'Team unavailable')}
             message={error || 'Team not found.'}
             onRetry={() => void loadTeamProfile(false)}
           />

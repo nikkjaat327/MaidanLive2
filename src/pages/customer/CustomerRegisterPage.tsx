@@ -23,6 +23,7 @@ import { BrandLogo } from '../../components/common/BrandLogo.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { resolveConfiguredDefaultRoute } from '../../utils/defaultTab.ts';
 import type { PendingRegistrationState, RegistrationConfigData } from '../../types/index.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 const COUNTRY_CODE_OPTIONS = [
   { code: '+91', label: 'India (+91)' },
@@ -84,6 +85,7 @@ function isExpiredStatusError(err: unknown): boolean {
 export function CustomerRegisterPage() {
   const { customerUser, registerCustomer, completeCustomerSession } = useAuth();
   const { theme } = useCustomerTheme();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextPath = getSafeNextPath(searchParams.get('next'));
@@ -833,7 +835,9 @@ export function CustomerRegisterPage() {
           <div className="mb-4">
             <BrandLogo themeTone={theme} size="md" />
           </div>
-          <h1 className="font-display text-2xl font-bold text-slate-900">Create Account</h1>
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            {t('auth.createAccount', 'Create Account')}
+          </h1>
           <p className="text-sm text-slate-500 mt-1">
             Create your MaidanLive identity to join sports updates, message players, follow teams, and register squads.
           </p>

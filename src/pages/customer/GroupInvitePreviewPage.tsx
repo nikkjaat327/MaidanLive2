@@ -17,11 +17,13 @@ import {
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { AppImage } from '../../components/common/AppImage.tsx';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function GroupInvitePreviewPage() {
   const { token = '' } = useParams<{ token: string }>();
   const navigate = useNavigate();
   const { customerUser, customerLoading } = useAuth();
+  const { t } = useLanguage();
 
   const [preview, setPreview] = useState<GroupInviteLinkPreview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,7 +94,7 @@ export function GroupInvitePreviewPage() {
         className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900"
       >
         <ArrowLeft className="w-4 h-4" />
-        <span>Back to Messages</span>
+        <span>{t('invite.backToMessages', 'Back to Messages')}</span>
       </Link>
 
       {loading || customerLoading ? (
@@ -105,7 +107,7 @@ export function GroupInvitePreviewPage() {
             <Users className="w-6 h-6" />
           </div>
           <h1 className="font-display font-bold text-base text-slate-900">
-            Group Invite Unavailable
+            {t('invite.groupUnavailable', 'Group Invite Unavailable')}
           </h1>
           <p className="text-xs text-slate-500">
             {error || 'This invite link may have been reset by a group admin.'}
@@ -114,7 +116,7 @@ export function GroupInvitePreviewPage() {
             to="/messages"
             className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
           >
-            Go to Inbox
+            {t('invite.goToInbox', 'Go to Inbox')}
           </Link>
         </div>
       ) : (

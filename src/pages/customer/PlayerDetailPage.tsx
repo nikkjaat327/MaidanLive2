@@ -17,12 +17,14 @@ import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildPlayerUrl } from '../../utils/shareUrl.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 export function PlayerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
+  const { t } = useLanguage();
   const qc = useQueryClient();
   const playerQuery = usePlayerDetailQuery(id);
 
@@ -91,13 +93,13 @@ export function PlayerDetailPage() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
         <Link to="/players" className="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900">
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to Players</span>
+          <span>{t('players.backToPlayers', 'Back to Players')}</span>
         </Link>
         {!isOnline ? (
           <OfflineState onRetry={() => void loadPlayerProfile()} />
         ) : (
           <ErrorState
-            title="Player unavailable"
+            title={t('players.unavailable', 'Player unavailable')}
             message={error || 'Player not found.'}
             onRetry={() => void loadPlayerProfile()}
           />

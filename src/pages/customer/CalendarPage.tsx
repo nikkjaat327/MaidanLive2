@@ -15,6 +15,7 @@ import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
 import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 
 type DateRangeTab = 'all' | 'today' | 'tomorrow' | 'weekend' | 'upcoming' | 'custom';
 
@@ -27,6 +28,7 @@ function toLocalDateKey(d: Date): string {
 
 export function CalendarPage() {
   const isOnline = useOnlineStatus();
+  const { t } = useLanguage();
 
   const [dateTab, setDateTab] = useState<DateRangeTab>('all');
   const [customDate, setCustomDate] = useState(() => toLocalDateKey(new Date()));
@@ -124,10 +126,10 @@ export function CalendarPage() {
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 inline-flex items-center gap-2.5">
           <CalendarIcon className="w-6 h-6 text-[#EA580C]" />
-          <span>Match Calendar &amp; Schedule</span>
+          <span>{t('calendar.title', 'Match Calendar & Schedule')}</span>
         </h1>
         <p className="text-sm text-slate-500 mt-1">
-          Browse live, upcoming, and scheduled matches by day, sport, or tournament.
+          {t('calendar.subtitle', 'Browse live, upcoming, and scheduled matches by day, sport, or tournament.')}
         </p>
       </div>
 
@@ -136,12 +138,12 @@ export function CalendarPage() {
       {/* Date Range Quick Tabs */}
       <div className="flex flex-wrap items-center gap-2">
         {[
-          { id: 'all' as const, label: 'All Dates' },
-          { id: 'today' as const, label: 'Today' },
-          { id: 'tomorrow' as const, label: 'Tomorrow' },
-          { id: 'weekend' as const, label: 'This Weekend' },
-          { id: 'upcoming' as const, label: 'Upcoming' },
-          { id: 'custom' as const, label: 'Pick Date' },
+          { id: 'all' as const, label: t('calendar.allDates', 'All Dates') },
+          { id: 'today' as const, label: t('calendar.today', 'Today') },
+          { id: 'tomorrow' as const, label: t('calendar.tomorrow', 'Tomorrow') },
+          { id: 'weekend' as const, label: t('calendar.weekend', 'This Weekend') },
+          { id: 'upcoming' as const, label: t('calendar.upcoming', 'Upcoming') },
+          { id: 'custom' as const, label: t('calendar.pickDate', 'Pick Date') },
         ].map((tab) => (
           <button
             key={tab.id}

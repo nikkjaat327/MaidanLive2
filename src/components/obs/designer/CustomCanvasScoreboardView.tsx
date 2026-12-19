@@ -67,6 +67,7 @@ export const CustomCanvasScoreboardView = memo(function CustomCanvasScoreboardVi
         aspectRatio: `${w} / ${h}`,
         background: rootBg,
         borderRadius: `${canvas.borderRadius ?? 12}px`,
+        containerType: 'inline-size',
       }}
       className="relative overflow-hidden select-none"
     >

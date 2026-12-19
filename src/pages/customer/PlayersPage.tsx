@@ -39,10 +39,12 @@ import {
   useNearMePreference,
   useNearMeRanked,
 } from "../../utils/locationPref.ts";
+import { useLanguage } from "../../context/LanguageContext.tsx";
 
 export function PlayersPage() {
   const isOnline = useOnlineStatus();
   const { customerUser } = useAuth();
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<"verified" | "rosters">(
     "verified",
   );
@@ -140,14 +142,13 @@ export function PlayersPage() {
         <div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-600">
             <UserCheck className="w-3.5 h-3.5" />
-            Athlete Directory
+            {t('players.badge', 'Athlete Directory')}
           </span>
           <h1 className="font-display text-[1.45rem] sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1">
-            Players Directory
+            {t('players.title', 'Players Directory')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-xl leading-relaxed">
-            Discover verified MaidanLive Player IDs and participating match
-            roster athletes.
+            {t('players.subtitle', 'Discover verified MaidanLive Player IDs and participating match roster athletes.')}
           </p>
         </div>
 
@@ -159,7 +160,7 @@ export function PlayersPage() {
             >
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">
-                My Player ID ({mySummary.uniquePlayerId})
+                {t('playerId.title', 'My Player ID')} ({mySummary.uniquePlayerId})
               </span>
             </Link>
           ) : (
@@ -170,8 +171,8 @@ export function PlayersPage() {
               <UserPlus className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {mySummary?.hasProfile
-                  ? "Manage Player Registration"
-                  : "Register as a Player"}
+                  ? t('players.manageCta', 'Manage Player Registration')
+                  : t('players.registerCta', 'Register as a Player')}
               </span>
             </Link>
           )}

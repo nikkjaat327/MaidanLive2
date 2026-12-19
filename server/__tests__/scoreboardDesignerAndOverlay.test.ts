@@ -139,7 +139,7 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
       name: 'Regular Viewer',
       email: 'sb-designer-viewer@test.local',
       passwordHash: 'not_used',
-      role: 'CUSTOMER',
+      role: 'SPECTATOR',
       isActive: true,
     });
     viewerToken = signAuthToken(viewer, 'customer');
@@ -158,8 +158,8 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
     const cricketStream: any = await LiveStream.create({
       matchTitle: 'Championship Final',
       tournamentName: 'Maidan Premier Cup',
-      matchNumber: 'Final',
-      venue: 'Main Stadium',
+      roundName: 'Final',
+      location: 'Main Stadium',
       gameName: 'Cricket',
       teamAId: String(tA._id),
       teamBId: String(tB._id),
@@ -248,8 +248,8 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
     assert.equal(sanitizeSafeMediaOrLinkUrl('https://maidanlive.com/banner.png'), 'https://maidanlive.com/banner.png');
     assert.equal(sanitizeSafeMediaOrLinkUrl('javascript:alert(1)'), '');
 
-    const landscapeEls = createStarterCanvasElements('Cricket', 'landscape');
-    const portraitEls = createStarterCanvasElements('Cricket', 'portrait');
+    const landscapeEls = createStarterCanvasElements('Cricket', false);
+    const portraitEls = createStarterCanvasElements('Cricket', true);
     assert.ok(landscapeEls.length >= 4);
     assert.ok(portraitEls.length >= 4);
 
@@ -278,6 +278,88 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
       config: DEFAULT_OVERLAY_CONFIG,
     });
     assert.equal(resolvedTeamAScore.text, '42/1');
+
+    const cricketStreamObj = {
+      id: cricketMatchId,
+      matchTitle: 'Championship Final',
+      gameName: 'Cricket',
+      teamAName: 'Mumbai Mavericks',
+      teamBName: 'Delhi Titans',
+      status: 'LIVE',
+    } as any;
+    const cricketScoreObj = {
+      liveStreamId: cricketMatchId,
+      sportType: 'Cricket',
+      teamAScore: 42,
+      teamBScore: 0,
+      matchStatus: 'LIVE',
+      sportSpecificDetails: {
+        ...createInitialCricketDetails(20),
+        teamARuns: 42,
+        teamAWickets: 1,
+        teamABalls: 12,
+        batsman1: 'Rohit',
+        batsman2: 'Virat',
+      },
+    } as any;
+    assert.equal(
+      resolveScoreboardBindingValue('cricket.overs', {
+        stream: cricketStreamObj,
+        score: cricketScoreObj,
+        config: DEFAULT_OVERLAY_CONFIG,
+      }).text,
+      '2.0/20'
+    );
+    assert.ok(
+      resolveScoreboardBindingValue('cricket.batsman1', {
+        stream: cricketStreamObj,
+        score: cricketScoreObj,
+        config: DEFAULT_OVERLAY_CONFIG,
+      })
+        .text.toUpperCase()
+        .includes('ROHIT')
+    );
+
+    const fbResolved = resolveScoreboardBindingValue('football.goalEvents', {
+      stream: { id: 'fb1', gameName: 'Football', teamAName: 'FC A', teamBName: 'FC B', status: 'LIVE' } as any,
+      score: {
+        teamAScore: 1,
+        teamBScore: 0,
+        sportType: 'Football',
+        sportSpecificDetails: {
+          events: [{ id: 'g1', team: 'A', eventType: 'GOAL', minuteLabel: "23'", playerName: 'Sunil', scoreSnapshot: '1-0', timestamp: '' }],
+        },
+      } as any,
+      config: DEFAULT_OVERLAY_CONFIG,
+    });
+    assert.equal(fbResolved.text, "23' Sunil");
+
+    const kbdBase = createInitialKabaddiDetails();
+    const kbdScore = {
+      teamAScore: 18,
+      teamBScore: 15,
+      sportType: 'Kabaddi',
+      sportSpecificDetails: {
+        ...kbdBase,
+        teamA: { ...kbdBase.teamA, raidPoints: 10, tacklePoints: 5, bonusPoints: 2, allOutPoints: 2 },
+        teamB: { ...kbdBase.teamB, raidPoints: 8, tacklePoints: 6, bonusPoints: 1, allOutPoints: 0 },
+      },
+    } as any;
+    const kbdStream = { id: kabaddiMatchId, gameName: 'Kabaddi', teamAName: 'A', teamBName: 'B', status: 'LIVE' } as any;
+    assert.equal(resolveScoreboardBindingValue('kabaddi.raidPoints', { stream: kbdStream, score: kbdScore, config: DEFAULT_OVERLAY_CONFIG }).text, 'RAID 10 - 8');
+    assert.equal(resolveScoreboardBindingValue('kabaddi.tacklePoints', { stream: kbdStream, score: kbdScore, config: DEFAULT_OVERLAY_CONFIG }).text, 'TACKLE 5 - 6');
+    assert.equal(resolveScoreboardBindingValue('kabaddi.bonusAllOut', { stream: kbdStream, score: kbdScore, config: DEFAULT_OVERLAY_CONFIG }).text, 'B 2/AO 2 · B 1/AO 0');
+    assert.ok(resolveScoreboardBindingValue('kabaddi.clock', { stream: kbdStream, score: kbdScore, config: DEFAULT_OVERLAY_CONFIG }).text.includes(':'));
+
+    const vbStream = { id: 'vb1', gameName: 'Volleyball', teamAName: 'A', teamBName: 'B', status: 'LIVE' } as any;
+    const vbScore = {
+      teamAScore: 1,
+      teamBScore: 0,
+      sportType: 'Volleyball',
+      sportSpecificDetails: { currentSet: 2, setScores: [{ set: 1, teamA: 25, teamB: 20, winner: 'A' }, { set: 2, teamA: 14, teamB: 11, winner: null }] },
+    } as any;
+    assert.equal(resolveScoreboardBindingValue('volleyball.currentSetPointsA', { stream: vbStream, score: vbScore, config: DEFAULT_OVERLAY_CONFIG }).text, '14');
+    assert.equal(resolveScoreboardBindingValue('volleyball.currentSetPointsB', { stream: vbStream, score: vbScore, config: DEFAULT_OVERLAY_CONFIG }).text, '11');
   });
 
   it('Scenario 2: Scoreboard Template RBAC, Versioning (Draft -> Publish -> Revert), Duplicate, Export/Import & Live Switch', async () => {
@@ -296,7 +378,7 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
       canvasHeight: 132,
       backgroundColor: '#090D1A',
       backgroundOpacity: 0.95,
-      elements: createStarterCanvasElements('Cricket', 'landscape'),
+      elements: createStarterCanvasElements('Cricket', false),
     };
     const portraitCanvas = {
       useCanvasLayout: true,
@@ -304,7 +386,7 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
       canvasHeight: 176,
       backgroundColor: '#090D1A',
       backgroundOpacity: 0.95,
-      elements: createStarterCanvasElements('Cricket', 'portrait'),
+      elements: createStarterCanvasElements('Cricket', true),
     };
 
     const created = await apiJson('POST', '/api/obs/scoreboard-templates', adminToken, {
@@ -436,7 +518,7 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
           name: 'End of Over Sponsor Banner',
           enabled: true,
           overlayId: overEndAdOv.id,
-          triggerType: 'match_event',
+          triggerKind: 'match_event',
           matchEvent: 'OVER_END',
           intervalSeconds: 180,
           durationSeconds: 12,
@@ -544,7 +626,7 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
           name: 'Kabaddi Half-Time Promo',
           enabled: true,
           overlayId: halfTimeBanner.id,
-          triggerType: 'match_event',
+          triggerKind: 'match_event',
           matchEvent: 'HALF_TIME',
           intervalSeconds: 180,
           durationSeconds: 15,
@@ -557,9 +639,9 @@ describe('Advanced Custom Scoreboard Designer & Dynamic Lower-Third Broadcast Sy
     assert.equal(kabLib.status, 200);
 
     const htActivated = await triggerLowerThirdMatchEvent(kabaddiMatchId, 'HALF_TIME');
-    assert.equal(htActivated, true);
+    assert.equal(htActivated.triggered, true);
 
-    const kabOverlayRes = await apiJson('GET', `/api/live/${kabaddiMatchId}/overlay-data`, '');
+    const kabOverlayRes = await apiJson('GET', `/api/live/${kabaddiMatchId}/overlay`, '');
     assert.equal(kabOverlayRes.status, 200);
     assert.equal(
       kabOverlayRes.json.overlayConfig.lowerThirdSystem.activeOverlay.overlay.id,
