@@ -24,6 +24,7 @@ import { recordActivity } from './audit.ts';
 import { dispatchMatchNotifications } from './notifications.ts';
 import { findDocByAnyId } from './mongoNormalize.ts';
 import { triggerBroadcastGraphicEvent } from '../services/broadcastGraphicsService.ts';
+import { triggerLowerThirdMatchEvent } from '../services/lowerThirdOverlayService.ts';
 import {
   buildInMemoryPopulatedHistory,
   bumpScoreVersion,
@@ -407,6 +408,7 @@ export async function finalizeVolleyballMatchCompletion(params: {
   triggerBroadcastGraphicEvent(id, 'MATCH_COMPLETED', `vb_complete_${id}_${Date.now()}`).catch(
     () => {}
   );
+  triggerLowerThirdMatchEvent(id, 'MATCH_COMPLETED').catch(() => {});
 
   return payload;
 }

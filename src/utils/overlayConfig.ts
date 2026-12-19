@@ -3,6 +3,16 @@ import {
   normalizeEventAnimationsConfig,
   type EventAnimationConfigMap,
 } from './eventAnimations.ts';
+import {
+  DEFAULT_CUSTOM_CANVAS_CONFIG,
+  DEFAULT_LOWER_THIRD_SYSTEM,
+  type CustomScoreboardCanvasConfig,
+  type LowerThirdSystemConfig,
+} from '../types/scoreboardDesigner.ts';
+import {
+  normalizeCustomScoreboardCanvasConfig,
+  normalizeLowerThirdSystemConfig,
+} from './scoreboardCanvasNormalizer.ts';
 
 export type OverlayMode = 'full' | 'compact' | 'score_only' | 'hidden';
 
@@ -662,6 +672,7 @@ export interface CustomScoreboardDesign {
   showShadow: boolean;
   showDivider: boolean;
   showTelemetryBar: boolean;
+  canvasLayout?: CustomScoreboardCanvasConfig;
 }
 
 export const CUSTOM_LAYOUT_VARIANTS: readonly CustomScoreboardLayoutVariant[] = [
@@ -712,6 +723,7 @@ export const DEFAULT_CUSTOM_SCOREBOARD_DESIGN: CustomScoreboardDesign = {
   showShadow: true,
   showDivider: true,
   showTelemetryBar: true,
+  canvasLayout: { ...DEFAULT_CUSTOM_CANVAS_CONFIG },
 };
 
 export interface SponsorAdDesignConfig {
@@ -1036,6 +1048,7 @@ export interface BroadcastOverlayConfig {
   viewerPortraitBox: ScoreboardGeometryBox;
   portraitConfig?: OrientationLayoutOverrides;
   landscapeConfig?: OrientationLayoutOverrides;
+  lowerThirdSystem?: LowerThirdSystemConfig;
 }
 
 export const OVERLAY_MODES: readonly OverlayMode[] = ['full', 'compact', 'score_only', 'hidden'];
@@ -1191,6 +1204,7 @@ export const DEFAULT_OVERLAY_CONFIG: BroadcastOverlayConfig = {
   viewerPortraitBox: { ...DEFAULT_VIEWER_PORTRAIT_BOX },
   portraitConfig: {},
   landscapeConfig: {},
+  lowerThirdSystem: { ...DEFAULT_LOWER_THIRD_SYSTEM },
 };
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
@@ -1379,6 +1393,9 @@ export function normalizeCustomScoreboardDesign(
     showShadow: bool(src.showShadow, DEFAULT_CUSTOM_SCOREBOARD_DESIGN.showShadow),
     showDivider: bool(src.showDivider, DEFAULT_CUSTOM_SCOREBOARD_DESIGN.showDivider),
     showTelemetryBar: bool(src.showTelemetryBar, DEFAULT_CUSTOM_SCOREBOARD_DESIGN.showTelemetryBar),
+    canvasLayout: src.canvasLayout
+      ? normalizeCustomScoreboardCanvasConfig(src.canvasLayout)
+      : { ...DEFAULT_CUSTOM_CANVAS_CONFIG, elements: [], groups: [] },
   };
 }
 
@@ -2132,6 +2149,7 @@ export function normalizeOverlayConfig(
       src.landscapeConfig,
       DEFAULT_VIEWER_LANDSCAPE_BOX
     ),
+    lowerThirdSystem: normalizeLowerThirdSystemConfig(src.lowerThirdSystem),
   };
 }
 
@@ -2317,6 +2335,10 @@ export function resolveEffectiveOverlayConfig(
     customScoreboardDesign: normalizeCustomScoreboardDesign({
       ...base.customScoreboardDesign,
       ...(overrides.customScoreboardDesign || {}),
+      canvasLayout:
+        overrides.customScoreboardDesign?.canvasLayout?.useCanvasLayout
+          ? overrides.customScoreboardDesign.canvasLayout
+          : base.customScoreboardDesign.canvasLayout,
       ...(overrides.backgroundColor ? { backgroundColor: overrides.backgroundColor } : {}),
       ...(overrides.backgroundOpacity !== undefined
         ? { backgroundOpacity: overrides.backgroundOpacity }
@@ -2334,6 +2356,7 @@ export function resolveEffectiveOverlayConfig(
     timeoutAdDesign: { ...base.timeoutAdDesign },
     fullScoreboardDesign: { ...base.fullScoreboardDesign },
     eventAnimations: normalizeEventAnimationsConfig(base.eventAnimations),
+    lowerThirdSystem: normalizeLowerThirdSystemConfig(base.lowerThirdSystem),
   };
 
   if (merged.mode === 'hidden') {
@@ -2471,7 +2494,7 @@ export function pickFresherOverlayConfig(
     : normalizeOverlayConfig(current);
 }
 
-export interface OverlayConfigPatchInput extends Partial<Omit<BroadcastOverlayConfig, 'portraitConfig' | 'landscapeConfig' | 'customScoreboardDesign' | 'sponsorAdDesign' | 'timeoutAdDesign' | 'fullScoreboardDesign' | 'obsBox' | 'viewerLandscapeBox' | 'viewerPortraitBox'>> {
+export interface OverlayConfigPatchInput extends Partial<Omit<BroadcastOverlayConfig, 'portraitConfig' | 'landscapeConfig' | 'customScoreboardDesign' | 'sponsorAdDesign' | 'timeoutAdDesign' | 'fullScoreboardDesign' | 'obsBox' | 'viewerLandscapeBox' | 'viewerPortraitBox' | 'lowerThirdSystem'>> {
   customScoreboardDesign?: Partial<CustomScoreboardDesign>;
   sponsorAdDesign?: Partial<SponsorAdDesignConfig>;
   timeoutAdDesign?: Partial<TimeoutAdDesignConfig>;
@@ -2481,6 +2504,7 @@ export interface OverlayConfigPatchInput extends Partial<Omit<BroadcastOverlayCo
   viewerPortraitBox?: Partial<ScoreboardGeometryBox>;
   portraitConfig?: Partial<OrientationLayoutOverrides> | null;
   landscapeConfig?: Partial<OrientationLayoutOverrides> | null;
+  lowerThirdSystem?: Partial<LowerThirdSystemConfig>;
 }
 
 /**
@@ -2545,6 +2569,14 @@ export function mergeOverlayConfigPatch(
         ? {
             ...base.customScoreboardDesign,
             ...(src.customScoreboardDesign as Record<string, unknown>),
+            canvasLayout:
+              (src.customScoreboardDesign as Record<string, unknown>).canvasLayout &&
+              typeof (src.customScoreboardDesign as Record<string, unknown>).canvasLayout === 'object'
+                ? {
+                    ...(base.customScoreboardDesign.canvasLayout || DEFAULT_CUSTOM_CANVAS_CONFIG),
+                    ...((src.customScoreboardDesign as Record<string, unknown>).canvasLayout as Record<string, unknown>),
+                  }
+                : base.customScoreboardDesign.canvasLayout,
           }
         : base.customScoreboardDesign,
     sponsorAdDesign:
@@ -2583,6 +2615,13 @@ export function mergeOverlayConfigPatch(
       Object.prototype.hasOwnProperty.call(src, 'landscapeConfig') ? src.landscapeConfig : undefined,
       DEFAULT_VIEWER_LANDSCAPE_BOX
     ),
+    lowerThirdSystem:
+      src.lowerThirdSystem && typeof src.lowerThirdSystem === 'object'
+        ? {
+            ...(base.lowerThirdSystem || DEFAULT_LOWER_THIRD_SYSTEM),
+            ...(src.lowerThirdSystem as Record<string, unknown>),
+          }
+        : base.lowerThirdSystem || DEFAULT_LOWER_THIRD_SYSTEM,
   };
 
   const normalized = normalizeOverlayConfig(mergedCandidate);

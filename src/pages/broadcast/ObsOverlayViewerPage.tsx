@@ -324,6 +324,8 @@ export function ObsOverlayViewerPage() {
             serverClockOffsetMs={serverClockOffsetMs}
             activeEventItem={activeEventItem}
             isEventExiting={isEventExiting}
+            destination="obs"
+            brandLogoUrl={brandLogoUrl}
           />
         )}
 

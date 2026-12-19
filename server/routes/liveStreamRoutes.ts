@@ -50,6 +50,11 @@ import {
   getGraphicsStateForMatch,
   triggerBroadcastGraphicEvent,
 } from '../services/broadcastGraphicsService.ts';
+import {
+  controlLowerThirdLive,
+  saveLowerThirdLibrary,
+  type LowerThirdControlCommand,
+} from '../services/lowerThirdOverlayService.ts';
 import { handleMatchSessionEndedForSchedules } from '../services/broadcastAdScheduleService.ts';
 import { deleteFromCloudinary } from '../services/cloudinaryService.ts';
 import {
@@ -1333,6 +1338,129 @@ router.post(
     } catch (err) {
       console.error('[LiveStream] Trigger event animation error:', err);
       res.status(500).json({ message: 'Failed to trigger broadcast event animation.' });
+    }
+  }
+);
+
+const VALID_LOWER_THIRD_COMMANDS = new Set<LowerThirdControlCommand>([
+  'SHOW_SCOREBOARD',
+  'HIDE_SCOREBOARD',
+  'SHOW_OVERLAY',
+  'RETURN_TO_SCOREBOARD',
+  'STOP_CURRENT_OVERLAY',
+  'PAUSE_AUTO_OVERLAYS',
+  'RESUME_AUTO_OVERLAYS',
+]);
+
+// POST /api/live/:id/overlay/lower-third/control - Live manual control with priority arbitration
+router.post(
+  '/:id/overlay/lower-third/control',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid match ID.' });
+        return;
+      }
+
+      const [canStream, canScore, canOverlayAccess, canScoreGranular] = await Promise.all([
+        canManageStream(req.user!, id, 'stream'),
+        canManageStream(req.user!, id, 'score'),
+        hasBroadcastAccess(req.user!, id, 'broadcast:manage_overlays'),
+        hasGranularPermission(req.user!, 'matches:score', { scopeType: 'match', scopeId: id }),
+      ]);
+      if (!canStream && !canScore && !canOverlayAccess && !canScoreGranular) {
+        res.status(403).json({
+          message: 'Forbidden: You are not authorized to control lower-third overlays for this match.',
+        });
+        return;
+      }
+
+      const command = String(req.body?.command || '').toUpperCase() as LowerThirdControlCommand;
+      if (!VALID_LOWER_THIRD_COMMANDS.has(command)) {
+        res.status(400).json({ message: 'Invalid lower-third control command.' });
+        return;
+      }
+
+      const result = await controlLowerThirdLive({
+        streamId: id,
+        command,
+        overlay: req.body?.overlay && typeof req.body.overlay === 'object' ? req.body.overlay : null,
+        overlayId: typeof req.body?.overlayId === 'string' ? req.body.overlayId.trim() : undefined,
+        durationSeconds:
+          typeof req.body?.durationSeconds === 'number' ? req.body.durationSeconds : undefined,
+        actor: req.user,
+      });
+
+      if (!result.ok) {
+        res.status(409).json({
+          ok: false,
+          message: result.rejectedReason || 'Higher-priority overlay is currently active.',
+          overlayConfig: result.overlayConfig,
+          lowerThirdSystem: result.lowerThirdSystem,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        streamId: id,
+        overlayConfig: result.overlayConfig,
+        lowerThirdSystem: result.lowerThirdSystem,
+      });
+    } catch (err: any) {
+      console.error('[LiveStream] Lower-third control error:', err);
+      res.status(err?.message?.includes('not found') ? 404 : 500).json({
+        message: err?.message || 'Failed to control lower-third overlay.',
+      });
+    }
+  }
+);
+
+// PUT /api/live/:id/overlay/lower-third/library - Save 8-category overlays & auto scheduler rules
+router.put(
+  '/:id/overlay/lower-third/library',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid match ID.' });
+        return;
+      }
+
+      const [canStream, canScore, canOverlayAccess, canScoreGranular] = await Promise.all([
+        canManageStream(req.user!, id, 'stream'),
+        canManageStream(req.user!, id, 'score'),
+        hasBroadcastAccess(req.user!, id, 'broadcast:manage_overlays'),
+        hasGranularPermission(req.user!, 'matches:score', { scopeType: 'match', scopeId: id }),
+      ]);
+      if (!canStream && !canScore && !canOverlayAccess && !canScoreGranular) {
+        res.status(403).json({
+          message: 'Forbidden: You are not authorized to save lower-third rules for this match.',
+        });
+        return;
+      }
+
+      const result = await saveLowerThirdLibrary({
+        streamId: id,
+        savedOverlays: Array.isArray(req.body?.savedOverlays) ? req.body.savedOverlays : undefined,
+        autoRules: Array.isArray(req.body?.autoRules) ? req.body.autoRules : undefined,
+        actor: req.user,
+      });
+
+      res.json({
+        ok: true,
+        streamId: id,
+        overlayConfig: result.overlayConfig,
+        lowerThirdSystem: result.lowerThirdSystem,
+      });
+    } catch (err: any) {
+      console.error('[LiveStream] Save lower-third library error:', err);
+      res.status(500).json({ message: err?.message || 'Failed to save lower-third library.' });
     }
   }
 );

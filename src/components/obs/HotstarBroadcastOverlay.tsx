@@ -1,4 +1,5 @@
-import { motion } from 'motion/react';
+import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import type { BroadcastOverlayConfig, LiveScoreData, LiveStreamData } from '../../types/index.ts';
 import type { ActiveBroadcastEventItem } from '../../hooks/useBroadcastEventQueue.ts';
 import {
@@ -7,9 +8,11 @@ import {
   computeOverlayMetrics,
   type OverlayPosition,
 } from '../../utils/overlayConfig.ts';
+import { normalizeLowerThirdSystemConfig } from '../../utils/scoreboardCanvasNormalizer.ts';
 import { resolveObsTheme } from './obsTheme.ts';
 import { ScoreboardStyleRenderer } from './ScoreboardStyleRenderer.tsx';
 import { ScoreboardEventTakeoverOverlay } from './ScoreboardEventTakeoverOverlay.tsx';
+import { LowerThirdReplacementView } from './LowerThirdReplacementView.tsx';
 
 interface HotstarBroadcastOverlayProps {
   stream: LiveStreamData;
@@ -20,6 +23,8 @@ interface HotstarBroadcastOverlayProps {
   className?: string;
   activeEventItem?: ActiveBroadcastEventItem | null;
   isEventExiting?: boolean;
+  destination?: 'obs' | 'viewer';
+  brandLogoUrl?: string;
 }
 
 const POSITION_CLASSES: Record<OverlayPosition, string> = {
@@ -40,6 +45,8 @@ export function HotstarBroadcastOverlay({
   className = '',
   activeEventItem = null,
   isEventExiting = false,
+  destination = 'obs',
+  brandLogoUrl,
 }: HotstarBroadcastOverlayProps) {
   const isVisible = Boolean(config.visible) && config.mode !== 'hidden';
   const position = config.position || 'bottom-center';
@@ -48,6 +55,42 @@ export function HotstarBroadcastOverlay({
   const isFullWidthBar =
     (config.mode === 'full' || config.mode === 'compact') &&
     styleId !== 'minimal_corner_bug';
+
+  const lowerThirdSystem = normalizeLowerThirdSystemConfig(config.lowerThirdSystem);
+  const rawActiveOverlay = lowerThirdSystem.activeOverlay || null;
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!rawActiveOverlay?.expiresAtIso) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [rawActiveOverlay?.instanceId, rawActiveOverlay?.expiresAtIso]);
+
+  const validActiveOverlay = (() => {
+    if (!rawActiveOverlay) return null;
+    if (rawActiveOverlay.expiresAtIso) {
+      const exp = Date.parse(rawActiveOverlay.expiresAtIso);
+      if (Number.isFinite(exp) && exp <= nowMs + serverClockOffsetMs) {
+        return null;
+      }
+    }
+    const targets = rawActiveOverlay.overlay.outputTargets;
+    const destOk = destination === 'obs' ? targets.obs !== false : targets.viewer !== false;
+    const oriOk = isPortrait ? targets.portrait !== false : targets.landscape !== false;
+    return destOk && oriOk ? rawActiveOverlay : null;
+  })();
+
+  const replacesScoreboard = Boolean(
+    validActiveOverlay && validActiveOverlay.overlay.replaceScoreboardArea !== false
+  );
+  const scoreboardAllowed =
+    isVisible && lowerThirdSystem.scoreboardVisible !== false && !replacesScoreboard;
+
+  const lowerThirdInScoreboardSlot = Boolean(
+    validActiveOverlay &&
+      (validActiveOverlay.overlay.positionPreset === 'scoreboard_area' || !validActiveOverlay.overlay.positionPreset)
+  );
 
   const metrics = computeOverlayMetrics(config, isPortrait);
   const obsBox = config.obsBox?.enabled
@@ -142,6 +185,12 @@ export function HotstarBroadcastOverlay({
       : {}),
   };
 
+  const nonSlotPositionKey =
+    validActiveOverlay &&
+    validActiveOverlay.overlay.positionPreset !== 'scoreboard_area'
+      ? (validActiveOverlay.overlay.positionPreset as OverlayPosition)
+      : 'bottom-center';
+
   return (
     <div
       style={containerStyle}
@@ -149,37 +198,83 @@ export function HotstarBroadcastOverlay({
         obsBox ? '' : `flex ${containerPaddingClass} ${POSITION_CLASSES[position]}`
       } ${className}`}
     >
-      {isVisible && (
-        <motion.div
-          initial={{ opacity: 0, y: slideOffsetY }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          style={wrapperStyle}
-          className={`pointer-events-auto min-w-0 transition-[width,max-width] duration-200 ease-out ${wrapperWidthClass}`}
-        >
-          <div
-            style={shellStyle}
-            className={`relative overflow-hidden w-full ${hasCustomRadius ? '' : 'rounded-xl'}`}
+      <AnimatePresence mode="wait">
+        {validActiveOverlay && lowerThirdInScoreboardSlot ? (
+          <motion.div
+            key={`lt-slot-${validActiveOverlay.instanceId}`}
+            initial={{ opacity: 0, y: slideOffsetY }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: slideOffsetY }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            style={wrapperStyle}
+            className={`pointer-events-auto min-w-0 flex justify-center ${wrapperWidthClass}`}
           >
-            <ScoreboardStyleRenderer
-              stream={stream}
-              score={score}
+            <LowerThirdReplacementView
+              activeState={validActiveOverlay}
               config={config}
-              theme={theme}
               isPortrait={isPortrait}
+              destination={destination}
               serverClockOffsetMs={serverClockOffsetMs}
             />
-            <ScoreboardEventTakeoverOverlay
-              activeItem={activeEventItem}
-              isExiting={isEventExiting}
-              overlayConfig={config}
-              compact={config.mode === 'compact' || config.mode === 'score_only'}
+          </motion.div>
+        ) : (
+          scoreboardAllowed && (
+            <motion.div
+              key="scoreboard-primary-slot"
+              initial={{ opacity: 0, y: slideOffsetY }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: slideOffsetY }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              style={wrapperStyle}
+              className={`pointer-events-auto min-w-0 transition-[width,max-width] duration-200 ease-out ${wrapperWidthClass}`}
+            >
+              <div
+                style={shellStyle}
+                className={`relative overflow-hidden w-full ${hasCustomRadius ? '' : 'rounded-xl'}`}
+              >
+                <ScoreboardStyleRenderer
+                  stream={stream}
+                  score={score}
+                  config={config}
+                  theme={theme}
+                  isPortrait={isPortrait}
+                  serverClockOffsetMs={serverClockOffsetMs}
+                  brandLogoUrl={brandLogoUrl}
+                />
+                <ScoreboardEventTakeoverOverlay
+                  activeItem={activeEventItem}
+                  isExiting={isEventExiting}
+                  overlayConfig={config}
+                  compact={config.mode === 'compact' || config.mode === 'score_only'}
+                  isPortrait={isPortrait}
+                />
+              </div>
+            </motion.div>
+          )
+        )}
+      </AnimatePresence>
+
+      {/* Independent-position Lower-Third Overlay (when positionPreset != scoreboard_area) */}
+      <AnimatePresence>
+        {validActiveOverlay && !lowerThirdInScoreboardSlot && (
+          <div
+            key={`lt-pos-${validActiveOverlay.instanceId}`}
+            className={`absolute inset-0 pointer-events-none flex ${
+              isPortrait ? 'p-3' : 'px-4 py-7'
+            } ${POSITION_CLASSES[nonSlotPositionKey] || POSITION_CLASSES['bottom-center']}`}
+          >
+            <LowerThirdReplacementView
+              activeState={validActiveOverlay}
+              config={config}
               isPortrait={isPortrait}
+              destination={destination}
+              serverClockOffsetMs={serverClockOffsetMs}
             />
           </div>
-        </motion.div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 }
+
 

@@ -30,6 +30,7 @@ import { runWithOptionalTransaction } from './dbTransaction.ts';
 import { dispatchMatchNotifications } from './notifications.ts';
 import { buildIdMatchFilter, findDocByAnyId } from './mongoNormalize.ts';
 import { triggerBroadcastGraphicEvent } from '../services/broadcastGraphicsService.ts';
+import { triggerLowerThirdMatchEvent } from '../services/lowerThirdOverlayService.ts';
 import { emitBroadcastEventAnimation } from './eventAnimationDispatcher.ts';
 import {
   buildDiagPayload,
@@ -658,8 +659,10 @@ export async function handleKabaddiClockRoute(
     const clockHistId = String(historyDoc._id);
     if (command.type === 'HALF_TIME') {
       triggerBroadcastGraphicEvent(id, 'HALF_TIME', `k_clk_${clockHistId}`).catch(() => {});
+      triggerLowerThirdMatchEvent(id, 'HALF_TIME').catch(() => {});
     } else if (command.type === 'START_TIMEOUT') {
       triggerBroadcastGraphicEvent(id, 'TIMEOUT', `k_clk_${clockHistId}`).catch(() => {});
+      triggerLowerThirdMatchEvent(id, 'TIMEOUT').catch(() => {});
     } else if (command.type === 'START_NEXT_HALF') {
       triggerBroadcastGraphicEvent(id, 'SECOND_HALF', `k_clk_${clockHistId}`).catch(() => {});
     } else if (command.type === 'START_MATCH') {
@@ -1060,6 +1063,7 @@ export async function handleKabaddiCompleteRoute(
       })
     );
     triggerBroadcastGraphicEvent(id, 'MATCH_COMPLETED', `k_complete_${id}`).catch(() => {});
+    triggerLowerThirdMatchEvent(id, 'MATCH_COMPLETED').catch(() => {});
 
     res.json(payload);
   } catch (err: any) {

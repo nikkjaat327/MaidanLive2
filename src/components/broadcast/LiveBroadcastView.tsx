@@ -2132,6 +2132,7 @@ export function LiveBroadcastView({
                       isPortrait={playerOrientation === 'portrait'}
                       activeEventItem={activeEventItem}
                       isEventExiting={isEventExiting}
+                      destination="viewer"
                     />
                   </div>
                 </div>

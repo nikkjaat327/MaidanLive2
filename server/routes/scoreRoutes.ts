@@ -59,6 +59,7 @@ import { recordActivity } from '../utils/audit.ts';
 import { runWithOptionalTransaction } from '../utils/dbTransaction.ts';
 import { dispatchMatchNotifications } from '../utils/notifications.ts';
 import { triggerBroadcastGraphicEvent } from '../services/broadcastGraphicsService.ts';
+import { triggerLowerThirdMatchEvent } from '../services/lowerThirdOverlayService.ts';
 import { emitBroadcastEventAnimation } from '../utils/eventAnimationDispatcher.ts';
 import {
   applyKabaddiPlayerStatDeltas,
@@ -1434,8 +1435,10 @@ async function handleStructuredScoreEvent(req: AuthenticatedRequest, res: Respon
       const activeSport = txResult.score.sportType;
       if (txResult.autoCompletedMatch) {
         triggerBroadcastGraphicEvent(id, 'MATCH_COMPLETED', `score_${histId}`).catch(() => {});
+        triggerLowerThirdMatchEvent(id, 'MATCH_COMPLETED').catch(() => {});
       } else if (txResult.autoCompletedInnings1 || rawEvType === 'INNINGS_BREAK' || rawEvType === 'MATCH_BREAK') {
         triggerBroadcastGraphicEvent(id, 'MATCH_BREAK', `score_${histId}`).catch(() => {});
+        triggerLowerThirdMatchEvent(id, 'INNINGS_BREAK').catch(() => {});
       } else if (txResult.cricketWicketEvent) {
         triggerBroadcastGraphicEvent(id, 'WICKET', `score_${histId}`).catch(() => {});
       } else if (
@@ -1454,8 +1457,10 @@ async function handleStructuredScoreEvent(req: AuthenticatedRequest, res: Respon
         triggerBroadcastGraphicEvent(id, 'FOUR', `score_${histId}`).catch(() => {});
       } else if (rawEvType === 'HALF_TIME') {
         triggerBroadcastGraphicEvent(id, 'HALF_TIME', `score_${histId}`).catch(() => {});
+        triggerLowerThirdMatchEvent(id, 'HALF_TIME').catch(() => {});
       } else if (rawEvType === 'TIMEOUT') {
         triggerBroadcastGraphicEvent(id, 'TIMEOUT', `score_${histId}`).catch(() => {});
+        triggerLowerThirdMatchEvent(id, 'TIMEOUT').catch(() => {});
       } else if (rawEvType === 'FIRST_HALF') {
         triggerBroadcastGraphicEvent(id, 'FIRST_HALF', `score_${histId}`).catch(() => {});
       } else if (rawEvType === 'SECOND_HALF') {
@@ -1525,6 +1530,18 @@ async function handleStructuredScoreEvent(req: AuthenticatedRequest, res: Respon
             subtitle: txResult.actionLabel,
           }).catch(() => {});
         }
+        const prevCr = normalizeCricketDetails(txResult.previousSnapshot?.sportSpecificDetails as any);
+        const nextCr = normalizeCricketDetails(finalScoreObj?.sportSpecificDetails as any);
+        const prevBalls = prevCr.innings === 2 ? prevCr.teamBBalls : prevCr.teamABalls;
+        const nextBalls = nextCr.innings === 2 ? nextCr.teamBBalls : nextCr.teamABalls;
+        if (
+          !txResult.autoCompletedMatch &&
+          !txResult.autoCompletedInnings1 &&
+          nextBalls > prevBalls &&
+          nextBalls % 6 === 0
+        ) {
+          triggerLowerThirdMatchEvent(id, 'OVER_END').catch(() => {});
+        }
       } else if (activeSport === 'Football') {
         if (['GOAL', 'PENALTY_GOAL', 'OWN_GOAL'].includes(rawEvType)) {
           emitBroadcastEventAnimation({
@@ -1567,6 +1584,9 @@ async function handleStructuredScoreEvent(req: AuthenticatedRequest, res: Respon
             pointsLabel: `SETS ${nextVb.teamASetsWon} - ${nextVb.teamBSetsWon}`,
             subtitle: txResult.actionLabel,
           }).catch(() => {});
+          if (!txResult.autoCompletedMatch) {
+            triggerLowerThirdMatchEvent(id, 'SET_BREAK').catch(() => {});
+          }
         }
       }
 
@@ -1749,6 +1769,7 @@ router.post(
       emitStreamEvent(id, 'cricket:innings_completed', payload);
       emitStreamEvent(id, 'score:updated', payload);
       emitStreamEvent(id, 'match:timeline:updated', { streamId: id, historyItem: populatedHistory });
+      triggerLowerThirdMatchEvent(id, 'INNINGS_BREAK').catch(() => {});
 
       runBackgroundTask(
         'completeInningsAudit',

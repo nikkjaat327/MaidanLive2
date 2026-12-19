@@ -24,6 +24,7 @@ import platformOpsRoutes from './server/routes/platformOpsRoutes.ts';
 import v1Routes from './server/routes/v1Routes.ts';
 import obsBroadcastRoutes from './server/routes/obsBroadcastRoutes.ts';
 import broadcastGraphicsRoutes from './server/routes/broadcastGraphicsRoutes.ts';
+import scoreboardTemplateRoutes from './server/routes/scoreboardTemplateRoutes.ts';
 import approvalCelebrationRoutes from './server/routes/approvalCelebrationRoutes.ts';
 import playerDirectoryRoutes from './server/routes/playerDirectoryRoutes.ts';
 import academyRoutes from './server/routes/academyRoutes.ts';
@@ -38,6 +39,10 @@ import socialModerationRoutes from './server/routes/socialModerationRoutes.ts';
 import pushRoutes from './server/routes/pushRoutes.ts';
 import { initObsControllerBridge } from './server/services/obsControllerService.ts';
 import { initAdScheduleEngine, stopAdScheduleEngine } from './server/services/broadcastAdScheduleService.ts';
+import {
+  initLowerThirdScheduler,
+  stopLowerThirdScheduler,
+} from './server/services/lowerThirdOverlayService.ts';
 import {
   initHuddleCleanupWorker,
   stopHuddleCleanupWorker,
@@ -602,6 +607,7 @@ async function startServer() {
   app.use('/api', engagementRoutes);
   app.use('/api', platformOpsRoutes);
   app.use('/api/obs/graphics', broadcastGraphicsRoutes);
+  app.use('/api/obs/scoreboard-templates', scoreboardTemplateRoutes);
   app.use('/api/obs', obsBroadcastRoutes);
   app.use('/api', approvalCelebrationRoutes);
   app.use('/api', playerDirectoryRoutes);
@@ -848,6 +854,7 @@ async function startServer() {
         await initAdScheduleEngine().catch((err) => {
           console.warn('[AdSchedule] Engine init warning:', err);
         });
+        initLowerThirdScheduler();
         initHuddleCleanupWorker();
         initTeamCleanupWorker();
       } catch (err) {
@@ -876,6 +883,7 @@ async function startServer() {
     clearInterval(memoryWatchTimer);
     stopServerTelemetry();
     stopAdScheduleEngine();
+    stopLowerThirdScheduler();
     stopHuddleCleanupWorker();
     stopTeamCleanupWorker();
     await closeSocketServer();

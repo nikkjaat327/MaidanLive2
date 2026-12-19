@@ -1,6 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, Palette, RotateCcw, Sparkles, Type } from 'lucide-react';
-import type { BroadcastOverlayConfig } from '../../types/index.ts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Image as ImageIcon,
+  Layers,
+  LayoutGrid,
+  Palette,
+  RotateCcw,
+  Sparkles,
+  Type,
+} from 'lucide-react';
+import type {
+  BroadcastOverlayConfig,
+  LiveScoreData,
+  LiveStreamData,
+} from '../../types/index.ts';
 import { useEnvBrandLogo } from '../../hooks/useEnvBrandLogo.ts';
 import { BRAND_ASSETS } from '../../constants/branding.ts';
 import {
@@ -19,13 +31,26 @@ import {
   type CustomScoreboardLayoutVariant,
   type OverlayPosition,
 } from '../../utils/overlayConfig.ts';
+import {
+  DEFAULT_CUSTOM_CANVAS_CONFIG,
+  type CustomScoreboardCanvasConfig,
+  type ScoreboardDesignerSport,
+} from '../../types/scoreboardDesigner.ts';
+import { buildOverlayPreviewMockData } from '../../utils/overlayPreviewMockData.ts';
+import { ScoreboardCanvasEditor } from './designer/ScoreboardCanvasEditor.tsx';
+import { ScoreboardTemplatesPanel } from './designer/ScoreboardTemplatesPanel.tsx';
 
 interface CustomScoreboardDesignerProps {
   config: BroadcastOverlayConfig;
   onChange: (patch: Partial<BroadcastOverlayConfig>) => void;
+  onApplyFullConfig?: (nextConfig: BroadcastOverlayConfig) => void;
   disabled?: boolean;
   darkSurface?: boolean;
   serverLogoUrl?: string;
+  matchId?: string;
+  sport?: ScoreboardDesignerSport | 'All';
+  stream?: LiveStreamData | null;
+  score?: LiveScoreData | null;
 }
 
 const POSITION_SHORT_LABELS: Record<OverlayPosition, string> = {
@@ -168,10 +193,17 @@ const COLOR_FIELDS: Array<{
 export function CustomScoreboardDesigner({
   config,
   onChange,
+  onApplyFullConfig,
   disabled = false,
   darkSurface = true,
   serverLogoUrl,
+  matchId,
+  sport = 'Cricket',
+  stream,
+  score,
 }: CustomScoreboardDesignerProps) {
+  const [builderSubTab, setBuilderSubTab] = useState<'canvas' | 'templates' | 'frame'>('canvas');
+  const [canvasOrientation, setCanvasOrientation] = useState<'landscape' | 'portrait'>('landscape');
   const [logoThumbFailed, setLogoThumbFailed] = useState(false);
   const [localLogoDraft, setLocalLogoDraft] = useState<{
     brandLogoSize?: number;
@@ -182,6 +214,13 @@ export function CustomScoreboardDesigner({
   const [localDesignDraft, setLocalDesignDraft] = useState<Partial<CustomScoreboardDesign> | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
   const pendingPatchRef = useRef<Partial<BroadcastOverlayConfig>>({});
+
+  const fallbackMock = useMemo(
+    () => buildOverlayPreviewMockData(sport === 'All' ? 'Cricket' : (sport as any)),
+    [sport]
+  );
+  const activeStream = stream || fallbackMock.stream;
+  const activeScore = score !== undefined ? score : fallbackMock.score;
 
   const envLogoUrl = useEnvBrandLogo(serverLogoUrl);
   const effectiveLogoUrl = resolveBrandLogoUrl(config, envLogoUrl) || BRAND_ASSETS.logoWhite;
@@ -481,6 +520,112 @@ export function CustomScoreboardDesigner({
           </div>
         </div>
 
+        {/* Studio Mode Sub-Tabs */}
+        <div className="flex flex-wrap gap-1.5 p-1 rounded-xl border border-slate-800 bg-slate-900/90">
+          {(
+            [
+              { id: 'canvas', label: 'Drag & Drop Canvas', icon: LayoutGrid },
+              { id: 'templates', label: 'Templates & Versions', icon: Layers },
+              { id: 'frame', label: 'Frame & Palette', icon: Palette },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = builderSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setBuilderSubTab(tab.id)}
+                className={`flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                  active
+                    ? 'bg-purple-600 text-white shadow'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {builderSubTab === 'canvas' && (() => {
+          const activeCanvas: CustomScoreboardCanvasConfig =
+            canvasOrientation === 'portrait'
+              ? config.portraitConfig?.customScoreboardDesign?.canvasLayout ||
+                config.customScoreboardDesign.canvasLayout ||
+                DEFAULT_CUSTOM_CANVAS_CONFIG
+              : config.landscapeConfig?.customScoreboardDesign?.canvasLayout ||
+                config.customScoreboardDesign.canvasLayout ||
+                DEFAULT_CUSTOM_CANVAS_CONFIG;
+
+          const handleCanvasChange = (nextCanvas: CustomScoreboardCanvasConfig) => {
+            if (canvasOrientation === 'portrait') {
+              onChange({
+                style: 'custom_designer',
+                portraitConfig: {
+                  ...(config.portraitConfig || {}),
+                  style: 'custom_designer',
+                  customScoreboardDesign: {
+                    ...(config.portraitConfig?.customScoreboardDesign || {}),
+                    canvasLayout: nextCanvas,
+                  },
+                },
+              });
+            } else {
+              onChange({
+                style: 'custom_designer',
+                customScoreboardDesign: {
+                  ...config.customScoreboardDesign,
+                  canvasLayout: nextCanvas,
+                },
+                landscapeConfig: {
+                  ...(config.landscapeConfig || {}),
+                  style: 'custom_designer',
+                  customScoreboardDesign: {
+                    ...(config.landscapeConfig?.customScoreboardDesign || {}),
+                    canvasLayout: nextCanvas,
+                  },
+                },
+              });
+            }
+          };
+
+          return (
+            <ScoreboardCanvasEditor
+              canvas={activeCanvas}
+              orientation={canvasOrientation}
+              sport={sport}
+              matchId={matchId}
+              stream={activeStream}
+              score={activeScore}
+              config={config}
+              onChange={handleCanvasChange}
+              onOrientationChange={setCanvasOrientation}
+              disabled={disabled}
+            />
+          );
+        })()}
+
+        {builderSubTab === 'templates' && (
+          <ScoreboardTemplatesPanel
+            matchId={matchId || activeStream.id}
+            sport={sport}
+            config={config}
+            disabled={disabled}
+            onApplyLiveResult={(nextCfg) => {
+              if (onApplyFullConfig) {
+                onApplyFullConfig(nextCfg);
+              } else {
+                onChange(nextCfg);
+              }
+            }}
+          />
+        )}
+
+        {builderSubTab === 'frame' && (
+          <>
+
         {/* Starter Palettes */}
         <div className="space-y-1.5">
           <span className={`block text-[10px] font-bold uppercase tracking-wider ${labelMuted}`}>
@@ -706,6 +851,8 @@ export function CustomScoreboardDesigner({
             </label>
           ))}
         </div>
+          </>
+        )}
       </div>
     </div>
   );

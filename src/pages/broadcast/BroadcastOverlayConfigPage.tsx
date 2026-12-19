@@ -111,9 +111,12 @@ import {
   EventAnimationConfigMap,
   normalizeEventAnimationsConfig,
 } from '../../utils/eventAnimations.ts';
+import { LowerThirdOverlayStudio } from '../../components/obs/designer/LowerThirdOverlayStudio.tsx';
+import type { ScoreboardDesignerSport } from '../../types/scoreboardDesigner.ts';
 
 type PreviewBackdrop = 'stadium' | 'turf' | 'checker' | 'custom';
 type GeometryBoxTarget = 'obsBox' | 'viewerLandscapeBox' | 'viewerPortraitBox';
+type OverlayStudioTab = 'scoreboard_canvas' | 'ads_lower_thirds' | 'layout_sizes' | 'event_animations';
 
 function getDefaultBoxForTarget(target: GeometryBoxTarget): ScoreboardGeometryBox {
   if (target === 'viewerLandscapeBox') return DEFAULT_VIEWER_LANDSCAPE_BOX;
@@ -344,6 +347,7 @@ export function BroadcastOverlayConfigPage() {
   const [streamsLoading, setStreamsLoading] = useState(true);
 
   const location = useLocation();
+  const [studioTab, setStudioTab] = useState<OverlayStudioTab>('scoreboard_canvas');
   const [floatingControlsOpen, setFloatingControlsOpen] = useState(false);
   const [selectedEventKey, setSelectedEventKey] = useState<BroadcastEventKey>('SUPER_RAID');
   const [stagePickActive, setStagePickActive] = useState<boolean>(false);
@@ -1526,41 +1530,123 @@ export function BroadcastOverlayConfigPage() {
                     </div>
                   </div>
 
-                  {/* Live Output Destination & Duplicate-Suppression Readout */}
-                  <div className="px-4 py-2 bg-slate-950/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono font-bold ${
-                          previewVisibilityDecision.obsVisible
-                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-slate-800 text-slate-400 border border-slate-700'
-                        }`}
-                      >
-                        OBS/YT: {previewVisibilityDecision.obsVisible ? 'ON' : 'OFF'}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono font-bold ${
-                          previewVisibilityDecision.viewerVisible
-                            ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
-                            : previewVisibilityDecision.duplicateSuppressed
-                              ? 'bg-amber-500/15 text-amber-200 border border-amber-500/30'
+                  {/* Live Output Destination & 4-Mode Preview Switcher */}
+                  <div className="px-4 py-2 bg-slate-950/90 border-b border-slate-800 space-y-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono font-bold ${
+                            previewVisibilityDecision.obsVisible
+                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                               : 'bg-slate-800 text-slate-400 border border-slate-700'
-                        }`}
-                      >
-                        Player ({previewOrientation}):{' '}
-                        {previewVisibilityDecision.viewerVisible
-                          ? 'ON (HTML Overlay)'
-                          : previewVisibilityDecision.duplicateSuppressed
-                            ? 'Deduped (OBS Embedded)'
-                            : 'OFF'}
-                      </span>
-                      <span className="font-mono text-[10px] text-slate-500">
-                        v{effectiveOverlayConfig.version || 1}
+                          }`}
+                        >
+                          OBS/YT: {previewVisibilityDecision.obsVisible ? 'ON' : 'OFF'}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono font-bold ${
+                            previewVisibilityDecision.viewerVisible
+                              ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                              : previewVisibilityDecision.duplicateSuppressed
+                                ? 'bg-amber-500/15 text-amber-200 border border-amber-500/30'
+                                : 'bg-slate-800 text-slate-400 border border-slate-700'
+                          }`}
+                        >
+                          Player ({previewOrientation}):{' '}
+                          {previewVisibilityDecision.viewerVisible
+                            ? 'ON (HTML Overlay)'
+                            : previewVisibilityDecision.duplicateSuppressed
+                              ? 'Deduped (OBS Embedded)'
+                              : 'OFF'}
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          v{effectiveOverlayConfig.version || 1}
+                        </span>
+                        {effectiveOverlayConfig.lowerThirdSystem?.activeOverlay && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold bg-amber-500/20 text-amber-200 border border-amber-500/40">
+                            <Megaphone className="w-3 h-3" />
+                            <span>
+                              Lower-Third: {effectiveOverlayConfig.lowerThirdSystem.activeOverlay.overlay.name}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-slate-400">
+                        Source of truth: Admin Preview → OBS + Player ({previewOverlayConfig.style})
                       </span>
                     </div>
-                    <span className="text-[10px] text-slate-400">
-                      Source of truth: Admin Preview → OBS + Player ({previewOverlayConfig.style})
-                    </span>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+                        4-Mode View:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewOrientation('portrait');
+                          if (editingScope === 'landscape') setEditingScope('portrait');
+                          if (previewDestination === 'viewer') setActiveBoxTarget('viewerPortraitBox');
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold border transition-colors ${
+                          isPreviewPortrait
+                            ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                            : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                        }`}
+                      >
+                        <Smartphone className="w-3 h-3" />
+                        <span>Portrait (9:16)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewOrientation('landscape');
+                          if (editingScope === 'portrait') setEditingScope('landscape');
+                          if (previewDestination === 'viewer') setActiveBoxTarget('viewerLandscapeBox');
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold border transition-colors ${
+                          !isPreviewPortrait
+                            ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                            : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                        }`}
+                      >
+                        <Monitor className="w-3 h-3" />
+                        <span>Landscape (16:9)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewDestination('obs');
+                          setActiveBoxTarget('obsBox');
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold border transition-colors ${
+                          previewDestination === 'obs'
+                            ? 'bg-sky-500 text-slate-950 border-sky-400'
+                            : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                        }`}
+                      >
+                        <Radio className="w-3 h-3" />
+                        <span>OBS Output</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewDestination('viewer');
+                          setActiveBoxTarget(
+                            previewOrientation === 'portrait'
+                              ? 'viewerPortraitBox'
+                              : 'viewerLandscapeBox'
+                          );
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold border transition-colors ${
+                          previewDestination === 'viewer'
+                            ? 'bg-sky-500 text-slate-950 border-sky-400'
+                            : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                        }`}
+                      >
+                        <Tv className="w-3 h-3" />
+                        <span>MaidanLive Player</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Simulated 16:9 Landscape or 9:16 Portrait Stage Container */}
@@ -1655,6 +1741,8 @@ export function BroadcastOverlayConfigPage() {
                             serverClockOffsetMs={serverClockOffsetMs}
                             activeEventItem={activeEventItem}
                             isEventExiting={isEventExiting}
+                            destination={previewDestination}
+                            brandLogoUrl={brandLogoUrl}
                           />
                         )}
                         <JioHotstarFullScoreboard
@@ -1752,14 +1840,62 @@ export function BroadcastOverlayConfigPage() {
                 </div>
               </div>
 
-              {/* RIGHT COLUMN (6/12): OVERLAY CUSTOMIZATION + PRO EVENT ANIMATIONS STUDIO */}
-              <div className="lg:col-span-6 space-y-6">
+              {/* RIGHT COLUMN (6/12): SCOREBOARD DESIGNER, LOWER-THIRDS, LAYOUT & EVENT ANIMATIONS */}
+              <div className="lg:col-span-6 space-y-5">
+              {/* Broadcast Studio Section Switcher */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-xl border border-slate-800 bg-slate-900/95">
+                {(
+                  [
+                    { id: 'scoreboard_canvas', label: 'Scoreboard & Canvas', icon: Layers },
+                    { id: 'ads_lower_thirds', label: 'Ads & Lower-Thirds', icon: Megaphone },
+                    { id: 'layout_sizes', label: 'Layout & Sizes', icon: SlidersHorizontal },
+                    { id: 'event_animations', label: 'Event Animations', icon: Sparkles },
+                  ] as const
+                ).map((t) => {
+                  const Icon = t.icon;
+                  const active = studioTab === t.id;
+                  const hasLiveLowerThird =
+                    t.id === 'ads_lower_thirds' &&
+                    Boolean(effectiveOverlayConfig.lowerThirdSystem?.activeOverlay);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setStudioTab(t.id)}
+                      className={`min-h-[38px] px-2.5 py-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors border ${
+                        active
+                          ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-lg shadow-[#EA580C]/20'
+                          : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{t.label}</span>
+                      {hasLiveLowerThird && (
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {studioTab === 'ads_lower_thirds' && (
+                <LowerThirdOverlayStudio
+                  matchId={stream.id}
+                  config={effectiveOverlayConfig}
+                  onSyncConfig={(next) => setOverlayConfig(normalizeOverlayConfig(next))}
+                  disabled={saving}
+                />
+              )}
+
+              {(studioTab === 'scoreboard_canvas' || studioTab === 'layout_sizes') && (
               <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 sm:p-5 space-y-5">
                 <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
                   <div className="flex items-center gap-2">
                     <SlidersHorizontal className="w-4 h-4 text-[#EA580C]" />
                     <h2 className="font-display text-sm font-bold uppercase tracking-wide text-white">
-                      Overlay Customization
+                      {studioTab === 'scoreboard_canvas'
+                        ? 'Scoreboard Designer & Visibility'
+                        : 'Layout, Geometry, Sliders & Typography'}
                     </h2>
                   </div>
                   <button
@@ -1783,6 +1919,8 @@ export function BroadcastOverlayConfigPage() {
                   </button>
                 </div>
 
+                {studioTab === 'scoreboard_canvas' && (
+                <>
                 {/* Independent Visibility Matrix (OBS / YouTube vs MaidanLive Player Portrait & Landscape) */}
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1984,9 +2122,14 @@ export function BroadcastOverlayConfigPage() {
                 <CustomScoreboardDesigner
                   config={scopedOverlayConfig}
                   serverLogoUrl={brandLogoUrl}
+                  matchId={stream.id}
+                  sport={sport as ScoreboardDesignerSport}
+                  stream={stageStream}
+                  score={stageScore}
                   disabled={saving}
                   darkSurface
                   onChange={(patch) => void persistOverlayPatch(patch)}
+                  onApplyFullConfig={(next) => setOverlayConfig(normalizeOverlayConfig(next))}
                 />
 
                 {/* Live Sponsor Advertisement (1-Button Toggle across OBS + MaidanLive) */}
@@ -2173,7 +2316,11 @@ export function BroadcastOverlayConfigPage() {
                     )}
                   </div>
                 </div>
+                </>
+                )}
 
+                {studioTab === 'layout_sizes' && (
+                <>
                 {/* Display Mode */}
                 <div className="space-y-2">
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -2860,8 +3007,12 @@ export function BroadcastOverlayConfigPage() {
                     })}
                   </div>
                 </div>
+                </>
+                )}
               </div>
+              )}
 
+              {studioTab === 'event_animations' && (
               <EventAnimationStudioPanel
                 streamId={stream.id}
                 sportType={sport}
@@ -2928,6 +3079,7 @@ export function BroadcastOverlayConfigPage() {
                   }
                 }}
               />
+              )}
               </div>
             </div>
 

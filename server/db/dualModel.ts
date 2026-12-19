@@ -53,6 +53,7 @@ function refNameToCollection(refName: string): string {
     BroadcastGraphicsAsset: 'broadcastgraphicsassets',
     BroadcastGraphicsState: 'broadcastgraphicsstates',
     BroadcastAdSchedule: 'broadcastadschedules',
+    ScoreboardTemplate: 'scoreboardtemplates',
     PlayerProfile: 'playerprofiles',
     PlayerSportProfile: 'playersportprofiles',
     PlayerAchievement: 'playerachievements',

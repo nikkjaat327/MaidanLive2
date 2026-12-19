@@ -18,6 +18,7 @@ import { KabaddiObsOverlay } from './KabaddiObsOverlay.tsx';
 import { VolleyballObsOverlay } from './VolleyballObsOverlay.tsx';
 import { GenericObsOverlay } from './GenericObsOverlay.tsx';
 import { normalizeKabaddiDetails } from '../../utils/kabaddiScoring.ts';
+import { CustomCanvasScoreboardView } from './designer/CustomCanvasScoreboardView.tsx';
 
 interface ScoreboardStyleRendererProps {
   stream: LiveStreamData;
@@ -26,6 +27,7 @@ interface ScoreboardStyleRendererProps {
   theme: ObsThemeTokens;
   isPortrait?: boolean;
   serverClockOffsetMs?: number;
+  brandLogoUrl?: string;
 }
 
 function BallChips({
@@ -243,6 +245,7 @@ export function ScoreboardStyleRenderer({
   theme,
   isPortrait = false,
   serverClockOffsetMs = 0,
+  brandLogoUrl,
 }: ScoreboardStyleRendererProps) {
   const styleId: ScoreboardStyleId = config.style || 'broadcast_classic';
   const sport = score?.sportType || stream.gameName || 'Other';
@@ -288,6 +291,7 @@ export function ScoreboardStyleRenderer({
       theme={theme}
       isPortrait={isPortrait}
       serverClockOffsetMs={serverClockOffsetMs}
+      brandLogoUrl={brandLogoUrl}
       styleId={styleId}
     />
   );
@@ -300,6 +304,7 @@ function AlternativeScoreboardStyles({
   theme,
   isPortrait = false,
   serverClockOffsetMs = 0,
+  brandLogoUrl,
   styleId,
 }: ScoreboardStyleRendererProps & { styleId: Exclude<ScoreboardStyleId, 'broadcast_classic'> }) {
   const m = computeOverlayMetrics(config, isPortrait);
@@ -376,6 +381,24 @@ function AlternativeScoreboardStyles({
     ) : (
       node
     );
+
+  if (
+    styleId === 'custom_designer' &&
+    config.customScoreboardDesign?.canvasLayout?.useCanvasLayout &&
+    (config.customScoreboardDesign.canvasLayout.elements?.length || 0) > 0
+  ) {
+    return wrapWithKabaddi(
+      <CustomCanvasScoreboardView
+        canvas={config.customScoreboardDesign.canvasLayout}
+        stream={stream}
+        score={score}
+        config={config}
+        isPortrait={isPortrait}
+        brandLogoUrl={brandLogoUrl}
+        nowMs={effectiveNowMs}
+      />
+    );
+  }
 
   // -----------------------------------------------------------------------
   // STYLE 2: FLOATING PILL BAR — rounded-full capsule + center orb badge
