@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import React, { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   ArrowLeftRight,
@@ -22,95 +22,118 @@ import {
   Tv,
   Video,
   Youtube,
-} from 'lucide-react';
-import { LiveStreamData, StreamingProvider } from '../../types/index.ts';
-import { SPORT_OPTIONS } from '../../constants/sports.ts';
+} from "lucide-react";
+import { LiveStreamData, StreamingProvider } from "../../types/index.ts";
+import { SPORT_OPTIONS } from "../../constants/sports.ts";
 import {
   AdminStreamConfigResponse,
   YouTubeVerification,
   liveStreamService,
-} from '../../services/liveStream/liveStreamService.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
-import { extractYouTubeVideoId } from '../../utils/youtube.ts';
+} from "../../services/liveStream/liveStreamService.ts";
+import { extractApiError } from "../../services/api/httpClient.ts";
+import { extractYouTubeVideoId } from "../../utils/youtube.ts";
 import {
   hasStreamOutputReady,
   isMatchPreparedDraft,
-} from '../../utils/broadcastWorkflow.ts';
-import { YouTubePlayer } from '../../components/streaming/YouTubePlayer.tsx';
-import { StreamStatusIndicator } from '../../components/broadcast/StreamStatusIndicator.tsx';
-import { MatchSetupFormModal } from '../../components/broadcast/MatchSetupFormModal.tsx';
-import { Modal } from '../../components/common/Modal.tsx';
-import { ConfirmDialog } from '../../components/common/ConfirmDialog.tsx';
-import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
-import { EmptyState } from '../../components/common/EmptyState.tsx';
-import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
-import { useLiveMonitor } from '../../context/LiveMonitorContext.tsx';
-import { useAuth } from '../../hooks/useAuth.ts';
-import { getStickyMatchId, setStickyMatchId } from '../../utils/activeMatchSelection.ts';
-import { dispatchTabChangedEvent } from '../../context/BroadcastPreviewContext.tsx';
-import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
-import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
-import { queryKeys } from '../../cache/queryKeys.ts';
-import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
-import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
-import { useTeamsListQuery } from '../../hooks/queries/useTeamsQueries.ts';
-import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
-import { useVenuesListQuery } from '../../hooks/queries/useEngagementQueries.ts';
-import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+} from "../../utils/broadcastWorkflow.ts";
+import { YouTubePlayer } from "../../components/streaming/YouTubePlayer.tsx";
+import { StreamStatusIndicator } from "../../components/broadcast/StreamStatusIndicator.tsx";
+import { MatchSetupFormModal } from "../../components/broadcast/MatchSetupFormModal.tsx";
+import { Modal } from "../../components/common/Modal.tsx";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog.tsx";
+import { FeedbackBanner } from "../../components/common/FeedbackBanner.tsx";
+import { EmptyState } from "../../components/common/EmptyState.tsx";
+import { TableSkeleton } from "../../components/common/LoadingSkeleton.tsx";
+import { useLiveMonitor } from "../../context/LiveMonitorContext.tsx";
+import { useAuth } from "../../hooks/useAuth.ts";
+import {
+  getStickyMatchId,
+  setStickyMatchId,
+} from "../../utils/activeMatchSelection.ts";
+import { dispatchTabChangedEvent } from "../../context/BroadcastPreviewContext.tsx";
+import { usePullToRefresh } from "../../context/PullToRefreshContext.tsx";
+import {
+  getSocketClient,
+  retainFeedRoom,
+} from "../../services/socket/socketClient.ts";
+import { queryKeys } from "../../cache/queryKeys.ts";
+import { useViewerScope } from "../../hooks/queries/useAuthScope.ts";
+import { useStreamsListQuery } from "../../hooks/queries/useMatchesQueries.ts";
+import { useTeamsListQuery } from "../../hooks/queries/useTeamsQueries.ts";
+import { useTournamentsListQuery } from "../../hooks/queries/useTournamentsQueries.ts";
+import { useVenuesListQuery } from "../../hooks/queries/useEngagementQueries.ts";
+import { useScrollRestoration } from "../../hooks/useScrollRestoration.ts";
 
-type AdminStreamTab = 'ACTIVE' | 'UPCOMING' | 'HISTORY' | 'REPLAYS';
+type AdminStreamTab = "ACTIVE" | "UPCOMING" | "HISTORY" | "REPLAYS";
 
 export function AdminLiveStreamsPage() {
   const navigate = useNavigate();
   const { adminUser } = useAuth();
   const { adminId } = useViewerScope();
   const queryClient = useQueryClient();
-  const canDeleteMatch = adminUser?.role === 'SUPER_ADMIN' || adminUser?.role === 'ADMIN';
-  const { isOpen: monitorOpen, selectedStreamId, toggleMonitor, refreshStreams } = useLiveMonitor();
+  const canDeleteMatch =
+    adminUser?.role === "SUPER_ADMIN" || adminUser?.role === "ADMIN";
+  const {
+    isOpen: monitorOpen,
+    selectedStreamId,
+    toggleMonitor,
+    refreshStreams,
+  } = useLiveMonitor();
 
   const streamsQuery = useStreamsListQuery();
   const teamsQuery = useTeamsListQuery();
   const tournamentsQuery = useTournamentsListQuery();
   const venuesQuery = useVenuesListQuery();
 
-  const [streams, setStreams] = useState<LiveStreamData[]>(() => streamsQuery.data ?? []);
+  const [streams, setStreams] = useState<LiveStreamData[]>(
+    () => streamsQuery.data ?? [],
+  );
   const teams = teamsQuery.data ?? [];
   const tournaments = tournamentsQuery.data ?? [];
   const venues = venuesQuery.data ?? [];
-  const loading = streamsQuery.isLoading && streams.length === 0 && !streamsQuery.data;
+  const loading =
+    streamsQuery.isLoading && streams.length === 0 && !streamsQuery.data;
   const [mutationError, setMutationError] = useState<string | null>(null);
   const error =
     mutationError ||
     (streamsQuery.isError
-      ? extractApiError(streamsQuery.error, 'Failed to load streams.')
+      ? extractApiError(streamsQuery.error, "Failed to load streams.")
       : null);
-  const setError = useCallback((val: string | null) => setMutationError(val), []);
+  const setError = useCallback(
+    (val: string | null) => setMutationError(val),
+    [],
+  );
   const [success, setSuccess] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<AdminStreamTab>('ACTIVE');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sportFilter, setSportFilter] = useState('');
+  const [activeTab, setActiveTab] = useState<AdminStreamTab>("ACTIVE");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sportFilter, setSportFilter] = useState("");
 
   // Create (Match Setup / Initialize) & Edit Metadata Modal state
   const [formOpen, setFormOpen] = useState(false);
-  const [editingStream, setEditingStream] = useState<LiveStreamData | null>(null);
+  const [editingStream, setEditingStream] = useState<LiveStreamData | null>(
+    null,
+  );
 
   // Private RTMP Config & Health Modal
   const [configTarget, setConfigTarget] = useState<LiveStreamData | null>(null);
-  const [streamConfig, setStreamConfig] = useState<AdminStreamConfigResponse | null>(null);
+  const [streamConfig, setStreamConfig] =
+    useState<AdminStreamConfigResponse | null>(null);
   const [loadingConfig, setLoadingConfig] = useState(false);
-  const [healthProvider, setHealthProvider] = useState<StreamingProvider>('mediamtx');
+  const [healthProvider, setHealthProvider] =
+    useState<StreamingProvider>("mediamtx");
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [healthResult, setHealthResult] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   // Switch Provider Mid-Match Modal
   const [switchTarget, setSwitchTarget] = useState<LiveStreamData | null>(null);
-  const [switchToProvider, setSwitchToProvider] = useState<StreamingProvider>('mediamtx');
-  const [switchReason, setSwitchReason] = useState('');
-  const [switchYoutubeInput, setSwitchYoutubeInput] = useState('');
-  const [switchMtxPath, setSwitchMtxPath] = useState('');
-  const [switchMtxHls, setSwitchMtxHls] = useState('');
-  const [switchMtxWebrtc, setSwitchMtxWebrtc] = useState('');
+  const [switchToProvider, setSwitchToProvider] =
+    useState<StreamingProvider>("mediamtx");
+  const [switchReason, setSwitchReason] = useState("");
+  const [switchYoutubeInput, setSwitchYoutubeInput] = useState("");
+  const [switchMtxPath, setSwitchMtxPath] = useState("");
+  const [switchMtxHls, setSwitchMtxHls] = useState("");
+  const [switchMtxWebrtc, setSwitchMtxWebrtc] = useState("");
   const [switchConfirmed, setSwitchConfirmed] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
@@ -125,9 +148,11 @@ export function AdminLiveStreamsPage() {
 
   // Replay management modal
   const [replayTarget, setReplayTarget] = useState<LiveStreamData | null>(null);
-  const [replayInput, setReplayInput] = useState('');
-  const [replayDescription, setReplayDescription] = useState('');
-  const [replayVerify, setReplayVerify] = useState<YouTubeVerification | null>(null);
+  const [replayInput, setReplayInput] = useState("");
+  const [replayDescription, setReplayDescription] = useState("");
+  const [replayVerify, setReplayVerify] = useState<YouTubeVerification | null>(
+    null,
+  );
   const [verifyingReplay, setVerifyingReplay] = useState(false);
   const [savingReplay, setSavingReplay] = useState(false);
 
@@ -144,7 +169,11 @@ export function AdminLiveStreamsPage() {
       queryClient.invalidateQueries({ queryKey: queryKeys.tournamentsRoot }),
       queryClient.invalidateQueries({ queryKey: queryKeys.venues() }),
       ...(adminId
-        ? [queryClient.invalidateQueries({ queryKey: queryKeys.adminDashboard(adminId) })]
+        ? [
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.adminDashboard(adminId),
+            }),
+          ]
         : []),
     ]);
   }, [adminId, queryClient]);
@@ -162,12 +191,13 @@ export function AdminLiveStreamsPage() {
     const socket = getSocketClient();
 
     const applyListPatch = (
-      updater: (prev: LiveStreamData[]) => LiveStreamData[]
+      updater: (prev: LiveStreamData[]) => LiveStreamData[],
     ) => {
       setStreams(updater);
       queryClient.setQueriesData<unknown>(
         { queryKey: queryKeys.matchesRoot },
-        (old: unknown) => (Array.isArray(old) ? updater(old as LiveStreamData[]) : old)
+        (old: unknown) =>
+          Array.isArray(old) ? updater(old as LiveStreamData[]) : old,
       );
     };
 
@@ -178,12 +208,18 @@ export function AdminLiveStreamsPage() {
       applyListPatch((prev) => {
         const idx = prev.findIndex((item) => item.id === targetId);
         if (idx === -1) {
-          return updated?.matchTitle ? [updated as LiveStreamData, ...prev] : prev;
+          return updated?.matchTitle
+            ? [updated as LiveStreamData, ...prev]
+            : prev;
         }
         return prev.map((item) =>
           item.id === targetId
-            ? { ...item, ...(typeof updated === 'object' ? updated : {}), id: targetId }
-            : item
+            ? {
+                ...item,
+                ...(typeof updated === "object" ? updated : {}),
+                id: targetId,
+              }
+            : item,
         );
       });
     };
@@ -196,32 +232,37 @@ export function AdminLiveStreamsPage() {
           item.id === targetId
             ? {
                 ...item,
-                ...(payload?.stream && typeof payload.stream === 'object' ? payload.stream : {}),
+                ...(payload?.stream && typeof payload.stream === "object"
+                  ? payload.stream
+                  : {}),
                 id: targetId,
-                status: 'ENDED',
+                status: "ENDED",
                 broadcastPublished: false,
-                broadcastPhase: 'BROADCAST_ENDED',
+                broadcastPhase: "BROADCAST_ENDED",
               }
-            : item
-        )
+            : item,
+        ),
       );
     };
 
-    const handleStreamDeleted = (payload: { streamId?: string; id?: string }) => {
+    const handleStreamDeleted = (payload: {
+      streamId?: string;
+      id?: string;
+    }) => {
       const targetId = payload?.streamId || payload?.id;
       if (!targetId) return;
       applyListPatch((prev) => prev.filter((item) => item.id !== targetId));
     };
 
-    socket.on('live:started', handleStreamPatch);
-    socket.on('live:updated', handleStreamPatch);
-    socket.on('live:ended', handleStreamEnded);
-    socket.on('live:deleted', handleStreamDeleted);
+    socket.on("live:started", handleStreamPatch);
+    socket.on("live:updated", handleStreamPatch);
+    socket.on("live:ended", handleStreamEnded);
+    socket.on("live:deleted", handleStreamDeleted);
     return () => {
-      socket.off('live:started', handleStreamPatch);
-      socket.off('live:updated', handleStreamPatch);
-      socket.off('live:ended', handleStreamEnded);
-      socket.off('live:deleted', handleStreamDeleted);
+      socket.off("live:started", handleStreamPatch);
+      socket.off("live:updated", handleStreamPatch);
+      socket.off("live:ended", handleStreamEnded);
+      socket.off("live:deleted", handleStreamDeleted);
       releaseFeed();
     };
   }, [queryClient]);
@@ -240,13 +281,15 @@ export function AdminLiveStreamsPage() {
     setConfigTarget(stream);
     setStreamConfig(null);
     setHealthResult(null);
-    setHealthProvider(stream.activeStreamingProvider || 'mediamtx');
+    setHealthProvider(stream.activeStreamingProvider || "mediamtx");
     try {
       setLoadingConfig(true);
       const cfg = await liveStreamService.getAdminStreamConfig(stream.id);
       setStreamConfig(cfg);
     } catch (err) {
-      setError(extractApiError(err, 'Failed to load private stream configuration.'));
+      setError(
+        extractApiError(err, "Failed to load private stream configuration."),
+      );
     } finally {
       setLoadingConfig(false);
     }
@@ -257,30 +300,37 @@ export function AdminLiveStreamsPage() {
     try {
       setCheckingHealth(true);
       setHealthResult(null);
-      const res = await liveStreamService.verifyStreamHealth(configTarget.id, healthProvider);
+      const res = await liveStreamService.verifyStreamHealth(
+        configTarget.id,
+        healthProvider,
+      );
       setHealthResult(
-        `${res.ok ? 'HEALTHY' : 'OFFLINE'} (${res.provider.toUpperCase()}): ${res.message}${
-          res.latencyMs != null ? ` · ${res.latencyMs}ms` : ''
-        }`
+        `${res.ok ? "HEALTHY" : "OFFLINE"} (${res.provider.toUpperCase()}): ${
+          res.message
+        }${res.latencyMs != null ? ` · ${res.latencyMs}ms` : ""}`,
       );
       await loadAll();
     } catch (err) {
-      setHealthResult(`ERROR: ${extractApiError(err, 'Health verification failed.')}`);
+      setHealthResult(
+        `ERROR: ${extractApiError(err, "Health verification failed.")}`,
+      );
     } finally {
       setCheckingHealth(false);
     }
   }
 
   function openSwitchModal(stream: LiveStreamData) {
-    const current = stream.activeStreamingProvider || stream.streamingProvider || 'youtube';
-    const next: StreamingProvider = current === 'youtube' ? 'mediamtx' : 'youtube';
+    const current =
+      stream.activeStreamingProvider || stream.streamingProvider || "youtube";
+    const next: StreamingProvider =
+      current === "youtube" ? "mediamtx" : "youtube";
     setSwitchTarget(stream);
     setSwitchToProvider(next);
-    setSwitchReason('');
-    setSwitchYoutubeInput(stream.youtubeInput || stream.youtubeVideoId || '');
-    setSwitchMtxPath(stream.mediamtxStreamPath || '');
-    setSwitchMtxHls(stream.mediamtxPlaybackUrl || '');
-    setSwitchMtxWebrtc(stream.mediamtxWebrtcUrl || '');
+    setSwitchReason("");
+    setSwitchYoutubeInput(stream.youtubeInput || stream.youtubeVideoId || "");
+    setSwitchMtxPath(stream.mediamtxStreamPath || "");
+    setSwitchMtxHls(stream.mediamtxPlaybackUrl || "");
+    setSwitchMtxWebrtc(stream.mediamtxWebrtcUrl || "");
     setSwitchConfirmed(false);
     setSwitchError(null);
   }
@@ -301,15 +351,15 @@ export function AdminLiveStreamsPage() {
       });
       setSwitchTarget(null);
       setSuccess(
-        `Broadcast feed switched from ${res.fromProvider.toUpperCase()} to ${res.toProvider.toUpperCase()} seamlessly.`
+        `Broadcast feed switched from ${res.fromProvider.toUpperCase()} to ${res.toProvider.toUpperCase()} seamlessly.`,
       );
       await loadAll();
     } catch (err) {
       setSwitchError(
         extractApiError(
           err,
-          'Destination stream failed health verification. Existing broadcast feed was retained.'
-        )
+          "Destination stream failed health verification. Existing broadcast feed was retained.",
+        ),
       );
     } finally {
       setSwitching(false);
@@ -332,11 +382,11 @@ export function AdminLiveStreamsPage() {
       setEndTarget(null);
       setSuccess(
         res.note ||
-          'MaidanLive stream ended and moved to history with final scores preserved.'
+          "MaidanLive stream ended and moved to history with final scores preserved.",
       );
       await Promise.all([loadAll(), refreshStreams()]);
     } catch (err) {
-      setError(extractApiError(err, 'Failed to end stream.'));
+      setError(extractApiError(err, "Failed to end stream."));
     } finally {
       setEnding(false);
     }
@@ -349,13 +399,13 @@ export function AdminLiveStreamsPage() {
       setError(null);
       const res = await liveStreamService.deleteStream(deleteTarget.id);
       if (getStickyMatchId() === deleteTarget.id) {
-        setStickyMatchId('');
+        setStickyMatchId("");
       }
       setDeleteTarget(null);
-      setSuccess(res.message || 'Match permanently deleted.');
+      setSuccess(res.message || "Match permanently deleted.");
       await Promise.all([loadAll(), refreshStreams()]);
     } catch (err) {
-      setError(extractApiError(err, 'Failed to delete match.'));
+      setError(extractApiError(err, "Failed to delete match."));
     } finally {
       setDeleting(false);
     }
@@ -363,8 +413,10 @@ export function AdminLiveStreamsPage() {
 
   function openReplayModal(stream: LiveStreamData) {
     setReplayTarget(stream);
-    setReplayInput(stream.replayInput || stream.replayVideoId || stream.youtubeVideoId || '');
-    setReplayDescription(stream.replayDescription || '');
+    setReplayInput(
+      stream.replayInput || stream.replayVideoId || stream.youtubeVideoId || "",
+    );
+    setReplayDescription(stream.replayDescription || "");
     setReplayVerify(null);
   }
 
@@ -375,7 +427,7 @@ export function AdminLiveStreamsPage() {
       const res = await liveStreamService.verifyYouTubeVideo(replayInput);
       setReplayVerify(res);
     } catch (err) {
-      setError(extractApiError(err, 'Failed to verify YouTube replay.'));
+      setError(extractApiError(err, "Failed to verify YouTube replay."));
     } finally {
       setVerifyingReplay(false);
     }
@@ -392,29 +444,33 @@ export function AdminLiveStreamsPage() {
         replayDescription: replayDescription.trim(),
       });
       setReplayTarget(null);
-      setSuccess(publishState ? 'Verified replay published to Player Portal.' : 'Replay saved/hidden.');
+      setSuccess(
+        publishState
+          ? "Verified replay published to Player Portal."
+          : "Replay saved/hidden.",
+      );
       await loadAll();
     } catch (err) {
-      setError(extractApiError(err, 'Could not update replay.'));
+      setError(extractApiError(err, "Could not update replay."));
     } finally {
       setSavingReplay(false);
     }
   }
 
   const totalCount = streams.length;
-  const activeStreams = streams.filter((s) => s.status === 'LIVE');
-  const upcomingStreams = streams.filter((s) => s.status === 'UPCOMING');
-  const endedStreams = streams.filter((s) => s.status === 'ENDED');
+  const activeStreams = streams.filter((s) => s.status === "LIVE");
+  const upcomingStreams = streams.filter((s) => s.status === "UPCOMING");
+  const endedStreams = streams.filter((s) => s.status === "ENDED");
   const availableReplaysCount = endedStreams.filter(
-    (s) => s.replayAvailable && s.replayVideoId
+    (s) => s.replayAvailable && s.replayVideoId,
   ).length;
 
   const baseStreams =
-    activeTab === 'ACTIVE'
+    activeTab === "ACTIVE"
       ? activeStreams
-      : activeTab === 'UPCOMING'
-        ? upcomingStreams
-        : endedStreams;
+      : activeTab === "UPCOMING"
+      ? upcomingStreams
+      : endedStreams;
 
   const q = searchQuery.trim().toLowerCase();
   const displayedStreams = baseStreams.filter((s) => {
@@ -429,7 +485,7 @@ export function AdminLiveStreamsPage() {
       s.youtubeVideoId,
       s.mediamtxStreamPath,
     ]
-      .join(' ')
+      .join(" ")
       .toLowerCase();
     return text.includes(q);
   });
@@ -445,7 +501,9 @@ export function AdminLiveStreamsPage() {
             Dual Broadcast Studio
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Initialize matches cleanly first, configure OBS &amp; scoreboard overlays, then connect YouTube Live and activate broadcasts inside the Control Room.
+            Initialize matches cleanly first, configure OBS &amp; scoreboard
+            overlays, then connect YouTube Live and activate broadcasts inside
+            the Control Room.
           </p>
         </div>
 
@@ -464,40 +522,62 @@ export function AdminLiveStreamsPage() {
         <div className="bg-white border border-slate-200 rounded-xl p-4">
           <p className="text-xs font-medium text-slate-500">Total Streams</p>
           <p className="font-mono tabular-nums text-2xl font-bold text-slate-900 mt-1">
-            {loading ? '—' : totalCount}
+            {loading ? "—" : totalCount}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
           <p className="text-xs font-medium text-slate-500">Currently Live</p>
           <p className="font-mono tabular-nums text-2xl font-bold text-red-600 mt-1">
-            {loading ? '—' : activeStreams.length}
+            {loading ? "—" : activeStreams.length}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
           <p className="text-xs font-medium text-slate-500">Ended Streams</p>
           <p className="font-mono tabular-nums text-2xl font-bold text-slate-700 mt-1">
-            {loading ? '—' : endedStreams.length}
+            {loading ? "—" : endedStreams.length}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs font-medium text-slate-500">Available Replays</p>
+          <p className="text-xs font-medium text-slate-500">
+            Available Replays
+          </p>
           <p className="font-mono tabular-nums text-2xl font-bold text-emerald-600 mt-1">
-            {loading ? '—' : availableReplaysCount}
+            {loading ? "—" : availableReplaysCount}
           </p>
         </div>
       </div>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
-      <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      <FeedbackBanner
+        type="error"
+        message={error}
+        onDismiss={() => setError(null)}
+      />
+      <FeedbackBanner
+        type="success"
+        message={success}
+        onDismiss={() => setSuccess(null)}
+      />
 
       {/* Section Tabs & Search/Filter */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto max-w-full">
           {[
-            { key: 'ACTIVE' as const, label: `Active (${activeStreams.length})` },
-            { key: 'UPCOMING' as const, label: `Prepared & Upcoming (${upcomingStreams.length})` },
-            { key: 'HISTORY' as const, label: `Stream History (${endedStreams.length})` },
-            { key: 'REPLAYS' as const, label: `Replays (${endedStreams.length})` },
+            {
+              key: "ACTIVE" as const,
+              label: `Active (${activeStreams.length})`,
+            },
+            {
+              key: "UPCOMING" as const,
+              label: `Prepared & Upcoming (${upcomingStreams.length})`,
+            },
+            {
+              key: "HISTORY" as const,
+              label: `Stream History (${endedStreams.length})`,
+            },
+            {
+              key: "REPLAYS" as const,
+              label: `Replays (${endedStreams.length})`,
+            },
           ].map((tab) => (
             <button
               key={tab.key}
@@ -510,8 +590,8 @@ export function AdminLiveStreamsPage() {
               }}
               className={`min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === tab.key
-                  ? 'bg-[#EA580C] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? "bg-[#EA580C] text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
               {tab.label}
@@ -552,15 +632,15 @@ export function AdminLiveStreamsPage() {
         <EmptyState
           icon={<Video className="w-6 h-6" />}
           title={
-            activeTab === 'ACTIVE'
-              ? 'No active live broadcasts'
-              : activeTab === 'UPCOMING'
-                ? 'No prepared or upcoming matches'
-                : 'No ended streams yet'
+            activeTab === "ACTIVE"
+              ? "No active live broadcasts"
+              : activeTab === "UPCOMING"
+              ? "No prepared or upcoming matches"
+              : "No ended streams yet"
           }
           description="Click New Match Setup to initialize a match without a YouTube link, prepare OBS & overlays, then activate when ready."
           action={
-            (activeTab === 'ACTIVE' || activeTab === 'UPCOMING') && (
+            (activeTab === "ACTIVE" || activeTab === "UPCOMING") && (
               <button
                 type="button"
                 onClick={openNewStreamModal}
@@ -579,9 +659,13 @@ export function AdminLiveStreamsPage() {
               stream.matchTitle ||
               (stream.teamAName && stream.teamBName
                 ? `${stream.teamAName} vs ${stream.teamBName}`
-                : stream.youtubeVideoId || stream.mediamtxStreamPath || 'Untitled Stream');
+                : stream.youtubeVideoId ||
+                  stream.mediamtxStreamPath ||
+                  "Untitled Stream");
             const activeProvider =
-              stream.activeStreamingProvider || stream.streamingProvider || 'youtube';
+              stream.activeStreamingProvider ||
+              stream.streamingProvider ||
+              "youtube";
 
             return (
               <div
@@ -590,39 +674,43 @@ export function AdminLiveStreamsPage() {
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                    {stream.status === 'LIVE' && (
+                    {stream.status === "LIVE" && (
                       <span className="inline-flex items-center gap-1 font-semibold text-red-600">
                         <Radio className="w-3.5 h-3.5" />
                         LIVE · PUBLISHED
                       </span>
                     )}
-                    {stream.status === 'UPCOMING' && (
+                    {stream.status === "UPCOMING" && (
                       <span
                         className={`px-2 py-0.5 rounded font-semibold ${
                           isMatchPreparedDraft(stream)
-                            ? 'bg-sky-100 text-sky-800'
-                            : 'bg-amber-100 text-amber-800'
+                            ? "bg-sky-100 text-sky-800"
+                            : "bg-amber-100 text-amber-800"
                         }`}
                       >
-                        {isMatchPreparedDraft(stream) ? 'PREPARED · UNPUBLISHED' : 'UPCOMING'}
+                        {isMatchPreparedDraft(stream)
+                          ? "PREPARED · UNPUBLISHED"
+                          : "UPCOMING"}
                       </span>
                     )}
-                    {stream.status === 'ENDED' && (
-                      <span className="font-semibold text-slate-600">ENDED</span>
+                    {stream.status === "ENDED" && (
+                      <span className="font-semibold text-slate-600">
+                        ENDED
+                      </span>
                     )}
                     <span
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold ${
-                        activeProvider === 'mediamtx'
-                          ? 'bg-orange-100 text-orange-800'
+                        activeProvider === "mediamtx"
+                          ? "bg-orange-100 text-orange-800"
                           : stream.youtubeVideoId
-                            ? 'bg-red-100 text-red-800'
-                            : 'bg-slate-100 text-slate-600'
+                          ? "bg-red-100 text-red-800"
+                          : "bg-slate-100 text-slate-600"
                       }`}
                     >
-                      {activeProvider === 'mediamtx' ? (
+                      {activeProvider === "mediamtx" ? (
                         <>
                           <Server className="w-3 h-3" />
-                          MediaMTX ({stream.mediamtxPublishStatus || 'IDLE'})
+                          MediaMTX ({stream.mediamtxPublishStatus || "IDLE"})
                         </>
                       ) : stream.youtubeVideoId ? (
                         <>
@@ -636,16 +724,19 @@ export function AdminLiveStreamsPage() {
                         </>
                       )}
                     </span>
-                    {stream.status !== 'ENDED' && hasStreamOutputReady(stream) && (
-                      <StreamStatusIndicator stream={stream} />
-                    )}
+                    {stream.status !== "ENDED" &&
+                      hasStreamOutputReady(stream) && (
+                        <StreamStatusIndicator stream={stream} />
+                      )}
                     {stream.showScoreboardOnYoutube === false && (
                       <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold">
                         Web Embed Scoreboard Only
                       </span>
                     )}
                     {stream.youtubeVideoId && (
-                      <span className="font-mono text-slate-600">YT: {stream.youtubeVideoId}</span>
+                      <span className="font-mono text-slate-600">
+                        YT: {stream.youtubeVideoId}
+                      </span>
                     )}
                     {stream.gameName && (
                       <>
@@ -661,62 +752,70 @@ export function AdminLiveStreamsPage() {
                     )}
                   </div>
 
-                  <h3 className="text-base font-semibold text-slate-900 truncate">{title}</h3>
+                  <h3 className="text-base font-semibold text-slate-900 truncate">
+                    {title}
+                  </h3>
 
                   {stream.score && (
                     <p className="text-xs font-mono tabular-nums text-slate-600">
-                      Score: {stream.teamAName || 'Team A'} {stream.score.teamAScore} -{' '}
-                      {stream.score.teamBScore} {stream.teamBName || 'Team B'}
+                      Score: {stream.teamAName || "Team A"}{" "}
+                      {stream.score.teamAScore} - {stream.score.teamBScore}{" "}
+                      {stream.teamBName || "Team B"}
                       {stream.endedAt &&
                         ` · Ended ${new Date(stream.endedAt).toLocaleString()}`}
                     </p>
                   )}
 
-                  {stream.score?.resultStatus && stream.score.resultStatus !== 'NOT_DECLARED' && (
-                    <p className="text-xs font-semibold text-amber-600">
-                      Result: {stream.score.resultDescription || stream.score.winnerTeamName}
-                    </p>
-                  )}
+                  {stream.score?.resultStatus &&
+                    stream.score.resultStatus !== "NOT_DECLARED" && (
+                      <p className="text-xs font-semibold text-amber-600">
+                        Result:{" "}
+                        {stream.score.resultDescription ||
+                          stream.score.winnerTeamName}
+                      </p>
+                    )}
 
-                  {activeTab === 'REPLAYS' && (
+                  {activeTab === "REPLAYS" && (
                     <p className="text-xs text-slate-600">
-                      Replay Status:{' '}
+                      Replay Status:{" "}
                       <strong
                         className={
                           stream.replayPublished
-                            ? 'text-emerald-600'
+                            ? "text-emerald-600"
                             : stream.replayAvailable
-                              ? 'text-slate-900'
-                              : 'text-slate-500'
+                            ? "text-slate-900"
+                            : "text-slate-500"
                         }
                       >
                         {stream.replayPublished
                           ? `Published (${stream.replayVideoId})`
                           : stream.replayAvailable
-                            ? `Verified & Hidden (${stream.replayVideoId})`
-                            : 'Not verified / No replay set'}
+                          ? `Verified & Hidden (${stream.replayVideoId})`
+                          : "Not verified / No replay set"}
                       </strong>
                     </p>
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {stream.status === 'LIVE' && (
+                  {stream.status === "LIVE" && (
                     <button
                       type="button"
                       onClick={() => toggleMonitor(stream.id, stream)}
-                      aria-pressed={monitorOpen && selectedStreamId === stream.id}
+                      aria-pressed={
+                        monitorOpen && selectedStreamId === stream.id
+                      }
                       className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         monitorOpen && selectedStreamId === stream.id
-                          ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                          : 'bg-slate-50 text-slate-900 border-slate-300 hover:bg-slate-100'
+                          ? "bg-[#EA580C] text-white border-[#EA580C]"
+                          : "bg-slate-50 text-slate-900 border-slate-300 hover:bg-slate-100"
                       }`}
                     >
                       <Monitor className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {monitorOpen && selectedStreamId === stream.id
-                          ? 'Hide Monitor'
-                          : 'Show Monitor'}
+                          ? "Hide Monitor"
+                          : "Show Monitor"}
                       </span>
                     </button>
                   )}
@@ -754,7 +853,7 @@ export function AdminLiveStreamsPage() {
                     <span>RTMP / Health</span>
                   </button>
 
-                  {stream.status !== 'ENDED' && (
+                  {stream.status !== "ENDED" && (
                     <button
                       type="button"
                       onClick={() => openSwitchModal(stream)}
@@ -774,7 +873,7 @@ export function AdminLiveStreamsPage() {
                     <span>Edit Info</span>
                   </button>
 
-                  {stream.status === 'LIVE' && (
+                  {stream.status === "LIVE" && (
                     <button
                       type="button"
                       onClick={() => setEndTarget(stream)}
@@ -785,7 +884,7 @@ export function AdminLiveStreamsPage() {
                     </button>
                   )}
 
-                  {stream.status === 'UPCOMING' && (
+                  {stream.status === "UPCOMING" && (
                     <button
                       type="button"
                       onClick={async () => {
@@ -795,28 +894,35 @@ export function AdminLiveStreamsPage() {
                         }
                         try {
                           await liveStreamService.activateBroadcast(stream.id);
-                          setSuccess('Broadcast activated and published on Player Portal.');
+                          setSuccess(
+                            "Broadcast activated and published on Player Portal.",
+                          );
                           await Promise.all([loadAll(), refreshStreams()]);
                         } catch (err) {
-                          setError(extractApiError(err, 'Failed to activate broadcast.'));
+                          setError(
+                            extractApiError(
+                              err,
+                              "Failed to activate broadcast.",
+                            ),
+                          );
                         }
                       }}
                       className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-lg whitespace-nowrap ${
                         hasStreamOutputReady(stream)
-                          ? 'bg-red-600 hover:bg-red-700'
-                          : 'bg-[#EA580C] hover:bg-orange-600'
+                          ? "bg-red-600 hover:bg-red-700"
+                          : "bg-[#EA580C] hover:bg-orange-600"
                       }`}
                     >
                       <Radio className="w-3.5 h-3.5" />
                       <span>
                         {hasStreamOutputReady(stream)
-                          ? 'Activate Broadcast'
-                          : 'Connect YouTube in Studio'}
+                          ? "Activate Broadcast"
+                          : "Connect YouTube in Studio"}
                       </span>
                     </button>
                   )}
 
-                  {stream.status === 'ENDED' && (
+                  {stream.status === "ENDED" && (
                     <button
                       type="button"
                       onClick={() => openReplayModal(stream)}
@@ -848,20 +954,22 @@ export function AdminLiveStreamsPage() {
       <MatchSetupFormModal
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        mode={editingStream ? 'edit' : 'create'}
+        mode={editingStream ? "edit" : "create"}
         initialStream={editingStream}
         teams={teams}
         tournaments={tournaments}
         venues={venues}
         onInitialized={async (created) => {
           setSuccess(
-            `Match "${created.matchTitle || created.teamAName || 'Session'}" initialized (Unpublished Draft). Opening Control Room...`
+            `Match "${
+              created.matchTitle || created.teamAName || "Session"
+            }" initialized (Unpublished Draft). Opening Control Room...`,
           );
           await Promise.all([loadAll(), refreshStreams()]);
           navigate(`/admin/broadcast-studio/${created.id}`);
         }}
         onUpdated={async () => {
-          setSuccess('Match metadata updated.');
+          setSuccess("Match metadata updated.");
           await Promise.all([loadAll(), refreshStreams()]);
         }}
       />
@@ -877,39 +985,72 @@ export function AdminLiveStreamsPage() {
         {configTarget && (
           <div className="space-y-4">
             {loadingConfig ? (
-              <div className="py-6 text-sm text-slate-500">Loading private broadcast credentials...</div>
+              <div className="py-6 text-sm text-slate-500">
+                Loading private broadcast credentials...
+              </div>
             ) : streamConfig ? (
               <div className="space-y-3 text-xs">
                 {[
-                  { label: 'RTMP Publish URL (OBS / Larix)', value: streamConfig.mediamtxRtmpPublishUrl },
-                  { label: 'RTMP Server URL', value: streamConfig.mediamtxRtmpServerUrl },
-                  { label: 'Private Stream Key', value: streamConfig.mediamtxStreamKey },
-                  { label: 'HLS Playback URL', value: streamConfig.mediamtxPlaybackUrl },
-                  { label: 'WebRTC WHEP URL', value: streamConfig.mediamtxWebrtcUrl },
+                  {
+                    label: "RTMP Publish URL (OBS / Larix)",
+                    value: streamConfig.mediamtxRtmpPublishUrl,
+                  },
+                  {
+                    label: "RTMP Server URL",
+                    value: streamConfig.mediamtxRtmpServerUrl,
+                  },
+                  {
+                    label: "Private Stream Key",
+                    value: streamConfig.mediamtxStreamKey,
+                  },
+                  {
+                    label: "HLS Playback URL",
+                    value: streamConfig.mediamtxPlaybackUrl,
+                  },
+                  {
+                    label: "WebRTC WHEP URL",
+                    value: streamConfig.mediamtxWebrtcUrl,
+                  },
                 ].map((item) => (
-                  <div key={item.label} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50">
+                  <div
+                    key={item.label}
+                    className="p-2.5 rounded-lg border border-slate-200 bg-slate-50"
+                  >
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="font-semibold text-slate-700">{item.label}</span>
+                      <span className="font-semibold text-slate-700">
+                        {item.label}
+                      </span>
                       <button
                         type="button"
                         onClick={() => copyToClipboard(item.label, item.value)}
                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#EA580C] hover:underline"
                       >
                         <Copy className="w-3 h-3" />
-                        <span>{copiedField === item.label ? 'Copied!' : 'Copy'}</span>
+                        <span>
+                          {copiedField === item.label ? "Copied!" : "Copy"}
+                        </span>
                       </button>
                     </div>
-                    <p className="font-mono text-[11px] text-slate-800 break-all">{item.value || '—'}</p>
+                    <p className="font-mono text-[11px] text-slate-800 break-all">
+                      {item.value || "—"}
+                    </p>
                   </div>
                 ))}
 
                 <div className="pt-2 border-t border-slate-200 space-y-2.5">
-                  <StreamStatusIndicator stream={configTarget} variant="detailed" />
-                  <p className="font-semibold text-slate-800">Verify Destination Stream Health</p>
+                  <StreamStatusIndicator
+                    stream={configTarget}
+                    variant="detailed"
+                  />
+                  <p className="font-semibold text-slate-800">
+                    Verify Destination Stream Health
+                  </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <select
                       value={healthProvider}
-                      onChange={(e) => setHealthProvider(e.target.value as StreamingProvider)}
+                      onChange={(e) =>
+                        setHealthProvider(e.target.value as StreamingProvider)
+                      }
                       className="min-h-[40px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
                     >
                       <option value="mediamtx">MediaMTX Direct Feed</option>
@@ -922,7 +1063,9 @@ export function AdminLiveStreamsPage() {
                       className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
                     >
                       <Activity className="w-3.5 h-3.5" />
-                      <span>{checkingHealth ? 'Checking...' : 'Run Health Check'}</span>
+                      <span>
+                        {checkingHealth ? "Checking..." : "Run Health Check"}
+                      </span>
                     </button>
                   </div>
                   {healthResult && (
@@ -955,12 +1098,16 @@ export function AdminLiveStreamsPage() {
 
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs flex items-center justify-between">
               <span>
-                Active Provider:{' '}
+                Active Provider:{" "}
                 <strong className="uppercase">
-                  {switchTarget.activeStreamingProvider || switchTarget.streamingProvider || 'youtube'}
+                  {switchTarget.activeStreamingProvider ||
+                    switchTarget.streamingProvider ||
+                    "youtube"}
                 </strong>
               </span>
-              <span className="text-slate-500">Scores &amp; chat remain intact</span>
+              <span className="text-slate-500">
+                Scores &amp; chat remain intact
+              </span>
             </div>
 
             <div>
@@ -969,15 +1116,19 @@ export function AdminLiveStreamsPage() {
               </label>
               <select
                 value={switchToProvider}
-                onChange={(e) => setSwitchToProvider(e.target.value as StreamingProvider)}
+                onChange={(e) =>
+                  setSwitchToProvider(e.target.value as StreamingProvider)
+                }
                 className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
-                <option value="mediamtx">MediaMTX Direct Feed (HLS / WebRTC)</option>
+                <option value="mediamtx">
+                  MediaMTX Direct Feed (HLS / WebRTC)
+                </option>
                 <option value="youtube">YouTube Live</option>
               </select>
             </div>
 
-            {switchToProvider === 'youtube' ? (
+            {switchToProvider === "youtube" ? (
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Target YouTube Video ID or URL
@@ -1045,30 +1196,36 @@ export function AdminLiveStreamsPage() {
               />
             </div>
 
-            {switchTarget.providerSwitchHistory && switchTarget.providerSwitchHistory.length > 0 && (
-              <div className="space-y-1.5 pt-2 border-t border-slate-200">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Switch History
-                </p>
-                <div className="max-h-28 overflow-y-auto space-y-1 text-[11px]">
-                  {switchTarget.providerSwitchHistory.map((h, i) => (
-                    <div key={i} className="p-2 rounded bg-slate-50 border border-slate-200">
-                      <span className="font-semibold">
-                        {h.fromProvider} → {h.toProvider}
-                      </span>{' '}
-                      <span
-                        className={
-                          h.status === 'SUCCESS' ? 'text-emerald-600 font-semibold' : 'text-red-600 font-semibold'
-                        }
+            {switchTarget.providerSwitchHistory &&
+              switchTarget.providerSwitchHistory.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-slate-200">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Switch History
+                  </p>
+                  <div className="max-h-28 overflow-y-auto space-y-1 text-[11px]">
+                    {switchTarget.providerSwitchHistory.map((h, i) => (
+                      <div
+                        key={i}
+                        className="p-2 rounded bg-slate-50 border border-slate-200"
                       >
-                        [{h.status}]
-                      </span>{' '}
-                      · {h.switchedByName} · {h.reason || h.detail}
-                    </div>
-                  ))}
+                        <span className="font-semibold">
+                          {h.fromProvider} → {h.toProvider}
+                        </span>{" "}
+                        <span
+                          className={
+                            h.status === "SUCCESS"
+                              ? "text-emerald-600 font-semibold"
+                              : "text-red-600 font-semibold"
+                          }
+                        >
+                          [{h.status}]
+                        </span>{" "}
+                        · {h.switchedByName} · {h.reason || h.detail}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
             <label className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 cursor-pointer">
               <input
@@ -1078,8 +1235,9 @@ export function AdminLiveStreamsPage() {
                 className="w-4 h-4 mt-0.5 rounded border-amber-400 text-[#EA580C]"
               />
               <span>
-                I confirm the destination feed is ready for live spectators. If verification fails,
-                the active stream will automatically remain intact.
+                I confirm the destination feed is ready for live spectators. If
+                verification fails, the active stream will automatically remain
+                intact.
               </span>
             </label>
 
@@ -1096,8 +1254,14 @@ export function AdminLiveStreamsPage() {
                 disabled={switching || !switchConfirmed}
                 className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 text-sm font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600 disabled:opacity-50"
               >
-                <RefreshCw className={`w-4 h-4 ${switching ? 'animate-spin' : ''}`} />
-                <span>{switching ? 'Verifying & Switching...' : 'Verify Health & Switch'}</span>
+                <RefreshCw
+                  className={`w-4 h-4 ${switching ? "animate-spin" : ""}`}
+                />
+                <span>
+                  {switching
+                    ? "Verifying & Switching..."
+                    : "Verify Health & Switch"}
+                </span>
               </button>
             </div>
           </form>
@@ -1126,11 +1290,15 @@ export function AdminLiveStreamsPage() {
           deleteTarget
             ? `Permanently delete "${
                 deleteTarget.matchTitle ||
-                `${deleteTarget.teamAName || 'Team A'} vs ${deleteTarget.teamBName || 'Team B'}`
+                `${deleteTarget.teamAName || "Team A"} vs ${
+                  deleteTarget.teamBName || "Team B"
+                }`
               }" (${
-                isMatchPreparedDraft(deleteTarget) ? 'Prepared Draft' : deleteTarget.status
+                isMatchPreparedDraft(deleteTarget)
+                  ? "Prepared Draft"
+                  : deleteTarget.status
               })? All scores, overlays, camera scenes, chat, and stream records for this match will be removed.`
-            : ''
+            : ""
         }
         confirmLabel="Delete Permanently"
       />
@@ -1164,7 +1332,7 @@ export function AdminLiveStreamsPage() {
                   onClick={handleVerifyReplay}
                   className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
                 >
-                  {verifyingReplay ? 'Verifying...' : 'Verify Availability'}
+                  {verifyingReplay ? "Verifying..." : "Verify Availability"}
                 </button>
               </div>
             </div>
@@ -1173,21 +1341,26 @@ export function AdminLiveStreamsPage() {
               <div
                 className={`p-3 rounded-lg border text-xs flex items-start gap-2 ${
                   replayVerify.available
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-red-50 border-red-200 text-red-800'
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-red-50 border-red-200 text-red-800"
                 }`}
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
                   {replayVerify.available
-                    ? `Replay verified available: ${replayVerify.title || replayVerify.videoId}`
+                    ? `Replay verified available: ${
+                        replayVerify.title || replayVerify.videoId
+                      }`
                     : replayVerify.message}
                 </span>
               </div>
             )}
 
             {parsedReplay.valid && parsedReplay.videoId && (
-              <YouTubePlayer videoId={parsedReplay.videoId} title="Replay Preview" />
+              <YouTubePlayer
+                videoId={parsedReplay.videoId}
+                title="Replay Preview"
+              />
             )}
 
             <div>
@@ -1222,7 +1395,11 @@ export function AdminLiveStreamsPage() {
                 className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
               >
                 <Eye className="w-4 h-4" />
-                <span>{savingReplay ? 'Verifying & Publishing...' : 'Verify & Publish Replay'}</span>
+                <span>
+                  {savingReplay
+                    ? "Verifying & Publishing..."
+                    : "Verify & Publish Replay"}
+                </span>
               </button>
             </div>
           </div>

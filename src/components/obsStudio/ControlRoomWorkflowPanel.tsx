@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   BookOpen,
@@ -24,22 +24,22 @@ import {
   StopCircle,
   Tv,
   Youtube,
-} from 'lucide-react';
-import type { LiveScoreData, StreamingProvider } from '../../types/index.ts';
+} from "lucide-react";
+import type { LiveScoreData, StreamingProvider } from "../../types/index.ts";
 import type {
   BroadcastCameraData,
   ObsControllerProfileData,
   ObsStudioMatchSummary,
-} from '../../types/obs.ts';
+} from "../../types/obs.ts";
 import {
   deriveControlRoomSteps,
   deriveSeparatedBroadcastStatuses,
   hasStreamOutputReady,
   isMatchPubliclyLive,
-} from '../../utils/broadcastWorkflow.ts';
-import { extractYouTubeVideoId } from '../../utils/youtube.ts';
-import type { YouTubeVerification } from '../../services/liveStream/liveStreamService.ts';
-import { LiveStreamPlayer } from '../broadcast/LiveStreamPlayer.tsx';
+} from "../../utils/broadcastWorkflow.ts";
+import { extractYouTubeVideoId } from "../../utils/youtube.ts";
+import type { YouTubeVerification } from "../../services/liveStream/liveStreamService.ts";
+import { LiveStreamPlayer } from "../broadcast/LiveStreamPlayer.tsx";
 
 interface ControlRoomWorkflowPanelProps {
   match: ObsStudioMatchSummary;
@@ -57,7 +57,10 @@ interface ControlRoomWorkflowPanelProps {
   savingYtOutput: boolean;
   verifyingYtOutput: boolean;
   ytVerification: YouTubeVerification | null;
-  onSaveYouTubeOutput: (e?: React.FormEvent, verifyAfterSave?: boolean) => Promise<void> | void;
+  onSaveYouTubeOutput: (
+    e?: React.FormEvent,
+    verifyAfterSave?: boolean,
+  ) => Promise<void> | void;
   togglingScoreboardOnYoutube?: boolean;
   onToggleScoreboardOnYoutube?: (nextVal: boolean) => Promise<void> | void;
 
@@ -77,18 +80,18 @@ interface ControlRoomWorkflowPanelProps {
   onOpenGuide: () => void;
 }
 
-function toneBadgeClasses(tone: 'slate' | 'amber' | 'sky' | 'emerald' | 'red') {
+function toneBadgeClasses(tone: "slate" | "amber" | "sky" | "emerald" | "red") {
   switch (tone) {
-    case 'emerald':
-      return 'bg-emerald-50 text-emerald-800 border-emerald-200';
-    case 'red':
-      return 'bg-red-50 text-red-700 border-red-200';
-    case 'amber':
-      return 'bg-amber-50 text-amber-800 border-amber-200';
-    case 'sky':
-      return 'bg-sky-50 text-sky-800 border-sky-200';
+    case "emerald":
+      return "bg-emerald-50 text-emerald-800 border-emerald-200";
+    case "red":
+      return "bg-red-50 text-red-700 border-red-200";
+    case "amber":
+      return "bg-amber-50 text-amber-800 border-amber-200";
+    case "sky":
+      return "bg-sky-50 text-sky-800 border-sky-200";
     default:
-      return 'bg-slate-100 text-slate-700 border-slate-200';
+      return "bg-slate-100 text-slate-700 border-slate-200";
   }
 }
 
@@ -121,34 +124,44 @@ export function ControlRoomWorkflowPanel({
   onOpenOverlayTab,
   onOpenGuide,
 }: ControlRoomWorkflowPanelProps) {
-  const obsConnected = profile.connectionStatus === 'CONNECTED';
-  const enabledCameras = useMemo(() => cameras.filter((c) => c.enabled), [cameras]);
+  const obsConnected = profile.connectionStatus === "CONNECTED";
+  const enabledCameras = useMemo(
+    () => cameras.filter((c) => c.enabled),
+    [cameras],
+  );
   const onlineCameras = useMemo(
-    () => enabledCameras.filter((c) => c.status === 'CONNECTED' || c.status === 'ACTIVE'),
-    [enabledCameras]
+    () =>
+      enabledCameras.filter(
+        (c) => c.status === "CONNECTED" || c.status === "ACTIVE",
+      ),
+    [enabledCameras],
   );
 
   const statuses = useMemo(
     () => deriveSeparatedBroadcastStatuses({ match, profile, score }),
-    [match, profile, score]
+    [match, profile, score],
   );
 
   const steps = useMemo(
     () => deriveControlRoomSteps({ match, profile, cameras }),
-    [match, profile, cameras]
+    [match, profile, cameras],
   );
 
-  const isEnded = match.status === 'ENDED';
+  const isEnded = match.status === "ENDED";
   const isPublicLive = isMatchPubliclyLive(match);
   const outputReady = hasStreamOutputReady(match);
   const showScoreboardOnYoutube = match.showScoreboardOnYoutube !== false;
 
   // Default expanded if match is still in preparation / not yet publicly live
-  const [workflowExpanded, setWorkflowExpanded] = useState<boolean>(() => !isPublicLive);
+  const [workflowExpanded, setWorkflowExpanded] = useState<boolean>(
+    () => !isPublicLive,
+  );
   const [showPlayerPreview, setShowPlayerPreview] = useState(false);
   const [copiedOverlay, setCopiedOverlay] = useState(false);
 
-  const parsedDraftYt = ytInputDraft.trim() ? extractYouTubeVideoId(ytInputDraft) : null;
+  const parsedDraftYt = ytInputDraft.trim()
+    ? extractYouTubeVideoId(ytInputDraft)
+    : null;
 
   function handleCopyOverlayUrl() {
     if (!scoreboardOverlayUrl) return;
@@ -182,7 +195,11 @@ export function ControlRoomWorkflowPanel({
               onClick={() => setWorkflowExpanded((v) => !v)}
               className="min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-900 text-[11px] font-semibold text-white hover:bg-slate-800"
             >
-              <span>{workflowExpanded ? 'Collapse Workflow Steps' : 'Show 7-Step Workflow'}</span>
+              <span>
+                {workflowExpanded
+                  ? "Collapse Workflow Steps"
+                  : "Show 7-Step Workflow"}
+              </span>
               {workflowExpanded ? (
                 <ChevronUp className="w-3.5 h-3.5" />
               ) : (
@@ -194,34 +211,47 @@ export function ControlRoomWorkflowPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {/* OBS Status */}
-          <div className={`rounded-lg border px-3 py-2 ${toneBadgeClasses(statuses.obsStatus.tone)}`}>
+          <div
+            className={`rounded-lg border px-3 py-2 ${toneBadgeClasses(
+              statuses.obsStatus.tone,
+            )}`}
+          >
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider opacity-75">
                 OBS Status
               </span>
               <Laptop className="w-3.5 h-3.5 opacity-80" />
             </div>
-            <p className="text-xs font-bold mt-0.5">{statuses.obsStatus.label}</p>
-            <p className="text-[11px] opacity-80 truncate mt-0.5" title={statuses.obsStatus.detail}>
+            <p className="text-xs font-bold mt-0.5">
+              {statuses.obsStatus.label}
+            </p>
+            <p
+              className="text-[11px] opacity-80 truncate mt-0.5"
+              title={statuses.obsStatus.detail}
+            >
               {statuses.obsStatus.detail}
             </p>
           </div>
 
           {/* YouTube / Direct Output Status */}
           <div
-            className={`rounded-lg border px-3 py-2 ${toneBadgeClasses(statuses.youtubeStatus.tone)}`}
+            className={`rounded-lg border px-3 py-2 ${toneBadgeClasses(
+              statuses.youtubeStatus.tone,
+            )}`}
           >
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider opacity-75">
                 YouTube Output
               </span>
-              {match.activeStreamingProvider === 'mediamtx' ? (
+              {match.activeStreamingProvider === "mediamtx" ? (
                 <Server className="w-3.5 h-3.5 opacity-80" />
               ) : (
                 <Youtube className="w-3.5 h-3.5 opacity-80" />
               )}
             </div>
-            <p className="text-xs font-bold mt-0.5">{statuses.youtubeStatus.label}</p>
+            <p className="text-xs font-bold mt-0.5">
+              {statuses.youtubeStatus.label}
+            </p>
             <p
               className="text-[11px] opacity-80 truncate mt-0.5"
               title={statuses.youtubeStatus.detail}
@@ -231,22 +261,33 @@ export function ControlRoomWorkflowPanel({
           </div>
 
           {/* Match / Scoreboard Status */}
-          <div className={`rounded-lg border px-3 py-2 ${toneBadgeClasses(statuses.matchStatus.tone)}`}>
+          <div
+            className={`rounded-lg border px-3 py-2 ${toneBadgeClasses(
+              statuses.matchStatus.tone,
+            )}`}
+          >
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider opacity-75">
                 Match Status
               </span>
               <SlidersHorizontal className="w-3.5 h-3.5 opacity-80" />
             </div>
-            <p className="text-xs font-bold mt-0.5">{statuses.matchStatus.label}</p>
-            <p className="text-[11px] opacity-80 truncate mt-0.5" title={statuses.matchStatus.detail}>
+            <p className="text-xs font-bold mt-0.5">
+              {statuses.matchStatus.label}
+            </p>
+            <p
+              className="text-[11px] opacity-80 truncate mt-0.5"
+              title={statuses.matchStatus.detail}
+            >
               {statuses.matchStatus.detail}
             </p>
           </div>
 
           {/* MaidanLive Broadcast Visibility */}
           <div
-            className={`rounded-lg border px-3 py-2 ${toneBadgeClasses(statuses.workflowStatus.tone)}`}
+            className={`rounded-lg border px-3 py-2 ${toneBadgeClasses(
+              statuses.workflowStatus.tone,
+            )}`}
           >
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider opacity-75">
@@ -254,13 +295,15 @@ export function ControlRoomWorkflowPanel({
               </span>
               <Radio className="w-3.5 h-3.5 opacity-80" />
             </div>
-            <p className="text-xs font-bold mt-0.5">{statuses.workflowStatus.label}</p>
+            <p className="text-xs font-bold mt-0.5">
+              {statuses.workflowStatus.label}
+            </p>
             <p className="text-[11px] opacity-80 truncate mt-0.5">
               {statuses.workflowStatus.isPubliclyPublished
-                ? 'Published to Player Portal viewers'
+                ? "Published to Player Portal viewers"
                 : isEnded
-                  ? 'Archived · final score saved'
-                  : 'Unpublished draft · safe to prep'}
+                ? "Archived · final score saved"
+                : "Unpublished draft · safe to prep"}
             </p>
           </div>
         </div>
@@ -269,13 +312,13 @@ export function ControlRoomWorkflowPanel({
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-1">
           {steps.map((step) => {
             const stateClasses =
-              step.state === 'completed'
-                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                : step.state === 'current'
-                  ? 'border-[#EA580C] bg-orange-50 text-slate-900 ring-1 ring-[#EA580C]/20'
-                  : step.state === 'blocked'
-                    ? 'border-amber-200 bg-amber-50/50 text-amber-900'
-                    : 'border-slate-200 bg-slate-50 text-slate-600';
+              step.state === "completed"
+                ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
+                : step.state === "current"
+                ? "border-[#EA580C] bg-orange-50 text-slate-900 ring-1 ring-[#EA580C]/20"
+                : step.state === "blocked"
+                ? "border-amber-200 bg-amber-50/50 text-amber-900"
+                : "border-slate-200 bg-slate-50 text-slate-600";
 
             const handleStepClick = () => {
               if (step.stepNumber === 1) onEditMatchSetup();
@@ -300,19 +343,23 @@ export function ControlRoomWorkflowPanel({
                   <span className="font-mono text-[10px] font-bold uppercase opacity-75">
                     Step {step.stepNumber}
                   </span>
-                  {step.state === 'completed' ? (
+                  {step.state === "completed" ? (
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  ) : step.state === 'blocked' ? (
+                  ) : step.state === "blocked" ? (
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   ) : (
                     <Circle
                       className={`w-3.5 h-3.5 shrink-0 ${
-                        step.state === 'current' ? 'text-[#EA580C]' : 'text-slate-400'
+                        step.state === "current"
+                          ? "text-[#EA580C]"
+                          : "text-slate-400"
                       }`}
                     />
                   )}
                 </div>
-                <p className="text-[11px] font-bold truncate mt-0.5">{step.shortTitle}</p>
+                <p className="text-[11px] font-bold truncate mt-0.5">
+                  {step.shortTitle}
+                </p>
               </button>
             );
           })}
@@ -342,11 +389,16 @@ export function ControlRoomWorkflowPanel({
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-900 truncate">
-                    1–2. Match Initialized ({match.gameName || 'Sport'})
+                    1–2. Match Initialized ({match.gameName || "Sport"})
                   </p>
                   <p className="text-[11px] text-slate-500 truncate">
-                    {match.teamAName || 'Team A'} vs {match.teamBName || 'Team B'} ·{' '}
-                    {isPublicLive ? 'Public' : isEnded ? 'Ended' : 'Unpublished Draft'}
+                    {match.teamAName || "Team A"} vs{" "}
+                    {match.teamBName || "Team B"} ·{" "}
+                    {isPublicLive
+                      ? "Public"
+                      : isEnded
+                      ? "Ended"
+                      : "Unpublished Draft"}
                   </p>
                 </div>
                 {!isBroadcasterRole && (
@@ -368,7 +420,7 @@ export function ControlRoomWorkflowPanel({
                   <p className="text-[11px] text-slate-500 truncate">
                     {obsConnected
                       ? `OBS Connected (${profile.obsScenes.length} scenes · ${onlineCameras.length}/${enabledCameras.length} cams online)`
-                      : 'Connect Windows Bridge or OBS WebSocket 4455'}
+                      : "Connect Windows Bridge or OBS WebSocket 4455"}
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -385,7 +437,7 @@ export function ControlRoomWorkflowPanel({
                     className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-50 border border-orange-200 text-[11px] font-semibold text-[#EA580C] hover:bg-orange-100"
                   >
                     <Camera className="w-3 h-3" />
-                    <span>{obsConnected ? 'Map Sources' : 'Cameras'}</span>
+                    <span>{obsConnected ? "Map Sources" : "Cameras"}</span>
                   </button>
                 </div>
               </div>
@@ -393,15 +445,19 @@ export function ControlRoomWorkflowPanel({
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <p className="font-semibold text-slate-900 truncate">OBS Browser Source Scoreboard URL</p>
+                    <p className="font-semibold text-slate-900 truncate">
+                      OBS Browser Source Scoreboard URL
+                    </p>
                     <span
                       className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
                         showScoreboardOnYoutube
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800'
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-amber-100 text-amber-800"
                       }`}
                     >
-                      {showScoreboardOnYoutube ? 'YouTube + Web' : 'Website Embed Only'}
+                      {showScoreboardOnYoutube
+                        ? "YouTube + Web"
+                        : "Website Embed Only"}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -410,8 +466,12 @@ export function ControlRoomWorkflowPanel({
                       onClick={handleCopyOverlayUrl}
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#EA580C] hover:underline"
                     >
-                      {copiedOverlay ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedOverlay ? 'Copied' : 'Copy URL'}</span>
+                      {copiedOverlay ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedOverlay ? "Copied" : "Copy URL"}</span>
                     </button>
                     <button
                       type="button"
@@ -445,14 +505,20 @@ export function ControlRoomWorkflowPanel({
                 onClick={() => setShowPlayerPreview((v) => !v)}
                 className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 shrink-0"
               >
-                {showPlayerPreview ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                <span>{showPlayerPreview ? 'Hide Embed' : 'Preview Embed'}</span>
+                {showPlayerPreview ? (
+                  <EyeOff className="w-3 h-3" />
+                ) : (
+                  <Eye className="w-3 h-3" />
+                )}
+                <span>
+                  {showPlayerPreview ? "Hide Embed" : "Preview Embed"}
+                </span>
               </button>
             </div>
 
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              1. Start streaming from OBS Studio to YouTube Live. 2. Paste the YouTube Live URL or
-              11-char ID below without restarting OBS.
+              1. Start streaming from OBS Studio to YouTube Live. 2. Paste the
+              YouTube Live URL or 11-char ID below without restarting OBS.
             </p>
 
             <form
@@ -465,11 +531,11 @@ export function ControlRoomWorkflowPanel({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => onChangeYtProviderDraft('youtube')}
+                  onClick={() => onChangeYtProviderDraft("youtube")}
                   className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
-                    ytProviderDraft === 'youtube'
-                      ? 'border-[#EA580C] bg-orange-50 text-slate-900'
-                      : 'border-slate-200 bg-white text-slate-600'
+                    ytProviderDraft === "youtube"
+                      ? "border-[#EA580C] bg-orange-50 text-slate-900"
+                      : "border-slate-200 bg-white text-slate-600"
                   }`}
                 >
                   <Youtube className="w-3.5 h-3.5 text-red-600" />
@@ -477,11 +543,11 @@ export function ControlRoomWorkflowPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onChangeYtProviderDraft('mediamtx')}
+                  onClick={() => onChangeYtProviderDraft("mediamtx")}
                   className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
-                    ytProviderDraft === 'mediamtx'
-                      ? 'border-[#EA580C] bg-orange-50 text-slate-900'
-                      : 'border-slate-200 bg-white text-slate-600'
+                    ytProviderDraft === "mediamtx"
+                      ? "border-[#EA580C] bg-orange-50 text-slate-900"
+                      : "border-slate-200 bg-white text-slate-600"
                   }`}
                 >
                   <Server className="w-3.5 h-3.5 text-[#EA580C]" />
@@ -489,7 +555,7 @@ export function ControlRoomWorkflowPanel({
                 </button>
               </div>
 
-              {ytProviderDraft === 'youtube' && (
+              {ytProviderDraft === "youtube" && (
                 <div className="space-y-1.5">
                   <input
                     type="text"
@@ -501,7 +567,9 @@ export function ControlRoomWorkflowPanel({
                   {ytInputDraft.trim() && parsedDraftYt && (
                     <p
                       className={`text-[11px] font-mono ${
-                        parsedDraftYt.valid ? 'text-emerald-700' : 'text-red-600'
+                        parsedDraftYt.valid
+                          ? "text-emerald-700"
+                          : "text-red-600"
                       }`}
                     >
                       {parsedDraftYt.valid
@@ -516,12 +584,14 @@ export function ControlRoomWorkflowPanel({
                 <div
                   className={`p-2 rounded-lg text-[11px] border ${
                     ytVerification.available
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      : "bg-amber-50 border-amber-200 text-amber-900"
                   }`}
                 >
                   {ytVerification.available
-                    ? `Verified: "${ytVerification.title || ytVerification.videoId}"`
+                    ? `Verified: "${
+                        ytVerification.title || ytVerification.videoId
+                      }"`
                     : ytVerification.message}
                 </div>
               )}
@@ -532,16 +602,19 @@ export function ControlRoomWorkflowPanel({
                     type="checkbox"
                     checked={showScoreboardOnYoutube}
                     disabled={togglingScoreboardOnYoutube || isEnded}
-                    onChange={(e) => onToggleScoreboardOnYoutube(e.target.checked)}
+                    onChange={(e) =>
+                      onToggleScoreboardOnYoutube(e.target.checked)
+                    }
                     className="w-4 h-4 mt-0.5 rounded border-slate-300 text-[#EA580C] shrink-0"
                   />
                   <span className="leading-snug">
                     <strong className="text-slate-900 block">
-                      Scoreboard on YouTube {togglingScoreboardOnYoutube ? '(Saving...)' : ''}
+                      Scoreboard on YouTube{" "}
+                      {togglingScoreboardOnYoutube ? "(Saving...)" : ""}
                     </strong>
                     {showScoreboardOnYoutube
-                      ? 'Checked: Shown on YouTube Live (via OBS) and MaidanLive.'
-                      : 'Unchecked: Hidden on YouTube — shown only inside MaidanLive embedded video.'}
+                      ? "Checked: Shown on YouTube Live (via OBS) and MaidanLive."
+                      : "Unchecked: Hidden on YouTube — shown only inside MaidanLive embedded video."}
                   </span>
                 </label>
               )}
@@ -552,17 +625,18 @@ export function ControlRoomWorkflowPanel({
                   disabled={
                     savingYtOutput ||
                     verifyingYtOutput ||
-                    (ytProviderDraft === 'youtube' && Boolean(parsedDraftYt && !parsedDraftYt.valid))
+                    (ytProviderDraft === "youtube" &&
+                      Boolean(parsedDraftYt && !parsedDraftYt.valid))
                   }
                   className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50"
                 >
                   <Tv className="w-3.5 h-3.5 text-[#EA580C]" />
                   <span>
                     {savingYtOutput || verifyingYtOutput
-                      ? 'Verifying & Saving...'
-                      : ytProviderDraft === 'mediamtx'
-                        ? 'Save MediaMTX Output'
-                        : 'Verify & Connect YouTube'}
+                      ? "Verifying & Saving..."
+                      : ytProviderDraft === "mediamtx"
+                      ? "Save MediaMTX Output"
+                      : "Verify & Connect YouTube"}
                   </span>
                 </button>
               </div>
@@ -572,7 +646,7 @@ export function ControlRoomWorkflowPanel({
               <div className="relative aspect-video w-full rounded-lg overflow-hidden border border-slate-800 bg-black">
                 <LiveStreamPlayer
                   provider={match.activeStreamingProvider}
-                  youtubeVideoId={match.youtubeVideoId || ''}
+                  youtubeVideoId={match.youtubeVideoId || ""}
                   title={match.matchTitle}
                 />
               </div>
@@ -595,8 +669,8 @@ export function ControlRoomWorkflowPanel({
                 <div className="space-y-2">
                   {!outputReady && (
                     <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
-                      Link a valid YouTube Video ID (or switch to MediaMTX) in Step 5 before
-                      activating on the Player Portal.
+                      Link a valid YouTube Video ID (or switch to MediaMTX) in
+                      Step 5 before activating on the Player Portal.
                     </div>
                   )}
                   <button
@@ -608,13 +682,14 @@ export function ControlRoomWorkflowPanel({
                     <Play className="w-3.5 h-3.5 fill-current" />
                     <span>
                       {activatingBroadcast
-                        ? 'Activating Broadcast...'
-                        : 'Activate MaidanLive Broadcast'}
+                        ? "Activating Broadcast..."
+                        : "Activate MaidanLive Broadcast"}
                     </span>
                   </button>
                   <p className="text-[11px] text-slate-500 leading-snug">
-                    Publishes stream to Player Portal viewers and pushes Live notification while
-                    applying your privacy &amp; scoreboard defaults.
+                    Publishes stream to Player Portal viewers and pushes Live
+                    notification while applying your privacy &amp; scoreboard
+                    defaults.
                   </p>
                 </div>
               )}
@@ -643,7 +718,11 @@ export function ControlRoomWorkflowPanel({
                     className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100 disabled:opacity-50"
                   >
                     <StopCircle className="w-3.5 h-3.5" />
-                    <span>{endingBroadcast ? 'Ending...' : 'End MaidanLive Broadcast'}</span>
+                    <span>
+                      {endingBroadcast
+                        ? "Ending..."
+                        : "End MaidanLive Broadcast"}
+                    </span>
                   </button>
                 </div>
               )}
@@ -662,7 +741,8 @@ export function ControlRoomWorkflowPanel({
 
               {isEnded && (
                 <div className="p-2.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] text-slate-700">
-                  Broadcast ended cleanly. Final scores and match history are preserved.
+                  Broadcast ended cleanly. Final scores and match history are
+                  preserved.
                 </div>
               )}
             </div>

@@ -1,6 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { saveTextDownload } from '../../services/native/fileAndShareService.ts';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import { saveTextDownload } from "../../services/native/fileAndShareService.ts";
 import {
   AlertTriangle,
   ArrowDown,
@@ -51,25 +63,29 @@ import {
   Wifi,
   WifiOff,
   X,
-} from 'lucide-react';
-import { useAuth } from '../../hooks/useAuth.ts';
+} from "lucide-react";
+import { useAuth } from "../../hooks/useAuth.ts";
 import {
   liveStreamService,
   type YouTubeVerification,
-} from '../../services/liveStream/liveStreamService.ts';
-import { obsStudioService } from '../../services/obs/obsStudioService.ts';
-import { broadcastGraphicsService } from '../../services/obs/broadcastGraphicsService.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
-import { getBackendOrigin, resolveApiUrl } from '../../utils/appOrigin.ts';
-import { useObsStudio } from '../../hooks/useObsStudio.ts';
-import { useScoreboard } from '../../hooks/useScoreboard.ts';
-import { useLiveMonitor } from '../../context/LiveMonitorContext.tsx';
-import { offlineScoreQueue } from '../../utils/offlineScoreQueue.ts';
-import type { BroadcastOverlayConfig, LiveStreamData, StreamingProvider } from '../../types/index.ts';
+} from "../../services/liveStream/liveStreamService.ts";
+import { obsStudioService } from "../../services/obs/obsStudioService.ts";
+import { broadcastGraphicsService } from "../../services/obs/broadcastGraphicsService.ts";
+import { extractApiError } from "../../services/api/httpClient.ts";
+import { getBackendOrigin, resolveApiUrl } from "../../utils/appOrigin.ts";
+import { useObsStudio } from "../../hooks/useObsStudio.ts";
+import { useScoreboard } from "../../hooks/useScoreboard.ts";
+import { useLiveMonitor } from "../../context/LiveMonitorContext.tsx";
+import { offlineScoreQueue } from "../../utils/offlineScoreQueue.ts";
+import type {
+  BroadcastOverlayConfig,
+  LiveStreamData,
+  StreamingProvider,
+} from "../../types/index.ts";
 import type {
   BroadcastAdDesignData,
   BroadcastGraphicsStateData,
-} from '../../types/broadcastGraphics.ts';
+} from "../../types/broadcastGraphics.ts";
 import type {
   BroadcastCameraData,
   CameraConnectionStatus,
@@ -87,7 +103,7 @@ import type {
   ObsSceneItemData,
   ObsSceneTransformItem,
   ObsStudioMatchSummary,
-} from '../../types/obs.ts';
+} from "../../types/obs.ts";
 import {
   FULL_SCOREBOARD_STYLES,
   SCOREBOARD_STYLES,
@@ -95,110 +111,120 @@ import {
   normalizeOverlayConfig,
   type FullScoreboardStyleId,
   type ScoreboardStyleId,
-} from '../../utils/overlayConfig.ts';
-import { BroadcastSponsorAndTimeoutTab } from '../../components/obsStudio/BroadcastSponsorAndTimeoutTab.tsx';
+} from "../../utils/overlayConfig.ts";
+import { BroadcastSponsorAndTimeoutTab } from "../../components/obsStudio/BroadcastSponsorAndTimeoutTab.tsx";
 import {
   getLayoutSlotCount,
   MAX_CONTROL_ROOM_CAMERAS,
   type ObsLayoutType,
   type PipPosition,
   type PipSize,
-} from '../../utils/obsLayoutGeometry.ts';
-import type { DetectedFrameContentInfo } from '../../utils/obsTransformGeometry.ts';
-import { CameraFormModal, SmartphoneWizardModal } from '../../components/obsStudio/CameraSetupModal.tsx';
-import { LarixConnectionModal } from '../../components/obsStudio/LarixConnectionModal.tsx';
-import { CameraPreviewGrid } from '../../components/obsStudio/CameraPreviewGrid.tsx';
-import type { ProgramMonitorMode } from '../../components/obsStudio/ProgramAndCompositionWorkspace.tsx';
-import { ControlRoomWorkflowPanel } from '../../components/obsStudio/ControlRoomWorkflowPanel.tsx';
-import { BroadcastGuideDrawer, GuideJumpTarget } from '../../components/obsStudio/BroadcastGuideDrawer.tsx';
-import { CameraSourceMappingModal } from '../../components/obsStudio/CameraSourceMappingModal.tsx';
+} from "../../utils/obsLayoutGeometry.ts";
+import type { DetectedFrameContentInfo } from "../../utils/obsTransformGeometry.ts";
 import {
-  CONTROL_ROOM_STATUS_EVENT,
-} from '../../components/layout/BroadcasterLayout.tsx';
+  CameraFormModal,
+  SmartphoneWizardModal,
+} from "../../components/obsStudio/CameraSetupModal.tsx";
+import { LarixConnectionModal } from "../../components/obsStudio/LarixConnectionModal.tsx";
+import { CameraPreviewGrid } from "../../components/obsStudio/CameraPreviewGrid.tsx";
+import type { ProgramMonitorMode } from "../../components/obsStudio/ProgramAndCompositionWorkspace.tsx";
+import { ControlRoomWorkflowPanel } from "../../components/obsStudio/ControlRoomWorkflowPanel.tsx";
+import {
+  BroadcastGuideDrawer,
+  GuideJumpTarget,
+} from "../../components/obsStudio/BroadcastGuideDrawer.tsx";
+import { CameraSourceMappingModal } from "../../components/obsStudio/CameraSourceMappingModal.tsx";
+import { CONTROL_ROOM_STATUS_EVENT } from "../../components/layout/BroadcasterLayout.tsx";
 import {
   clearStickyMatchId,
   resolveStickyOrPreferredMatch,
   setStickyMatchId,
-} from '../../utils/activeMatchSelection.ts';
+} from "../../utils/activeMatchSelection.ts";
 import {
   dispatchTabChangedEvent,
   useBroadcastPreview,
-} from '../../context/BroadcastPreviewContext.tsx';
-import { ControlRoomMonitors } from '../../components/obsStudio/ControlRoomMonitors.tsx';
-import { ControlRoomCameraGrid } from '../../components/obsStudio/ControlRoomCameraGrid.tsx';
-import { ControlRoomRightPanel } from '../../components/obsStudio/ControlRoomRightPanel.tsx';
-import { ControlRoomSceneBar } from '../../components/obsStudio/ControlRoomSceneBar.tsx';
-import { ControlRoomReadinessStrip } from '../../components/obsStudio/ControlRoomReadinessStrip.tsx';
-import { ObsAudioPeakMeter } from '../../components/obsStudio/ObsAudioPeakMeter.tsx';
-import { QuickLiveScoreControls } from '../../components/obs/QuickLiveScoreControls.tsx';
-import { SavedAdsLibraryPanel } from '../../components/obsGraphics/SavedAdsLibraryPanel.tsx';
-import { MatchSetupFormModal } from '../../components/broadcast/MatchSetupFormModal.tsx';
-import { LiveStreamPlayer } from '../../components/broadcast/LiveStreamPlayer.tsx';
-import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
-import { EmptyState } from '../../components/common/EmptyState.tsx';
-import { ConfirmDialog } from '../../components/common/ConfirmDialog.tsx';
-import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
-import { Modal } from '../../components/common/Modal.tsx';
-import { RealtimeDiagnosticsDrawer } from '../../components/admin/RealtimeDiagnosticsDrawer.tsx';
-import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
+} from "../../context/BroadcastPreviewContext.tsx";
+import { ControlRoomMonitors } from "../../components/obsStudio/ControlRoomMonitors.tsx";
+import { ControlRoomCameraGrid } from "../../components/obsStudio/ControlRoomCameraGrid.tsx";
+import { ControlRoomRightPanel } from "../../components/obsStudio/ControlRoomRightPanel.tsx";
+import { ControlRoomSceneBar } from "../../components/obsStudio/ControlRoomSceneBar.tsx";
+import { ControlRoomReadinessStrip } from "../../components/obsStudio/ControlRoomReadinessStrip.tsx";
+import { ObsAudioPeakMeter } from "../../components/obsStudio/ObsAudioPeakMeter.tsx";
+import { QuickLiveScoreControls } from "../../components/obs/QuickLiveScoreControls.tsx";
+import { SavedAdsLibraryPanel } from "../../components/obsGraphics/SavedAdsLibraryPanel.tsx";
+import { MatchSetupFormModal } from "../../components/broadcast/MatchSetupFormModal.tsx";
+import { LiveStreamPlayer } from "../../components/broadcast/LiveStreamPlayer.tsx";
+import { FeedbackBanner } from "../../components/common/FeedbackBanner.tsx";
+import { EmptyState } from "../../components/common/EmptyState.tsx";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog.tsx";
+import { TableSkeleton } from "../../components/common/LoadingSkeleton.tsx";
+import { Modal } from "../../components/common/Modal.tsx";
+import { RealtimeDiagnosticsDrawer } from "../../components/admin/RealtimeDiagnosticsDrawer.tsx";
+import { usePullToRefresh } from "../../context/PullToRefreshContext.tsx";
 
 const LazyGraphicsStudioEditor = React.lazy(
-  () => import('../../components/obsGraphics/GraphicsStudioEditor.tsx')
+  () => import("../../components/obsGraphics/GraphicsStudioEditor.tsx"),
 );
 
-type StudioTab = 'control_room' | 'scoreboard' | 'ads' | 'cameras' | 'graphics' | 'settings';
+type StudioTab =
+  | "control_room"
+  | "scoreboard"
+  | "ads"
+  | "cameras"
+  | "graphics"
+  | "settings";
 
 function normalizeStudioTab(raw?: string | null): StudioTab {
   switch (raw) {
-    case 'scoreboard':
-    case 'dashboard':
-    case 'match_control':
-    case 'streaming':
-      return 'scoreboard';
-    case 'ads':
-    case 'sponsor_ads':
-    case 'sponsors':
-      return 'ads';
-    case 'cameras':
-    case 'layouts':
-      return 'cameras';
-    case 'graphics':
-      return 'graphics';
-    case 'settings':
-    case 'audit':
-      return 'settings';
+    case "scoreboard":
+    case "dashboard":
+    case "match_control":
+    case "streaming":
+      return "scoreboard";
+    case "ads":
+    case "sponsor_ads":
+    case "sponsors":
+      return "ads";
+    case "cameras":
+    case "layouts":
+      return "cameras";
+    case "graphics":
+      return "graphics";
+    case "settings":
+    case "audit":
+      return "settings";
     default:
-      return 'control_room';
+      return "control_room";
   }
 }
 
 function obsStatusBadgeClass(status: ObsConnectionStatus) {
   switch (status) {
-    case 'CONNECTED':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'CONNECTING':
-    case 'RECONNECTING':
-      return 'bg-amber-50 text-amber-700 border-amber-200';
-    case 'CONNECTION_LOST':
-    case 'ERROR':
-      return 'bg-red-50 text-red-700 border-red-200';
+    case "CONNECTED":
+      return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    case "CONNECTING":
+    case "RECONNECTING":
+      return "bg-amber-50 text-amber-700 border-amber-200";
+    case "CONNECTION_LOST":
+    case "ERROR":
+      return "bg-red-50 text-red-700 border-red-200";
     default:
-      return 'bg-slate-100 text-slate-600 border-slate-200';
+      return "bg-slate-100 text-slate-600 border-slate-200";
   }
 }
 
 function cameraStatusBadgeClass(status: CameraConnectionStatus) {
   switch (status) {
-    case 'ACTIVE':
-      return 'bg-[#EA580C] text-white border-[#EA580C]';
-    case 'CONNECTED':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'CONNECTING':
-      return 'bg-amber-50 text-amber-700 border-amber-200';
-    case 'ERROR':
-      return 'bg-red-50 text-red-700 border-red-200';
+    case "ACTIVE":
+      return "bg-[#EA580C] text-white border-[#EA580C]";
+    case "CONNECTED":
+      return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    case "CONNECTING":
+      return "bg-amber-50 text-amber-700 border-amber-200";
+    case "ERROR":
+      return "bg-red-50 text-red-700 border-red-200";
     default:
-      return 'bg-slate-100 text-slate-600 border-slate-200';
+      return "bg-slate-100 text-slate-600 border-slate-200";
   }
 }
 
@@ -208,9 +234,11 @@ export function AdminObsBroadcastStudioPage() {
   const location = useLocation();
   const { adminUser } = useAuth();
 
-  const isBroadcasterPortal = location.pathname.startsWith('/broadcaster');
-  const isBroadcasterRole = adminUser?.role === 'BROADCASTER';
-  const studioBaseRoute = isBroadcasterPortal ? '/broadcaster/control-room' : '/admin/broadcast-studio';
+  const isBroadcasterPortal = location.pathname.startsWith("/broadcaster");
+  const isBroadcasterRole = adminUser?.role === "BROADCASTER";
+  const studioBaseRoute = isBroadcasterPortal
+    ? "/broadcaster/control-room"
+    : "/admin/broadcast-studio";
 
   const { refreshStreams } = useLiveMonitor();
   const {
@@ -225,33 +253,41 @@ export function AdminObsBroadcastStudioPage() {
     Array<
       Pick<
         LiveStreamData,
-        'id' | 'matchTitle' | 'teamAName' | 'teamBName' | 'status' | 'broadcastPublished'
+        | "id"
+        | "matchTitle"
+        | "teamAName"
+        | "teamBName"
+        | "status"
+        | "broadcastPublished"
       >
     >
   >([]);
   const [loadingMatches, setLoadingMatches] = useState(true);
-  const activeTab: StudioTab = normalizeStudioTab(searchParams.get('tab'));
+  const activeTab: StudioTab = normalizeStudioTab(searchParams.get("tab"));
   const setActiveTab = useCallback(
     (nextTab: StudioTab) => {
       dispatchTabChangedEvent(nextTab);
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
-          next.set('tab', nextTab);
+          next.set("tab", nextTab);
           return next;
         },
-        { replace: true }
+        { replace: true },
       );
     },
-    [setSearchParams]
+    [setSearchParams],
   );
   const [autoFitEnabled, setAutoFitEnabled] = useState(true);
-  const [transitioningMode, setTransitioningMode] = useState<'cut' | 'fade' | null>(null);
+  const [transitioningMode, setTransitioningMode] = useState<
+    "cut" | "fade" | null
+  >(null);
   const [refreshingCams, setRefreshingCams] = useState(false);
   const [disconnectingAll, setDisconnectingAll] = useState(false);
-  const [disconnectAllConfirmOpen, setDisconnectAllConfirmOpen] = useState(false);
+  const [disconnectAllConfirmOpen, setDisconnectAllConfirmOpen] =
+    useState(false);
   const [addSceneModalOpen, setAddSceneModalOpen] = useState(false);
-  const [newSceneNameDraft, setNewSceneNameDraft] = useState('');
+  const [newSceneNameDraft, setNewSceneNameDraft] = useState("");
   const [savingNewScene, setSavingNewScene] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -261,7 +297,9 @@ export function AdminObsBroadcastStudioPage() {
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const [hotkeysEnabled, setHotkeysEnabled] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem('maidanlive_studio_hotkeys') !== 'false';
+      return (
+        window.localStorage.getItem("maidanlive_studio_hotkeys") !== "false"
+      );
     } catch {
       return true;
     }
@@ -296,69 +334,107 @@ export function AdminObsBroadcastStudioPage() {
   const [applyingLayout, setApplyingLayout] = useState(false);
   const [testingCamId, setTestingCamId] = useState<string | null>(null);
   const [mutingCamId, setMutingCamId] = useState<string | null>(null);
-  const [reconnectingCamId, setReconnectingCamId] = useState<string | null>(null);
-  const [disconnectingCamId, setDisconnectingCamId] = useState<string | null>(null);
-  const [executingObsAction, setExecutingObsAction] = useState<string | null>(null);
+  const [reconnectingCamId, setReconnectingCamId] = useState<string | null>(
+    null,
+  );
+  const [disconnectingCamId, setDisconnectingCamId] = useState<string | null>(
+    null,
+  );
+  const [executingObsAction, setExecutingObsAction] = useState<string | null>(
+    null,
+  );
   const [managingSession, setManagingSession] = useState<string | null>(null);
-  const [previewSnapshots, setPreviewSnapshots] = useState<Record<string, { imageData: string; capturedAt: string }>>({});
-  const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({});
-  const [capturingPreviewFor, setCapturingPreviewFor] = useState<string | null>(null);
+  const [previewSnapshots, setPreviewSnapshots] = useState<
+    Record<string, { imageData: string; capturedAt: string }>
+  >({});
+  const [previewErrors, setPreviewErrors] = useState<Record<string, string>>(
+    {},
+  );
+  const [capturingPreviewFor, setCapturingPreviewFor] = useState<string | null>(
+    null,
+  );
   const [refreshingAllPreviews, setRefreshingAllPreviews] = useState(false);
   const [capturingProgramPreview, setCapturingProgramPreview] = useState(false);
-  const [programSnapshotError, setProgramSnapshotError] = useState<string | null>(null);
+  const [programSnapshotError, setProgramSnapshotError] = useState<
+    string | null
+  >(null);
   const pollingInFlightRef = useRef(false);
   const programPollingInFlightRef = useRef(false);
   const notifyTimerRef = useRef<number | null>(null);
 
   // Staged Multi-Cam Composition & Production Desk state (explicit Preview vs Program separation)
   const [stagedCameraIds, setStagedCameraIds] = useState<string[]>([]);
-  const [stagedMainCameraId, setStagedMainCameraId] = useState<string>('');
-  const [stagedLayoutType, setStagedLayoutType] = useState<ObsLayoutType>('SINGLE');
-  const [stagedPipPosition, setStagedPipPosition] = useState<PipPosition>('bottom-right');
-  const [stagedPipSize, setStagedPipSize] = useState<PipSize>('medium');
-  const [stagedSceneName] = useState<string>('');
-  const [stagedIncludeScoreboard, setStagedIncludeScoreboard] = useState<boolean>(true);
+  const [stagedMainCameraId, setStagedMainCameraId] = useState<string>("");
+  const [stagedLayoutType, setStagedLayoutType] =
+    useState<ObsLayoutType>("SINGLE");
+  const [stagedPipPosition, setStagedPipPosition] =
+    useState<PipPosition>("bottom-right");
+  const [stagedPipSize, setStagedPipSize] = useState<PipSize>("medium");
+  const [stagedSceneName] = useState<string>("");
+  const [stagedIncludeScoreboard, setStagedIncludeScoreboard] =
+    useState<boolean>(true);
   const [quickSwitchMode, setQuickSwitchMode] = useState<boolean>(false);
-  const [programMonitorMode, setProgramMonitorMode] = useState<ProgramMonitorMode>('live_video');
+  const [programMonitorMode, setProgramMonitorMode] =
+    useState<ProgramMonitorMode>("live_video");
   const stagedInitMatchRef = useRef<string | null>(null);
 
   // Guide Drawer, Source Mapping Modal & Collapsible Advanced OBS Controls
   const [guideOpen, setGuideOpen] = useState(false);
   const [mapSourcesModalOpen, setMapSourcesModalOpen] = useState(false);
-  const [discoveredObsInputs, setDiscoveredObsInputs] = useState<ObsDiscoveredInput[]>([]);
+  const [discoveredObsInputs, setDiscoveredObsInputs] = useState<
+    ObsDiscoveredInput[]
+  >([]);
   const [showAdvancedObsControls, setShowAdvancedObsControls] = useState(false);
 
   // Camera modals & Larix/MediaMTX state
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
-  const [editingCamera, setEditingCamera] = useState<BroadcastCameraData | null>(null);
-  const [wizardCamera, setWizardCamera] = useState<BroadcastCameraData | null>(null);
+  const [editingCamera, setEditingCamera] =
+    useState<BroadcastCameraData | null>(null);
+  const [wizardCamera, setWizardCamera] = useState<BroadcastCameraData | null>(
+    null,
+  );
   const [wizardConnectUrl, setWizardConnectUrl] = useState<string | null>(null);
   const [larixModalOpen, setLarixModalOpen] = useState(false);
-  const [larixTargetCamera, setLarixTargetCamera] = useState<BroadcastCameraData | null>(null);
-  const [assigningObsCamId, setAssigningObsCamId] = useState<string | null>(null);
-  const [mediamtxConfig, setMediamtxConfig] = useState<MediaMTXConfigPayload | null>(null);
-  const [busyMediamtxAction, setBusyMediamtxAction] = useState<string | null>(null);
-  const [mediamtxControlError, setMediamtxControlError] = useState<string | null>(null);
-  const [mediamtxControlSuccess, setMediamtxControlSuccess] = useState<string | null>(null);
+  const [larixTargetCamera, setLarixTargetCamera] =
+    useState<BroadcastCameraData | null>(null);
+  const [assigningObsCamId, setAssigningObsCamId] = useState<string | null>(
+    null,
+  );
+  const [mediamtxConfig, setMediamtxConfig] =
+    useState<MediaMTXConfigPayload | null>(null);
+  const [busyMediamtxAction, setBusyMediamtxAction] = useState<string | null>(
+    null,
+  );
+  const [mediamtxControlError, setMediamtxControlError] = useState<
+    string | null
+  >(null);
+  const [mediamtxControlSuccess, setMediamtxControlSuccess] = useState<
+    string | null
+  >(null);
   const [mediamtxLogs, setMediamtxLogs] = useState<MediaMTXLogEntry[]>([]);
   const [showMediamtxLogs, setShowMediamtxLogs] = useState(false);
-  const [deleteCameraTarget, setDeleteCameraTarget] = useState<BroadcastCameraData | null>(null);
+  const [deleteCameraTarget, setDeleteCameraTarget] =
+    useState<BroadcastCameraData | null>(null);
   const [deletingCamera, setDeletingCamera] = useState(false);
   const [scaffoldingCount, setScaffoldingCount] = useState<number | null>(null);
 
   // Admin Override modal
   const [overrideModalOpen, setOverrideModalOpen] = useState(false);
-  const [overrideReason, setOverrideReason] = useState('');
+  const [overrideReason, setOverrideReason] = useState("");
   const [togglingOverride, setTogglingOverride] = useState(false);
 
   // Connection tab state
-  const [connMode, setConnMode] = useState<'direct_ws' | 'local_agent'>('local_agent');
-  const [obsProtocol, setObsProtocol] = useState<'ws' | 'wss'>('ws');
-  const [obsHost, setObsHost] = useState('127.0.0.1');
-  const [obsPort, setObsPort] = useState('4455');
-  const [obsPassword, setObsPassword] = useState('');
-  const [vdoRoomName, setVdoRoomName] = useState('');
-  const [scoreboardSourceName, setScoreboardSourceName] = useState('MaidanLive Scoreboard');
+  const [connMode, setConnMode] = useState<"direct_ws" | "local_agent">(
+    "local_agent",
+  );
+  const [obsProtocol, setObsProtocol] = useState<"ws" | "wss">("ws");
+  const [obsHost, setObsHost] = useState("127.0.0.1");
+  const [obsPort, setObsPort] = useState("4455");
+  const [obsPassword, setObsPassword] = useState("");
+  const [vdoRoomName, setVdoRoomName] = useState("");
+  const [scoreboardSourceName, setScoreboardSourceName] = useState(
+    "MaidanLive Scoreboard",
+  );
   const [autoSyncScoreboard, setAutoSyncScoreboard] = useState(true);
   const [savingConn, setSavingConn] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
@@ -372,17 +448,22 @@ export function AdminObsBroadcastStudioPage() {
   // Registered Windows Local OBS Bridges
   const [bridges, setBridges] = useState<ObsBridgeData[]>([]);
   const [loadingBridges, setLoadingBridges] = useState(false);
-  const [bridgeNameDraft, setBridgeNameDraft] = useState('');
-  const [bridgeLabelDraft, setBridgeLabelDraft] = useState('');
-  const [bridgeOwnerDraft, setBridgeOwnerDraft] = useState('');
-  const [assignBridgeToCurrentMatch, setAssignBridgeToCurrentMatch] = useState(true);
+  const [bridgeNameDraft, setBridgeNameDraft] = useState("");
+  const [bridgeLabelDraft, setBridgeLabelDraft] = useState("");
+  const [bridgeOwnerDraft, setBridgeOwnerDraft] = useState("");
+  const [assignBridgeToCurrentMatch, setAssignBridgeToCurrentMatch] =
+    useState(true);
   const [registeringBridge, setRegisteringBridge] = useState(false);
-  const [createdBridgeSecret, setCreatedBridgeSecret] = useState<ObsBridgeTokenResponse | null>(null);
+  const [createdBridgeSecret, setCreatedBridgeSecret] =
+    useState<ObsBridgeTokenResponse | null>(null);
   const [busyBridgeId, setBusyBridgeId] = useState<string | null>(null);
-  const [installerStatus, setInstallerStatus] = useState<ObsBridgeInstallerStatus | null>(null);
-  const [localBridgeProbe, setLocalBridgeProbe] = useState<LocalBridgeProbeStatus | null>(null);
+  const [installerStatus, setInstallerStatus] =
+    useState<ObsBridgeInstallerStatus | null>(null);
+  const [localBridgeProbe, setLocalBridgeProbe] =
+    useState<LocalBridgeProbeStatus | null>(null);
   const [probingLocalBridge, setProbingLocalBridge] = useState(false);
-  const [pairingInfo, setPairingInfo] = useState<ObsBridgePairingResponse | null>(null);
+  const [pairingInfo, setPairingInfo] =
+    useState<ObsBridgePairingResponse | null>(null);
   const [generatingPairing, setGeneratingPairing] = useState(false);
   const [pairingRemainingSec, setPairingRemainingSec] = useState(0);
   const [showAdvancedBridgeSetup, setShowAdvancedBridgeSetup] = useState(false);
@@ -393,72 +474,105 @@ export function AdminObsBroadcastStudioPage() {
 
   // Dynamic Scene Items & Friendly Scene Labels
   const [sceneItems, setSceneItems] = useState<ObsSceneItemData[]>([]);
-  const [sceneItemsSceneName, setSceneItemsSceneName] = useState('');
+  const [sceneItemsSceneName, setSceneItemsSceneName] = useState("");
   const [loadingSceneItems, setLoadingSceneItems] = useState(false);
   const [refreshingScenes, setRefreshingScenes] = useState(false);
   const [togglingItemId, setTogglingItemId] = useState<number | null>(null);
   const [editingSceneLabels, setEditingSceneLabels] = useState(false);
-  const [sceneLabelDrafts, setSceneLabelDrafts] = useState<Record<string, string>>({});
+  const [sceneLabelDrafts, setSceneLabelDrafts] = useState<
+    Record<string, string>
+  >({});
   const [savingSceneLabels, setSavingSceneLabels] = useState(false);
   const [triggeringObsTransition, setTriggeringObsTransition] = useState(false);
   const [togglingStudioMode, setTogglingStudioMode] = useState(false);
-  const [previewSceneDraft, setPreviewSceneDraft] = useState('');
-  const [selectedTransitionDraft, setSelectedTransitionDraft] = useState('');
+  const [previewSceneDraft, setPreviewSceneDraft] = useState("");
+  const [selectedTransitionDraft, setSelectedTransitionDraft] = useState("");
   const [selectingAudioInput, setSelectingAudioInput] = useState(false);
   const [togglingAudioMute, setTogglingAudioMute] = useState(false);
 
   // Camera Orientation, Preview Fit & OBS SceneItemTransform telemetry
-  const [obsTransforms, setObsTransforms] = useState<ObsSceneTransformItem[]>([]);
-  const [detectedContentMap, setDetectedContentMap] = useState<Record<string, DetectedFrameContentInfo>>({});
-  const [updatingTransformCamId, setUpdatingTransformCamId] = useState<string | null>(null);
+  const [obsTransforms, setObsTransforms] = useState<ObsSceneTransformItem[]>(
+    [],
+  );
+  const [detectedContentMap, setDetectedContentMap] = useState<
+    Record<string, DetectedFrameContentInfo>
+  >({});
+  const [updatingTransformCamId, setUpdatingTransformCamId] = useState<
+    string | null
+  >(null);
 
   // YouTube Live Output Association, Activation & Match Lifecycle in Control Room
-  const [ytInputDraft, setYtInputDraft] = useState('');
-  const [ytProviderDraft, setYtProviderDraft] = useState<StreamingProvider>('youtube');
+  const [ytInputDraft, setYtInputDraft] = useState("");
+  const [ytProviderDraft, setYtProviderDraft] =
+    useState<StreamingProvider>("youtube");
   const [savingYtOutput, setSavingYtOutput] = useState(false);
   const [verifyingYtOutput, setVerifyingYtOutput] = useState(false);
-  const [ytVerification, setYtVerification] = useState<YouTubeVerification | null>(null);
+  const [ytVerification, setYtVerification] =
+    useState<YouTubeVerification | null>(null);
   const [showInlineYtPreview, setShowInlineYtPreview] = useState(false);
 
   const [activatingBroadcast, setActivatingBroadcast] = useState(false);
   const [endingBroadcast, setEndingBroadcast] = useState(false);
-  const [togglingScoreboardOnYoutube, setTogglingScoreboardOnYoutube] = useState(false);
+  const [togglingScoreboardOnYoutube, setTogglingScoreboardOnYoutube] =
+    useState(false);
   const [endConfirmOpen, setEndConfirmOpen] = useState(false);
-  const [setupModalMode, setSetupModalMode] = useState<'create' | 'edit' | null>(null);
-  const [setupEditStream, setSetupEditStream] = useState<LiveStreamData | null>(null);
+  const [setupModalMode, setSetupModalMode] = useState<
+    "create" | "edit" | null
+  >(null);
+  const [setupEditStream, setSetupEditStream] = useState<LiveStreamData | null>(
+    null,
+  );
 
   // 1-Click OBS Match Broadcast + Scoreboard + Details Quick Switcher
   const [switchingObsBroadcast, setSwitchingObsBroadcast] = useState(false);
-  const [autoSwitchObsOnSelect, setAutoSwitchObsOnSelect] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('maidanlive_auto_switch_obs_on_select') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [autoSwitchObsOnSelect, setAutoSwitchObsOnSelect] = useState<boolean>(
+    () => {
+      try {
+        return (
+          window.localStorage.getItem(
+            "maidanlive_auto_switch_obs_on_select",
+          ) === "true"
+        );
+      } catch {
+        return false;
+      }
+    },
+  );
   const [quickSwitchModalOpen, setQuickSwitchModalOpen] = useState(false);
   const prevStudioMatchIdRef = useRef<string | undefined>(matchId);
-  const [detailTitle, setDetailTitle] = useState('');
-  const [detailTeamA, setDetailTeamA] = useState('');
-  const [detailTeamB, setDetailTeamB] = useState('');
-  const [detailSport, setDetailSport] = useState('');
-  const [detailStatus, setDetailStatus] = useState<'UPCOMING' | 'LIVE' | 'ENDED'>('LIVE');
+  const [detailTitle, setDetailTitle] = useState("");
+  const [detailTeamA, setDetailTeamA] = useState("");
+  const [detailTeamB, setDetailTeamB] = useState("");
+  const [detailSport, setDetailSport] = useState("");
+  const [detailStatus, setDetailStatus] = useState<
+    "UPCOMING" | "LIVE" | "ENDED"
+  >("LIVE");
   const [detailPublished, setDetailPublished] = useState(true);
   const [detailShowSbOnYt, setDetailShowSbOnYt] = useState(true);
-  const [detailYtInput, setDetailYtInput] = useState('');
-  const [detailProvider, setDetailProvider] = useState<StreamingProvider>('youtube');
-  const [detailSbSourceName, setDetailSbSourceName] = useState('MaidanLive Scoreboard');
-  const [detailTargetScene, setDetailTargetScene] = useState('');
-  const [detailSbStyle, setDetailSbStyle] = useState<ScoreboardStyleId>('broadcast_classic');
-  const [detailFullSbStyle, setDetailFullSbStyle] = useState<FullScoreboardStyleId>('cricket_broadcast_classic');
+  const [detailYtInput, setDetailYtInput] = useState("");
+  const [detailProvider, setDetailProvider] =
+    useState<StreamingProvider>("youtube");
+  const [detailSbSourceName, setDetailSbSourceName] = useState(
+    "MaidanLive Scoreboard",
+  );
+  const [detailTargetScene, setDetailTargetScene] = useState("");
+  const [detailSbStyle, setDetailSbStyle] =
+    useState<ScoreboardStyleId>("broadcast_classic");
+  const [detailFullSbStyle, setDetailFullSbStyle] =
+    useState<FullScoreboardStyleId>("cricket_broadcast_classic");
   const [detailSyncCameraLayout, setDetailSyncCameraLayout] = useState(false);
   const [detailCopyStyleFromPrev, setDetailCopyStyleFromPrev] = useState(false);
 
   // Live Graphics Studio & Saved Advertisement Library state
-  const [savedAdDesigns, setSavedAdDesigns] = useState<BroadcastAdDesignData[]>([]);
+  const [savedAdDesigns, setSavedAdDesigns] = useState<BroadcastAdDesignData[]>(
+    [],
+  );
   const [loadingAdDesigns, setLoadingAdDesigns] = useState(false);
-  const [graphicsStudioView, setGraphicsStudioView] = useState<'library' | 'editor'>('library');
-  const [editingAdDesign, setEditingAdDesign] = useState<BroadcastAdDesignData | null>(null);
+  const [graphicsStudioView, setGraphicsStudioView] = useState<
+    "library" | "editor"
+  >("library");
+  const [editingAdDesign, setEditingAdDesign] =
+    useState<BroadcastAdDesignData | null>(null);
 
   const loadSavedAdDesigns = useCallback(async () => {
     if (!matchId) return;
@@ -467,7 +581,7 @@ export function AdminObsBroadcastStudioPage() {
       const designs = await broadcastGraphicsService.listDesigns({
         matchId,
         tournamentId: studio?.match?.tournamentId || undefined,
-        scope: 'all',
+        scope: "all",
       });
       setSavedAdDesigns(designs);
     } catch {
@@ -485,20 +599,23 @@ export function AdminObsBroadcastStudioPage() {
     (next: BroadcastGraphicsStateData) => {
       setStudio((prev) => (prev ? { ...prev, graphicsState: next } : prev));
     },
-    [setStudio]
+    [setStudio],
   );
 
   const handleOpenGraphicsEditorNew = useCallback(() => {
     setEditingAdDesign(null);
-    setGraphicsStudioView('editor');
-    setActiveTab('graphics');
+    setGraphicsStudioView("editor");
+    setActiveTab("graphics");
   }, []);
 
-  const handleOpenGraphicsEditorEdit = useCallback((design: BroadcastAdDesignData) => {
-    setEditingAdDesign(design);
-    setGraphicsStudioView('editor');
-    setActiveTab('graphics');
-  }, []);
+  const handleOpenGraphicsEditorEdit = useCallback(
+    (design: BroadcastAdDesignData) => {
+      setEditingAdDesign(design);
+      setGraphicsStudioView("editor");
+      setActiveTab("graphics");
+    },
+    [],
+  );
 
   // Load match selector list (strictly scoped for Broadcasters) and auto-recover from stale match IDs
   const loadMatches = useCallback(async () => {
@@ -507,7 +624,12 @@ export function AdminObsBroadcastStudioPage() {
       let list: Array<
         Pick<
           LiveStreamData,
-          'id' | 'matchTitle' | 'teamAName' | 'teamBName' | 'status' | 'broadcastPublished'
+          | "id"
+          | "matchTitle"
+          | "teamAName"
+          | "teamBName"
+          | "status"
+          | "broadcastPublished"
         >
       > = [];
       if (isBroadcasterRole || isBroadcasterPortal) {
@@ -525,21 +647,26 @@ export function AdminObsBroadcastStudioPage() {
       }
       setMatches(list);
 
-      const hasExactMatch = Boolean(matchId && list.some((m) => m.id === matchId));
+      const hasExactMatch = Boolean(
+        matchId && list.some((m) => m.id === matchId),
+      );
       if (list.length > 0 && (!matchId || !hasExactMatch)) {
         // Prefer canonical match ID resolved by backend (e.g. fixture -> stream) if present in list
         const studioMatchId = resolvedStudioMatchIdRef.current;
         const resolvedStudioId =
           studioMatchId && list.some((m) => m.id === studioMatchId)
             ? studioMatchId
-            : '';
+            : "";
         clearStickyMatchId();
         clearStudioError();
         setActionError(null);
-        const targetId = resolvedStudioId || resolveStickyOrPreferredMatch(undefined, list);
+        const targetId =
+          resolvedStudioId || resolveStickyOrPreferredMatch(undefined, list);
         if (targetId) {
           setStickyMatchId(targetId);
-          navigate(`${studioBaseRoute}/${targetId}${location.search}`, { replace: true });
+          navigate(`${studioBaseRoute}/${targetId}${location.search}`, {
+            replace: true,
+          });
         }
       } else if (list.length === 0 && matchId) {
         clearStickyMatchId();
@@ -548,7 +675,7 @@ export function AdminObsBroadcastStudioPage() {
         navigate(`${studioBaseRoute}${location.search}`, { replace: true });
       }
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to load matches list.'));
+      setActionError(extractApiError(err, "Failed to load matches list."));
     } finally {
       setLoadingMatches(false);
     }
@@ -570,7 +697,9 @@ export function AdminObsBroadcastStudioPage() {
   useEffect(() => {
     if (!studioNotFound || loading || loadingMatches) return;
     if (matches.length > 0) {
-      const hasExact = Boolean(matchId && matches.some((m) => m.id === matchId));
+      const hasExact = Boolean(
+        matchId && matches.some((m) => m.id === matchId),
+      );
       if (!hasExact) {
         clearStickyMatchId();
         clearStudioError();
@@ -578,7 +707,9 @@ export function AdminObsBroadcastStudioPage() {
         const targetId = resolveStickyOrPreferredMatch(undefined, matches);
         if (targetId) {
           setStickyMatchId(targetId);
-          navigate(`${studioBaseRoute}/${targetId}${location.search}`, { replace: true });
+          navigate(`${studioBaseRoute}/${targetId}${location.search}`, {
+            replace: true,
+          });
         }
       }
     } else if (matchId) {
@@ -640,7 +771,11 @@ export function AdminObsBroadcastStudioPage() {
 
   useEffect(() => {
     loadBridges();
-  }, [loadBridges, studio?.profile?.agentOnline, studio?.profile?.connectionStatus]);
+  }, [
+    loadBridges,
+    studio?.profile?.agentOnline,
+    studio?.profile?.connectionStatus,
+  ]);
 
   useEffect(() => {
     checkInstallerAndLocalBridge();
@@ -648,16 +783,23 @@ export function AdminObsBroadcastStudioPage() {
   }, [checkInstallerAndLocalBridge, loadMediaMTXConfig, activeTab]);
 
   // Fast loopback poll while on OBS Bridge tab if local bridge is running and socket meter isn't already driving telemetry
-  const profileObsConnected = studio?.profile?.connectionStatus === 'CONNECTED';
+  const profileObsConnected = studio?.profile?.connectionStatus === "CONNECTED";
   useEffect(() => {
-    if (activeTab !== 'settings' || !localBridgeProbe?.running) return;
+    if (activeTab !== "settings" || !localBridgeProbe?.running) return;
     if (profileObsConnected && audioMeter?.obsConnected) return;
     const id = window.setInterval(async () => {
-      const probe = await obsStudioService.probeLocalBridgeStatus().catch(() => null);
+      const probe = await obsStudioService
+        .probeLocalBridgeStatus()
+        .catch(() => null);
       if (probe) setLocalBridgeProbe(probe);
     }, 1500);
     return () => window.clearInterval(id);
-  }, [activeTab, localBridgeProbe?.running, profileObsConnected, audioMeter?.obsConnected]);
+  }, [
+    activeTab,
+    localBridgeProbe?.running,
+    profileObsConnected,
+    audioMeter?.obsConnected,
+  ]);
 
   useEffect(() => {
     if (!pairingInfo?.expiresAt) {
@@ -667,7 +809,9 @@ export function AdminObsBroadcastStudioPage() {
     const updateTick = () => {
       const rem = Math.max(
         0,
-        Math.floor((new Date(pairingInfo.expiresAt).getTime() - Date.now()) / 1000)
+        Math.floor(
+          (new Date(pairingInfo.expiresAt).getTime() - Date.now()) / 1000,
+        ),
       );
       setPairingRemainingSec(rem);
     };
@@ -680,16 +824,16 @@ export function AdminObsBroadcastStudioPage() {
   useEffect(() => {
     const p = studio?.profile;
     if (!p) return;
-    setConnMode(p.connectionMode || 'local_agent');
-    setObsProtocol(p.obsProtocol || 'ws');
-    setObsHost(p.obsHost || '127.0.0.1');
+    setConnMode(p.connectionMode || "local_agent");
+    setObsProtocol(p.obsProtocol || "ws");
+    setObsHost(p.obsHost || "127.0.0.1");
     setObsPort(String(p.obsPort || 4455));
-    setVdoRoomName(p.vdoRoomName || '');
-    setScoreboardSourceName(p.scoreboardSourceName || 'MaidanLive Scoreboard');
+    setVdoRoomName(p.vdoRoomName || "");
+    setScoreboardSourceName(p.scoreboardSourceName || "MaidanLive Scoreboard");
     setAutoSyncScoreboard(p.autoSyncScoreboardSource !== false);
     setSceneLabelDrafts(p.sceneLabels || {});
-    setPreviewSceneDraft(p.previewObsScene || '');
-    setSelectedTransitionDraft(p.currentTransitionName || '');
+    setPreviewSceneDraft(p.previewObsScene || "");
+    setSelectedTransitionDraft(p.currentTransitionName || "");
     if (Array.isArray(p.obsInputs)) {
       setDiscoveredObsInputs(p.obsInputs);
     }
@@ -714,35 +858,45 @@ export function AdminObsBroadcastStudioPage() {
     if (enabled.length === 0) return;
 
     const matchedByScene = p.activeObsScene
-      ? enabled.filter((c) => c.obsSceneName === p.activeObsScene).map((c) => c.cameraId)
+      ? enabled
+          .filter((c) => c.obsSceneName === p.activeObsScene)
+          .map((c) => c.cameraId)
       : [];
     const rawIds =
       p.activeCameraIds && p.activeCameraIds.length > 0
         ? p.activeCameraIds
         : p.activeCameraId
-          ? [p.activeCameraId]
-          : matchedByScene.length > 0
-            ? matchedByScene
-            : [enabled[0].cameraId];
-    const validIds = rawIds.filter((id) => enabled.some((c) => c.cameraId === id));
+        ? [p.activeCameraId]
+        : matchedByScene.length > 0
+        ? matchedByScene
+        : [enabled[0].cameraId];
+    const validIds = rawIds.filter((id) =>
+      enabled.some((c) => c.cameraId === id),
+    );
     const seedIds = validIds.length > 0 ? validIds : [enabled[0].cameraId];
     setStagedCameraIds(seedIds);
     setStagedMainCameraId(
-      p.activeCameraId && seedIds.includes(p.activeCameraId) ? p.activeCameraId : seedIds[0] || ''
+      p.activeCameraId && seedIds.includes(p.activeCameraId)
+        ? p.activeCameraId
+        : seedIds[0] || "",
     );
-    setStagedLayoutType(p.activeLayoutType || 'SINGLE');
-    setStagedPipPosition(p.activePipPosition || 'bottom-right');
-    setStagedPipSize(p.activePipSize || 'medium');
+    setStagedLayoutType(p.activeLayoutType || "SINGLE");
+    setStagedPipPosition(p.activePipPosition || "bottom-right");
+    setStagedPipSize(p.activePipSize || "medium");
     setStagedIncludeScoreboard(p.autoSyncScoreboardSource !== false);
     stagedInitMatchRef.current = matchId;
   }, [matchId, studio?.profile, studio?.cameras]);
 
   useEffect(() => {
     if (!studio?.match) return;
-    setYtInputDraft(studio.match.youtubeVideoId || '');
-    setYtProviderDraft(studio.match.activeStreamingProvider || 'youtube');
+    setYtInputDraft(studio.match.youtubeVideoId || "");
+    setYtProviderDraft(studio.match.activeStreamingProvider || "youtube");
     setYtVerification(null);
-  }, [studio?.match?.id, studio?.match?.youtubeVideoId, studio?.match?.activeStreamingProvider]);
+  }, [
+    studio?.match?.id,
+    studio?.match?.youtubeVideoId,
+    studio?.match?.activeStreamingProvider,
+  ]);
 
   function notifySuccess(msg: string) {
     setActionError(null);
@@ -766,40 +920,56 @@ export function AdminObsBroadcastStudioPage() {
   const profile = studio?.profile || null;
   const cameras = studio?.cameras || [];
   const scenes = studio?.scenes || [];
-  const obsConnected = profile?.connectionStatus === 'CONNECTED';
+  const obsConnected = profile?.connectionStatus === "CONNECTED";
   const canManageCameras = studio?.permissions?.canManageCameras !== false;
   const canControlStream = studio?.permissions?.canControlStream !== false;
   const canControlRecord = studio?.permissions?.canControlRecord !== false;
-  const enabledCameras = useMemo(() => cameras.filter((c) => c.enabled), [cameras]);
+  const enabledCameras = useMemo(
+    () => cameras.filter((c) => c.enabled),
+    [cameras],
+  );
   const onlineCameraCount = useMemo(
-    () => cameras.filter((c) => c.enabled && (c.status === 'CONNECTED' || c.status === 'ACTIVE')).length,
-    [cameras]
+    () =>
+      cameras.filter(
+        (c) => c.enabled && (c.status === "CONNECTED" || c.status === "ACTIVE"),
+      ).length,
+    [cameras],
   );
 
   // Camera CRUD handlers
-  async function handleSaveCamera(payload: Partial<BroadcastCameraData> & { expiresInHours?: number }) {
+  async function handleSaveCamera(
+    payload: Partial<BroadcastCameraData> & { expiresInHours?: number },
+  ) {
     if (!matchId) return;
     try {
       setActionError(null);
       if (editingCamera) {
-        await obsStudioService.updateCamera(matchId, editingCamera.cameraId, payload);
+        await obsStudioService.updateCamera(
+          matchId,
+          editingCamera.cameraId,
+          payload,
+        );
         notifySuccess(`Updated ${editingCamera.name}.`);
       } else {
         const res = await obsStudioService.createCamera(matchId, payload);
-        if (res.camera.sourceType === 'mediamtx') {
+        if (res.camera.sourceType === "mediamtx") {
           setLarixTargetCamera(res.camera);
           setLarixModalOpen(true);
-          notifySuccess(`Created Larix camera ${res.camera.name} — scan QR or copy RTMP/SRT credentials.`);
+          notifySuccess(
+            `Created Larix camera ${res.camera.name} — scan QR or copy RTMP/SRT credentials.`,
+          );
         } else {
           setWizardCamera(res.camera);
           setWizardConnectUrl(res.mobileConnectUrl);
-          notifySuccess(`Created ${res.camera.name} — scan QR or copy mobile setup link.`);
+          notifySuccess(
+            `Created ${res.camera.name} — scan QR or copy mobile setup link.`,
+          );
         }
       }
       await refetch();
       void loadMediaMTXConfig();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to save camera.'));
+      setActionError(extractApiError(err, "Failed to save camera."));
       throw err;
     }
   }
@@ -808,21 +978,23 @@ export function AdminObsBroadcastStudioPage() {
     name?: string;
     label: string;
     position?: string;
-    streamProtocol: 'rtmp' | 'srt';
+    streamProtocol: "rtmp" | "srt";
     obsSceneName?: string;
     obsInputName?: string;
-    resolution?: BroadcastCameraData['resolution'];
+    resolution?: BroadcastCameraData["resolution"];
     fps?: number;
     bitrateKbps?: number;
   }): Promise<BroadcastCameraData> {
-    if (!matchId) throw new Error('Match ID is missing.');
+    if (!matchId) throw new Error("Match ID is missing.");
     const res = await obsStudioService.createCamera(matchId, {
       ...payload,
-      cameraType: 'rtmp_mediamtx',
-      sourceType: 'mediamtx',
+      cameraType: "rtmp_mediamtx",
+      sourceType: "mediamtx",
     });
     notifySuccess(
-      `Provisioned Larix camera "${res.camera.label || res.camera.name}" (${payload.streamProtocol.toUpperCase()}).`
+      `Provisioned Larix camera "${
+        res.camera.label || res.camera.name
+      }" (${payload.streamProtocol.toUpperCase()}).`,
     );
     await refetch();
     void loadMediaMTXConfig();
@@ -831,9 +1003,9 @@ export function AdminObsBroadcastStudioPage() {
 
   async function handleSwitchLarixProtocol(
     cam: BroadcastCameraData,
-    protocol: 'rtmp' | 'srt'
+    protocol: "rtmp" | "srt",
   ): Promise<BroadcastCameraData> {
-    if (!matchId) throw new Error('Match ID is missing.');
+    if (!matchId) throw new Error("Match ID is missing.");
     const res = await obsStudioService.updateCamera(matchId, cam.cameraId, {
       streamProtocol: protocol,
     });
@@ -845,14 +1017,14 @@ export function AdminObsBroadcastStudioPage() {
 
   async function handleRotateLarixCredentials(
     cam: BroadcastCameraData,
-    syncObs = true
+    syncObs = true,
   ): Promise<BroadcastCameraData> {
-    if (!matchId) throw new Error('Match ID is missing.');
+    if (!matchId) throw new Error("Match ID is missing.");
     const res = await obsStudioService.rotateLarixCredentials(
       matchId,
       cam.cameraId,
       syncObs,
-      Boolean(profile?.adminOverrideLocked)
+      Boolean(profile?.adminOverrideLocked),
     );
     notifySuccess(`Regenerated Larix stream key for ${cam.name}.`);
     await refetch();
@@ -861,10 +1033,13 @@ export function AdminObsBroadcastStudioPage() {
   }
 
   async function handleRevokeLarixCredentials(
-    cam: BroadcastCameraData
+    cam: BroadcastCameraData,
   ): Promise<BroadcastCameraData> {
-    if (!matchId) throw new Error('Match ID is missing.');
-    const res = await obsStudioService.revokeLarixCredentials(matchId, cam.cameraId);
+    if (!matchId) throw new Error("Match ID is missing.");
+    const res = await obsStudioService.revokeLarixCredentials(
+      matchId,
+      cam.cameraId,
+    );
     notifySuccess(`Revoked Larix stream key for ${cam.name}.`);
     await refetch();
     void loadMediaMTXConfig();
@@ -879,12 +1054,17 @@ export function AdminObsBroadcastStudioPage() {
       const res = await obsStudioService.assignCameraToObs(
         matchId,
         cam.cameraId,
-        Boolean(profile?.adminOverrideLocked)
+        Boolean(profile?.adminOverrideLocked),
       );
       notifySuccess(res.detail || `Synced ${cam.name} source into OBS Studio.`);
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed to create/sync OBS source for ${cam.name}.`));
+      setActionError(
+        extractApiError(
+          err,
+          `Failed to create/sync OBS source for ${cam.name}.`,
+        ),
+      );
     } finally {
       setAssigningObsCamId(null);
     }
@@ -894,34 +1074,40 @@ export function AdminObsBroadcastStudioPage() {
     if (!matchId) return;
     try {
       setMediamtxControlError(null);
-      let yaml = mediamtxConfig?.yamlConfig || '';
+      let yaml = mediamtxConfig?.yamlConfig || "";
       if (!yaml) {
         const fresh = await obsStudioService.getMediaMTXConfig(matchId);
         setMediamtxConfig(fresh);
-        yaml = fresh?.yamlConfig || '';
+        yaml = fresh?.yamlConfig || "";
       }
       if (!yaml) {
-        setMediamtxControlError('Unable to load mediamtx.yml from the server. Please retry.');
+        setMediamtxControlError(
+          "Unable to load mediamtx.yml from the server. Please retry.",
+        );
         return;
       }
-      await saveTextDownload(yaml, 'mediamtx.yml', 'text/yaml;charset=utf-8');
-      setMediamtxControlSuccess('Downloaded mediamtx.yml — run "mediamtx.exe mediamtx.yml" on your PC.');
+      await saveTextDownload(yaml, "mediamtx.yml", "text/yaml;charset=utf-8");
+      setMediamtxControlSuccess(
+        'Downloaded mediamtx.yml — run "mediamtx.exe mediamtx.yml" on your PC.',
+      );
     } catch (err) {
-      setMediamtxControlError(extractApiError(err, 'Failed to download mediamtx.yml.'));
+      setMediamtxControlError(
+        extractApiError(err, "Failed to download mediamtx.yml."),
+      );
     }
   }
 
   async function handleControlMediaMTX(
-    action: 'status' | 'start' | 'stop' | 'restart' | 'sync_config' | 'logs'
+    action: "status" | "start" | "stop" | "restart" | "sync_config" | "logs",
   ) {
     if (!matchId) return;
     const successLabels: Record<typeof action, string> = {
-      status: 'Checked local MediaMTX status via OBS Bridge.',
-      start: 'Started local MediaMTX receiver via OBS Bridge.',
-      stop: 'Stopped local MediaMTX receiver.',
-      restart: 'Restarted local MediaMTX receiver via OBS Bridge.',
-      sync_config: 'Synced mediamtx.yml configuration on your PC.',
-      logs: 'Loaded recent MediaMTX logs from OBS Bridge.',
+      status: "Checked local MediaMTX status via OBS Bridge.",
+      start: "Started local MediaMTX receiver via OBS Bridge.",
+      stop: "Stopped local MediaMTX receiver.",
+      restart: "Restarted local MediaMTX receiver via OBS Bridge.",
+      sync_config: "Synced mediamtx.yml configuration on your PC.",
+      logs: "Loaded recent MediaMTX logs from OBS Bridge.",
     };
     try {
       setBusyMediamtxAction(action);
@@ -932,12 +1118,12 @@ export function AdminObsBroadcastStudioPage() {
       const nextLogs = Array.isArray(res?.result?.logs)
         ? (res.result.logs as MediaMTXLogEntry[])
         : Array.isArray(res?.result?.mediamtx?.recentLogs)
-          ? (res.result.mediamtx.recentLogs as MediaMTXLogEntry[])
-          : null;
+        ? (res.result.mediamtx.recentLogs as MediaMTXLogEntry[])
+        : null;
       if (nextLogs) {
         setMediamtxLogs(nextLogs);
       }
-      if (action === 'logs') {
+      if (action === "logs") {
         setShowMediamtxLogs(true);
       }
       setMediamtxControlSuccess(successLabels[action]);
@@ -946,33 +1132,41 @@ export function AdminObsBroadcastStudioPage() {
       await loadMediaMTXConfig();
     } catch (err: any) {
       const status = Number(err?.response?.status || 0);
-      const code = String(err?.response?.data?.code || '');
+      const code = String(err?.response?.data?.code || "");
 
       // If this browser is on the same PC as the running Electron OBS Bridge, attempt direct loopback control on 127.0.0.1:44691
-      if ((status === 503 || code === 'BRIDGE_OFFLINE') && localBridgeProbe?.running) {
+      if (
+        (status === 503 || code === "BRIDGE_OFFLINE") &&
+        localBridgeProbe?.running
+      ) {
         try {
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), 7000);
-          const localRes = await fetch('http://127.0.0.1:44691/mediamtx/control', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action,
-              serverUrl: getBackendOrigin() || window.location.origin,
-            }),
-            signal: ctrl.signal,
-          });
+          const localRes = await fetch(
+            "http://127.0.0.1:44691/mediamtx/control",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action,
+                serverUrl: getBackendOrigin() || window.location.origin,
+              }),
+              signal: ctrl.signal,
+            },
+          );
           clearTimeout(timer);
           const localJson = await localRes.json().catch(() => ({}));
           if (localRes.ok && localJson?.ok) {
             const localLogs = Array.isArray(localJson?.result?.logs)
               ? (localJson.result.logs as MediaMTXLogEntry[])
               : Array.isArray(localJson?.result?.mediamtx?.recentLogs)
-                ? (localJson.result.mediamtx.recentLogs as MediaMTXLogEntry[])
-                : null;
+              ? (localJson.result.mediamtx.recentLogs as MediaMTXLogEntry[])
+              : null;
             if (localLogs) setMediamtxLogs(localLogs);
-            if (action === 'logs') setShowMediamtxLogs(true);
-            setMediamtxControlSuccess(`${successLabels[action]} (via local bridge)`);
+            if (action === "logs") setShowMediamtxLogs(true);
+            setMediamtxControlSuccess(
+              `${successLabels[action]} (via local bridge)`,
+            );
             notifySuccess(successLabels[action]);
             await refetch();
             await loadMediaMTXConfig();
@@ -992,7 +1186,7 @@ export function AdminObsBroadcastStudioPage() {
         err,
         status === 503
           ? 'Windows OBS Bridge is offline or unreachable for this match. Open the Bridge on your PC, or click "Download mediamtx.yml" to start MediaMTX manually.'
-          : `MediaMTX action (${action}) failed.`
+          : `MediaMTX action (${action}) failed.`,
       );
       setMediamtxControlError(message);
       setActionError(message);
@@ -1010,7 +1204,7 @@ export function AdminObsBroadcastStudioPage() {
       notifySuccess(`Added ${res.created.length} smartphone cameras.`);
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to add multiple cameras.'));
+      setActionError(extractApiError(err, "Failed to add multiple cameras."));
     } finally {
       setScaffoldingCount(null);
     }
@@ -1025,7 +1219,7 @@ export function AdminObsBroadcastStudioPage() {
       notifySuccess(`Removed ${deleteCameraTarget.name}.`);
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to remove camera.'));
+      setActionError(extractApiError(err, "Failed to remove camera."));
     } finally {
       setDeletingCamera(false);
     }
@@ -1041,18 +1235,18 @@ export function AdminObsBroadcastStudioPage() {
     try {
       await obsStudioService.reorderCameras(
         matchId,
-        reordered.map((c) => c.cameraId)
+        reordered.map((c) => c.cameraId),
       );
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to reorder cameras.'));
+      setActionError(extractApiError(err, "Failed to reorder cameras."));
     }
   }
 
   async function handleToggleCameraField(
     cam: BroadcastCameraData,
     patch: Partial<BroadcastCameraData>,
-    message: string
+    message: string,
   ) {
     if (!matchId) return;
     try {
@@ -1060,25 +1254,33 @@ export function AdminObsBroadcastStudioPage() {
       notifySuccess(message);
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to update camera.'));
+      setActionError(extractApiError(err, "Failed to update camera."));
     }
   }
 
   async function handleRotatePhoneLink(cameraId: string, expiresInHours = 12) {
     if (!matchId) return;
     try {
-      const res = await obsStudioService.rotateCameraToken(matchId, cameraId, expiresInHours);
+      const res = await obsStudioService.rotateCameraToken(
+        matchId,
+        cameraId,
+        expiresInHours,
+      );
       setWizardConnectUrl(res.mobileConnectUrl);
-      notifySuccess('Generated fresh scoped smartphone setup QR link.');
+      notifySuccess("Generated fresh scoped smartphone setup QR link.");
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to generate smartphone link.'));
+      setActionError(
+        extractApiError(err, "Failed to generate smartphone link."),
+      );
     }
   }
 
   async function handleToggleCameraAudio(cam: BroadcastCameraData) {
     if (!matchId) return;
-    const currentlyMuted = Boolean(cam.obsInputMuted ?? cam.audioMuted ?? cam.telemetry?.audioMuted);
+    const currentlyMuted = Boolean(
+      cam.obsInputMuted ?? cam.audioMuted ?? cam.telemetry?.audioMuted,
+    );
     try {
       setMutingCamId(cam.cameraId);
       setActionError(null);
@@ -1086,16 +1288,22 @@ export function AdminObsBroadcastStudioPage() {
         matchId,
         cam.cameraId,
         !currentlyMuted,
-        Boolean(profile?.adminOverrideLocked)
+        Boolean(profile?.adminOverrideLocked),
       );
       notifySuccess(
         res.obsSynced
-          ? `${cam.name} audio ${!currentlyMuted ? 'muted' : 'unmuted'} in OBS Studio.`
-          : `${cam.name} audio preference saved (${res.obsNote || 'OBS not synced'}).`
+          ? `${cam.name} audio ${
+              !currentlyMuted ? "muted" : "unmuted"
+            } in OBS Studio.`
+          : `${cam.name} audio preference saved (${
+              res.obsNote || "OBS not synced"
+            }).`,
       );
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed to toggle audio for ${cam.name}.`));
+      setActionError(
+        extractApiError(err, `Failed to toggle audio for ${cam.name}.`),
+      );
     } finally {
       setMutingCamId(null);
     }
@@ -1124,7 +1332,7 @@ export function AdminObsBroadcastStudioPage() {
       const res = await obsStudioService.reconnectCamera(
         matchId,
         cam.cameraId,
-        Boolean(profile?.adminOverrideLocked)
+        Boolean(profile?.adminOverrideLocked),
       );
       if (res.ok) {
         notifySuccess(`${cam.label || cam.name}: ${res.detail}`);
@@ -1142,17 +1350,23 @@ export function AdminObsBroadcastStudioPage() {
     }
   }
 
-  async function handleObsOutputAction(action: 'start_stream' | 'stop_stream' | 'start_record' | 'stop_record') {
+  async function handleObsOutputAction(
+    action: "start_stream" | "stop_stream" | "start_record" | "stop_record",
+  ) {
     if (!matchId) return;
     try {
       setExecutingObsAction(action);
       setActionError(null);
-      await obsStudioService.executeObsAction(matchId, action, Boolean(profile?.adminOverrideLocked));
+      await obsStudioService.executeObsAction(
+        matchId,
+        action,
+        Boolean(profile?.adminOverrideLocked),
+      );
       const labels: Record<typeof action, string> = {
-        start_stream: 'OBS Stream started.',
-        stop_stream: 'OBS Stream stopped.',
-        start_record: 'OBS Recording started.',
-        stop_record: 'OBS Recording stopped.',
+        start_stream: "OBS Stream started.",
+        stop_stream: "OBS Stream stopped.",
+        start_record: "OBS Recording started.",
+        stop_record: "OBS Recording stopped.",
       };
       notifySuccess(labels[action]);
       await refetch();
@@ -1163,22 +1377,24 @@ export function AdminObsBroadcastStudioPage() {
     }
   }
 
-  async function handleManageSession(mode: 'start' | 'end' | 'takeover') {
+  async function handleManageSession(mode: "start" | "end" | "takeover") {
     if (!matchId) return;
     try {
       setManagingSession(mode);
       setActionError(null);
       await obsStudioService.manageSession(matchId, mode);
       notifySuccess(
-        mode === 'start'
-          ? 'Broadcast production session started.'
-          : mode === 'end'
-            ? 'Broadcast production session ended.'
-            : 'Active controller presence updated.'
+        mode === "start"
+          ? "Broadcast production session started."
+          : mode === "end"
+          ? "Broadcast production session ended."
+          : "Active controller presence updated.",
       );
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to update broadcast session.'));
+      setActionError(
+        extractApiError(err, "Failed to update broadcast session."),
+      );
     } finally {
       setManagingSession(null);
     }
@@ -1209,13 +1425,19 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setSwitchingKey(`cam:${cam.cameraId}`);
       setActionError(null);
-      await obsStudioService.switchCamera(matchId, cam.cameraId, Boolean(profile?.adminOverrideLocked));
+      await obsStudioService.switchCamera(
+        matchId,
+        cam.cameraId,
+        Boolean(profile?.adminOverrideLocked),
+      );
       notifySuccess(`OBS switched live program to ${cam.name} (${cam.label}).`);
       await refetch();
-      void loadSceneTransforms(cam.obsSceneName || '');
+      void loadSceneTransforms(cam.obsSceneName || "");
       void handleCaptureActiveScenePreview({ background: true });
     } catch (err) {
-      setActionError(extractApiError(err, `OBS refused camera switch for ${cam.name}.`));
+      setActionError(
+        extractApiError(err, `OBS refused camera switch for ${cam.name}.`),
+      );
     } finally {
       setSwitchingKey(null);
     }
@@ -1226,13 +1448,19 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setSwitchingKey(`scene:${sceneName}`);
       setActionError(null);
-      await obsStudioService.switchScene(matchId, sceneName, Boolean(profile?.adminOverrideLocked));
+      await obsStudioService.switchScene(
+        matchId,
+        sceneName,
+        Boolean(profile?.adminOverrideLocked),
+      );
       notifySuccess(`OBS Program scene set to "${sceneName}".`);
       await refetch();
       void loadSceneTransforms(sceneName);
       void handleCaptureActiveScenePreview({ background: true });
     } catch (err) {
-      setActionError(extractApiError(err, `Failed to switch OBS scene to "${sceneName}".`));
+      setActionError(
+        extractApiError(err, `Failed to switch OBS scene to "${sceneName}".`),
+      );
     } finally {
       setSwitchingKey(null);
     }
@@ -1244,9 +1472,15 @@ export function AdminObsBroadcastStudioPage() {
     transitionName?: string;
   }) {
     const chosenPreview =
-      opts?.previewSceneName || previewSceneDraft || profile?.previewObsScene || '';
+      opts?.previewSceneName ||
+      previewSceneDraft ||
+      profile?.previewObsScene ||
+      "";
     const chosenTransition =
-      opts?.transitionName || selectedTransitionDraft || profile?.currentTransitionName || '';
+      opts?.transitionName ||
+      selectedTransitionDraft ||
+      profile?.currentTransitionName ||
+      "";
     try {
       setTriggeringObsTransition(true);
       setActionError(null);
@@ -1260,8 +1494,10 @@ export function AdminObsBroadcastStudioPage() {
         });
         notifySuccess(
           `Triggered OBS Studio Mode Scene Transition${
-            res?.activeObsScene ? ` — Program is now "${res.activeObsScene}"` : ''
-          }.`
+            res?.activeObsScene
+              ? ` — Program is now "${res.activeObsScene}"`
+              : ""
+          }.`,
         );
         await refetch();
         void handleCaptureActiveScenePreview({ background: true });
@@ -1272,19 +1508,27 @@ export function AdminObsBroadcastStudioPage() {
           ensureStudioMode: true,
         });
         if (!localRes.ok) {
-          throw new Error(localRes.message || 'Failed to trigger OBS Scene Transition.');
+          throw new Error(
+            localRes.message || "Failed to trigger OBS Scene Transition.",
+          );
         }
         notifySuccess(
           `Triggered OBS Scene Transition on local bridge${
-            localRes?.data?.activeObsScene ? ` (${localRes.data.activeObsScene})` : ''
-          }.`
+            localRes?.data?.activeObsScene
+              ? ` (${localRes.data.activeObsScene})`
+              : ""
+          }.`,
         );
         await checkInstallerAndLocalBridge();
       } else {
-        setActionError('Connect OBS Studio or OBS Bridge before triggering a Scene Transition.');
+        setActionError(
+          "Connect OBS Studio or OBS Bridge before triggering a Scene Transition.",
+        );
       }
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to trigger OBS Scene Transition.'));
+      setActionError(
+        extractApiError(err, "Failed to trigger OBS Scene Transition."),
+      );
     } finally {
       setTriggeringObsTransition(false);
     }
@@ -1295,11 +1539,17 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setTogglingStudioMode(true);
       setActionError(null);
-      await obsStudioService.setStudioMode(matchId, enabled, Boolean(profile?.adminOverrideLocked));
-      notifySuccess(enabled ? 'OBS Studio Mode enabled.' : 'OBS Studio Mode disabled.');
+      await obsStudioService.setStudioMode(
+        matchId,
+        enabled,
+        Boolean(profile?.adminOverrideLocked),
+      );
+      notifySuccess(
+        enabled ? "OBS Studio Mode enabled." : "OBS Studio Mode disabled.",
+      );
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to update OBS Studio Mode.'));
+      setActionError(extractApiError(err, "Failed to update OBS Studio Mode."));
     } finally {
       setTogglingStudioMode(false);
     }
@@ -1310,11 +1560,17 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setPreviewSceneDraft(sceneName);
       setActionError(null);
-      await obsStudioService.setPreviewScene(matchId, sceneName, Boolean(profile?.adminOverrideLocked));
+      await obsStudioService.setPreviewScene(
+        matchId,
+        sceneName,
+        Boolean(profile?.adminOverrideLocked),
+      );
       notifySuccess(`OBS Studio Preview scene set to "${sceneName}".`);
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed to stage Preview scene "${sceneName}".`));
+      setActionError(
+        extractApiError(err, `Failed to stage Preview scene "${sceneName}".`),
+      );
     }
   }
 
@@ -1326,18 +1582,26 @@ export function AdminObsBroadcastStudioPage() {
       await obsStudioService.setPrimaryAudioInput(
         matchId,
         inputName,
-        Boolean(profile?.adminOverrideLocked)
+        Boolean(profile?.adminOverrideLocked),
       );
       notifySuccess(`Primary OBS audio meter switched to "${inputName}".`);
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed to select OBS audio input "${inputName}".`));
+      setActionError(
+        extractApiError(
+          err,
+          `Failed to select OBS audio input "${inputName}".`,
+        ),
+      );
     } finally {
       setSelectingAudioInput(false);
     }
   }
 
-  async function handleTogglePrimaryAudioMute(inputName: string, nextMuted: boolean) {
+  async function handleTogglePrimaryAudioMute(
+    inputName: string,
+    nextMuted: boolean,
+  ) {
     if (!matchId || !inputName) return;
     try {
       setTogglingAudioMute(true);
@@ -1346,11 +1610,17 @@ export function AdminObsBroadcastStudioPage() {
         matchId,
         inputName,
         nextMuted,
-        Boolean(profile?.adminOverrideLocked)
+        Boolean(profile?.adminOverrideLocked),
       );
-      notifySuccess(nextMuted ? `Muted "${inputName}" in OBS.` : `Unmuted "${inputName}" in OBS.`);
+      notifySuccess(
+        nextMuted
+          ? `Muted "${inputName}" in OBS.`
+          : `Unmuted "${inputName}" in OBS.`,
+      );
     } catch (err) {
-      setActionError(extractApiError(err, `Failed to toggle mute for "${inputName}".`));
+      setActionError(
+        extractApiError(err, `Failed to toggle mute for "${inputName}".`),
+      );
     } finally {
       setTogglingAudioMute(false);
     }
@@ -1374,13 +1644,17 @@ export function AdminObsBroadcastStudioPage() {
         override: Boolean(profile?.adminOverrideLocked),
       });
       notifySuccess(
-        `Applied ${payload.layoutType} across ${payload.cameraIds.length} cameras in OBS (${res.sceneName || payload.sceneName || ''}).`
+        `Applied ${payload.layoutType} across ${
+          payload.cameraIds.length
+        } cameras in OBS (${res.sceneName || payload.sceneName || ""}).`,
       );
       await refetch();
-      void loadSceneTransforms(res.sceneName || payload.sceneName || '');
+      void loadSceneTransforms(res.sceneName || payload.sceneName || "");
       void handleCaptureActiveScenePreview({ background: true });
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to apply multi-camera layout in OBS.'));
+      setActionError(
+        extractApiError(err, "Failed to apply multi-camera layout in OBS."),
+      );
     } finally {
       setApplyingLayout(false);
     }
@@ -1403,13 +1677,13 @@ export function AdminObsBroadcastStudioPage() {
       notifySuccess(`Saved scene preset "${payload.name}".`);
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to save scene preset.'));
+      setActionError(extractApiError(err, "Failed to save scene preset."));
     }
   }
 
   async function handleCaptureSourcePreview(
     cam: BroadcastCameraData,
-    options: { silent?: boolean; background?: boolean } = {}
+    options: { silent?: boolean; background?: boolean } = {},
   ) {
     if (!matchId) return;
     const isPrimary =
@@ -1421,18 +1695,22 @@ export function AdminObsBroadcastStudioPage() {
           cam.obsInputName,
           cam.obsSceneName,
           cam.name,
-          isPrimary ? profile?.activeObsScene : '',
+          isPrimary ? profile?.activeObsScene : "",
         ]
-          .map((s) => String(s || '').trim())
-          .filter(Boolean)
-      )
+          .map((s) => String(s || "").trim())
+          .filter(Boolean),
+      ),
     );
     const sourceName = candidates[0] || cam.name;
     const fallbackSourceNames = candidates.slice(1);
     try {
       if (!options.background) setCapturingPreviewFor(cam.cameraId);
       if (!options.silent) setActionError(null);
-      const res = await obsStudioService.capturePreview(matchId, sourceName, fallbackSourceNames);
+      const res = await obsStudioService.capturePreview(
+        matchId,
+        sourceName,
+        fallbackSourceNames,
+      );
       setPreviewSnapshots((prev) => ({
         ...prev,
         [cam.cameraId]: {
@@ -1447,7 +1725,10 @@ export function AdminObsBroadcastStudioPage() {
         return next;
       });
     } catch (err) {
-      const msg = extractApiError(err, `OBS could not capture frame for "${sourceName}".`);
+      const msg = extractApiError(
+        err,
+        `OBS could not capture frame for "${sourceName}".`,
+      );
       setPreviewErrors((prev) => ({ ...prev, [cam.cameraId]: msg }));
       if (!options.silent) setActionError(msg);
     } finally {
@@ -1455,15 +1736,24 @@ export function AdminObsBroadcastStudioPage() {
     }
   }
 
-  async function handleCaptureActiveScenePreview(options: { background?: boolean } = {}) {
+  async function handleCaptureActiveScenePreview(
+    options: { background?: boolean } = {},
+  ) {
     if (!matchId || !obsConnected || !profile?.activeObsScene) return;
-    if (options.background && (programPollingInFlightRef.current || document.visibilityState === 'hidden')) {
+    if (
+      options.background &&
+      (programPollingInFlightRef.current ||
+        document.visibilityState === "hidden")
+    ) {
       return;
     }
     programPollingInFlightRef.current = true;
     try {
       if (!options.background) setCapturingProgramPreview(true);
-      const res = await obsStudioService.capturePreview(matchId, profile.activeObsScene);
+      const res = await obsStudioService.capturePreview(
+        matchId,
+        profile.activeObsScene,
+      );
       setPreviewSnapshots((prev) => ({
         ...prev,
         __active_scene__: {
@@ -1474,7 +1764,10 @@ export function AdminObsBroadcastStudioPage() {
       setProgramSnapshotError(null);
     } catch (err) {
       setProgramSnapshotError(
-        extractApiError(err, `Could not capture program preview for "${profile.activeObsScene}".`)
+        extractApiError(
+          err,
+          `Could not capture program preview for "${profile.activeObsScene}".`,
+        ),
       );
     } finally {
       programPollingInFlightRef.current = false;
@@ -1486,17 +1779,25 @@ export function AdminObsBroadcastStudioPage() {
   captureProgramPreviewRef.current = handleCaptureActiveScenePreview;
 
   const programUsesLiveWebRtc = useMemo(() => {
-    if (!obsConnected || !profile || programMonitorMode !== 'live_video') return false;
+    if (!obsConnected || !profile || programMonitorMode !== "live_video")
+      return false;
     const activeIds = new Set<string>(profile.activeCameraIds || []);
     if (profile.activeCameraId) activeIds.add(profile.activeCameraId);
     const activeCams = enabledCameras.filter(
       (c) =>
         activeIds.has(c.cameraId) ||
-        (c.obsSceneName && profile.activeObsScene && c.obsSceneName === profile.activeObsScene)
+        (c.obsSceneName &&
+          profile.activeObsScene &&
+          c.obsSceneName === profile.activeObsScene),
     );
     return (
       activeCams.length > 0 &&
-      activeCams.every((c) => Boolean(c.obsBrowserSourceUrl || (c.connectionUrl && /^https?:\/\//i.test(c.connectionUrl))))
+      activeCams.every((c) =>
+        Boolean(
+          c.obsBrowserSourceUrl ||
+            (c.connectionUrl && /^https?:\/\//i.test(c.connectionUrl)),
+        ),
+      )
     );
   }, [obsConnected, profile, enabledCameras, programMonitorMode]);
 
@@ -1506,7 +1807,7 @@ export function AdminObsBroadcastStudioPage() {
       !matchId ||
       !obsConnected ||
       !profile?.activeObsScene ||
-      (activeTab !== 'control_room' && activeTab !== 'cameras')
+      (activeTab !== "control_room" && activeTab !== "cameras")
     ) {
       return;
     }
@@ -1515,36 +1816,49 @@ export function AdminObsBroadcastStudioPage() {
     const intervalMs = programUsesLiveWebRtc ? 4500 : 1000;
 
     const triggerCapture = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      )
+        return;
       void captureProgramPreviewRef.current({ background: true });
     };
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === "visible") {
         triggerCapture();
       }
     };
 
     triggerCapture();
     timerId = window.setInterval(triggerCapture, intervalMs);
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onVisibilityChange);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
     }
 
     return () => {
       if (timerId !== null) window.clearInterval(timerId);
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
       }
     };
-  }, [matchId, obsConnected, profile?.activeObsScene, activeTab, programUsesLiveWebRtc]);
+  }, [
+    matchId,
+    obsConnected,
+    profile?.activeObsScene,
+    activeTab,
+    programUsesLiveWebRtc,
+  ]);
 
   async function handleRefreshAllPreviews(
     targetCameras: BroadcastCameraData[],
-    options: { background?: boolean } = {}
+    options: { background?: boolean } = {},
   ) {
     if (!matchId || !obsConnected || targetCameras.length === 0) return;
-    if (options.background && (pollingInFlightRef.current || document.visibilityState === 'hidden')) {
+    if (
+      options.background &&
+      (pollingInFlightRef.current || document.visibilityState === "hidden")
+    ) {
       return;
     }
     pollingInFlightRef.current = true;
@@ -1554,10 +1868,14 @@ export function AdminObsBroadcastStudioPage() {
       const concurrency = Math.min(2, queue.length);
       const workers = Array.from({ length: concurrency }, async () => {
         while (queue.length > 0) {
-          if (options.background && document.visibilityState === 'hidden') break;
+          if (options.background && document.visibilityState === "hidden")
+            break;
           const cam = queue.shift();
           if (!cam) break;
-          await handleCaptureSourcePreview(cam, { silent: true, background: options.background });
+          await handleCaptureSourcePreview(cam, {
+            silent: true,
+            background: options.background,
+          });
         }
       });
       await Promise.all(workers);
@@ -1571,24 +1889,38 @@ export function AdminObsBroadcastStudioPage() {
     setStagedCameraIds((prev) => {
       const exists = prev.includes(cam.cameraId);
       if (!exists && prev.length >= MAX_CONTROL_ROOM_CAMERAS) {
-        setActionError(`Maximum ${MAX_CONTROL_ROOM_CAMERAS} cameras can be staged in the Control Room layout.`);
+        setActionError(
+          `Maximum ${MAX_CONTROL_ROOM_CAMERAS} cameras can be staged in the Control Room layout.`,
+        );
         return prev;
       }
-      const next = exists ? prev.filter((id) => id !== cam.cameraId) : [...prev, cam.cameraId];
+      const next = exists
+        ? prev.filter((id) => id !== cam.cameraId)
+        : [...prev, cam.cameraId];
       setStagedMainCameraId((currMain) => {
         if (!exists && !currMain) return cam.cameraId;
-        if (exists && currMain === cam.cameraId) return next[0] || '';
+        if (exists && currMain === cam.cameraId) return next[0] || "";
         return currMain;
       });
       if (!exists) {
-        if (next.length === 2 && stagedLayoutType === 'SINGLE') setStagedLayoutType('SPLIT_2_H');
-        else if (next.length === 3 && stagedLayoutType === 'SPLIT_2_H') setStagedLayoutType('SPLIT_3');
-        else if (next.length === 4 && stagedLayoutType === 'SPLIT_3') setStagedLayoutType('GRID_4');
-        else if (next.length === 5 && stagedLayoutType === 'GRID_4') setStagedLayoutType('GRID_5');
-        else if (next.length === 6 && stagedLayoutType === 'GRID_5') setStagedLayoutType('GRID_6');
-        else if (next.length === 8 && stagedLayoutType === 'GRID_6') setStagedLayoutType('GRID_8');
-      } else if (next.length <= 1 && stagedLayoutType !== 'SINGLE' && stagedLayoutType !== 'SPORT_BROADCAST') {
-        setStagedLayoutType('SINGLE');
+        if (next.length === 2 && stagedLayoutType === "SINGLE")
+          setStagedLayoutType("SPLIT_2_H");
+        else if (next.length === 3 && stagedLayoutType === "SPLIT_2_H")
+          setStagedLayoutType("SPLIT_3");
+        else if (next.length === 4 && stagedLayoutType === "SPLIT_3")
+          setStagedLayoutType("GRID_4");
+        else if (next.length === 5 && stagedLayoutType === "GRID_4")
+          setStagedLayoutType("GRID_5");
+        else if (next.length === 6 && stagedLayoutType === "GRID_5")
+          setStagedLayoutType("GRID_6");
+        else if (next.length === 8 && stagedLayoutType === "GRID_6")
+          setStagedLayoutType("GRID_8");
+      } else if (
+        next.length <= 1 &&
+        stagedLayoutType !== "SINGLE" &&
+        stagedLayoutType !== "SPORT_BROADCAST"
+      ) {
+        setStagedLayoutType("SINGLE");
       }
       return next;
     });
@@ -1600,9 +1932,14 @@ export function AdminObsBroadcastStudioPage() {
     if (pool.length === 0) return;
     const needed = Math.min(
       pool.length,
-      getLayoutSlotCount(nextLayout, Math.max(stagedCameraIds.length, pool.length))
+      getLayoutSlotCount(
+        nextLayout,
+        Math.max(stagedCameraIds.length, pool.length),
+      ),
     );
-    const existingValid = stagedCameraIds.filter((id) => pool.some((c) => c.cameraId === id));
+    const existingValid = stagedCameraIds.filter((id) =>
+      pool.some((c) => c.cameraId === id),
+    );
     const filled = [...existingValid];
     for (const c of pool) {
       if (filled.length >= needed) break;
@@ -1611,7 +1948,7 @@ export function AdminObsBroadcastStudioPage() {
     const finalIds = filled.slice(0, needed);
     setStagedCameraIds(finalIds);
     if (!stagedMainCameraId || !finalIds.includes(stagedMainCameraId)) {
-      setStagedMainCameraId(finalIds[0] || '');
+      setStagedMainCameraId(finalIds[0] || "");
     }
   }
 
@@ -1632,7 +1969,7 @@ export function AdminObsBroadcastStudioPage() {
     if (!stagedMainCameraId) setStagedMainCameraId(nextCam.cameraId);
   }
 
-  async function handleCutOrFade(mode: 'cut' | 'fade') {
+  async function handleCutOrFade(mode: "cut" | "fade") {
     if (!matchId || stagedCameraIds.length === 0) return;
     try {
       setTransitioningMode(mode);
@@ -1640,30 +1977,32 @@ export function AdminObsBroadcastStudioPage() {
       const boundedIds = stagedCameraIds.slice(0, MAX_CONTROL_ROOM_CAMERAS);
       const res = await obsStudioService.executeTransition(matchId, {
         mode,
-        durationMs: mode === 'cut' ? 0 : 500,
+        durationMs: mode === "cut" ? 0 : 500,
         layoutType: stagedLayoutType,
         cameraIds: boundedIds,
         mainCameraId: stagedMainCameraId || boundedIds[0],
-        pipPosition: stagedLayoutType === 'PIP' ? stagedPipPosition : undefined,
-        pipSize: stagedLayoutType === 'PIP' ? stagedPipSize : undefined,
+        pipPosition: stagedLayoutType === "PIP" ? stagedPipPosition : undefined,
+        pipSize: stagedLayoutType === "PIP" ? stagedPipSize : undefined,
         sceneName: stagedSceneName.trim() || undefined,
         includeScoreboardOverlay: stagedIncludeScoreboard,
         override: Boolean(profile?.adminOverrideLocked),
       });
       notifySuccess(
-        mode === 'cut'
+        mode === "cut"
           ? `Instant Cut live (${stagedLayoutType}).`
-          : `0.5s Transition applied live (${stagedLayoutType}).`
+          : `0.5s Transition applied live (${stagedLayoutType}).`,
       );
       await refetch();
-      void loadSceneTransforms(res?.sceneName || stagedSceneName.trim() || '');
+      void loadSceneTransforms(res?.sceneName || stagedSceneName.trim() || "");
       void handleCaptureActiveScenePreview({ background: true });
     } catch (err) {
       setActionError(
         extractApiError(
           err,
-          mode === 'cut' ? 'Failed to execute instant cut.' : 'Failed to execute 0.5s transition.'
-        )
+          mode === "cut"
+            ? "Failed to execute instant cut."
+            : "Failed to execute 0.5s transition.",
+        ),
       );
     } finally {
       setTransitioningMode(null);
@@ -1681,9 +2020,9 @@ export function AdminObsBroadcastStudioPage() {
       if (obsConnected && targets.length > 0) {
         await handleRefreshAllPreviews(targets);
       }
-      notifySuccess('Refreshed camera health and live previews.');
+      notifySuccess("Refreshed camera health and live previews.");
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to refresh cameras.'));
+      setActionError(extractApiError(err, "Failed to refresh cameras."));
     } finally {
       setRefreshingCams(false);
     }
@@ -1696,10 +2035,10 @@ export function AdminObsBroadcastStudioPage() {
       setActionError(null);
       await obsStudioService.disconnectAllCameras(matchId);
       setDisconnectAllConfirmOpen(false);
-      notifySuccess('Disconnected all active camera feeds.');
+      notifySuccess("Disconnected all active camera feeds.");
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to disconnect all cameras.'));
+      setActionError(extractApiError(err, "Failed to disconnect all cameras."));
     } finally {
       setDisconnectingAll(false);
     }
@@ -1717,16 +2056,20 @@ export function AdminObsBroadcastStudioPage() {
       setSavingNewScene(true);
       await handleSaveScenePreset({
         name: clean,
-        obsSceneName: clean.toUpperCase().replace(/[^A-Z0-9 _-]+/g, '').trim() || clean,
+        obsSceneName:
+          clean
+            .toUpperCase()
+            .replace(/[^A-Z0-9 _-]+/g, "")
+            .trim() || clean,
         layoutType: stagedLayoutType,
         cameraIds: pool,
         mainCameraId: stagedMainCameraId || pool[0],
-        pipPosition: stagedLayoutType === 'PIP' ? stagedPipPosition : undefined,
-        pipSize: stagedLayoutType === 'PIP' ? stagedPipSize : undefined,
+        pipPosition: stagedLayoutType === "PIP" ? stagedPipPosition : undefined,
+        pipSize: stagedLayoutType === "PIP" ? stagedPipSize : undefined,
         includeScoreboardOverlay: stagedIncludeScoreboard,
       });
       setAddSceneModalOpen(false);
-      setNewSceneNameDraft('');
+      setNewSceneNameDraft("");
     } finally {
       setSavingNewScene(false);
     }
@@ -1739,8 +2082,8 @@ export function AdminObsBroadcastStudioPage() {
       layoutType: stagedLayoutType,
       cameraIds: boundedIds,
       mainCameraId: stagedMainCameraId || boundedIds[0],
-      pipPosition: stagedLayoutType === 'PIP' ? stagedPipPosition : undefined,
-      pipSize: stagedLayoutType === 'PIP' ? stagedPipSize : undefined,
+      pipPosition: stagedLayoutType === "PIP" ? stagedPipPosition : undefined,
+      pipSize: stagedLayoutType === "PIP" ? stagedPipSize : undefined,
       sceneName: stagedSceneName.trim() || undefined,
       includeScoreboardOverlay: stagedIncludeScoreboard,
     });
@@ -1754,7 +2097,7 @@ export function AdminObsBroadcastStudioPage() {
       setDiscoveredObsInputs(list);
       return list;
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to discover OBS inputs.'));
+      setActionError(extractApiError(err, "Failed to discover OBS inputs."));
       return discoveredObsInputs;
     }
   }
@@ -1767,61 +2110,66 @@ export function AdminObsBroadcastStudioPage() {
       obsSceneName?: string;
       inputKind?: string;
       isCamera: boolean;
-    }>
+    }>,
   ) {
     if (!matchId) return;
     try {
       setActionError(null);
       const res = await obsStudioService.mapCameraSources(matchId, mappings);
       notifySuccess(
-        `Saved camera mappings (${res.mappedCount} mapped, ${res.createdCount} created).`
+        `Saved camera mappings (${res.mappedCount} mapped, ${res.createdCount} created).`,
       );
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to save OBS camera source mappings.'));
+      setActionError(
+        extractApiError(err, "Failed to save OBS camera source mappings."),
+      );
       throw err;
     }
   }
 
   function handleGuideJump(target: GuideJumpTarget) {
-    if (target === 'map_sources') {
-      setActiveTab('control_room');
+    if (target === "map_sources") {
+      setActiveTab("control_room");
       setMapSourcesModalOpen(true);
       return;
     }
-    if (target === 'live') {
-      setActiveTab('control_room');
+    if (target === "live") {
+      setActiveTab("control_room");
       return;
     }
-    if (target === 'overlay') {
+    if (target === "overlay") {
       if (!isBroadcasterPortal && matchId) {
         navigate(`/broadcast/overlay/${matchId}`);
       } else {
-        setActiveTab('scoreboard');
+        setActiveTab("scoreboard");
       }
       return;
     }
-    if (target === 'connection') {
-      setActiveTab('settings');
+    if (target === "connection") {
+      setActiveTab("settings");
       return;
     }
     setActiveTab(normalizeStudioTab(target));
   }
 
   const loadSceneTransforms = useCallback(
-    async (targetScene = '') => {
+    async (targetScene = "") => {
       if (!matchId || !obsConnected) {
         setObsTransforms([]);
         return;
       }
       try {
-        const res = await obsStudioService.getSceneTransforms(matchId, targetScene);
+        const res = await obsStudioService.getSceneTransforms(
+          matchId,
+          targetScene,
+        );
         setObsTransforms(res.transforms || []);
       } catch {
         // Keep last known transforms silently if bridge temporarily skips
       }
     },
-    [matchId, obsConnected]
+    [matchId, obsConnected],
   );
 
   const handleFrameContentDetected = useCallback(
@@ -1841,7 +2189,7 @@ export function AdminObsBroadcastStudioPage() {
         return { ...prev, [cameraKey]: info };
       });
     },
-    []
+    [],
   );
 
   async function handleUpdateCameraFraming(
@@ -1850,29 +2198,43 @@ export function AdminObsBroadcastStudioPage() {
       orientationMode?: CameraOrientationMode;
       previewFit?: CameraPreviewFit;
       portraitBackdropFill?: boolean;
-    }
+    },
   ) {
     if (!matchId) return;
     try {
       setUpdatingTransformCamId(cam.cameraId);
       setActionError(null);
-      const res = await obsStudioService.updateCameraTransform(matchId, cam.cameraId, {
-        ...patch,
-        override: Boolean(profile?.adminOverrideLocked),
-      });
+      const res = await obsStudioService.updateCameraTransform(
+        matchId,
+        cam.cameraId,
+        {
+          ...patch,
+          override: Boolean(profile?.adminOverrideLocked),
+        },
+      );
       notifySuccess(
         res.obsSynced
-          ? `Updated ${cam.name} framing & synced OBS scene transform (${res.updatedScenes?.join(', ') || 'active scene'}).`
-          : `Saved ${cam.name} framing preference (syncs to OBS when connected).`
+          ? `Updated ${cam.name} framing & synced OBS scene transform (${
+              res.updatedScenes?.join(", ") || "active scene"
+            }).`
+          : `Saved ${cam.name} framing preference (syncs to OBS when connected).`,
       );
       await refetch();
-      void loadSceneTransforms(profile?.activeObsScene || '');
+      void loadSceneTransforms(profile?.activeObsScene || "");
       void handleCaptureActiveScenePreview({ background: true });
       if (obsConnected) {
-        void handleCaptureSourcePreview(cam, { silent: true, background: true });
+        void handleCaptureSourcePreview(cam, {
+          silent: true,
+          background: true,
+        });
       }
     } catch (err) {
-      setActionError(extractApiError(err, `Failed to update camera framing for ${cam.name}.`));
+      setActionError(
+        extractApiError(
+          err,
+          `Failed to update camera framing for ${cam.name}.`,
+        ),
+      );
     } finally {
       setUpdatingTransformCamId(null);
     }
@@ -1884,19 +2246,19 @@ export function AdminObsBroadcastStudioPage() {
       setRefreshingScenes(true);
       setActionError(null);
       await obsStudioService.refreshScenes(matchId);
-      notifySuccess('Refreshed live OBS scenes and telemetry.');
+      notifySuccess("Refreshed live OBS scenes and telemetry.");
       await refetch();
-      await loadSceneItems(profile?.activeObsScene || '');
-      void loadSceneTransforms(profile?.activeObsScene || '');
+      await loadSceneItems(profile?.activeObsScene || "");
+      void loadSceneTransforms(profile?.activeObsScene || "");
     } catch (err) {
-      setActionError(extractApiError(err, 'OBS Studio is not connected.'));
+      setActionError(extractApiError(err, "OBS Studio is not connected."));
     } finally {
       setRefreshingScenes(false);
     }
   }
 
   const loadSceneItems = useCallback(
-    async (targetScene = '') => {
+    async (targetScene = "") => {
       if (!matchId || !obsConnected) {
         setSceneItems([]);
         return;
@@ -1912,18 +2274,27 @@ export function AdminObsBroadcastStudioPage() {
         setLoadingSceneItems(false);
       }
     },
-    [matchId, obsConnected]
+    [matchId, obsConnected],
   );
 
   useEffect(() => {
-    if (obsConnected && (activeTab === 'control_room' || activeTab === 'cameras')) {
-      loadSceneItems(profile?.activeObsScene || '');
-      loadSceneTransforms(profile?.activeObsScene || '');
+    if (
+      obsConnected &&
+      (activeTab === "control_room" || activeTab === "cameras")
+    ) {
+      loadSceneItems(profile?.activeObsScene || "");
+      loadSceneTransforms(profile?.activeObsScene || "");
     } else if (!obsConnected) {
       setSceneItems([]);
       setObsTransforms([]);
     }
-  }, [obsConnected, activeTab, profile?.activeObsScene, loadSceneItems, loadSceneTransforms]);
+  }, [
+    obsConnected,
+    activeTab,
+    profile?.activeObsScene,
+    loadSceneItems,
+    loadSceneTransforms,
+  ]);
 
   async function handleToggleSceneItem(item: ObsSceneItemData) {
     if (!matchId || !sceneItemsSceneName) return;
@@ -1940,12 +2311,20 @@ export function AdminObsBroadcastStudioPage() {
       });
       setSceneItems((prev) =>
         prev.map((s) =>
-          s.sceneItemId === item.sceneItemId ? { ...s, sceneItemEnabled: res.sceneItemEnabled } : s
-        )
+          s.sceneItemId === item.sceneItemId
+            ? { ...s, sceneItemEnabled: res.sceneItemEnabled }
+            : s,
+        ),
       );
-      notifySuccess(`Source "${item.sourceName}" ${res.sceneItemEnabled ? 'shown' : 'hidden'} in OBS.`);
+      notifySuccess(
+        `Source "${item.sourceName}" ${
+          res.sceneItemEnabled ? "shown" : "hidden"
+        } in OBS.`,
+      );
     } catch (err) {
-      setActionError(extractApiError(err, `Failed to toggle source "${item.sourceName}".`));
+      setActionError(
+        extractApiError(err, `Failed to toggle source "${item.sourceName}".`),
+      );
     } finally {
       setTogglingItemId(null);
     }
@@ -1956,36 +2335,54 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setSavingSceneLabels(true);
       setActionError(null);
-      await obsStudioService.updateProfile(matchId, { sceneLabels: sceneLabelDrafts });
+      await obsStudioService.updateProfile(matchId, {
+        sceneLabels: sceneLabelDrafts,
+      });
       setEditingSceneLabels(false);
-      notifySuccess('Friendly OBS scene labels saved.');
+      notifySuccess("Friendly OBS scene labels saved.");
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to save scene labels.'));
+      setActionError(extractApiError(err, "Failed to save scene labels."));
     } finally {
       setSavingSceneLabels(false);
     }
   }
 
-  async function handleSaveYouTubeOutput(e?: React.FormEvent, verifyAfterSave = true) {
+  async function handleSaveYouTubeOutput(
+    e?: React.FormEvent,
+    verifyAfterSave = true,
+  ) {
     e?.preventDefault();
     if (!matchId) return;
     try {
       setSavingYtOutput(true);
-      setVerifyingYtOutput(verifyAfterSave && ytProviderDraft === 'youtube');
+      setVerifyingYtOutput(verifyAfterSave && ytProviderDraft === "youtube");
       setActionError(null);
       const res = await liveStreamService.connectYouTube(matchId, {
-        ...(ytInputDraft.trim() ? { youtubeInput: ytInputDraft.trim() } : { youtubeInput: '' }),
+        ...(ytInputDraft.trim()
+          ? { youtubeInput: ytInputDraft.trim() }
+          : { youtubeInput: "" }),
         activeStreamingProvider: ytProviderDraft,
-        verify: verifyAfterSave && ytProviderDraft === 'youtube' && Boolean(ytInputDraft.trim()),
+        verify:
+          verifyAfterSave &&
+          ytProviderDraft === "youtube" &&
+          Boolean(ytInputDraft.trim()),
       });
       setYtVerification(res.verification || null);
       notifySuccess(
-        `Broadcast output updated (${res.stream.activeStreamingProvider === 'youtube' ? 'YouTube Live' : 'MediaMTX Direct'}${res.stream.youtubeVideoId ? ` · ID: ${res.stream.youtubeVideoId}` : ''}).`
+        `Broadcast output updated (${
+          res.stream.activeStreamingProvider === "youtube"
+            ? "YouTube Live"
+            : "MediaMTX Direct"
+        }${
+          res.stream.youtubeVideoId ? ` · ID: ${res.stream.youtubeVideoId}` : ""
+        }).`,
       );
       await Promise.all([refetch(), loadMatches()]);
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to save YouTube Live output settings.'));
+      setActionError(
+        extractApiError(err, "Failed to save YouTube Live output settings."),
+      );
     } finally {
       setSavingYtOutput(false);
       setVerifyingYtOutput(false);
@@ -1996,23 +2393,37 @@ export function AdminObsBroadcastStudioPage() {
     if (!matchId || !studio?.match) return;
     const prevVal = studio.match.showScoreboardOnYoutube !== false;
     setStudio((prev) =>
-      prev ? { ...prev, match: { ...prev.match, showScoreboardOnYoutube: nextVal } } : prev
+      prev
+        ? {
+            ...prev,
+            match: { ...prev.match, showScoreboardOnYoutube: nextVal },
+          }
+        : prev,
     );
     try {
       setTogglingScoreboardOnYoutube(true);
       setActionError(null);
-      await liveStreamService.updateStream(matchId, { showScoreboardOnYoutube: nextVal });
+      await liveStreamService.updateStream(matchId, {
+        showScoreboardOnYoutube: nextVal,
+      });
       notifySuccess(
         nextVal
-          ? 'Scoreboard on YouTube enabled — visible in OBS/YouTube Live and MaidanLive.'
-          : 'Scoreboard on YouTube disabled — scoreboard now renders only inside MaidanLive embedded video.'
+          ? "Scoreboard on YouTube enabled — visible in OBS/YouTube Live and MaidanLive."
+          : "Scoreboard on YouTube disabled — scoreboard now renders only inside MaidanLive embedded video.",
       );
       await Promise.all([refetch(), refreshStreams()]);
     } catch (err) {
       setStudio((prev) =>
-        prev ? { ...prev, match: { ...prev.match, showScoreboardOnYoutube: prevVal } } : prev
+        prev
+          ? {
+              ...prev,
+              match: { ...prev.match, showScoreboardOnYoutube: prevVal },
+            }
+          : prev,
       );
-      setActionError(extractApiError(err, 'Failed to update Scoreboard on YouTube setting.'));
+      setActionError(
+        extractApiError(err, "Failed to update Scoreboard on YouTube setting."),
+      );
     } finally {
       setTogglingScoreboardOnYoutube(false);
     }
@@ -2027,10 +2438,12 @@ export function AdminObsBroadcastStudioPage() {
         activeStreamingProvider: ytProviderDraft,
         ...(ytInputDraft.trim() ? { youtubeInput: ytInputDraft.trim() } : {}),
       });
-      notifySuccess('MaidanLive Broadcast activated and published to the Player Portal!');
+      notifySuccess(
+        "MaidanLive Broadcast activated and published to the Player Portal!",
+      );
       await Promise.all([refetch(), loadMatches(), refreshStreams()]);
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to activate broadcast.'));
+      setActionError(extractApiError(err, "Failed to activate broadcast."));
     } finally {
       setActivatingBroadcast(false);
     }
@@ -2046,11 +2459,11 @@ export function AdminObsBroadcastStudioPage() {
       setEndConfirmOpen(false);
       notifySuccess(
         res.note ||
-          'MaidanLive broadcast ended cleanly. Final scores preserved — click Initialize Next Match to start a new match.'
+          "MaidanLive broadcast ended cleanly. Final scores preserved — click Initialize Next Match to start a new match.",
       );
       await Promise.all([refetch(), loadMatches(), refreshStreams()]);
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to end broadcast.'));
+      setActionError(extractApiError(err, "Failed to end broadcast."));
     } finally {
       setEndingBroadcast(false);
     }
@@ -2061,21 +2474,26 @@ export function AdminObsBroadcastStudioPage() {
     try {
       const full = await liveStreamService.getStreamById(matchId);
       setSetupEditStream(full);
-      setSetupModalMode('edit');
+      setSetupModalMode("edit");
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to load match metadata for editing.'));
+      setActionError(
+        extractApiError(err, "Failed to load match metadata for editing."),
+      );
     }
   }
 
   function openNewMatchSetupModal() {
     setSetupEditStream(null);
-    setSetupModalMode('create');
+    setSetupModalMode("create");
   }
 
   function updateAutoSwitchPreference(nextVal: boolean) {
     setAutoSwitchObsOnSelect(nextVal);
     try {
-      window.localStorage.setItem('maidanlive_auto_switch_obs_on_select', nextVal ? 'true' : 'false');
+      window.localStorage.setItem(
+        "maidanlive_auto_switch_obs_on_select",
+        nextVal ? "true" : "false",
+      );
     } catch {
       // Ignore storage errors
     }
@@ -2084,25 +2502,29 @@ export function AdminObsBroadcastStudioPage() {
   function seedQuickSwitchDrafts() {
     const m = studio?.match;
     const normOverlay = normalizeOverlayConfig(m?.overlayConfig);
-    setDetailTitle(m?.matchTitle || '');
-    setDetailTeamA(m?.teamAName || '');
-    setDetailTeamB(m?.teamBName || '');
-    setDetailSport(m?.gameName || 'Cricket');
+    setDetailTitle(m?.matchTitle || "");
+    setDetailTeamA(m?.teamAName || "");
+    setDetailTeamB(m?.teamBName || "");
+    setDetailSport(m?.gameName || "Cricket");
     setDetailStatus(
-      m?.status === 'ENDED' || m?.status === 'UPCOMING' || m?.status === 'LIVE'
+      m?.status === "ENDED" || m?.status === "UPCOMING" || m?.status === "LIVE"
         ? m.status
-        : 'LIVE'
+        : "LIVE",
     );
     setDetailPublished(m?.broadcastPublished !== false);
     setDetailShowSbOnYt(m?.showScoreboardOnYoutube !== false);
-    setDetailYtInput(m?.youtubeVideoId || '');
-    setDetailProvider(m?.activeStreamingProvider || 'youtube');
+    setDetailYtInput(m?.youtubeVideoId || "");
+    setDetailProvider(m?.activeStreamingProvider || "youtube");
     setDetailSbSourceName(
-      profile?.scoreboardSourceName || scoreboardSourceName || 'MaidanLive Scoreboard'
+      profile?.scoreboardSourceName ||
+        scoreboardSourceName ||
+        "MaidanLive Scoreboard",
     );
-    setDetailTargetScene('');
-    setDetailSbStyle(normOverlay.style || 'broadcast_classic');
-    setDetailFullSbStyle(normOverlay.fullScoreboardStyle || 'cricket_broadcast_classic');
+    setDetailTargetScene("");
+    setDetailSbStyle(normOverlay.style || "broadcast_classic");
+    setDetailFullSbStyle(
+      normOverlay.fullScoreboardStyle || "cricket_broadcast_classic",
+    );
     setDetailSyncCameraLayout(false);
     setDetailCopyStyleFromPrev(false);
   }
@@ -2114,16 +2536,17 @@ export function AdminObsBroadcastStudioPage() {
 
   async function handleOneClickSwitchObsBroadcast(
     targetMatchIdArg?: string,
-    explicitSourceMatchId?: string
+    explicitSourceMatchId?: string,
   ) {
     const targetId = targetMatchIdArg || matchId;
     if (!targetId) return;
     const sourceId =
       explicitSourceMatchId && explicitSourceMatchId !== targetId
         ? explicitSourceMatchId
-        : prevStudioMatchIdRef.current && prevStudioMatchIdRef.current !== targetId
-          ? prevStudioMatchIdRef.current
-          : undefined;
+        : prevStudioMatchIdRef.current &&
+          prevStudioMatchIdRef.current !== targetId
+        ? prevStudioMatchIdRef.current
+        : undefined;
     try {
       setSwitchingObsBroadcast(true);
       setActionError(null);
@@ -2133,7 +2556,9 @@ export function AdminObsBroadcastStudioPage() {
         syncScoreboardSource: true,
         syncCameraLayout: false,
         scoreboardSourceName:
-          profile?.scoreboardSourceName || scoreboardSourceName.trim() || 'MaidanLive Scoreboard',
+          profile?.scoreboardSourceName ||
+          scoreboardSourceName.trim() ||
+          "MaidanLive Scoreboard",
         override: Boolean(profile?.adminOverrideLocked),
       });
       prevStudioMatchIdRef.current = targetId;
@@ -2141,16 +2566,27 @@ export function AdminObsBroadcastStudioPage() {
       const label =
         targetMatch?.matchTitle ||
         studio?.match?.matchTitle ||
-        [targetMatch?.teamAName, targetMatch?.teamBName].filter(Boolean).join(' vs ') ||
-        'selected match';
+        [targetMatch?.teamAName, targetMatch?.teamBName]
+          .filter(Boolean)
+          .join(" vs ") ||
+        "selected match";
       notifySuccess(
         res.obsSynced
-          ? `Switched OBS broadcast & scoreboard to "${label}" (${res.updatedSources?.length || 1} source synced).`
-          : res.obsNote || `Active bridge match switched to "${label}".`
+          ? `Switched OBS broadcast & scoreboard to "${label}" (${
+              res.updatedSources?.length || 1
+            } source synced).`
+          : res.obsNote || `Active bridge match switched to "${label}".`,
       );
-      await Promise.all([refetch(), loadBridges(), loadMatches(), refreshStreams()]);
+      await Promise.all([
+        refetch(),
+        loadBridges(),
+        loadMatches(),
+        refreshStreams(),
+      ]);
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to switch OBS broadcast match.'));
+      setActionError(
+        extractApiError(err, "Failed to switch OBS broadcast match."),
+      );
     } finally {
       setSwitchingObsBroadcast(false);
     }
@@ -2173,7 +2609,8 @@ export function AdminObsBroadcastStudioPage() {
         syncScoreboardSource: true,
         syncCameraLayout: detailSyncCameraLayout,
         copyStyleFromSourceMatch: Boolean(detailCopyStyleFromPrev && sourceId),
-        scoreboardSourceName: detailSbSourceName.trim() || 'MaidanLive Scoreboard',
+        scoreboardSourceName:
+          detailSbSourceName.trim() || "MaidanLive Scoreboard",
         override: Boolean(profile?.adminOverrideLocked),
         matchDetails: {
           ...(isBroadcasterRole
@@ -2186,7 +2623,9 @@ export function AdminObsBroadcastStudioPage() {
                 status: detailStatus,
                 broadcastPublished: detailPublished,
                 showScoreboardOnYoutube: detailShowSbOnYt,
-                ...(detailYtInput.trim() ? { youtubeInput: detailYtInput.trim() } : {}),
+                ...(detailYtInput.trim()
+                  ? { youtubeInput: detailYtInput.trim() }
+                  : {}),
                 activeStreamingProvider: detailProvider,
               }),
           overlayPatch: {
@@ -2199,12 +2638,24 @@ export function AdminObsBroadcastStudioPage() {
       setQuickSwitchModalOpen(false);
       notifySuccess(
         res.obsSynced
-          ? `Updated match details & switched OBS broadcast (${res.updatedSources?.length || 1} source synced).`
-          : res.obsNote || 'Updated match details & active bridge broadcast.'
+          ? `Updated match details & switched OBS broadcast (${
+              res.updatedSources?.length || 1
+            } source synced).`
+          : res.obsNote || "Updated match details & active bridge broadcast.",
       );
-      await Promise.all([refetch(), loadBridges(), loadMatches(), refreshStreams()]);
+      await Promise.all([
+        refetch(),
+        loadBridges(),
+        loadMatches(),
+        refreshStreams(),
+      ]);
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to apply details and switch OBS broadcast.'));
+      setActionError(
+        extractApiError(
+          err,
+          "Failed to apply details and switch OBS broadcast.",
+        ),
+      );
     } finally {
       setSwitchingObsBroadcast(false);
     }
@@ -2220,18 +2671,21 @@ export function AdminObsBroadcastStudioPage() {
       await obsStudioService.updateProfile(matchId, {
         connectionMode: connMode,
         obsProtocol,
-        obsHost: obsHost.trim() || '127.0.0.1',
+        obsHost: obsHost.trim() || "127.0.0.1",
         obsPort: Number(obsPort) || 4455,
         ...(obsPassword ? { obsPassword } : {}),
         vdoRoomName: vdoRoomName.trim(),
-        scoreboardSourceName: scoreboardSourceName.trim() || 'MaidanLive Scoreboard',
+        scoreboardSourceName:
+          scoreboardSourceName.trim() || "MaidanLive Scoreboard",
         autoSyncScoreboardSource: autoSyncScoreboard,
       });
-      setObsPassword('');
-      notifySuccess('OBS Studio connection & room settings saved.');
+      setObsPassword("");
+      notifySuccess("OBS Studio connection & room settings saved.");
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to save OBS connection settings.'));
+      setActionError(
+        extractApiError(err, "Failed to save OBS connection settings."),
+      );
     } finally {
       setSavingConn(false);
     }
@@ -2244,7 +2698,7 @@ export function AdminObsBroadcastStudioPage() {
       setActionError(null);
       const res = await obsStudioService.testConnection(matchId, {
         obsProtocol,
-        obsHost: obsHost.trim() || '127.0.0.1',
+        obsHost: obsHost.trim() || "127.0.0.1",
         obsPort: Number(obsPort) || 4455,
         ...(obsPassword ? { obsPassword } : {}),
       });
@@ -2255,7 +2709,7 @@ export function AdminObsBroadcastStudioPage() {
       }
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'OBS connection test failed.'));
+      setActionError(extractApiError(err, "OBS connection test failed."));
     } finally {
       setTestingConn(false);
     }
@@ -2269,20 +2723,20 @@ export function AdminObsBroadcastStudioPage() {
       await obsStudioService.updateProfile(matchId, {
         connectionMode: connMode,
         obsProtocol,
-        obsHost: obsHost.trim() || '127.0.0.1',
+        obsHost: obsHost.trim() || "127.0.0.1",
         obsPort: Number(obsPort) || 4455,
         ...(obsPassword ? { obsPassword } : {}),
       });
-      setObsPassword('');
+      setObsPassword("");
       await obsStudioService.connectObs(matchId, connMode);
       notifySuccess(
-        connMode === 'local_agent'
-          ? 'Synced live state from Local OBS Controller Agent.'
-          : 'Connected to OBS Studio via WebSocket v5.'
+        connMode === "local_agent"
+          ? "Synced live state from Local OBS Controller Agent."
+          : "Connected to OBS Studio via WebSocket v5.",
       );
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Could not connect to OBS Studio.'));
+      setActionError(extractApiError(err, "Could not connect to OBS Studio."));
       await refetch();
     } finally {
       setConnectingObs(false);
@@ -2294,10 +2748,10 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setConnectingObs(true);
       await obsStudioService.disconnectObs(matchId);
-      notifySuccess('Disconnected from OBS Studio.');
+      notifySuccess("Disconnected from OBS Studio.");
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to disconnect OBS.'));
+      setActionError(extractApiError(err, "Failed to disconnect OBS."));
     } finally {
       setConnectingObs(false);
     }
@@ -2309,12 +2763,17 @@ export function AdminObsBroadcastStudioPage() {
       setGeneratingAgentToken(true);
       setActionError(null);
       const res = await obsStudioService.generateAgentToken(matchId);
-      setGeneratedAgentInfo({ agentToken: res.agentToken, command: res.command });
-      setConnMode('local_agent');
-      notifySuccess('New Local OBS Agent token generated. Run the command on your OBS laptop.');
+      setGeneratedAgentInfo({
+        agentToken: res.agentToken,
+        command: res.command,
+      });
+      setConnMode("local_agent");
+      notifySuccess(
+        "New Local OBS Agent token generated. Run the command on your OBS laptop.",
+      );
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to generate agent token.'));
+      setActionError(extractApiError(err, "Failed to generate agent token."));
     } finally {
       setGeneratingAgentToken(false);
     }
@@ -2324,17 +2783,17 @@ export function AdminObsBroadcastStudioPage() {
     try {
       await saveTextDownload(
         JSON.stringify(resp.configJson, null, 2),
-        'config.json',
-        'application/json;charset=utf-8'
+        "config.json",
+        "application/json;charset=utf-8",
       );
     } catch {
-      copyText('bridgeConfigJson', JSON.stringify(resp.configJson, null, 2));
+      copyText("bridgeConfigJson", JSON.stringify(resp.configJson, null, 2));
     }
   }
 
   async function handleRegisterBridge(e: React.FormEvent) {
     e.preventDefault();
-    const cleanName = bridgeNameDraft.trim() || 'Windows OBS Bridge';
+    const cleanName = bridgeNameDraft.trim() || "Windows OBS Bridge";
     try {
       setRegisteringBridge(true);
       setActionError(null);
@@ -2343,17 +2802,22 @@ export function AdminObsBroadcastStudioPage() {
         label: bridgeLabelDraft.trim() || cleanName,
         ownerUserId: bridgeOwnerDraft || undefined,
         tournamentId: studio?.match?.tournamentId || undefined,
-        assignedMatchIds: assignBridgeToCurrentMatch && matchId ? [matchId] : [],
+        assignedMatchIds:
+          assignBridgeToCurrentMatch && matchId ? [matchId] : [],
       });
       setCreatedBridgeSecret(res);
-      setBridgeNameDraft('');
-      setBridgeLabelDraft('');
-      setConnMode('local_agent');
-      notifySuccess(`Registered Bridge ${res.bridge.bridgeId}. Save or download config.json on your OBS laptop.`);
+      setBridgeNameDraft("");
+      setBridgeLabelDraft("");
+      setConnMode("local_agent");
+      notifySuccess(
+        `Registered Bridge ${res.bridge.bridgeId}. Save or download config.json on your OBS laptop.`,
+      );
       await loadBridges();
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to register Windows OBS bridge.'));
+      setActionError(
+        extractApiError(err, "Failed to register Windows OBS bridge."),
+      );
     } finally {
       setRegisteringBridge(false);
     }
@@ -2368,16 +2832,23 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setBusyBridgeId(bridge.bridgeId);
       setActionError(null);
-      await obsStudioService.updateBridge(bridge.bridgeId, { assignedMatchIds: nextMatchIds });
+      await obsStudioService.updateBridge(bridge.bridgeId, {
+        assignedMatchIds: nextMatchIds,
+      });
       notifySuccess(
         assigned
           ? `Detached ${bridge.bridgeId} from this match.`
-          : `Assigned ${bridge.bridgeId} to this match.`
+          : `Assigned ${bridge.bridgeId} to this match.`,
       );
       await loadBridges();
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed updating match assignment for ${bridge.bridgeId}.`));
+      setActionError(
+        extractApiError(
+          err,
+          `Failed updating match assignment for ${bridge.bridgeId}.`,
+        ),
+      );
     } finally {
       setBusyBridgeId(null);
     }
@@ -2389,11 +2860,15 @@ export function AdminObsBroadcastStudioPage() {
       setActionError(null);
       const res = await obsStudioService.rotateBridgeToken(bridge.bridgeId);
       setCreatedBridgeSecret(res);
-      notifySuccess(`Rotated token for ${bridge.bridgeId}. Reconnect Windows Bridge with updated config.json.`);
+      notifySuccess(
+        `Rotated token for ${bridge.bridgeId}. Reconnect Windows Bridge with updated config.json.`,
+      );
       await loadBridges();
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed rotating token for ${bridge.bridgeId}.`));
+      setActionError(
+        extractApiError(err, `Failed rotating token for ${bridge.bridgeId}.`),
+      );
     } finally {
       setBusyBridgeId(null);
     }
@@ -2403,12 +2878,19 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setBusyBridgeId(bridge.bridgeId);
       setActionError(null);
-      await obsStudioService.revokeBridge(bridge.bridgeId, 'Revoked from MaidanLive Broadcast Studio');
-      notifySuccess(`Revoked ${bridge.bridgeId} and disconnected any active session.`);
+      await obsStudioService.revokeBridge(
+        bridge.bridgeId,
+        "Revoked from MaidanLive Broadcast Studio",
+      );
+      notifySuccess(
+        `Revoked ${bridge.bridgeId} and disconnected any active session.`,
+      );
       await loadBridges();
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed revoking ${bridge.bridgeId}.`));
+      setActionError(
+        extractApiError(err, `Failed revoking ${bridge.bridgeId}.`),
+      );
     } finally {
       setBusyBridgeId(null);
     }
@@ -2422,7 +2904,9 @@ export function AdminObsBroadcastStudioPage() {
       notifySuccess(`Reactivated ${bridge.bridgeId}.`);
       await loadBridges();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed reactivating ${bridge.bridgeId}.`));
+      setActionError(
+        extractApiError(err, `Failed reactivating ${bridge.bridgeId}.`),
+      );
     } finally {
       setBusyBridgeId(null);
     }
@@ -2436,19 +2920,24 @@ export function AdminObsBroadcastStudioPage() {
         matchId: matchId || undefined,
         tournamentId: studio?.match?.tournamentId || undefined,
         bridgeId: existingBridgeId,
-        label: 'Windows OBS Bridge',
+        label: "Windows OBS Bridge",
       });
       setPairingInfo(res);
-      setConnMode('local_agent');
+      setConnMode("local_agent");
 
       const probe = await obsStudioService.probeLocalBridgeStatus();
       setLocalBridgeProbe(probe);
       if (probe?.running) {
-        const activated = await obsStudioService.activateLocalBridge(res.pairingCode, res.serverUrl);
+        const activated = await obsStudioService.activateLocalBridge(
+          res.pairingCode,
+          res.serverUrl,
+        );
         if (activated.ok) {
           setPairingInfo(null);
           notifySuccess(
-            `Windows OBS Bridge paired (${activated.bridgeId || 'connected'}) and syncing with OBS Studio!`
+            `Windows OBS Bridge paired (${
+              activated.bridgeId || "connected"
+            }) and syncing with OBS Studio!`,
           );
           await loadBridges();
           await refetch();
@@ -2459,8 +2948,8 @@ export function AdminObsBroadcastStudioPage() {
 
       // Trigger custom Windows URI protocol without opening a blank tab
       try {
-        const iframe = document.createElement('iframe');
-        iframe.style.display = 'none';
+        const iframe = document.createElement("iframe");
+        iframe.style.display = "none";
         iframe.src = res.protocolUrl;
         document.body.appendChild(iframe);
         window.setTimeout(() => {
@@ -2470,10 +2959,12 @@ export function AdminObsBroadcastStudioPage() {
         // User can copy the fallback pairing code shown below
       }
       notifySuccess(
-        `Pairing code ${res.pairingCode} generated (valid 5 min). Opening MaidanLive OBS Bridge app...`
+        `Pairing code ${res.pairingCode} generated (valid 5 min). Opening MaidanLive OBS Bridge app...`,
       );
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to generate Windows Bridge pairing code.'));
+      setActionError(
+        extractApiError(err, "Failed to generate Windows Bridge pairing code."),
+      );
     } finally {
       setGeneratingPairing(false);
     }
@@ -2489,13 +2980,15 @@ export function AdminObsBroadcastStudioPage() {
       } else {
         setActionError(
           res.result?.lastError ||
-            'Reconnect requested, but OBS Studio is still offline on port 4455.'
+            "Reconnect requested, but OBS Studio is still offline on port 4455.",
         );
       }
       await loadBridges();
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed reconnecting OBS on ${bridge.bridgeId}.`));
+      setActionError(
+        extractApiError(err, `Failed reconnecting OBS on ${bridge.bridgeId}.`),
+      );
     } finally {
       setBusyBridgeId(null);
     }
@@ -2506,12 +2999,16 @@ export function AdminObsBroadcastStudioPage() {
       setBusyBridgeId(bridge.bridgeId);
       setActionError(null);
       await obsStudioService.disconnectBridge(bridge.bridgeId);
-      notifySuccess(`Disconnected active bridge session for ${bridge.bridgeId}.`);
+      notifySuccess(
+        `Disconnected active bridge session for ${bridge.bridgeId}.`,
+      );
       await loadBridges();
       await refetch();
       await checkInstallerAndLocalBridge();
     } catch (err) {
-      setActionError(extractApiError(err, `Failed disconnecting ${bridge.bridgeId}.`));
+      setActionError(
+        extractApiError(err, `Failed disconnecting ${bridge.bridgeId}.`),
+      );
     } finally {
       setBusyBridgeId(null);
     }
@@ -2521,21 +3018,29 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setBusyBridgeId(bridge.bridgeId);
       setActionError(null);
-      const res = await obsStudioService.triggerBridgeSceneTransition(bridge.bridgeId, {
-        ...(previewSceneDraft ? { previewSceneName: previewSceneDraft } : {}),
-        ...(selectedTransitionDraft ? { transitionName: selectedTransitionDraft } : {}),
-        ensureStudioMode: true,
-      });
+      const res = await obsStudioService.triggerBridgeSceneTransition(
+        bridge.bridgeId,
+        {
+          ...(previewSceneDraft ? { previewSceneName: previewSceneDraft } : {}),
+          ...(selectedTransitionDraft
+            ? { transitionName: selectedTransitionDraft }
+            : {}),
+          ensureStudioMode: true,
+        },
+      );
       notifySuccess(
         `Triggered OBS Scene Transition on ${bridge.bridgeId}${
-          res?.bridge?.activeObsScene ? ` (${res.bridge.activeObsScene})` : ''
-        }.`
+          res?.bridge?.activeObsScene ? ` (${res.bridge.activeObsScene})` : ""
+        }.`,
       );
       await loadBridges();
       await refetch();
     } catch (err) {
       setActionError(
-        extractApiError(err, `Failed triggering OBS Scene Transition on ${bridge.bridgeId}.`)
+        extractApiError(
+          err,
+          `Failed triggering OBS Scene Transition on ${bridge.bridgeId}.`,
+        ),
       );
     } finally {
       setBusyBridgeId(null);
@@ -2548,13 +3053,23 @@ export function AdminObsBroadcastStudioPage() {
     try {
       setTogglingOverride(true);
       setActionError(null);
-      await obsStudioService.setAdminOverride(matchId, locked, overrideReason.trim());
+      await obsStudioService.setAdminOverride(
+        matchId,
+        locked,
+        overrideReason.trim(),
+      );
       setOverrideModalOpen(false);
-      setOverrideReason('');
-      notifySuccess(locked ? 'Admin Override Lock ENGAGED — only Admins can switch OBS scenes.' : 'Admin Override Lock released.');
+      setOverrideReason("");
+      notifySuccess(
+        locked
+          ? "Admin Override Lock ENGAGED — only Admins can switch OBS scenes."
+          : "Admin Override Lock released.",
+      );
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to toggle Admin Override Lock.'));
+      setActionError(
+        extractApiError(err, "Failed to toggle Admin Override Lock."),
+      );
     } finally {
       setTogglingOverride(false);
     }
@@ -2562,29 +3077,34 @@ export function AdminObsBroadcastStudioPage() {
 
   function buildPreviewStreamFromStudioMatch(
     m: ObsStudioMatchSummary,
-    overlay: BroadcastOverlayConfig
+    overlay: BroadcastOverlayConfig,
   ): LiveStreamData {
     return {
       id: m.id,
       streamingProvider: m.activeStreamingProvider,
       activeStreamingProvider: m.activeStreamingProvider,
-      youtubeVideoId: m.youtubeVideoId || '',
-      youtubeInput: m.youtubeVideoId || '',
-      youtubeStreamStatus: (m.youtubeStreamStatus as LiveStreamData['youtubeStreamStatus']) || 'UNKNOWN',
-      mediamtxStreamPath: m.mediamtxStreamPath || '',
+      youtubeVideoId: m.youtubeVideoId || "",
+      youtubeInput: m.youtubeVideoId || "",
+      youtubeStreamStatus:
+        (m.youtubeStreamStatus as LiveStreamData["youtubeStreamStatus"]) ||
+        "UNKNOWN",
+      mediamtxStreamPath: m.mediamtxStreamPath || "",
       mediamtxPublishStatus:
-        (m.mediamtxPublishStatus as LiveStreamData['mediamtxPublishStatus']) || 'IDLE',
-      teamAName: m.teamAName || 'Team A',
-      teamBName: m.teamBName || 'Team B',
-      teamALogo: '',
-      teamBLogo: '',
-      location: '',
-      gameName: (m.gameName as LiveStreamData['gameName']) || '',
-      matchTitle: m.matchTitle || `${m.teamAName || 'Team A'} vs ${m.teamBName || 'Team B'}`,
-      tournamentName: m.tournamentName || '',
+        (m.mediamtxPublishStatus as LiveStreamData["mediamtxPublishStatus"]) ||
+        "IDLE",
+      teamAName: m.teamAName || "Team A",
+      teamBName: m.teamBName || "Team B",
+      teamALogo: "",
+      teamBLogo: "",
+      location: "",
+      gameName: (m.gameName as LiveStreamData["gameName"]) || "",
+      matchTitle:
+        m.matchTitle ||
+        `${m.teamAName || "Team A"} vs ${m.teamBName || "Team B"}`,
+      tournamentName: m.tournamentName || "",
       tournamentId: m.tournamentId || null,
       matchDate: null,
-      matchDescription: '',
+      matchDescription: "",
       status: m.status,
       broadcastPublished: m.broadcastPublished,
       wasPublished: m.wasPublished,
@@ -2593,14 +3113,14 @@ export function AdminObsBroadcastStudioPage() {
       activatedAt: m.activatedAt,
       startedAt: m.startedAt,
       endedAt: m.endedAt,
-      replayVideoId: '',
-      replayInput: '',
+      replayVideoId: "",
+      replayInput: "",
       replayAvailable: false,
       replayPublished: false,
       showScoreboardOnYoutube: m.showScoreboardOnYoutube,
       overlayConfig: overlay,
-      createdAt: '',
-      updatedAt: '',
+      createdAt: "",
+      updatedAt: "",
     };
   }
 
@@ -2609,30 +3129,36 @@ export function AdminObsBroadcastStudioPage() {
     if (!matchId || !studio?.match) return;
     const current = normalizeOverlayConfig(studio.match.overlayConfig);
     const apiPatch: Record<string, unknown> = { ...patch };
-    if (patch.mode === 'hidden') apiPatch.visible = false;
+    if (patch.mode === "hidden") apiPatch.visible = false;
     else if (patch.mode && patch.visible === undefined) apiPatch.visible = true;
-    if (patch.visible === true && (patch.mode ?? current.mode) === 'hidden') {
-      apiPatch.mode = 'full';
+    if (patch.visible === true && (patch.mode ?? current.mode) === "hidden") {
+      apiPatch.mode = "full";
     }
-    if (patch.customScoreboardDesign && typeof patch.customScoreboardDesign === 'object') {
+    if (
+      patch.customScoreboardDesign &&
+      typeof patch.customScoreboardDesign === "object"
+    ) {
       apiPatch.customScoreboardDesign = {
         ...current.customScoreboardDesign,
         ...(patch.customScoreboardDesign as Record<string, unknown>),
       };
     }
-    if (patch.sponsorAdDesign && typeof patch.sponsorAdDesign === 'object') {
+    if (patch.sponsorAdDesign && typeof patch.sponsorAdDesign === "object") {
       apiPatch.sponsorAdDesign = {
         ...current.sponsorAdDesign,
         ...(patch.sponsorAdDesign as Record<string, unknown>),
       };
     }
-    if (patch.timeoutAdDesign && typeof patch.timeoutAdDesign === 'object') {
+    if (patch.timeoutAdDesign && typeof patch.timeoutAdDesign === "object") {
       apiPatch.timeoutAdDesign = {
         ...current.timeoutAdDesign,
         ...(patch.timeoutAdDesign as Record<string, unknown>),
       };
     }
-    if (patch.fullScoreboardDesign && typeof patch.fullScoreboardDesign === 'object') {
+    if (
+      patch.fullScoreboardDesign &&
+      typeof patch.fullScoreboardDesign === "object"
+    ) {
       apiPatch.fullScoreboardDesign = {
         ...current.fullScoreboardDesign,
         ...(patch.fullScoreboardDesign as Record<string, unknown>),
@@ -2641,7 +3167,7 @@ export function AdminObsBroadcastStudioPage() {
     const next = mergeOverlayConfigPatch(current, apiPatch);
 
     setStudio((prev) =>
-      prev ? { ...prev, match: { ...prev.match, overlayConfig: next } } : prev
+      prev ? { ...prev, match: { ...prev.match, overlayConfig: next } } : prev,
     );
     triggerOverlayPreview({
       matchId,
@@ -2652,11 +3178,16 @@ export function AdminObsBroadcastStudioPage() {
     });
     try {
       setSavingOverlay(true);
-      const res = await liveStreamService.updateOverlayConfig(matchId, apiPatch);
+      const res = await liveStreamService.updateOverlayConfig(
+        matchId,
+        apiPatch,
+      );
       if (res?.overlayConfig) {
         const synced = normalizeOverlayConfig(res.overlayConfig);
         setStudio((prev) =>
-          prev ? { ...prev, match: { ...prev.match, overlayConfig: synced } } : prev
+          prev
+            ? { ...prev, match: { ...prev.match, overlayConfig: synced } }
+            : prev,
         );
         triggerOverlayPreview({
           matchId,
@@ -2666,9 +3197,11 @@ export function AdminObsBroadcastStudioPage() {
           sourceTabKey: activeTab,
         });
       }
-      notifySuccess('Scoreboard overlay synced live to OBS Browser Source.');
+      notifySuccess("Scoreboard overlay synced live to OBS Browser Source.");
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to update scoreboard overlay.'));
+      setActionError(
+        extractApiError(err, "Failed to update scoreboard overlay."),
+      );
       await refetch();
     } finally {
       setSavingOverlay(false);
@@ -2698,30 +3231,34 @@ export function AdminObsBroadcastStudioPage() {
     const selectedSponsor =
       sponsorOverride ||
       studio.sponsors.find((s) => s.id === current.sponsorAdId) ||
-      studio.sponsors.find((s) => (profile?.selectedSponsorIds || []).includes(s.id)) ||
+      studio.sponsors.find((s) =>
+        (profile?.selectedSponsorIds || []).includes(s.id),
+      ) ||
       studio.sponsors[0] ||
       null;
 
     await handleUpdateOverlay({
       sponsorAdVisible: true,
-      sponsorAdId: sponsorOverride?.id || current.sponsorAdId || selectedSponsor?.id || '',
+      sponsorAdId:
+        sponsorOverride?.id || current.sponsorAdId || selectedSponsor?.id || "",
       sponsorAdName: sponsorOverride
         ? sponsorOverride.name
-        : (current.sponsorAdName || '').trim() ||
+        : (current.sponsorAdName || "").trim() ||
           selectedSponsor?.name ||
-          'Official Broadcast Partner',
+          "Official Broadcast Partner",
       sponsorAdTagline: sponsorOverride
-        ? sponsorOverride.tagline || sponsorOverride.sponsorshipType || ''
-        : (current.sponsorAdTagline || '').trim() ||
+        ? sponsorOverride.tagline || sponsorOverride.sponsorshipType || ""
+        : (current.sponsorAdTagline || "").trim() ||
           selectedSponsor?.tagline ||
           selectedSponsor?.sponsorshipType ||
-          'Live Match Sponsor',
+          "Live Match Sponsor",
       sponsorAdLogoUrl: sponsorOverride
-        ? sponsorOverride.logoUrl || ''
-        : (current.sponsorAdLogoUrl || '').trim() || selectedSponsor?.logoUrl || '',
-      sponsorAdCta:
-        (current.sponsorAdCta || '').trim() || 'SPONSORED',
-      sponsorAdPosition: current.sponsorAdPosition || 'top-right',
+        ? sponsorOverride.logoUrl || ""
+        : (current.sponsorAdLogoUrl || "").trim() ||
+          selectedSponsor?.logoUrl ||
+          "",
+      sponsorAdCta: (current.sponsorAdCta || "").trim() || "SPONSORED",
+      sponsorAdPosition: current.sponsorAdPosition || "top-right",
     });
   }
 
@@ -2733,34 +3270,41 @@ export function AdminObsBroadcastStudioPage() {
       : [...current, sponsorId];
     try {
       setSavingSponsors(true);
-      await obsStudioService.updateProfile(matchId, { selectedSponsorIds: next });
-      notifySuccess('Broadcast sponsor selection updated.');
+      await obsStudioService.updateProfile(matchId, {
+        selectedSponsorIds: next,
+      });
+      notifySuccess("Broadcast sponsor selection updated.");
       await refetch();
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to update sponsors.'));
+      setActionError(extractApiError(err, "Failed to update sponsors."));
     } finally {
       setSavingSponsors(false);
     }
   }
 
   useEffect(() => {
-    if (matchId && (studio?.match?.id === matchId || matches.some((m) => m.id === matchId))) {
+    if (
+      matchId &&
+      (studio?.match?.id === matchId || matches.some((m) => m.id === matchId))
+    ) {
       setStickyMatchId(matchId);
     }
     window.dispatchEvent(
       new CustomEvent(CONTROL_ROOM_STATUS_EVENT, {
         detail: {
-          matchId: studio?.match?.id || (matches.some((m) => m.id === matchId) ? matchId : undefined),
+          matchId:
+            studio?.match?.id ||
+            (matches.some((m) => m.id === matchId) ? matchId : undefined),
           bridgeOnline: Boolean(studio?.profile?.agentOnline),
           connectionMode: studio?.profile?.connectionMode,
-          obsConnected: studio?.profile?.connectionStatus === 'CONNECTED',
-          obsVersion: studio?.profile?.obsVersion || '',
+          obsConnected: studio?.profile?.connectionStatus === "CONNECTED",
+          obsVersion: studio?.profile?.obsVersion || "",
           mediamtxRunning: Boolean(studio?.profile?.mediamtxState?.running),
-          bridgeVersion: studio?.profile?.bridgeVersion || '',
+          bridgeVersion: studio?.profile?.bridgeVersion || "",
           cameraCount: studio?.cameras?.length || 0,
           activeAdsCount: studio?.graphicsState?.activeSlots?.length || 0,
         },
-      })
+      }),
     );
   }, [
     matchId,
@@ -2779,38 +3323,41 @@ export function AdminObsBroadcastStudioPage() {
   const currentOverlay = normalizeOverlayConfig(studio?.match?.overlayConfig);
   const canQuickScore = Boolean(
     adminUser &&
-      (adminUser.role === 'SUPER_ADMIN' ||
-        adminUser.role === 'ADMIN' ||
-        adminUser.role === 'TOURNAMENT_ORGANIZER' ||
-        adminUser.role === 'SCORER' ||
-        adminUser.permissions?.manageScores)
+      (adminUser.role === "SUPER_ADMIN" ||
+        adminUser.role === "ADMIN" ||
+        adminUser.role === "TOURNAMENT_ORGANIZER" ||
+        adminUser.role === "SCORER" ||
+        adminUser.permissions?.manageScores),
   );
   const streamTargetReady = Boolean(
     studio?.match &&
-      (studio.match.activeStreamingProvider === 'mediamtx'
+      (studio.match.activeStreamingProvider === "mediamtx"
         ? Boolean(studio.match.mediamtxStreamPath)
-        : Boolean(studio.match.youtubeVideoId))
+        : Boolean(studio.match.youtubeVideoId)),
   );
   const streamTargetLabel = !studio?.match
-    ? 'Unconfigured'
-    : studio.match.activeStreamingProvider === 'mediamtx'
-      ? studio.match.mediamtxStreamPath
-        ? 'MediaMTX Direct'
-        : 'MediaMTX (Pending)'
-      : studio.match.youtubeVideoId
-        ? `YouTube (${studio.match.youtubeVideoId})`
-        : 'YouTube (Missing ID)';
+    ? "Unconfigured"
+    : studio.match.activeStreamingProvider === "mediamtx"
+    ? studio.match.mediamtxStreamPath
+      ? "MediaMTX Direct"
+      : "MediaMTX (Pending)"
+    : studio.match.youtubeVideoId
+    ? `YouTube (${studio.match.youtubeVideoId})`
+    : "YouTube (Missing ID)";
 
   useEffect(() => {
     try {
-      window.localStorage.setItem('maidanlive_studio_hotkeys', hotkeysEnabled ? 'true' : 'false');
+      window.localStorage.setItem(
+        "maidanlive_studio_hotkeys",
+        hotkeysEnabled ? "true" : "false",
+      );
     } catch {
       // Ignore storage error
     }
   }, [hotkeysEnabled]);
 
   useEffect(() => {
-    if (activeTab !== 'control_room' || !hotkeysEnabled) return;
+    if (activeTab !== "control_room" || !hotkeysEnabled) return;
     const anyBlockingModalOpen =
       quickSwitchModalOpen ||
       addSceneModalOpen ||
@@ -2830,16 +3377,16 @@ export function AdminObsBroadcastStudioPage() {
       const target = e.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable)
       ) {
         return;
       }
 
       const key = e.key;
-      if (key >= '1' && key <= '6') {
+      if (key >= "1" && key <= "6") {
         const idx = Number(key) - 1;
         const obsScenesList = profile?.obsScenes || [];
         if (obsConnected && obsScenesList[idx]) {
@@ -2861,53 +3408,80 @@ export function AdminObsBroadcastStudioPage() {
         return;
       }
 
-      if (e.code === 'Space') {
+      if (e.code === "Space") {
         e.preventDefault();
         void handleTriggerObsSceneTransition();
         return;
       }
 
-      if (key.toLowerCase() === 'm' && audioMeter?.primaryInputName) {
+      if (key.toLowerCase() === "m" && audioMeter?.primaryInputName) {
         e.preventDefault();
-        void handleTogglePrimaryAudioMute(audioMeter.primaryInputName, !audioMeter.muted);
+        void handleTogglePrimaryAudioMute(
+          audioMeter.primaryInputName,
+          !audioMeter.muted,
+        );
         return;
       }
 
-      if (key.toLowerCase() === 's' && studio?.match) {
+      if (key.toLowerCase() === "s" && studio?.match) {
         e.preventDefault();
         void handleUpdateOverlay({ visible: !currentOverlay.visible });
         return;
       }
 
-      if (key.toLowerCase() === 'l' && canQuickScore) {
+      if (key.toLowerCase() === "l" && canQuickScore) {
         e.preventDefault();
         setQuickScorerOpen((prev) => !prev);
         return;
       }
 
-      if (key === '?') {
+      if (key === "?") {
         e.preventDefault();
         setShortcutsHelpOpen((prev) => !prev);
       }
     };
 
-    window.addEventListener('keydown', handleStudioKeyDown);
-    return () => window.removeEventListener('keydown', handleStudioKeyDown);
+    window.addEventListener("keydown", handleStudioKeyDown);
+    return () => window.removeEventListener("keydown", handleStudioKeyDown);
   });
 
   const liveReadyStatus = obsConnected
     ? profile?.obsStreamActive
-      ? { label: 'ON AIR', dot: 'bg-red-500 animate-pulse', pill: 'bg-red-500/15 text-red-300 border-red-500/40' }
-      : { label: 'Live Ready', dot: 'bg-emerald-400', pill: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' }
+      ? {
+          label: "ON AIR",
+          dot: "bg-red-500 animate-pulse",
+          pill: "bg-red-500/15 text-red-300 border-red-500/40",
+        }
+      : {
+          label: "Live Ready",
+          dot: "bg-emerald-400",
+          pill: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
+        }
     : profile?.agentOnline
-      ? { label: 'Bridge Online · OBS Disconnected', dot: 'bg-amber-400', pill: 'bg-amber-500/15 text-amber-300 border-amber-500/40' }
-      : profile?.connectionStatus === 'RECONNECTING' || profile?.connectionStatus === 'CONNECTION_LOST'
-        ? { label: 'OBS Reconnecting', dot: 'bg-amber-400 animate-pulse', pill: 'bg-amber-500/15 text-amber-300 border-amber-500/40' }
-        : { label: 'OBS Disconnected', dot: 'bg-slate-500', pill: 'bg-slate-800/90 text-slate-300 border-slate-700' };
+    ? {
+        label: "Bridge Online · OBS Disconnected",
+        dot: "bg-amber-400",
+        pill: "bg-amber-500/15 text-amber-300 border-amber-500/40",
+      }
+    : profile?.connectionStatus === "RECONNECTING" ||
+      profile?.connectionStatus === "CONNECTION_LOST"
+    ? {
+        label: "OBS Reconnecting",
+        dot: "bg-amber-400 animate-pulse",
+        pill: "bg-amber-500/15 text-amber-300 border-amber-500/40",
+      }
+    : {
+        label: "OBS Disconnected",
+        dot: "bg-slate-500",
+        pill: "bg-slate-800/90 text-slate-300 border-slate-700",
+      };
 
-  const hasExactMatchInList = Boolean(matchId && matches.some((m) => m.id === matchId));
+  const hasExactMatchInList = Boolean(
+    matchId && matches.some((m) => m.id === matchId),
+  );
   const recoveringStaleMatch = Boolean(
-    studioNotFound && (loadingMatches || !hasExactMatchInList || matches.length === 0)
+    studioNotFound &&
+      (loadingMatches || !hasExactMatchInList || matches.length === 0),
   );
   const visibleBannerError =
     actionError || liveErrorToast || (recoveringStaleMatch ? null : error);
@@ -2915,43 +3489,57 @@ export function AdminObsBroadcastStudioPage() {
   const currentMatchLabel =
     studio?.match?.matchTitle ||
     (studio?.match?.teamAName || studio?.match?.teamBName
-      ? [studio?.match?.teamAName, studio?.match?.teamBName].filter(Boolean).join(' vs ')
-      : '') ||
+      ? [studio?.match?.teamAName, studio?.match?.teamBName]
+          .filter(Boolean)
+          .join(" vs ")
+      : "") ||
     selectedMatchObj?.matchTitle ||
     (selectedMatchObj?.teamAName || selectedMatchObj?.teamBName
-      ? [selectedMatchObj?.teamAName, selectedMatchObj?.teamBName].filter(Boolean).join(' vs ')
-      : 'Select Match');
+      ? [selectedMatchObj?.teamAName, selectedMatchObj?.teamBName]
+          .filter(Boolean)
+          .join(" vs ")
+      : "Select Match");
 
   const activeObsBridge = useMemo(
     () =>
-      bridges.find((b) => b.status === 'ACTIVE' && b.connectionStatus === 'ONLINE') ||
-      bridges.find((b) => b.status === 'ACTIVE' && Boolean(b.activeMatchId)) ||
+      bridges.find(
+        (b) => b.status === "ACTIVE" && b.connectionStatus === "ONLINE",
+      ) ||
+      bridges.find((b) => b.status === "ACTIVE" && Boolean(b.activeMatchId)) ||
       null,
-    [bridges]
+    [bridges],
   );
   const obsBridgeOnDifferentMatch = Boolean(
-    matchId && activeObsBridge?.activeMatchId && activeObsBridge.activeMatchId !== matchId
+    matchId &&
+      activeObsBridge?.activeMatchId &&
+      activeObsBridge.activeMatchId !== matchId,
   );
   const obsBridgeSyncedToCurrent = Boolean(
-    matchId && activeObsBridge?.activeMatchId && activeObsBridge.activeMatchId === matchId
+    matchId &&
+      activeObsBridge?.activeMatchId &&
+      activeObsBridge.activeMatchId === matchId,
   );
 
   function handleHeaderGoLiveClick() {
     if (!matchId || !profile) return;
     if (!obsConnected) {
-      setActiveTab('settings');
-      setActionError('Connect OBS Studio or Windows Bridge before going live.');
+      setActiveTab("settings");
+      setActionError("Connect OBS Studio or Windows Bridge before going live.");
       return;
     }
     if (profile.obsStreamActive) {
       if (canControlStream) {
-        void handleObsOutputAction('stop_stream');
+        void handleObsOutputAction("stop_stream");
       }
       return;
     }
     if (canControlStream) {
-      void handleObsOutputAction('start_stream');
-    } else if (!isBroadcasterRole && studio?.match && !studio.match.broadcastPublished) {
+      void handleObsOutputAction("start_stream");
+    } else if (
+      !isBroadcasterRole &&
+      studio?.match &&
+      !studio.match.broadcastPublished
+    ) {
       void handleActivateBroadcast();
     }
   }
@@ -2976,17 +3564,17 @@ export function AdminObsBroadcastStudioPage() {
             </span>
             <span className="hidden sm:inline text-slate-600">|</span>
             <span className="hidden sm:inline font-display text-sm font-semibold text-slate-200 truncate">
-              {activeTab === 'control_room'
-                ? 'Control Room'
-                : activeTab === 'scoreboard'
-                  ? 'Match & Scoreboard'
-                  : activeTab === 'ads'
-                    ? 'Sponsor & Timeout Ads'
-                    : activeTab === 'cameras'
-                      ? 'Cameras & Layouts'
-                      : activeTab === 'graphics'
-                        ? 'Graphics & Stream'
-                        : 'Studio Settings'}
+              {activeTab === "control_room"
+                ? "Control Room"
+                : activeTab === "scoreboard"
+                ? "Match & Scoreboard"
+                : activeTab === "ads"
+                ? "Sponsor & Timeout Ads"
+                : activeTab === "cameras"
+                ? "Cameras & Layouts"
+                : activeTab === "graphics"
+                ? "Graphics & Stream"
+                : "Studio Settings"}
             </span>
           </div>
         </div>
@@ -3005,12 +3593,16 @@ export function AdminObsBroadcastStudioPage() {
             title="Inspect real-time WebSocket & scoring latency diagnostics"
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-mono transition-colors cursor-pointer ${
               socketConnected
-                ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-300'
-                : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30 text-amber-300'
+                ? "bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-300"
+                : "bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30 text-amber-300"
             }`}
           >
-            {socketConnected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-            <span>{socketConnected ? 'Sync' : 'Reconnecting'}</span>
+            {socketConnected ? (
+              <Wifi className="w-3 h-3" />
+            ) : (
+              <WifiOff className="w-3 h-3" />
+            )}
+            <span>{socketConnected ? "Sync" : "Reconnecting"}</span>
           </button>
         </div>
 
@@ -3018,7 +3610,7 @@ export function AdminObsBroadcastStudioPage() {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="inline-flex items-center gap-1.5">
             <select
-              value={hasExactMatchInList ? matchId || '' : ''}
+              value={hasExactMatchInList ? matchId || "" : ""}
               disabled={loadingMatches}
               onChange={(e) => {
                 const nextId = e.target.value;
@@ -3041,11 +3633,15 @@ export function AdminObsBroadcastStudioPage() {
               {matches.length === 0 ? (
                 <option value="">No matches available</option>
               ) : (
-                !hasExactMatchInList && <option value="">Selecting active match...</option>
+                !hasExactMatchInList && (
+                  <option value="">Selecting active match...</option>
+                )
               )}
               {matches.map((m) => (
                 <option key={m.id} value={m.id}>
-                  Match: {m.matchTitle || `${m.teamAName || 'Team A'} vs ${m.teamBName || 'Team B'}`}
+                  Match:{" "}
+                  {m.matchTitle ||
+                    `${m.teamAName || "Team A"} vs ${m.teamBName || "Team B"}`}
                 </option>
               ))}
             </select>
@@ -3057,15 +3653,15 @@ export function AdminObsBroadcastStudioPage() {
                 onClick={() => void handleOneClickSwitchObsBroadcast(matchId)}
                 title={
                   obsBridgeOnDifferentMatch
-                    ? 'OBS is still showing another match — click once to switch OBS broadcast & scoreboard to this match'
-                    : '1-click switch OBS active broadcast & scoreboard Browser Source to this match'
+                    ? "OBS is still showing another match — click once to switch OBS broadcast & scoreboard to this match"
+                    : "1-click switch OBS active broadcast & scoreboard Browser Source to this match"
                 }
                 className={`h-9 px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 ${
                   obsBridgeOnDifferentMatch
-                    ? 'bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-400 shadow-lg shadow-indigo-500/25'
+                    ? "bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-400 shadow-lg shadow-indigo-500/25"
                     : obsBridgeSyncedToCurrent
-                      ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-500/45'
-                      : 'bg-[#121826] hover:bg-indigo-600 text-indigo-200 hover:text-white border-indigo-500/45 hover:border-indigo-400'
+                    ? "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-500/45"
+                    : "bg-[#121826] hover:bg-indigo-600 text-indigo-200 hover:text-white border-indigo-500/45 hover:border-indigo-400"
                 }`}
               >
                 {switchingObsBroadcast ? (
@@ -3075,10 +3671,10 @@ export function AdminObsBroadcastStudioPage() {
                 )}
                 <span>
                   {switchingObsBroadcast
-                    ? 'Switching...'
+                    ? "Switching..."
                     : obsBridgeSyncedToCurrent
-                      ? 'Sync OBS'
-                      : 'Switch OBS'}
+                    ? "Sync OBS"
+                    : "Switch OBS"}
                 </span>
               </button>
             )}
@@ -3103,19 +3699,23 @@ export function AdminObsBroadcastStudioPage() {
             onClick={handleHeaderGoLiveClick}
             className={`h-9 px-3.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow transition-all disabled:opacity-45 whitespace-nowrap ${
               obsConnected && profile?.obsStreamActive
-                ? 'bg-red-700 hover:bg-red-600 text-white ring-2 ring-red-400/50'
-                : 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white'
+                ? "bg-red-700 hover:bg-red-600 text-white ring-2 ring-red-400/50"
+                : "bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white"
             }`}
           >
             <Radio className="w-3.5 h-3.5" />
             <span>
-              {executingObsAction === 'start_stream'
-                ? 'Starting...'
-                : executingObsAction === 'stop_stream'
-                  ? 'Stopping...'
-                  : obsConnected && profile?.obsStreamActive
-                    ? `Stop Live${profile.obsStreamTimecode ? ` (${profile.obsStreamTimecode})` : ''}`
-                    : 'Go Live'}
+              {executingObsAction === "start_stream"
+                ? "Starting..."
+                : executingObsAction === "stop_stream"
+                ? "Stopping..."
+                : obsConnected && profile?.obsStreamActive
+                ? `Stop Live${
+                    profile.obsStreamTimecode
+                      ? ` (${profile.obsStreamTimecode})`
+                      : ""
+                  }`
+                : "Go Live"}
             </span>
           </button>
 
@@ -3128,12 +3728,16 @@ export function AdminObsBroadcastStudioPage() {
                 title="Toggle Live Sponsor Advertisement on OBS & Player"
                 className={`h-9 px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45 ${
                   currentOverlay.sponsorAdVisible
-                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-400 shadow-lg shadow-amber-500/20'
-                    : 'bg-[#121826] border-amber-500/40 text-amber-300 hover:bg-slate-800'
+                    ? "bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-400 shadow-lg shadow-amber-500/20"
+                    : "bg-[#121826] border-amber-500/40 text-amber-300 hover:bg-slate-800"
                 }`}
               >
                 <Megaphone className="w-3.5 h-3.5" />
-                <span>{currentOverlay.sponsorAdVisible ? 'Sponsor Ad ON' : 'Sponsor Ad'}</span>
+                <span>
+                  {currentOverlay.sponsorAdVisible
+                    ? "Sponsor Ad ON"
+                    : "Sponsor Ad"}
+                </span>
               </button>
 
               <button
@@ -3141,7 +3745,8 @@ export function AdminObsBroadcastStudioPage() {
                 disabled={savingOverlay}
                 onClick={() =>
                   void handleUpdateOverlay({
-                    fullScoreboardVisible: !currentOverlay.fullScoreboardVisible,
+                    fullScoreboardVisible:
+                      !currentOverlay.fullScoreboardVisible,
                     ...(currentOverlay.fullScoreboardVisible
                       ? {}
                       : { timeoutFullscreenSponsorAdActive: false }),
@@ -3150,13 +3755,15 @@ export function AdminObsBroadcastStudioPage() {
                 title="Show Full JioHotstar-Style Match Scoreboard on OBS & Player"
                 className={`h-9 px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45 ${
                   currentOverlay.fullScoreboardVisible
-                    ? 'bg-sky-500 hover:bg-sky-400 text-slate-950 border-sky-400 shadow-lg shadow-sky-500/25'
-                    : 'bg-[#121826] border-sky-500/40 text-sky-300 hover:bg-slate-800'
+                    ? "bg-sky-500 hover:bg-sky-400 text-slate-950 border-sky-400 shadow-lg shadow-sky-500/25"
+                    : "bg-[#121826] border-sky-500/40 text-sky-300 hover:bg-slate-800"
                 }`}
               >
                 <Tv className="w-3.5 h-3.5" />
                 <span>
-                  {currentOverlay.fullScoreboardVisible ? 'Full Scoreboard ON' : 'Full Scoreboard'}
+                  {currentOverlay.fullScoreboardVisible
+                    ? "Full Scoreboard ON"
+                    : "Full Scoreboard"}
                 </span>
               </button>
 
@@ -3175,13 +3782,15 @@ export function AdminObsBroadcastStudioPage() {
                 title="Show Big Fullscreen Timeout Sponsor Ad on OBS & Player"
                 className={`h-9 px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45 ${
                   currentOverlay.timeoutFullscreenSponsorAdActive
-                    ? 'bg-orange-500 hover:bg-orange-400 text-slate-950 border-orange-400 shadow-lg shadow-orange-500/25'
-                    : 'bg-[#121826] border-orange-500/40 text-orange-300 hover:bg-slate-800'
+                    ? "bg-orange-500 hover:bg-orange-400 text-slate-950 border-orange-400 shadow-lg shadow-orange-500/25"
+                    : "bg-[#121826] border-orange-500/40 text-orange-300 hover:bg-slate-800"
                 }`}
               >
                 <Maximize2 className="w-3.5 h-3.5" />
                 <span>
-                  {currentOverlay.timeoutFullscreenSponsorAdActive ? 'Timeout Ad ON' : 'Timeout Ad'}
+                  {currentOverlay.timeoutFullscreenSponsorAdActive
+                    ? "Timeout Ad ON"
+                    : "Timeout Ad"}
                 </span>
               </button>
             </>
@@ -3198,16 +3807,24 @@ export function AdminObsBroadcastStudioPage() {
                 }
               }}
               disabled={togglingOverride}
-              title={profile.adminOverrideLocked ? 'Release Admin Override Lock' : 'Engage Admin Override Lock'}
+              title={
+                profile.adminOverrideLocked
+                  ? "Release Admin Override Lock"
+                  : "Engage Admin Override Lock"
+              }
               className={`h-9 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
                 profile.adminOverrideLocked
-                  ? 'bg-red-600 border-red-500 text-white'
-                  : 'bg-[#121826] border-slate-700/90 text-slate-200 hover:border-purple-500'
+                  ? "bg-red-600 border-red-500 text-white"
+                  : "bg-[#121826] border-slate-700/90 text-slate-200 hover:border-purple-500"
               }`}
             >
-              {profile.adminOverrideLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+              {profile.adminOverrideLocked ? (
+                <Unlock className="w-3.5 h-3.5" />
+              ) : (
+                <Lock className="w-3.5 h-3.5" />
+              )}
               <span className="hidden xl:inline">
-                {profile.adminOverrideLocked ? 'Locked' : 'Override'}
+                {profile.adminOverrideLocked ? "Locked" : "Override"}
               </span>
             </button>
           )}
@@ -3224,13 +3841,13 @@ export function AdminObsBroadcastStudioPage() {
 
           <button
             type="button"
-            onClick={() => setActiveTab('settings')}
+            onClick={() => setActiveTab("settings")}
             title="Control Room & OBS Settings"
             aria-label="Control Room Settings"
             className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border transition-colors ${
-              activeTab === 'settings'
-                ? 'bg-purple-600 border-purple-500 text-white'
-                : 'bg-[#121826] border-slate-700/90 text-slate-300 hover:text-white hover:border-purple-500'
+              activeTab === "settings"
+                ? "bg-purple-600 border-purple-500 text-white"
+                : "bg-[#121826] border-slate-700/90 text-slate-300 hover:text-white hover:border-purple-500"
             }`}
           >
             <Settings className="w-4 h-4" />
@@ -3263,9 +3880,12 @@ export function AdminObsBroadcastStudioPage() {
               <div className="flex items-center gap-2.5">
                 <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
                 <div>
-                  <strong>ADMIN OVERRIDE LOCK ACTIVE</strong> — Locked by{' '}
-                  <strong>{profile.adminOverrideByName || 'Admin'}</strong>
-                  {profile.adminOverrideReason ? ` (${profile.adminOverrideReason})` : ''}. Non-admin operators cannot switch OBS scenes.
+                  <strong>ADMIN OVERRIDE LOCK ACTIVE</strong> — Locked by{" "}
+                  <strong>{profile.adminOverrideByName || "Admin"}</strong>
+                  {profile.adminOverrideReason
+                    ? ` (${profile.adminOverrideReason})`
+                    : ""}
+                  . Non-admin operators cannot switch OBS scenes.
                 </div>
               </div>
               {studio?.permissions?.canOverride && (
@@ -3281,31 +3901,33 @@ export function AdminObsBroadcastStudioPage() {
           )}
 
           {/* Real OBS Error Banner */}
-          {profile?.connectionStatus !== 'CONNECTED' && profile?.lastError && activeTab !== 'control_room' && (
-            <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/40 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>
-                  <strong>
-                    {profile.manualDisconnect
-                      ? 'OBS Studio disconnected by Admin:'
-                      : profile.connectionStatus === 'RECONNECTING' ||
-                          profile.connectionStatus === 'CONNECTION_LOST'
-                        ? 'OBS Studio auto-reconnecting (stays linked until Admin disconnects):'
-                        : 'OBS Studio disconnected:'}
-                  </strong>{' '}
-                  {profile.lastError}
-                </span>
+          {profile?.connectionStatus !== "CONNECTED" &&
+            profile?.lastError &&
+            activeTab !== "control_room" && (
+              <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/40 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>
+                    <strong>
+                      {profile.manualDisconnect
+                        ? "OBS Studio disconnected by Admin:"
+                        : profile.connectionStatus === "RECONNECTING" ||
+                          profile.connectionStatus === "CONNECTION_LOST"
+                        ? "OBS Studio auto-reconnecting (stays linked until Admin disconnects):"
+                        : "OBS Studio disconnected:"}
+                    </strong>{" "}
+                    {profile.lastError}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("settings")}
+                  className="px-3 py-1 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-500"
+                >
+                  Configure OBS Connection
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('settings')}
-                className="px-3 py-1 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-500"
-              >
-                Configure OBS Connection
-              </button>
-            </div>
-          )}
+            )}
 
           {!loading && !loadingMatches && matches.length === 0 ? (
             <EmptyState
@@ -3340,13 +3962,13 @@ export function AdminObsBroadcastStudioPage() {
               icon={<Video className="w-6 h-6" />}
               title={
                 error && !/not found/i.test(error)
-                  ? 'Control Room connection issue'
-                  : 'Select a match to open Control Room'
+                  ? "Control Room connection issue"
+                  : "Select a match to open Control Room"
               }
               description={
                 error && !/not found/i.test(error)
                   ? error
-                  : 'The previously selected match is no longer active. Pick an active match or retry loading.'
+                  : "The previously selected match is no longer active. Pick an active match or retry loading."
               }
               action={
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -3354,14 +3976,20 @@ export function AdminObsBroadcastStudioPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        const fallbackId = resolveStickyOrPreferredMatch(undefined, matches);
+                        const fallbackId = resolveStickyOrPreferredMatch(
+                          undefined,
+                          matches,
+                        );
                         if (fallbackId) {
                           clearStudioError();
                           setActionError(null);
                           setStickyMatchId(fallbackId);
-                          navigate(`${studioBaseRoute}/${fallbackId}${location.search}`, {
-                            replace: true,
-                          });
+                          navigate(
+                            `${studioBaseRoute}/${fallbackId}${location.search}`,
+                            {
+                              replace: true,
+                            },
+                          );
                         }
                       }}
                       className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-purple-600 rounded-lg hover:bg-purple-500"
@@ -3390,7 +4018,7 @@ export function AdminObsBroadcastStudioPage() {
               {/* ============================================================== */}
               {/* PRIMARY VIEW: PRO MULTI-CAMERA CONTROL ROOM (MAX 6 CAMERAS)    */}
               {/* ============================================================== */}
-              {activeTab === 'control_room' && (
+              {activeTab === "control_room" && (
                 <div className="space-y-3">
                   <ControlRoomReadinessStrip
                     obsConnected={obsConnected}
@@ -3403,13 +4031,17 @@ export function AdminObsBroadcastStudioPage() {
                     hotkeysEnabled={hotkeysEnabled}
                     onToggleHotkeys={() => setHotkeysEnabled((prev) => !prev)}
                     shortcutsHelpOpen={shortcutsHelpOpen}
-                    onToggleShortcutsHelp={() => setShortcutsHelpOpen((prev) => !prev)}
+                    onToggleShortcutsHelp={() =>
+                      setShortcutsHelpOpen((prev) => !prev)
+                    }
                     quickScorerOpen={quickScorerOpen}
-                    onToggleQuickScorer={() => setQuickScorerOpen((prev) => !prev)}
+                    onToggleQuickScorer={() =>
+                      setQuickScorerOpen((prev) => !prev)
+                    }
                     canQuickScore={canQuickScore && Boolean(studio?.match)}
-                    onJumpToSettings={() => setActiveTab('settings')}
-                    onJumpToCameras={() => setActiveTab('cameras')}
-                    onJumpToWorkflow={() => setActiveTab('scoreboard')}
+                    onJumpToSettings={() => setActiveTab("settings")}
+                    onJumpToCameras={() => setActiveTab("cameras")}
+                    onJumpToWorkflow={() => setActiveTab("scoreboard")}
                   />
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
                     <div className="xl:col-span-9 space-y-3 min-w-0">
@@ -3425,8 +4057,10 @@ export function AdminObsBroadcastStudioPage() {
                         capturingProgramPreview={capturingProgramPreview}
                         programMonitorMode={programMonitorMode}
                         onChangeProgramMonitorMode={setProgramMonitorMode}
-                        onRefreshProgramPreview={() => handleCaptureActiveScenePreview()}
-                        onOpenSettings={() => setActiveTab('settings')}
+                        onRefreshProgramPreview={() =>
+                          handleCaptureActiveScenePreview()
+                        }
+                        onOpenSettings={() => setActiveTab("settings")}
                         stagedCameraIds={stagedCameraIds}
                         stagedMainCameraId={stagedMainCameraId}
                         stagedLayoutType={stagedLayoutType}
@@ -3454,7 +4088,9 @@ export function AdminObsBroadcastStudioPage() {
                         stagedLayoutType={stagedLayoutType}
                         autoFitEnabled={autoFitEnabled}
                         onToggleAutoFit={setAutoFitEnabled}
-                        onSelectMultiViewLayout={handleSelectLayoutAndAutoPopulate}
+                        onSelectMultiViewLayout={
+                          handleSelectLayoutAndAutoPopulate
+                        }
                         onToggleSelectCamera={handleToggleSelectCamera}
                         onCutCameraLive={handleSwitchCamera}
                         onToggleAudio={handleToggleCameraAudio}
@@ -3469,8 +4105,10 @@ export function AdminObsBroadcastStudioPage() {
                           setLarixModalOpen(true);
                           void loadMediaMTXConfig();
                         }}
-                        onOpenMapSourcesModal={() => setMapSourcesModalOpen(true)}
-                        onOpenCamerasTab={() => setActiveTab('cameras')}
+                        onOpenMapSourcesModal={() =>
+                          setMapSourcesModalOpen(true)
+                        }
+                        onOpenCamerasTab={() => setActiveTab("cameras")}
                         obsTransforms={obsTransforms}
                         detectedContentMap={detectedContentMap}
                         onFrameContentDetected={handleFrameContentDetected}
@@ -3493,15 +4131,21 @@ export function AdminObsBroadcastStudioPage() {
                         disconnectingAll={disconnectingAll}
                         onSelectLayoutType={handleSelectLayoutAndAutoPopulate}
                         onSlotClick={handleSlotClick}
-                        onApplyToLive={() => void handleApplyStagedComposition()}
-                        onCutInstant={() => void handleCutOrFade('cut')}
-                        onFadeTransition={() => void handleCutOrFade('fade')}
+                        onApplyToLive={() =>
+                          void handleApplyStagedComposition()
+                        }
+                        onCutInstant={() => void handleCutOrFade("cut")}
+                        onFadeTransition={() => void handleCutOrFade("fade")}
                         onRefreshCams={() => void handleRefreshAllCams()}
-                        onDisconnectAll={() => setDisconnectAllConfirmOpen(true)}
+                        onDisconnectAll={() =>
+                          setDisconnectAllConfirmOpen(true)
+                        }
                         audioMeter={audioMeter}
                         selectingAudioInput={selectingAudioInput}
                         togglingAudioMute={togglingAudioMute}
-                        onSelectPrimaryAudioInput={(name) => void handleSelectPrimaryAudioInput(name)}
+                        onSelectPrimaryAudioInput={(name) =>
+                          void handleSelectPrimaryAudioInput(name)
+                        }
                         onTogglePrimaryAudioMute={(name, next) =>
                           void handleTogglePrimaryAudioMute(name, next)
                         }
@@ -3517,8 +4161,12 @@ export function AdminObsBroadcastStudioPage() {
                     switchingKey={switchingKey}
                     applyingLayout={applyingLayout}
                     triggeringTransition={triggeringObsTransition}
-                    onSwitchObsScene={(sceneName) => void handleSwitchSceneName(sceneName)}
-                    onTriggerSceneTransition={() => void handleTriggerObsSceneTransition()}
+                    onSwitchObsScene={(sceneName) =>
+                      void handleSwitchSceneName(sceneName)
+                    }
+                    onTriggerSceneTransition={() =>
+                      void handleTriggerObsSceneTransition()
+                    }
                     onApplySavedScene={(sc) =>
                       void handleApplyLayout({
                         layoutType: sc.layoutType,
@@ -3531,7 +4179,9 @@ export function AdminObsBroadcastStudioPage() {
                       })
                     }
                     onAddSceneClick={() => {
-                      setNewSceneNameDraft(stagedSceneName || `Scene ${scenes.length + 1}`);
+                      setNewSceneNameDraft(
+                        stagedSceneName || `Scene ${scenes.length + 1}`,
+                      );
                       setAddSceneModalOpen(true);
                     }}
                   />
@@ -3541,7 +4191,7 @@ export function AdminObsBroadcastStudioPage() {
               {/* ============================================================== */}
               {/* CLUBBED TAB: MATCH, WORKFLOW & SCOREBOARD                      */}
               {/* ============================================================== */}
-              {activeTab === 'scoreboard' && (
+              {activeTab === "scoreboard" && (
                 <div className="space-y-4 text-slate-900">
                   <ControlRoomWorkflowPanel
                     match={studio.match}
@@ -3559,21 +4209,23 @@ export function AdminObsBroadcastStudioPage() {
                     ytVerification={ytVerification}
                     onSaveYouTubeOutput={handleSaveYouTubeOutput}
                     togglingScoreboardOnYoutube={togglingScoreboardOnYoutube}
-                    onToggleScoreboardOnYoutube={handleToggleScoreboardOnYoutube}
+                    onToggleScoreboardOnYoutube={
+                      handleToggleScoreboardOnYoutube
+                    }
                     activatingBroadcast={activatingBroadcast}
                     endingBroadcast={endingBroadcast}
                     onActivateBroadcast={handleActivateBroadcast}
                     onRequestEndBroadcast={() => setEndConfirmOpen(true)}
                     onOpenNextMatchSetup={openNewMatchSetupModal}
                     onEditMatchSetup={openEditMatchSetupModal}
-                    onOpenConnection={() => setActiveTab('settings')}
+                    onOpenConnection={() => setActiveTab("settings")}
                     onOpenMapSources={() => setMapSourcesModalOpen(true)}
-                    onOpenCamerasTab={() => setActiveTab('cameras')}
+                    onOpenCamerasTab={() => setActiveTab("cameras")}
                     onOpenOverlayTab={() => {
                       if (!isBroadcasterPortal && matchId) {
                         navigate(`/broadcast/overlay/${matchId}`);
                       } else {
-                        setActiveTab('scoreboard');
+                        setActiveTab("scoreboard");
                       }
                     }}
                     onOpenGuide={() => setGuideOpen(true)}
@@ -3584,14 +4236,17 @@ export function AdminObsBroadcastStudioPage() {
                       <span className="inline-flex items-center gap-1.5 font-mono font-bold text-slate-900">
                         <UserCheck className="w-4 h-4 text-[#EA580C]" />
                         <span>
-                          Controller:{' '}
+                          Controller:{" "}
                           {profile.activeControllerName
-                            ? `${profile.activeControllerName} (${profile.activeControllerRole || 'Operator'})`
-                            : 'Unclaimed'}
+                            ? `${profile.activeControllerName} (${
+                                profile.activeControllerRole || "Operator"
+                              })`
+                            : "Unclaimed"}
                         </span>
                       </span>
                       <span className="font-mono text-slate-500">
-                        Session: {profile.broadcastSessionId || 'No active session'}
+                        Session:{" "}
+                        {profile.broadcastSessionId || "No active session"}
                       </span>
                     </div>
 
@@ -3600,28 +4255,34 @@ export function AdminObsBroadcastStudioPage() {
                         <button
                           type="button"
                           disabled={managingSession !== null}
-                          onClick={() => handleManageSession('start')}
+                          onClick={() => handleManageSession("start")}
                           className="min-h-[32px] px-3 py-1 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
                         >
-                          {managingSession === 'start' ? 'Starting...' : 'Start Broadcast Session'}
+                          {managingSession === "start"
+                            ? "Starting..."
+                            : "Start Broadcast Session"}
                         </button>
                       ) : (
                         <>
                           <button
                             type="button"
                             disabled={managingSession !== null}
-                            onClick={() => handleManageSession('takeover')}
+                            onClick={() => handleManageSession("takeover")}
                             className="min-h-[32px] px-3 py-1 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 disabled:opacity-50"
                           >
-                            {managingSession === 'takeover' ? 'Claiming...' : 'Take Active Control'}
+                            {managingSession === "takeover"
+                              ? "Claiming..."
+                              : "Take Active Control"}
                           </button>
                           <button
                             type="button"
                             disabled={managingSession !== null}
-                            onClick={() => handleManageSession('end')}
+                            onClick={() => handleManageSession("end")}
                             className="min-h-[32px] px-3 py-1 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-50"
                           >
-                            {managingSession === 'end' ? 'Ending...' : 'End Session'}
+                            {managingSession === "end"
+                              ? "Ending..."
+                              : "End Session"}
                           </button>
                         </>
                       )}
@@ -3634,10 +4295,15 @@ export function AdminObsBroadcastStudioPage() {
                         Active OBS Scene
                       </p>
                       <p className="font-mono text-base sm:text-lg font-bold text-slate-900 truncate mt-1">
-                        {obsConnected ? profile.activeObsScene || 'Connected (Idle)' : 'OBS Not Connected'}
+                        {obsConnected
+                          ? profile.activeObsScene || "Connected (Idle)"
+                          : "OBS Not Connected"}
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                        Layout: <span className="font-mono">{profile.activeLayoutType}</span>
+                        Layout:{" "}
+                        <span className="font-mono">
+                          {profile.activeLayoutType}
+                        </span>
                       </p>
                     </div>
 
@@ -3646,13 +4312,17 @@ export function AdminObsBroadcastStudioPage() {
                         Configured Cameras
                       </p>
                       <p className="font-mono tabular-nums text-2xl font-bold text-slate-900 mt-1">
-                        {onlineCameraCount}{' '}
+                        {onlineCameraCount}{" "}
                         <span className="text-sm font-normal text-slate-500">
                           online / {cameras.length} total
                         </span>
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        {Math.min(MAX_CONTROL_ROOM_CAMERAS, enabledCameras.length)} active in Control Room (max {MAX_CONTROL_ROOM_CAMERAS})
+                        {Math.min(
+                          MAX_CONTROL_ROOM_CAMERAS,
+                          enabledCameras.length,
+                        )}{" "}
+                        active in Control Room (max {MAX_CONTROL_ROOM_CAMERAS})
                       </p>
                     </div>
 
@@ -3662,13 +4332,17 @@ export function AdminObsBroadcastStudioPage() {
                       </p>
                       <p className="font-mono tabular-nums text-lg font-bold text-slate-900 mt-1">
                         {obsConnected && profile.obsStats
-                          ? `${Math.round(profile.obsStats.activeFps)} FPS · ${profile.obsStats.cpuUsage.toFixed(1)}% CPU`
-                          : 'Unavailable'}
+                          ? `${Math.round(
+                              profile.obsStats.activeFps,
+                            )} FPS · ${profile.obsStats.cpuUsage.toFixed(
+                              1,
+                            )}% CPU`
+                          : "Unavailable"}
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
                         {obsConnected && profile.obsStats
                           ? `Dropped: ${profile.obsStats.outputSkippedFrames} frames`
-                          : 'Connect OBS to read live telemetry'}
+                          : "Connect OBS to read live telemetry"}
                       </p>
                     </div>
 
@@ -3686,48 +4360,72 @@ export function AdminObsBroadcastStudioPage() {
                       </div>
                       <p
                         className={`font-mono text-sm sm:text-base font-bold ${
-                          obsConnected && profile.obsStreamActive ? 'text-red-500' : 'text-slate-700'
+                          obsConnected && profile.obsStreamActive
+                            ? "text-red-500"
+                            : "text-slate-700"
                         }`}
                       >
                         {obsConnected
                           ? profile.obsStreamActive
-                            ? `OBS LIVE ${profile.obsStreamTimecode || ''}`
-                            : 'OBS Output Idle'
+                            ? `OBS LIVE ${profile.obsStreamTimecode || ""}`
+                            : "OBS Output Idle"
                           : studio.match.status}
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {canControlStream && (
                           <button
                             type="button"
-                            disabled={!obsConnected || executingObsAction !== null}
+                            disabled={
+                              !obsConnected || executingObsAction !== null
+                            }
                             onClick={() =>
-                              handleObsOutputAction(profile.obsStreamActive ? 'stop_stream' : 'start_stream')
+                              handleObsOutputAction(
+                                profile.obsStreamActive
+                                  ? "stop_stream"
+                                  : "start_stream",
+                              )
                             }
                             className={`min-h-[28px] inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded border disabled:opacity-40 ${
                               profile.obsStreamActive
-                                ? 'bg-red-600 text-white border-red-600'
-                                : 'bg-slate-900 text-white border-slate-700 hover:bg-slate-800'
+                                ? "bg-red-600 text-white border-red-600"
+                                : "bg-slate-900 text-white border-slate-700 hover:bg-slate-800"
                             }`}
                           >
-                            {profile.obsStreamActive ? <Square className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
-                            <span>{profile.obsStreamActive ? 'Stop Stream' : 'Start Stream'}</span>
+                            {profile.obsStreamActive ? (
+                              <Square className="w-3 h-3" />
+                            ) : (
+                              <Radio className="w-3 h-3" />
+                            )}
+                            <span>
+                              {profile.obsStreamActive
+                                ? "Stop Stream"
+                                : "Start Stream"}
+                            </span>
                           </button>
                         )}
                         {canControlRecord && (
                           <button
                             type="button"
-                            disabled={!obsConnected || executingObsAction !== null}
+                            disabled={
+                              !obsConnected || executingObsAction !== null
+                            }
                             onClick={() =>
-                              handleObsOutputAction(profile.obsRecordActive ? 'stop_record' : 'start_record')
+                              handleObsOutputAction(
+                                profile.obsRecordActive
+                                  ? "stop_record"
+                                  : "start_record",
+                              )
                             }
                             className={`min-h-[28px] inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded border disabled:opacity-40 ${
                               profile.obsRecordActive
-                                ? 'bg-amber-600 text-white border-amber-600'
-                                : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                                ? "bg-amber-600 text-white border-amber-600"
+                                : "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200"
                             }`}
                           >
                             <Circle className="w-3 h-3" />
-                            <span>{profile.obsRecordActive ? 'Stop Rec' : 'Record'}</span>
+                            <span>
+                              {profile.obsRecordActive ? "Stop Rec" : "Record"}
+                            </span>
                           </button>
                         )}
                       </div>
@@ -3739,21 +4437,30 @@ export function AdminObsBroadcastStudioPage() {
               {/* ============================================================== */}
               {/* MATCH CONTROL & SCORING CONSOLE (IN MATCH & SCOREBOARD)        */}
               {/* ============================================================== */}
-              {activeTab === 'scoreboard' && (
+              {activeTab === "scoreboard" && (
                 <div className="space-y-4">
                   <div className="rounded-xl border border-slate-800 bg-[#0B101B] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
                     <div className="space-y-1 min-w-0">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-purple-300">
-                        {studio.match.tournamentName || 'Tournament Match'} · {studio.match.gameName || 'Sport'}
+                        {studio.match.tournamentName || "Tournament Match"} ·{" "}
+                        {studio.match.gameName || "Sport"}
                       </p>
                       <h2 className="font-display text-lg font-bold text-white truncate">
                         {currentMatchLabel}
                       </h2>
                       <p className="text-xs font-mono text-slate-400">
-                        Status: <span className="text-emerald-400 font-bold">{studio.match.status}</span> ·{' '}
+                        Status:{" "}
+                        <span className="text-emerald-400 font-bold">
+                          {studio.match.status}
+                        </span>{" "}
+                        ·{" "}
                         {liveMatchScore
-                          ? `${studio.match.teamAName || 'Team A'} ${liveMatchScore.teamAScore} vs ${studio.match.teamBName || 'Team B'} ${liveMatchScore.teamBScore}`
-                          : 'Waiting for scoreboard feed'}
+                          ? `${studio.match.teamAName || "Team A"} ${
+                              liveMatchScore.teamAScore
+                            } vs ${studio.match.teamBName || "Team B"} ${
+                              liveMatchScore.teamBScore
+                            }`
+                          : "Waiting for scoreboard feed"}
                       </p>
                     </div>
 
@@ -3800,15 +4507,17 @@ export function AdminObsBroadcastStudioPage() {
               {/* ============================================================== */}
               {/* CAMERAS & INPUTS: CAMERA GRID, SOURCES & SAVED PRESETS        */}
               {/* ============================================================== */}
-              {activeTab === 'cameras' && (
+              {activeTab === "cameras" && (
                 <div className="space-y-5 text-slate-900">
                   <div className="rounded-xl border border-slate-800 bg-[#0B101B] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-200">
                     <span>
-                      Live Program Monitor, Preview Staging &amp; Multi-Cam Layouts (Single, Split, PiP, Grid) are operated in <strong>Control Room</strong>.
+                      Live Program Monitor, Preview Staging &amp; Multi-Cam
+                      Layouts (Single, Split, PiP, Grid) are operated in{" "}
+                      <strong>Control Room</strong>.
                     </span>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('control_room')}
+                      onClick={() => setActiveTab("control_room")}
                       className="h-8 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold whitespace-nowrap"
                     >
                       Open Control Room →
@@ -3817,2527 +4526,3243 @@ export function AdminObsBroadcastStudioPage() {
 
                   {/* Visual Connected Camera Panel */}
                   <CameraPreviewGrid
-                cameras={cameras}
-                profile={profile}
-                obsConnected={obsConnected}
-                canManageCameras={canManageCameras}
-                previewSnapshots={previewSnapshots}
-                previewErrors={previewErrors}
-                capturingPreviewFor={capturingPreviewFor}
-                refreshingAllPreviews={refreshingAllPreviews}
-                switchingKey={switchingKey}
-                mutingCamId={mutingCamId}
-                reconnectingCamId={reconnectingCamId}
-                scaffoldingCount={scaffoldingCount}
-                selectedCameraIds={stagedCameraIds}
-                mainCameraId={stagedMainCameraId}
-                quickSwitchMode={quickSwitchMode}
-                onToggleQuickSwitchMode={setQuickSwitchMode}
-                onToggleSelectCamera={handleToggleSelectCamera}
-                onCutCameraLive={handleSwitchCamera}
-                onCapturePreview={(cam) => handleCaptureSourcePreview(cam)}
-                onRefreshAllPreviews={handleRefreshAllPreviews}
-                onCaptureActiveScenePreview={handleCaptureActiveScenePreview}
-                onToggleAudio={handleToggleCameraAudio}
-                onReconnectCamera={handleReconnectCamera}
-                onOpenQrWizard={(cam) => {
-                  setWizardCamera(cam);
-                  setWizardConnectUrl(null);
-                }}
-                onOpenLarixWizard={(cam) => {
-                  setLarixTargetCamera(cam);
-                  setLarixModalOpen(true);
-                  void loadMediaMTXConfig();
-                }}
-                onAddLarixCamera={() => {
-                  setLarixTargetCamera(null);
-                  setLarixModalOpen(true);
-                  void loadMediaMTXConfig();
-                }}
-                onAssignCameraToObs={handleAssignCameraToObs}
-                assigningObsCamId={assigningObsCamId}
-                onOpenMapSourcesModal={() => setMapSourcesModalOpen(true)}
-                onScaffoldCameras={handleScaffoldCameras}
-                onSyncObsState={handleSyncObsState}
-                onOpenCamerasTab={() => setActiveTab('cameras')}
-                obsTransforms={obsTransforms}
-                detectedContentMap={detectedContentMap}
-                onFrameContentDetected={handleFrameContentDetected}
-                updatingTransformCamId={updatingTransformCamId}
-                onUpdateCameraFraming={handleUpdateCameraFraming}
-              />
+                    cameras={cameras}
+                    profile={profile}
+                    obsConnected={obsConnected}
+                    canManageCameras={canManageCameras}
+                    previewSnapshots={previewSnapshots}
+                    previewErrors={previewErrors}
+                    capturingPreviewFor={capturingPreviewFor}
+                    refreshingAllPreviews={refreshingAllPreviews}
+                    switchingKey={switchingKey}
+                    mutingCamId={mutingCamId}
+                    reconnectingCamId={reconnectingCamId}
+                    scaffoldingCount={scaffoldingCount}
+                    selectedCameraIds={stagedCameraIds}
+                    mainCameraId={stagedMainCameraId}
+                    quickSwitchMode={quickSwitchMode}
+                    onToggleQuickSwitchMode={setQuickSwitchMode}
+                    onToggleSelectCamera={handleToggleSelectCamera}
+                    onCutCameraLive={handleSwitchCamera}
+                    onCapturePreview={(cam) => handleCaptureSourcePreview(cam)}
+                    onRefreshAllPreviews={handleRefreshAllPreviews}
+                    onCaptureActiveScenePreview={
+                      handleCaptureActiveScenePreview
+                    }
+                    onToggleAudio={handleToggleCameraAudio}
+                    onReconnectCamera={handleReconnectCamera}
+                    onOpenQrWizard={(cam) => {
+                      setWizardCamera(cam);
+                      setWizardConnectUrl(null);
+                    }}
+                    onOpenLarixWizard={(cam) => {
+                      setLarixTargetCamera(cam);
+                      setLarixModalOpen(true);
+                      void loadMediaMTXConfig();
+                    }}
+                    onAddLarixCamera={() => {
+                      setLarixTargetCamera(null);
+                      setLarixModalOpen(true);
+                      void loadMediaMTXConfig();
+                    }}
+                    onAssignCameraToObs={handleAssignCameraToObs}
+                    assigningObsCamId={assigningObsCamId}
+                    onOpenMapSourcesModal={() => setMapSourcesModalOpen(true)}
+                    onScaffoldCameras={handleScaffoldCameras}
+                    onSyncObsState={handleSyncObsState}
+                    onOpenCamerasTab={() => setActiveTab("cameras")}
+                    obsTransforms={obsTransforms}
+                    detectedContentMap={detectedContentMap}
+                    onFrameContentDetected={handleFrameContentDetected}
+                    updatingTransformCamId={updatingTransformCamId}
+                    onUpdateCameraFraming={handleUpdateCameraFraming}
+                  />
 
-              {/* Collapsible Advanced OBS Scenes, Scene Sources Visibility, Saved Presets & YouTube Output */}
-              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setShowAdvancedObsControls((v) => !v)}
-                  className="w-full px-4 sm:px-5 py-3.5 bg-slate-50 hover:bg-slate-100/80 flex flex-wrap items-center justify-between gap-2 text-left transition-colors"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Layers className="w-4 h-4 text-[#EA580C] shrink-0" />
-                    <div className="min-w-0">
-                      <p className="font-display text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide">
-                        Advanced OBS Controls, Native Scenes &amp; Saved Presets
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {profile.obsScenes.length} OBS scenes · {sceneItems.length} active sources · {scenes.length} saved presets
-                      </p>
-                    </div>
-                  </div>
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 shrink-0">
-                    <span>{showAdvancedObsControls ? 'Hide Panel' : 'Expand Panel'}</span>
-                    {showAdvancedObsControls ? (
-                      <ChevronUp className="w-4 h-4" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4" />
-                    )}
-                  </span>
-                </button>
-
-                {showAdvancedObsControls && (
-                  <div className="p-4 sm:p-5 border-t border-slate-200">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-sm font-bold text-slate-900 uppercase tracking-wide">
-                        Live OBS Studio Scenes ({profile.obsScenes.length})
-                      </h3>
-                      <p className="text-[11px] text-slate-500">
-                        Dynamically discovered from your local OBS — click any scene to switch live without restarting YouTube.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={!obsConnected || triggeringObsTransition}
-                        onClick={() => void handleTriggerObsSceneTransition()}
-                        title="Trigger OBS WebSocket v5 Studio Mode Scene Transition"
-                        className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-[11px] font-bold disabled:opacity-40 whitespace-nowrap shrink-0"
-                      >
-                        {triggeringObsTransition ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <ArrowRightLeft className="w-3 h-3" />
-                        )}
-                        <span>
-                          {triggeringObsTransition ? 'Transitioning...' : 'Trigger Scene Transition'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!obsConnected || togglingStudioMode}
-                        onClick={() => void handleSetStudioMode(!profile.studioModeEnabled)}
-                        className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold disabled:opacity-40 whitespace-nowrap shrink-0 ${
-                          profile.studioModeEnabled
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span>
-                          {togglingStudioMode
-                            ? 'Updating...'
-                            : profile.studioModeEnabled
-                              ? 'Studio Mode: ON'
-                              : 'Enable Studio Mode'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSyncObsState}
-                        disabled={!profile.agentOnline && profile.connectionMode === 'local_agent' ? true : refreshingScenes}
-                        className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 whitespace-nowrap shrink-0"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${refreshingScenes ? 'animate-spin' : ''}`} />
-                        <span>{refreshingScenes ? 'Refreshing...' : 'Refresh Scenes'}</span>
-                      </button>
-                      {profile.obsScenes.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (editingSceneLabels) {
-                              handleSaveSceneLabels();
-                            } else {
-                              setEditingSceneLabels(true);
-                            }
-                          }}
-                          disabled={savingSceneLabels}
-                          className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
-                        >
-                          <Edit3 className="w-3 h-3" />
-                          <span>
-                            {savingSceneLabels
-                              ? 'Saving...'
-                              : editingSceneLabels
-                                ? 'Save Labels'
-                                : 'Rename Labels'}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {profile.obsScenes.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      {obsConnected
-                        ? 'No scenes reported by OBS Studio yet. Add scenes in OBS and click Refresh Scenes.'
-                        : !profile.manualDisconnect &&
-                            (profile.connectionStatus === 'RECONNECTING' ||
-                              profile.connectionStatus === 'CONNECTION_LOST')
-                          ? 'OBS AUTO-RECONNECTING — Bridge and OBS stay linked until an Admin explicitly disconnects.'
-                          : 'OBS DISCONNECTED — Start OBS Studio on Windows and connect your Local OBS Bridge to load scenes dynamically.'}
-                    </p>
-                  ) : editingSceneLabels ? (
-                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                      {profile.obsScenes.map((sceneName) => (
-                        <div key={sceneName} className="flex items-center gap-2">
-                          <span className="text-[11px] font-mono text-slate-500 w-36 truncate" title={sceneName}>
-                            {sceneName}
-                          </span>
-                          <input
-                            type="text"
-                            value={sceneLabelDrafts[sceneName] ?? ''}
-                            onChange={(e) =>
-                              setSceneLabelDrafts((prev) => ({ ...prev, [sceneName]: e.target.value }))
-                            }
-                            placeholder={`Label for ${sceneName}`}
-                            className="flex-1 min-h-[34px] px-2.5 text-xs border border-slate-300 rounded-lg"
-                          />
+                  {/* Collapsible Advanced OBS Scenes, Scene Sources Visibility, Saved Presets & YouTube Output */}
+                  <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedObsControls((v) => !v)}
+                      className="w-full px-4 sm:px-5 py-3.5 bg-slate-50 hover:bg-slate-100/80 flex flex-wrap items-center justify-between gap-2 text-left transition-colors"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Layers className="w-4 h-4 text-[#EA580C] shrink-0" />
+                        <div className="min-w-0">
+                          <p className="font-display text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide">
+                            Advanced OBS Controls, Native Scenes &amp; Saved
+                            Presets
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {profile.obsScenes.length} OBS scenes ·{" "}
+                            {sceneItems.length} active sources · {scenes.length}{" "}
+                            saved presets
+                          </p>
                         </div>
-                      ))}
-                      <div className="flex justify-end gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setEditingSceneLabels(false)}
-                          className="min-h-[30px] px-3 text-xs font-semibold border border-slate-200 rounded-lg"
-                        >
-                          Cancel
-                        </button>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {profile.obsScenes.map((sceneName) => {
-                        const active = obsConnected && profile.activeObsScene === sceneName;
-                        const isSwitchingThis =
-                          switchingKey === `scene:${sceneName}` ||
-                          switchingSceneRequest?.targetScene === sceneName;
-                        const isAnySwitching =
-                          switchingKey !== null || Boolean(switchingSceneRequest);
-                        const friendly = profile.sceneLabels?.[sceneName]?.trim();
-                        return (
-                          <button
-                            key={sceneName}
-                            type="button"
-                            disabled={!obsConnected || isAnySwitching}
-                            onClick={() => handleSwitchSceneName(sceneName)}
-                            title={friendly ? `OBS Scene: ${sceneName}` : sceneName}
-                            className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                              active
-                                ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
-                                : isSwitchingThis
-                                  ? 'bg-orange-50 text-[#EA580C] border-[#EA580C]'
-                                  : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
-                            } disabled:opacity-55`}
-                          >
-                            {isSwitchingThis && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            <span>{friendly || sceneName}</span>
-                            {friendly && (
-                              <span
-                                className={`font-mono text-[10px] ${
-                                  active ? 'text-orange-100' : 'text-slate-400'
-                                }`}
-                              >
-                                ({sceneName})
-                              </span>
-                            )}
-                            {active && !isSwitchingThis && (
-                              <span className="ml-1 px-1.5 py-0.5 rounded bg-white/20 text-[9px] font-mono font-bold uppercase tracking-wider">
-                                LIVE
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Active Scene Source Visibility Control (GetSceneItemList / SetSceneItemEnabled) */}
-                  <div className="pt-3 mt-2 border-t border-slate-200 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                        Active Scene Sources {sceneItemsSceneName ? `(${sceneItemsSceneName})` : ''}
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 shrink-0">
+                        <span>
+                          {showAdvancedObsControls
+                            ? "Hide Panel"
+                            : "Expand Panel"}
+                        </span>
+                        {showAdvancedObsControls ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        disabled={!obsConnected || loadingSceneItems}
-                        onClick={() => loadSceneItems(profile.activeObsScene || '')}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 disabled:opacity-40"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${loadingSceneItems ? 'animate-spin' : ''}`} />
-                        <span>Refresh Sources</span>
-                      </button>
-                    </div>
-                    {!obsConnected ? (
-                      <p className="text-[11px] text-slate-500">
-                        Connect OBS Studio to inspect and toggle individual sources (cameras, scoreboard, overlays).
-                      </p>
-                    ) : loadingSceneItems ? (
-                      <p className="text-[11px] text-slate-500">Reading scene sources from OBS...</p>
-                    ) : sceneItems.length === 0 ? (
-                      <p className="text-[11px] text-slate-500">No sources reported in current program scene.</p>
-                    ) : (
-                      <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                        {sceneItems.map((item) => (
-                          <div
-                            key={`${item.sceneItemId}-${item.sourceName}`}
-                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-semibold text-slate-900 truncate">{item.sourceName}</p>
-                              <p className="text-[10px] font-mono text-slate-500 truncate">
-                                {item.inputKind || item.sourceType || 'source'}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={togglingItemId === item.sceneItemId}
-                              onClick={() => handleToggleSceneItem(item)}
-                              className={`min-h-[28px] inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold border whitespace-nowrap shrink-0 ${
-                                item.sceneItemEnabled
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                  : 'bg-slate-200 text-slate-600 border-slate-300 hover:bg-slate-300'
-                              } disabled:opacity-50`}
-                            >
-                              {item.sceneItemEnabled ? (
-                                <>
-                                  <Eye className="w-3 h-3" />
-                                  <span>Visible</span>
-                                </>
-                              ) : (
-                                <>
-                                  <EyeOff className="w-3 h-3" />
-                                  <span>Hidden</span>
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </section>
+                    </button>
 
-                <div className="space-y-5">
-                  {/* Saved Layout Presets */}
-                  <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-display text-sm font-bold text-slate-900 uppercase tracking-wide">
-                        Saved Layout Presets ({scenes.length})
-                      </h3>
-                      <span className="text-[11px] text-slate-500">One-click multi-cam recall</span>
-                    </div>
-
-                    {scenes.length === 0 ? (
-                      <p className="text-xs text-slate-500">
-                        Use &ldquo;Save Preset&rdquo; in the Dynamic Layout Builder above to store reusable split-screen scenes.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {scenes.map((sc) => {
-                          const isActive = obsConnected && profile.activeObsScene === sc.obsSceneName;
-                          return (
-                            <div
-                              key={sc.id}
-                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50"
-                            >
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-900 truncate">{sc.name}</p>
-                                <p className="text-[11px] font-mono text-slate-500 truncate">
-                                  {sc.obsSceneName} · {sc.layoutType} · {sc.cameraIds.length} cams
+                    {showAdvancedObsControls && (
+                      <div className="p-4 sm:p-5 border-t border-slate-200">
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                          <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <h3 className="font-display text-sm font-bold text-slate-900 uppercase tracking-wide">
+                                  Live OBS Studio Scenes (
+                                  {profile.obsScenes.length})
+                                </h3>
+                                <p className="text-[11px] text-slate-500">
+                                  Dynamically discovered from your local OBS —
+                                  click any scene to switch live without
+                                  restarting YouTube.
                                 </p>
                               </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
-                                  disabled={!obsConnected || applyingLayout}
-                                  onClick={() =>
-                                    handleApplyLayout({
-                                      layoutType: sc.layoutType,
-                                      cameraIds: sc.cameraIds,
-                                      mainCameraId: sc.mainCameraId || undefined,
-                                      pipPosition: sc.pipPosition || undefined,
-                                      pipSize: sc.pipSize || undefined,
-                                      sceneName: sc.obsSceneName,
-                                      includeScoreboardOverlay: sc.includeScoreboardOverlay,
-                                    })
+                                  disabled={
+                                    !obsConnected || triggeringObsTransition
                                   }
-                                  className={`min-h-[32px] px-3 py-1 rounded text-xs font-semibold ${
-                                    isActive
-                                      ? 'bg-emerald-600 text-white'
-                                      : 'bg-[#EA580C] text-white hover:bg-orange-600'
-                                  } disabled:opacity-40`}
+                                  onClick={() =>
+                                    void handleTriggerObsSceneTransition()
+                                  }
+                                  title="Trigger OBS WebSocket v5 Studio Mode Scene Transition"
+                                  className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-[11px] font-bold disabled:opacity-40 whitespace-nowrap shrink-0"
                                 >
-                                  {isActive ? 'Live' : 'Go Live'}
+                                  {triggeringObsTransition ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <ArrowRightLeft className="w-3 h-3" />
+                                  )}
+                                  <span>
+                                    {triggeringObsTransition
+                                      ? "Transitioning..."
+                                      : "Trigger Scene Transition"}
+                                  </span>
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={async () => {
-                                    try {
-                                      await obsStudioService.deleteScene(matchId!, sc.id);
-                                      await refetch();
-                                    } catch (err) {
-                                      setActionError(extractApiError(err, 'Failed to delete preset.'));
-                                    }
-                                  }}
-                                  title="Delete preset"
-                                  className="min-h-[32px] px-2 text-slate-400 hover:text-red-600"
+                                  disabled={!obsConnected || togglingStudioMode}
+                                  onClick={() =>
+                                    void handleSetStudioMode(
+                                      !profile.studioModeEnabled,
+                                    )
+                                  }
+                                  className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold disabled:opacity-40 whitespace-nowrap shrink-0 ${
+                                    profile.studioModeEnabled
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+                                  }`}
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>
+                                    {togglingStudioMode
+                                      ? "Updating..."
+                                      : profile.studioModeEnabled
+                                      ? "Studio Mode: ON"
+                                      : "Enable Studio Mode"}
+                                  </span>
                                 </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
-                </div>
-              </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ============================================================== */}
-          {/* TAB 1B: LIVE GRAPHICS & ADVERTISING STUDIO (LAZY EDITOR)       */}
-          {/* ============================================================== */}
-          {activeTab === 'graphics' && matchId && (
-            <div className="space-y-4 text-slate-900">
-              {graphicsStudioView === 'library' ? (
-                <SavedAdsLibraryPanel
-                  matchId={matchId}
-                  tournamentId={studio.match.tournamentId}
-                  graphicsState={studio.graphicsState}
-                  designs={savedAdDesigns}
-                  loadingDesigns={loadingAdDesigns}
-                  bridgeOnline={Boolean(profile.agentOnline)}
-                  scheduleRevision={scheduleRevision}
-                  onRefreshDesigns={loadSavedAdDesigns}
-                  onGraphicsStateChange={handleGraphicsStateChange}
-                  onOpenStudioNew={handleOpenGraphicsEditorNew}
-                  onOpenStudioEdit={handleOpenGraphicsEditorEdit}
-                  onNotifySuccess={notifySuccess}
-                  onNotifyError={(msg) => setActionError(msg)}
-                />
-              ) : (
-                <React.Suspense
-                  fallback={
-                    <div className="rounded-xl border border-slate-200 bg-white p-10 text-center space-y-2">
-                      <Loader2 className="w-6 h-6 animate-spin text-[#EA580C] mx-auto" />
-                      <p className="text-xs font-semibold text-slate-700">
-                        Loading Live Broadcast Graphics Studio...
-                      </p>
-                    </div>
-                  }
-                >
-                  <LazyGraphicsStudioEditor
-                    key={editingAdDesign?.id || 'new'}
-                    matchId={matchId}
-                    tournamentId={studio.match.tournamentId}
-                    initialDesign={editingAdDesign}
-                    graphicsState={studio.graphicsState}
-                    designs={savedAdDesigns}
-                    sponsors={studio.sponsors || []}
-                    obsConnected={obsConnected}
-                    bridgeOnline={Boolean(profile.agentOnline)}
-                    socketConnected={socketConnected}
-                    onBackToLibrary={() => setGraphicsStudioView('library')}
-                    onRefreshDesigns={loadSavedAdDesigns}
-                    onGraphicsStateChange={handleGraphicsStateChange}
-                    onNotifySuccess={notifySuccess}
-                    onNotifyError={(msg) => setActionError(msg)}
-                  />
-                </React.Suspense>
-              )}
-            </div>
-          )}
-
-          {/* ============================================================== */}
-          {/* TAB 2: UNLIMITED CAMERA & SMARTPHONE MANAGEMENT                 */}
-          {/* ============================================================== */}
-          {activeTab === 'cameras' && (
-            <section className="bg-white text-slate-900 border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-base font-bold text-slate-900">
-                    Dynamic Camera Registry ({cameras.length} Cameras)
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    No fixed camera limit — configure 2, 4, 6, 8, or more smartphone (VDO.Ninja), RTMP/MediaMTX, USB capture, or OBS sources.
-                  </p>
-                </div>
-
-                {canManageCameras && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setMapSourcesModalOpen(true)}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-900 bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100"
-                    >
-                      <Sliders className="w-3.5 h-3.5 text-[#EA580C]" />
-                      <span>Map OBS Sources</span>
-                    </button>
-                    {[2, 4, 6].map((cnt) => (
-                      <button
-                        key={cnt}
-                        type="button"
-                        disabled={scaffoldingCount !== null}
-                        onClick={() => handleScaffoldCameras(cnt)}
-                        className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-50"
-                      >
-                        {scaffoldingCount === cnt ? `Adding ${cnt}...` : `+ Add ${cnt} Mobile Cams`}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLarixTargetCamera(null);
-                        setLarixModalOpen(true);
-                        void loadMediaMTXConfig();
-                      }}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 border border-slate-700 rounded-lg hover:bg-slate-800"
-                    >
-                      <Wifi className="w-3.5 h-3.5 text-[#EA580C]" />
-                      <span>Add Camera → Larix Broadcaster</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingCamera(null);
-                        setCameraModalOpen(true);
-                      }}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Add Camera</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {cameras.length === 0 ? (
-                <EmptyState
-                  icon={<Camera className="w-6 h-6" />}
-                  title="No cameras configured for this match"
-                  description="Add smartphone cameras individually or use Quick Add buttons above to provision multiple cameras immediately."
-                />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
-                        <th className="py-2.5 pr-3">Order</th>
-                        <th className="py-2.5 pr-3">Camera / Angle</th>
-                        <th className="py-2.5 pr-3">Transport &amp; Profile</th>
-                        <th className="py-2.5 pr-3">OBS Scene / Source</th>
-                        <th className="py-2.5 pr-3">Real Status</th>
-                        <th className="py-2.5 pr-3">Operator</th>
-                        <th className="py-2.5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {cameras.map((cam, idx) => (
-                        <tr key={cam.cameraId} className={!cam.enabled ? 'opacity-55' : ''}>
-                          <td className="py-3 pr-3 whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              <span className="font-mono font-bold text-slate-700 w-6">
-                                #{cam.cameraNumber}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => handleMoveCamera(idx, -1)}
-                                className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-25"
-                                title="Move Up"
-                              >
-                                <ArrowUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === cameras.length - 1}
-                                onClick={() => handleMoveCamera(idx, 1)}
-                                className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-25"
-                                title="Move Down"
-                              >
-                                <ArrowDown className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-
-                          <td className="py-3 pr-3">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-slate-900">{cam.label || cam.name}</span>
-                              {cam.isDefault && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-                                  DEFAULT
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] font-mono text-slate-500">
-                              {cam.name} · {cam.position || 'Unassigned position'}
-                            </p>
-                          </td>
-
-                          <td className="py-3 pr-3 whitespace-nowrap">
-                            <span className="font-mono font-semibold text-slate-800">
-                              {cam.sourceType === 'mediamtx'
-                                ? `LARIX / ${(cam.streamProtocol || 'rtmp').toUpperCase()}`
-                                : cam.sourceType.toUpperCase()}
-                            </span>
-                            <p className="text-[11px] font-mono text-slate-500">
-                              {cam.sourceType === 'mediamtx' && cam.mediamtxStreamPath
-                                ? `Path: ${cam.mediamtxStreamPath}`
-                                : `${cam.resolution} · ${cam.fps}fps · ${cam.bitrateKbps}kbps${
-                                    cam.lowBandwidthMode ? ' · 4G Safe' : ''
-                                  }`}
-                            </p>
-                          </td>
-
-                          <td className="py-3 pr-3 font-mono text-[11px]">
-                            <p className="text-slate-800">{cam.obsSceneName || '—'}</p>
-                            <p className="text-slate-500">
-                              {cam.obsInputName || '—'}
-                              {cam.sourceType === 'mediamtx' && (
-                                <span
-                                  className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                                    cam.obsSourceAvailable
-                                      ? 'bg-emerald-50 text-emerald-700'
-                                      : 'bg-amber-50 text-amber-800'
-                                  }`}
+                                <button
+                                  type="button"
+                                  onClick={handleSyncObsState}
+                                  disabled={
+                                    !profile.agentOnline &&
+                                    profile.connectionMode === "local_agent"
+                                      ? true
+                                      : refreshingScenes
+                                  }
+                                  className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 whitespace-nowrap shrink-0"
                                 >
-                                  {cam.obsSourceAvailable ? 'OBS READY' : 'NEEDS SYNC'}
-                                </span>
-                              )}
-                            </p>
-                          </td>
-
-                          <td className="py-3 pr-3">
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded border text-[10px] font-mono font-bold ${cameraStatusBadgeClass(
-                                cam.status
-                              )}`}
-                            >
-                              {cam.sourceType === 'mediamtx' && cam.mediamtxRevoked
-                                ? 'REVOKED'
-                                : cam.sourceType === 'mediamtx' && cam.mediamtxPublisherConnected
-                                  ? 'LARIX STREAMING'
-                                  : cam.status}
-                            </span>
-                            {cam.lastError && (
-                              <p className="text-[10px] text-red-600 mt-1 max-w-[180px] truncate" title={cam.lastError}>
-                                {cam.lastError}
-                              </p>
-                            )}
-                          </td>
-
-                          <td className="py-3 pr-3 text-slate-700">
-                            {cam.operatorName || <span className="text-slate-400">Unassigned</span>}
-                          </td>
-
-                          <td className="py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              {cam.sourceType === 'mediamtx' ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    disabled={!obsConnected || assigningObsCamId === cam.cameraId || cam.mediamtxRevoked}
-                                    onClick={() => handleAssignCameraToObs(cam)}
-                                    title="Create or update FFmpeg Media Source in OBS Studio"
-                                    className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-45"
-                                  >
-                                    <Layers className="w-3.5 h-3.5" />
-                                    <span>{assigningObsCamId === cam.cameraId ? 'Syncing...' : 'Sync OBS'}</span>
-                                  </button>
+                                  <RefreshCw
+                                    className={`w-3 h-3 ${
+                                      refreshingScenes ? "animate-spin" : ""
+                                    }`}
+                                  />
+                                  <span>
+                                    {refreshingScenes
+                                      ? "Refreshing..."
+                                      : "Refresh Scenes"}
+                                  </span>
+                                </button>
+                                {profile.obsScenes.length > 0 && (
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setLarixTargetCamera(cam);
-                                      setLarixModalOpen(true);
-                                      void loadMediaMTXConfig();
+                                      if (editingSceneLabels) {
+                                        handleSaveSceneLabels();
+                                      } else {
+                                        setEditingSceneLabels(true);
+                                      }
                                     }}
-                                    title="Larix Server URL, Stream Key & Setup QR"
-                                    className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#EA580C] bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100"
+                                    disabled={savingSceneLabels}
+                                    className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
                                   >
-                                    <Wifi className="w-3.5 h-3.5" />
-                                    <span>Larix Setup</span>
+                                    <Edit3 className="w-3 h-3" />
+                                    <span>
+                                      {savingSceneLabels
+                                        ? "Saving..."
+                                        : editingSceneLabels
+                                        ? "Save Labels"
+                                        : "Rename Labels"}
+                                    </span>
                                   </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setWizardCamera(cam);
-                                    setWizardConnectUrl(null);
-                                  }}
-                                  title="Smartphone Setup QR & OBS URL"
-                                  className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#EA580C] bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100"
-                                >
-                                  <QrCode className="w-3.5 h-3.5" />
-                                  <span>Setup QR</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={testingCamId === cam.cameraId}
-                                onClick={() => handleTestCamera(cam)}
-                                className="min-h-[32px] px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100"
-                              >
-                                {testingCamId === cam.cameraId ? '...' : 'Test'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={mutingCamId === cam.cameraId}
-                                onClick={() => handleToggleCameraAudio(cam)}
-                                title="Toggle Camera Audio Mute"
-                                className="min-h-[32px] px-2 py-1 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg"
-                              >
-                                {Boolean(cam.obsInputMuted ?? cam.audioMuted ?? cam.telemetry?.audioMuted) ? (
-                                  <MicOff className="w-3.5 h-3.5 text-red-600" />
-                                ) : (
-                                  <Mic className="w-3.5 h-3.5" />
                                 )}
-                              </button>
-                              {canManageCameras && (cam.status === 'CONNECTED' || cam.status === 'ACTIVE') && (
-                                <button
-                                  type="button"
-                                  disabled={disconnectingCamId === cam.cameraId}
-                                  onClick={() => handleDisconnectCamera(cam)}
-                                  title="Disconnect Camera Session"
-                                  className="min-h-[32px] px-2 py-1 text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
-                                >
-                                  <Unplug className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              {canManageCameras && (
-                                <>
+                              </div>
+                            </div>
+
+                            {profile.obsScenes.length === 0 ? (
+                              <p className="text-xs text-slate-500">
+                                {obsConnected
+                                  ? "No scenes reported by OBS Studio yet. Add scenes in OBS and click Refresh Scenes."
+                                  : !profile.manualDisconnect &&
+                                    (profile.connectionStatus ===
+                                      "RECONNECTING" ||
+                                      profile.connectionStatus ===
+                                        "CONNECTION_LOST")
+                                  ? "OBS AUTO-RECONNECTING — Bridge and OBS stay linked until an Admin explicitly disconnects."
+                                  : "OBS DISCONNECTED — Start OBS Studio on Windows and connect your Local OBS Bridge to load scenes dynamically."}
+                              </p>
+                            ) : editingSceneLabels ? (
+                              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                                {profile.obsScenes.map((sceneName) => (
+                                  <div
+                                    key={sceneName}
+                                    className="flex items-center gap-2"
+                                  >
+                                    <span
+                                      className="text-[11px] font-mono text-slate-500 w-36 truncate"
+                                      title={sceneName}
+                                    >
+                                      {sceneName}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      value={sceneLabelDrafts[sceneName] ?? ""}
+                                      onChange={(e) =>
+                                        setSceneLabelDrafts((prev) => ({
+                                          ...prev,
+                                          [sceneName]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder={`Label for ${sceneName}`}
+                                      className="flex-1 min-h-[34px] px-2.5 text-xs border border-slate-300 rounded-lg"
+                                    />
+                                  </div>
+                                ))}
+                                <div className="flex justify-end gap-2 pt-1">
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      handleToggleCameraField(
-                                        cam,
-                                        { enabled: !cam.enabled },
-                                        `${cam.name} ${cam.enabled ? 'disabled' : 'enabled'}.`
-                                      )
-                                    }
-                                    className="min-h-[32px] px-2 py-1 text-[11px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100"
+                                    onClick={() => setEditingSceneLabels(false)}
+                                    className="min-h-[30px] px-3 text-xs font-semibold border border-slate-200 rounded-lg"
                                   >
-                                    {cam.enabled ? 'Disable' : 'Enable'}
+                                    Cancel
                                   </button>
-                                  {!cam.isDefault && (
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap gap-2">
+                                {profile.obsScenes.map((sceneName) => {
+                                  const active =
+                                    obsConnected &&
+                                    profile.activeObsScene === sceneName;
+                                  const isSwitchingThis =
+                                    switchingKey === `scene:${sceneName}` ||
+                                    switchingSceneRequest?.targetScene ===
+                                      sceneName;
+                                  const isAnySwitching =
+                                    switchingKey !== null ||
+                                    Boolean(switchingSceneRequest);
+                                  const friendly =
+                                    profile.sceneLabels?.[sceneName]?.trim();
+                                  return (
+                                    <button
+                                      key={sceneName}
+                                      type="button"
+                                      disabled={!obsConnected || isAnySwitching}
+                                      onClick={() =>
+                                        handleSwitchSceneName(sceneName)
+                                      }
+                                      title={
+                                        friendly
+                                          ? `OBS Scene: ${sceneName}`
+                                          : sceneName
+                                      }
+                                      className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                                        active
+                                          ? "bg-[#EA580C] text-white border-[#EA580C] shadow-xs"
+                                          : isSwitchingThis
+                                          ? "bg-orange-50 text-[#EA580C] border-[#EA580C]"
+                                          : "bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100"
+                                      } disabled:opacity-55`}
+                                    >
+                                      {isSwitchingThis && (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      )}
+                                      <span>{friendly || sceneName}</span>
+                                      {friendly && (
+                                        <span
+                                          className={`font-mono text-[10px] ${
+                                            active
+                                              ? "text-orange-100"
+                                              : "text-slate-400"
+                                          }`}
+                                        >
+                                          ({sceneName})
+                                        </span>
+                                      )}
+                                      {active && !isSwitchingThis && (
+                                        <span className="ml-1 px-1.5 py-0.5 rounded bg-white/20 text-[9px] font-mono font-bold uppercase tracking-wider">
+                                          LIVE
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Active Scene Source Visibility Control (GetSceneItemList / SetSceneItemEnabled) */}
+                            <div className="pt-3 mt-2 border-t border-slate-200 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                                  Active Scene Sources{" "}
+                                  {sceneItemsSceneName
+                                    ? `(${sceneItemsSceneName})`
+                                    : ""}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={!obsConnected || loadingSceneItems}
+                                  onClick={() =>
+                                    loadSceneItems(profile.activeObsScene || "")
+                                  }
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 disabled:opacity-40"
+                                >
+                                  <RefreshCw
+                                    className={`w-3 h-3 ${
+                                      loadingSceneItems ? "animate-spin" : ""
+                                    }`}
+                                  />
+                                  <span>Refresh Sources</span>
+                                </button>
+                              </div>
+                              {!obsConnected ? (
+                                <p className="text-[11px] text-slate-500">
+                                  Connect OBS Studio to inspect and toggle
+                                  individual sources (cameras, scoreboard,
+                                  overlays).
+                                </p>
+                              ) : loadingSceneItems ? (
+                                <p className="text-[11px] text-slate-500">
+                                  Reading scene sources from OBS...
+                                </p>
+                              ) : sceneItems.length === 0 ? (
+                                <p className="text-[11px] text-slate-500">
+                                  No sources reported in current program scene.
+                                </p>
+                              ) : (
+                                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                                  {sceneItems.map((item) => (
+                                    <div
+                                      key={`${item.sceneItemId}-${item.sourceName}`}
+                                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="font-semibold text-slate-900 truncate">
+                                          {item.sourceName}
+                                        </p>
+                                        <p className="text-[10px] font-mono text-slate-500 truncate">
+                                          {item.inputKind ||
+                                            item.sourceType ||
+                                            "source"}
+                                        </p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          togglingItemId === item.sceneItemId
+                                        }
+                                        onClick={() =>
+                                          handleToggleSceneItem(item)
+                                        }
+                                        className={`min-h-[28px] inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold border whitespace-nowrap shrink-0 ${
+                                          item.sceneItemEnabled
+                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                                            : "bg-slate-200 text-slate-600 border-slate-300 hover:bg-slate-300"
+                                        } disabled:opacity-50`}
+                                      >
+                                        {item.sceneItemEnabled ? (
+                                          <>
+                                            <Eye className="w-3 h-3" />
+                                            <span>Visible</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <EyeOff className="w-3 h-3" />
+                                            <span>Hidden</span>
+                                          </>
+                                        )}
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </section>
+
+                          <div className="space-y-5">
+                            {/* Saved Layout Presets */}
+                            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                              <div className="flex items-center justify-between">
+                                <h3 className="font-display text-sm font-bold text-slate-900 uppercase tracking-wide">
+                                  Saved Layout Presets ({scenes.length})
+                                </h3>
+                                <span className="text-[11px] text-slate-500">
+                                  One-click multi-cam recall
+                                </span>
+                              </div>
+
+                              {scenes.length === 0 ? (
+                                <p className="text-xs text-slate-500">
+                                  Use &ldquo;Save Preset&rdquo; in the Dynamic
+                                  Layout Builder above to store reusable
+                                  split-screen scenes.
+                                </p>
+                              ) : (
+                                <div className="space-y-2">
+                                  {scenes.map((sc) => {
+                                    const isActive =
+                                      obsConnected &&
+                                      profile.activeObsScene ===
+                                        sc.obsSceneName;
+                                    return (
+                                      <div
+                                        key={sc.id}
+                                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50"
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="text-xs font-bold text-slate-900 truncate">
+                                            {sc.name}
+                                          </p>
+                                          <p className="text-[11px] font-mono text-slate-500 truncate">
+                                            {sc.obsSceneName} · {sc.layoutType}{" "}
+                                            · {sc.cameraIds.length} cams
+                                          </p>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              !obsConnected || applyingLayout
+                                            }
+                                            onClick={() =>
+                                              handleApplyLayout({
+                                                layoutType: sc.layoutType,
+                                                cameraIds: sc.cameraIds,
+                                                mainCameraId:
+                                                  sc.mainCameraId || undefined,
+                                                pipPosition:
+                                                  sc.pipPosition || undefined,
+                                                pipSize:
+                                                  sc.pipSize || undefined,
+                                                sceneName: sc.obsSceneName,
+                                                includeScoreboardOverlay:
+                                                  sc.includeScoreboardOverlay,
+                                              })
+                                            }
+                                            className={`min-h-[32px] px-3 py-1 rounded text-xs font-semibold ${
+                                              isActive
+                                                ? "bg-emerald-600 text-white"
+                                                : "bg-[#EA580C] text-white hover:bg-orange-600"
+                                            } disabled:opacity-40`}
+                                          >
+                                            {isActive ? "Live" : "Go Live"}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              try {
+                                                await obsStudioService.deleteScene(
+                                                  matchId!,
+                                                  sc.id,
+                                                );
+                                                await refetch();
+                                              } catch (err) {
+                                                setActionError(
+                                                  extractApiError(
+                                                    err,
+                                                    "Failed to delete preset.",
+                                                  ),
+                                                );
+                                              }
+                                            }}
+                                            title="Delete preset"
+                                            className="min-h-[32px] px-2 text-slate-400 hover:text-red-600"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </section>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* ============================================================== */}
+              {/* TAB 1B: LIVE GRAPHICS & ADVERTISING STUDIO (LAZY EDITOR)       */}
+              {/* ============================================================== */}
+              {activeTab === "graphics" && matchId && (
+                <div className="space-y-4 text-slate-900">
+                  {graphicsStudioView === "library" ? (
+                    <SavedAdsLibraryPanel
+                      matchId={matchId}
+                      tournamentId={studio.match.tournamentId}
+                      graphicsState={studio.graphicsState}
+                      designs={savedAdDesigns}
+                      loadingDesigns={loadingAdDesigns}
+                      bridgeOnline={Boolean(profile.agentOnline)}
+                      scheduleRevision={scheduleRevision}
+                      onRefreshDesigns={loadSavedAdDesigns}
+                      onGraphicsStateChange={handleGraphicsStateChange}
+                      onOpenStudioNew={handleOpenGraphicsEditorNew}
+                      onOpenStudioEdit={handleOpenGraphicsEditorEdit}
+                      onNotifySuccess={notifySuccess}
+                      onNotifyError={(msg) => setActionError(msg)}
+                    />
+                  ) : (
+                    <React.Suspense
+                      fallback={
+                        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center space-y-2">
+                          <Loader2 className="w-6 h-6 animate-spin text-[#EA580C] mx-auto" />
+                          <p className="text-xs font-semibold text-slate-700">
+                            Loading Live Broadcast Graphics Studio...
+                          </p>
+                        </div>
+                      }
+                    >
+                      <LazyGraphicsStudioEditor
+                        key={editingAdDesign?.id || "new"}
+                        matchId={matchId}
+                        tournamentId={studio.match.tournamentId}
+                        initialDesign={editingAdDesign}
+                        graphicsState={studio.graphicsState}
+                        designs={savedAdDesigns}
+                        sponsors={studio.sponsors || []}
+                        obsConnected={obsConnected}
+                        bridgeOnline={Boolean(profile.agentOnline)}
+                        socketConnected={socketConnected}
+                        onBackToLibrary={() => setGraphicsStudioView("library")}
+                        onRefreshDesigns={loadSavedAdDesigns}
+                        onGraphicsStateChange={handleGraphicsStateChange}
+                        onNotifySuccess={notifySuccess}
+                        onNotifyError={(msg) => setActionError(msg)}
+                      />
+                    </React.Suspense>
+                  )}
+                </div>
+              )}
+
+              {/* ============================================================== */}
+              {/* TAB 2: UNLIMITED CAMERA & SMARTPHONE MANAGEMENT                 */}
+              {/* ============================================================== */}
+              {activeTab === "cameras" && (
+                <section className="bg-white text-slate-900 border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-slate-900">
+                        Dynamic Camera Registry ({cameras.length} Cameras)
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        No fixed camera limit — configure 2, 4, 6, 8, or more
+                        smartphone (VDO.Ninja), RTMP/MediaMTX, USB capture, or
+                        OBS sources.
+                      </p>
+                    </div>
+
+                    {canManageCameras && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setMapSourcesModalOpen(true)}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-900 bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100"
+                        >
+                          <Sliders className="w-3.5 h-3.5 text-[#EA580C]" />
+                          <span>Map OBS Sources</span>
+                        </button>
+                        {[2, 4, 6].map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            disabled={scaffoldingCount !== null}
+                            onClick={() => handleScaffoldCameras(cnt)}
+                            className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-50"
+                          >
+                            {scaffoldingCount === cnt
+                              ? `Adding ${cnt}...`
+                              : `+ Add ${cnt} Mobile Cams`}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLarixTargetCamera(null);
+                            setLarixModalOpen(true);
+                            void loadMediaMTXConfig();
+                          }}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 border border-slate-700 rounded-lg hover:bg-slate-800"
+                        >
+                          <Wifi className="w-3.5 h-3.5 text-[#EA580C]" />
+                          <span>Add Camera → Larix Broadcaster</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCamera(null);
+                            setCameraModalOpen(true);
+                          }}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Add Camera</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {cameras.length === 0 ? (
+                    <EmptyState
+                      icon={<Camera className="w-6 h-6" />}
+                      title="No cameras configured for this match"
+                      description="Add smartphone cameras individually or use Quick Add buttons above to provision multiple cameras immediately."
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                            <th className="py-2.5 pr-3">Order</th>
+                            <th className="py-2.5 pr-3">Camera / Angle</th>
+                            <th className="py-2.5 pr-3">
+                              Transport &amp; Profile
+                            </th>
+                            <th className="py-2.5 pr-3">OBS Scene / Source</th>
+                            <th className="py-2.5 pr-3">Real Status</th>
+                            <th className="py-2.5 pr-3">Operator</th>
+                            <th className="py-2.5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {cameras.map((cam, idx) => (
+                            <tr
+                              key={cam.cameraId}
+                              className={!cam.enabled ? "opacity-55" : ""}
+                            >
+                              <td className="py-3 pr-3 whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  <span className="font-mono font-bold text-slate-700 w-6">
+                                    #{cam.cameraNumber}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0}
+                                    onClick={() => handleMoveCamera(idx, -1)}
+                                    className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-25"
+                                    title="Move Up"
+                                  >
+                                    <ArrowUp className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx === cameras.length - 1}
+                                    onClick={() => handleMoveCamera(idx, 1)}
+                                    className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-25"
+                                    title="Move Down"
+                                  >
+                                    <ArrowDown className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+
+                              <td className="py-3 pr-3">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-bold text-slate-900">
+                                    {cam.label || cam.name}
+                                  </span>
+                                  {cam.isDefault && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                      DEFAULT
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] font-mono text-slate-500">
+                                  {cam.name} ·{" "}
+                                  {cam.position || "Unassigned position"}
+                                </p>
+                              </td>
+
+                              <td className="py-3 pr-3 whitespace-nowrap">
+                                <span className="font-mono font-semibold text-slate-800">
+                                  {cam.sourceType === "mediamtx"
+                                    ? `LARIX / ${(
+                                        cam.streamProtocol || "rtmp"
+                                      ).toUpperCase()}`
+                                    : cam.sourceType.toUpperCase()}
+                                </span>
+                                <p className="text-[11px] font-mono text-slate-500">
+                                  {cam.sourceType === "mediamtx" &&
+                                  cam.mediamtxStreamPath
+                                    ? `Path: ${cam.mediamtxStreamPath}`
+                                    : `${cam.resolution} · ${cam.fps}fps · ${
+                                        cam.bitrateKbps
+                                      }kbps${
+                                        cam.lowBandwidthMode ? " · 4G Safe" : ""
+                                      }`}
+                                </p>
+                              </td>
+
+                              <td className="py-3 pr-3 font-mono text-[11px]">
+                                <p className="text-slate-800">
+                                  {cam.obsSceneName || "—"}
+                                </p>
+                                <p className="text-slate-500">
+                                  {cam.obsInputName || "—"}
+                                  {cam.sourceType === "mediamtx" && (
+                                    <span
+                                      className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                        cam.obsSourceAvailable
+                                          ? "bg-emerald-50 text-emerald-700"
+                                          : "bg-amber-50 text-amber-800"
+                                      }`}
+                                    >
+                                      {cam.obsSourceAvailable
+                                        ? "OBS READY"
+                                        : "NEEDS SYNC"}
+                                    </span>
+                                  )}
+                                </p>
+                              </td>
+
+                              <td className="py-3 pr-3">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded border text-[10px] font-mono font-bold ${cameraStatusBadgeClass(
+                                    cam.status,
+                                  )}`}
+                                >
+                                  {cam.sourceType === "mediamtx" &&
+                                  cam.mediamtxRevoked
+                                    ? "REVOKED"
+                                    : cam.sourceType === "mediamtx" &&
+                                      cam.mediamtxPublisherConnected
+                                    ? "LARIX STREAMING"
+                                    : cam.status}
+                                </span>
+                                {cam.lastError && (
+                                  <p
+                                    className="text-[10px] text-red-600 mt-1 max-w-[180px] truncate"
+                                    title={cam.lastError}
+                                  >
+                                    {cam.lastError}
+                                  </p>
+                                )}
+                              </td>
+
+                              <td className="py-3 pr-3 text-slate-700">
+                                {cam.operatorName || (
+                                  <span className="text-slate-400">
+                                    Unassigned
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  {cam.sourceType === "mediamtx" ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          !obsConnected ||
+                                          assigningObsCamId === cam.cameraId ||
+                                          cam.mediamtxRevoked
+                                        }
+                                        onClick={() =>
+                                          handleAssignCameraToObs(cam)
+                                        }
+                                        title="Create or update FFmpeg Media Source in OBS Studio"
+                                        className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-45"
+                                      >
+                                        <Layers className="w-3.5 h-3.5" />
+                                        <span>
+                                          {assigningObsCamId === cam.cameraId
+                                            ? "Syncing..."
+                                            : "Sync OBS"}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setLarixTargetCamera(cam);
+                                          setLarixModalOpen(true);
+                                          void loadMediaMTXConfig();
+                                        }}
+                                        title="Larix Server URL, Stream Key & Setup QR"
+                                        className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#EA580C] bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100"
+                                      >
+                                        <Wifi className="w-3.5 h-3.5" />
+                                        <span>Larix Setup</span>
+                                      </button>
+                                    </>
+                                  ) : (
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        handleToggleCameraField(
-                                          cam,
-                                          { isDefault: true },
-                                          `${cam.name} set as primary default camera.`
-                                        )
-                                      }
-                                      title="Set as Default Primary Camera"
-                                      className="min-h-[32px] px-2 py-1 text-slate-500 hover:text-amber-600 border border-slate-200 rounded-lg"
+                                      onClick={() => {
+                                        setWizardCamera(cam);
+                                        setWizardConnectUrl(null);
+                                      }}
+                                      title="Smartphone Setup QR & OBS URL"
+                                      className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#EA580C] bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100"
                                     >
-                                      <Star className="w-3.5 h-3.5" />
+                                      <QrCode className="w-3.5 h-3.5" />
+                                      <span>Setup QR</span>
                                     </button>
                                   )}
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setEditingCamera(cam);
-                                      setCameraModalOpen(true);
-                                    }}
-                                    title="Edit camera"
-                                    className="min-h-[32px] px-2 py-1 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg"
+                                    disabled={testingCamId === cam.cameraId}
+                                    onClick={() => handleTestCamera(cam)}
+                                    className="min-h-[32px] px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100"
                                   >
-                                    <Edit3 className="w-3.5 h-3.5" />
+                                    {testingCamId === cam.cameraId
+                                      ? "..."
+                                      : "Test"}
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => setDeleteCameraTarget(cam)}
-                                    title="Delete camera"
-                                    className="min-h-[32px] px-2 py-1 text-slate-500 hover:text-red-600 border border-slate-200 rounded-lg"
+                                    disabled={mutingCamId === cam.cameraId}
+                                    onClick={() => handleToggleCameraAudio(cam)}
+                                    title="Toggle Camera Audio Mute"
+                                    className="min-h-[32px] px-2 py-1 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    {Boolean(
+                                      cam.obsInputMuted ??
+                                        cam.audioMuted ??
+                                        cam.telemetry?.audioMuted,
+                                    ) ? (
+                                      <MicOff className="w-3.5 h-3.5 text-red-600" />
+                                    ) : (
+                                      <Mic className="w-3.5 h-3.5" />
+                                    )}
                                   </button>
-                                </>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                                  {canManageCameras &&
+                                    (cam.status === "CONNECTED" ||
+                                      cam.status === "ACTIVE") && (
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          disconnectingCamId === cam.cameraId
+                                        }
+                                        onClick={() =>
+                                          handleDisconnectCamera(cam)
+                                        }
+                                        title="Disconnect Camera Session"
+                                        className="min-h-[32px] px-2 py-1 text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+                                      >
+                                        <Unplug className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  {canManageCameras && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleToggleCameraField(
+                                            cam,
+                                            { enabled: !cam.enabled },
+                                            `${cam.name} ${
+                                              cam.enabled
+                                                ? "disabled"
+                                                : "enabled"
+                                            }.`,
+                                          )
+                                        }
+                                        className="min-h-[32px] px-2 py-1 text-[11px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100"
+                                      >
+                                        {cam.enabled ? "Disable" : "Enable"}
+                                      </button>
+                                      {!cam.isDefault && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleToggleCameraField(
+                                              cam,
+                                              { isDefault: true },
+                                              `${cam.name} set as primary default camera.`,
+                                            )
+                                          }
+                                          title="Set as Default Primary Camera"
+                                          className="min-h-[32px] px-2 py-1 text-slate-500 hover:text-amber-600 border border-slate-200 rounded-lg"
+                                        >
+                                          <Star className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingCamera(cam);
+                                          setCameraModalOpen(true);
+                                        }}
+                                        title="Edit camera"
+                                        className="min-h-[32px] px-2 py-1 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDeleteCameraTarget(cam)
+                                        }
+                                        title="Delete camera"
+                                        className="min-h-[32px] px-2 py-1 text-slate-500 hover:text-red-600 border border-slate-200 rounded-lg"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
               )}
-            </section>
-          )}
 
-          {/* ============================================================== */}
-          {/* TAB 3: STREAM OUTPUT MONITOR & OVERLAY STUDIO SUMMARY          */}
-          {/* ============================================================== */}
-          {activeTab === 'scoreboard' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-slate-900">
-              <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                  <div>
-                    <h2 className="font-display text-base font-bold text-slate-900">
-                      Live Output Monitor &amp; MediaMTX Receiver
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Verify what spectators currently see on {studio.match.activeStreamingProvider.toUpperCase()} without leaving Stream Output.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowInlineYtPreview((v) => !v)}
-                    className="min-h-[34px] px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5"
-                  >
-                    <Tv className="w-3.5 h-3.5 text-[#EA580C]" />
-                    <span>{showInlineYtPreview ? 'Hide Player' : 'Preview Live Feed'}</span>
-                  </button>
-                </div>
-
-                {showInlineYtPreview && (
-                  <div className="relative aspect-video w-full rounded-lg overflow-hidden border border-slate-800 bg-black">
-                    <LiveStreamPlayer
-                      provider={studio.match.activeStreamingProvider}
-                      youtubeVideoId={studio.match.youtubeVideoId || ''}
-                      title={studio.match.matchTitle}
-                    />
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
-                    <span className="text-slate-600 font-medium">MediaMTX Receiver</span>
-                    <span
-                      className={`font-mono font-bold ${
-                        profile.mediamtxState?.running ? 'text-emerald-700' : 'text-slate-500'
-                      }`}
-                    >
-                      {profile.mediamtxState?.running
-                        ? `Running (${profile.mediamtxState.activePathCount ?? profile.mediamtxState.activePaths?.length ?? 0} paths)`
-                        : 'Standby'}
-                    </span>
-                  </div>
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
-                    <span className="text-slate-600 font-medium">Public Failover &amp; Streams</span>
-                    <Link
-                      to="/admin/live-streams"
-                      className="font-semibold text-[#EA580C] hover:underline"
-                    >
-                      Open Live Streams →
-                    </Link>
-                  </div>
-                </div>
-              </section>
-
-              <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                  <div>
-                    <h2 className="font-display text-base font-bold text-slate-900">
-                      OBS Broadcast Overlay Status
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Style, positioning &amp; scale are managed in Overlay Studio.
-                    </p>
-                  </div>
-                  <Link
-                    to={`/broadcast/overlay/${matchId}`}
-                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600"
-                  >
-                    <Tv className="w-3.5 h-3.5" />
-                    <span>Overlay Studio →</span>
-                  </Link>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    OBS Browser Source URL (1920×1080)
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      readOnly
-                      value={studio.scoreboardOverlayUrl}
-                      onFocus={(e) => e.currentTarget.select()}
-                      className="flex-1 min-h-[36px] px-3 text-xs font-mono border border-slate-300 rounded-lg bg-slate-50"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => copyText('sbUrl', studio.scoreboardOverlayUrl)}
-                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 text-xs font-semibold bg-slate-900 text-white rounded-lg"
-                    >
-                      {copiedKey === 'sbUrl' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedKey === 'sbUrl' ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <span className="block text-[10px] text-slate-500 uppercase">Style / Mode</span>
-                    <span className="font-bold text-slate-900 truncate block">
-                      {currentOverlay.style} · {currentOverlay.visible ? currentOverlay.mode : 'hidden'}
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <span className="block text-[10px] text-slate-500 uppercase">Sponsors / Staged</span>
-                    <span className="font-bold text-slate-900 truncate block">
-                      {profile.selectedSponsorIds.length} active · {currentOverlay.sponsorAdName || 'None'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span className="text-[11px] text-slate-500">
-                    Configure sponsor banners &amp; timeout ads:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('ads')}
-                    className="min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-                  >
-                    <Megaphone className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Sponsor &amp; Timeout Ads →</span>
-                  </button>
-                </div>
-              </section>
-            </div>
-          )}
-
-          {/* ============================================================== */}
-          {/* TAB 2B: DEDICATED SPONSOR AD & TIMEOUT AD STUDIO               */}
-          {/* ============================================================== */}
-          {activeTab === 'ads' && matchId && (
-            <BroadcastSponsorAndTimeoutTab
-              matchId={matchId}
-              matchSport={studio.match.gameName}
-              sponsors={studio.sponsors}
-              selectedSponsorIds={profile.selectedSponsorIds}
-              overlayConfig={currentOverlay}
-              savingOverlay={savingOverlay}
-              savingSponsors={savingSponsors}
-              canManageCatalog={Boolean(
-                adminUser &&
-                  (adminUser.role === 'SUPER_ADMIN' ||
-                    adminUser.role === 'ADMIN' ||
-                    adminUser.permissions?.manageSponsors)
-              )}
-              onUpdateOverlay={handleUpdateOverlay}
-              onToggleMatchSponsor={handleToggleSponsor}
-              onSponsorsChanged={refetch}
-              onBackToControlRoom={() => setActiveTab('control_room')}
-              onNotifySuccess={notifySuccess}
-              onNotifyError={(msg) => setActionError(msg)}
-            />
-          )}
-
-          {/* ============================================================== */}
-          {/* TAB 4: ONE-CLICK WINDOWS OBS BRIDGE & CONNECTION STUDIO         */}
-          {/* ============================================================== */}
-          {activeTab === 'settings' && (() => {
-            const activeMatchBridge =
-              bridges.find(
-                (b) =>
-                  b.status === 'ACTIVE' &&
-                  ((matchId && b.assignedMatchIds.includes(matchId)) || b.connectionStatus === 'ONLINE')
-              ) || bridges.find((b) => b.status === 'ACTIVE') || null;
-            const bridgeIsOnline = Boolean(
-              profile.agentOnline || activeMatchBridge?.connectionStatus === 'ONLINE'
-            );
-            const installerSizeMb =
-              installerStatus?.sizeBytes && installerStatus.sizeBytes > 0
-                ? `${(installerStatus.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
-                : 'Windows x64 Installer';
-            const countdownMin = String(Math.floor(pairingRemainingSec / 60)).padStart(2, '0');
-            const countdownSec = String(pairingRemainingSec % 60).padStart(2, '0');
-
-            return (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-slate-900">
-              {/* BEGINNER-FRIENDLY ONE-CLICK WINDOWS BRIDGE SETUP CARD */}
-              <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Laptop className="w-4 h-4 text-[#EA580C]" />
-                      <h2 className="font-display text-base font-bold text-slate-900">
-                        MaidanLive Windows OBS Bridge (One-Click Desktop App)
-                      </h2>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      No Node.js, terminal commands, or JSON editing required. Install once on your streaming PC, pair in one click, and switch OBS scenes remotely while YouTube Live stays continuous.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={checkInstallerAndLocalBridge}
-                      disabled={probingLocalBridge}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${probingLocalBridge ? 'animate-spin' : ''}`} />
-                      <span>Check Local App</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={loadBridges}
-                      disabled={loadingBridges}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${loadingBridges ? 'animate-spin' : ''}`} />
-                      <span>Refresh Status</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Clear Real-Time Bridge & OBS Status Strip */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
-                    <p className="text-[11px] font-semibold text-slate-500">Desktop Bridge App</p>
-                    <div className="mt-1 flex items-center gap-2">
-                      {localBridgeProbe?.running ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
-                          <CheckCircle2 className="w-4 h-4" />
-                          Running Locally on PC
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                          <Circle className="w-3.5 h-3.5 text-slate-400" />
-                          Not Detected in Browser
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      {localBridgeProbe?.running
-                        ? localBridgeProbe.paired
-                          ? `Paired (${localBridgeProbe.bridgeId || 'Active'})${
-                              localBridgeProbe.bridgeVersion || localBridgeProbe.version
-                                ? ` · v${localBridgeProbe.bridgeVersion || localBridgeProbe.version}`
-                                : ''
-                            }`
-                          : 'Ready to pair in 1 click'
-                        : 'Download & launch setup if not installed'}
-                    </p>
-                  </div>
-
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
-                    <p className="text-[11px] font-semibold text-slate-500">Bridge Connection</p>
-                    <div className="mt-1 flex items-center gap-2">
-                      {(() => {
-                        const isAdminPausedBridge = Boolean(
-                          activeMatchBridge?.manualDisconnect || profile.manualDisconnect
-                        );
-                        const explicitState =
-                          activeMatchBridge?.bridgeConnectionState ||
-                          profile.bridgeConnectionState ||
-                          (bridgeIsOnline ? 'CONNECTED' : 'OFFLINE');
-                        if (explicitState === 'CONNECTED') {
-                          return (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
-                              <Wifi className="w-4 h-4" />
-                              CONNECTED ({activeMatchBridge?.bridgeId || profile.agentLabel || 'Connected'})
-                            </span>
-                          );
-                        }
-                        if (explicitState === 'RECONNECTING') {
-                          return (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700">
-                              <Wifi className="w-4 h-4 animate-pulse" />
-                              RECONNECTING...
-                            </span>
-                          );
-                        }
-                        if (explicitState === 'CONNECTION_LOST') {
-                          return (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700">
-                              <Wifi className="w-4 h-4 animate-pulse" />
-                              RECONNECTING (LINK HELD)
-                            </span>
-                          );
-                        }
-                        return (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                            <WifiOff className="w-4 h-4 text-slate-400" />
-                            {isAdminPausedBridge ? 'DISCONNECTED (ADMIN)' : 'OFFLINE'}
-                          </span>
-                        );
-                      })()}
-                    </div>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      {activeMatchBridge?.manualDisconnect || profile.manualDisconnect
-                        ? 'Paused by Administrator — click Reconnect in OBS Bridge app to resume'
-                        : activeMatchBridge?.lastDisconnectReason || profile.lastDisconnectReason
-                          ? `Auto-reconnecting (${activeMatchBridge?.lastDisconnectReason || profile.lastDisconnectReason})`
-                          : bridgeIsOnline
-                            ? `${
-                                profile.bridgeVersion || activeMatchBridge?.bridgeVersion
-                                  ? `Bridge v${profile.bridgeVersion || activeMatchBridge?.bridgeVersion} · `
-                                  : 'Legacy Bridge · '
-                              }${
-                                profile.mediamtxControlSupported || activeMatchBridge?.mediamtxControlSupported
-                                  ? 'MediaMTX Remote Ready'
-                                  : 'MediaMTX Remote Upgrade Needed'
-                              }`
-                            : 'Outbound secure tunnel (stays connected until Admin disconnects)'}
-                    </p>
-                  </div>
-
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
-                    <p className="text-[11px] font-semibold text-slate-500">OBS Studio (Local PC)</p>
-                    <div className="mt-1 flex items-center gap-2">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${obsStatusBadgeClass(
-                          profile.connectionStatus
-                        )}`}
+              {/* ============================================================== */}
+              {/* TAB 3: STREAM OUTPUT MONITOR & OVERLAY STUDIO SUMMARY          */}
+              {/* ============================================================== */}
+              {activeTab === "scoreboard" && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-slate-900">
+                  <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                      <div>
+                        <h2 className="font-display text-base font-bold text-slate-900">
+                          Live Output Monitor &amp; MediaMTX Receiver
+                        </h2>
+                        <p className="text-xs text-slate-500">
+                          Verify what spectators currently see on{" "}
+                          {studio.match.activeStreamingProvider.toUpperCase()}{" "}
+                          without leaving Stream Output.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowInlineYtPreview((v) => !v)}
+                        className="min-h-[34px] px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5"
                       >
-                        OBS {profile.connectionStatus}
-                      </span>
+                        <Tv className="w-3.5 h-3.5 text-[#EA580C]" />
+                        <span>
+                          {showInlineYtPreview
+                            ? "Hide Player"
+                            : "Preview Live Feed"}
+                        </span>
+                      </button>
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      {obsConnected
-                        ? `${profile.obsVersion || 'OBS'} · ${profile.obsScenes.length} scenes`
-                        : profile.manualDisconnect
-                          ? 'Disconnected by Admin — click Connect OBS Studio to resume'
-                          : profile.lastError || 'Auto-reconnecting to OBS port 4455 (stays linked until Admin disconnects)'}
-                    </p>
-                  </div>
 
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
-                    <p className="text-[11px] font-semibold text-slate-500">Assigned Match</p>
-                    <p className="mt-1 text-xs font-bold text-slate-900 truncate" title={studio?.match?.matchTitle}>
-                      {studio?.match?.matchTitle || 'Current Match'}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Active Scene: <strong className="text-[#EA580C]">{profile.activeObsScene || 'None'}</strong>
-                    </p>
-                  </div>
-                </div>
-
-                {/* Live Primary Audio Peak Meter & Studio Mode Scene Transition Deck */}
-                {(() => {
-                  const effectiveMeter =
-                    (obsConnected ? audioMeter || profile.audioMeter : null) ||
-                    (localBridgeProbe?.obsConnected ? localBridgeProbe?.audioMeter : null) ||
-                    null;
-                  const effectiveObsConnected = Boolean(
-                    obsConnected || (localBridgeProbe?.running && localBridgeProbe?.obsConnected)
-                  );
-                  const availableSceneNames =
-                    profile.obsScenes && profile.obsScenes.length > 0
-                      ? profile.obsScenes
-                      : activeMatchBridge?.obsScenes && activeMatchBridge.obsScenes.length > 0
-                        ? activeMatchBridge.obsScenes
-                        : localBridgeProbe?.obsScenes || [];
-                  const availableTransitions =
-                    profile.obsTransitions && profile.obsTransitions.length > 0
-                      ? profile.obsTransitions
-                      : activeMatchBridge?.obsTransitions && activeMatchBridge.obsTransitions.length > 0
-                        ? activeMatchBridge.obsTransitions
-                        : localBridgeProbe?.obsTransitions || [];
-                  const effectiveStudioMode = Boolean(
-                    profile.studioModeEnabled ??
-                      activeMatchBridge?.studioModeEnabled ??
-                      localBridgeProbe?.studioModeEnabled
-                  );
-                  const effectivePreviewScene =
-                    previewSceneDraft ||
-                    profile.previewObsScene ||
-                    activeMatchBridge?.previewObsScene ||
-                    localBridgeProbe?.previewObsScene ||
-                    '';
-                  const effectiveProgramScene =
-                    profile.activeObsScene ||
-                    activeMatchBridge?.activeObsScene ||
-                    localBridgeProbe?.activeObsScene ||
-                    'None';
-                  const effectiveTransition =
-                    selectedTransitionDraft ||
-                    profile.currentTransitionName ||
-                    activeMatchBridge?.currentTransitionName ||
-                    localBridgeProbe?.currentTransitionName ||
-                    '';
-
-                  return (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-                      <div className="lg:col-span-7">
-                        <ObsAudioPeakMeter
-                          audioMeter={effectiveMeter}
-                          obsConnected={effectiveObsConnected}
-                          primaryAudioInput={
-                            profile.primaryAudioInput || localBridgeProbe?.primaryAudioInput || ''
-                          }
-                          availableAudioInputs={
-                            effectiveMeter?.availableAudioInputs ||
-                            (profile.obsInputs || []).map((i) => i.inputName)
-                          }
-                          theme="light"
-                          selectingInput={selectingAudioInput}
-                          togglingMute={togglingAudioMute}
-                          onSelectPrimaryInput={(name) => void handleSelectPrimaryAudioInput(name)}
-                          onToggleMute={(name, next) =>
-                            void handleTogglePrimaryAudioMute(name, next)
-                          }
+                    {showInlineYtPreview && (
+                      <div className="relative aspect-video w-full rounded-lg overflow-hidden border border-slate-800 bg-black">
+                        <LiveStreamPlayer
+                          provider={studio.match.activeStreamingProvider}
+                          youtubeVideoId={studio.match.youtubeVideoId || ""}
+                          title={studio.match.matchTitle}
                         />
                       </div>
-
-                      <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col justify-between gap-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <ArrowRightLeft className="w-4 h-4 text-[#EA580C]" />
-                            <div>
-                              <p className="text-xs font-bold text-slate-900">
-                                OBS Scene Transition (WebSocket v5)
-                              </p>
-                              <p className="text-[11px] text-slate-500">
-                                Program: <strong className="font-mono text-slate-800">{effectiveProgramScene}</strong>
-                                {effectivePreviewScene ? (
-                                  <>
-                                    {' · '}Preview:{' '}
-                                    <strong className="font-mono text-emerald-700">{effectivePreviewScene}</strong>
-                                  </>
-                                ) : null}
-                              </p>
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={!obsConnected || togglingStudioMode}
-                            onClick={() => void handleSetStudioMode(!effectiveStudioMode)}
-                            className={`min-h-[28px] px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold border disabled:opacity-45 ${
-                              effectiveStudioMode
-                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
-                            }`}
-                          >
-                            {togglingStudioMode
-                              ? 'SYNCING...'
-                              : effectiveStudioMode
-                                ? 'STUDIO MODE ON'
-                                : 'STUDIO MODE OFF'}
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <div>
-                            <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                              Preview Scene
-                            </label>
-                            <select
-                              aria-label="OBS Preview Scene"
-                              value={effectivePreviewScene}
-                              disabled={!effectiveObsConnected || availableSceneNames.length === 0}
-                              onChange={(e) => {
-                                const nextScene = e.target.value;
-                                setPreviewSceneDraft(nextScene);
-                                if (obsConnected && nextScene) {
-                                  void handleSetPreviewScene(nextScene);
-                                }
-                              }}
-                              className="w-full min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 disabled:opacity-50"
-                            >
-                              {availableSceneNames.length === 0 ? (
-                                <option value="">No OBS scenes</option>
-                              ) : (
-                                availableSceneNames.map((scene) => (
-                                  <option key={scene} value={scene}>
-                                    {scene}
-                                  </option>
-                                ))
-                              )}
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                              Transition
-                            </label>
-                            <select
-                              aria-label="OBS Scene Transition"
-                              value={effectiveTransition}
-                              disabled={!effectiveObsConnected || availableTransitions.length === 0}
-                              onChange={(e) => setSelectedTransitionDraft(e.target.value)}
-                              className="w-full min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 disabled:opacity-50"
-                            >
-                              {availableTransitions.length === 0 ? (
-                                <option value="">Active OBS Transition</option>
-                              ) : (
-                                availableTransitions.map((t) => (
-                                  <option key={t.transitionName} value={t.transitionName}>
-                                    {t.transitionName}
-                                  </option>
-                                ))
-                              )}
-                            </select>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={!effectiveObsConnected || triggeringObsTransition}
-                          onClick={() => void handleTriggerObsSceneTransition()}
-                          className="w-full min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold disabled:opacity-45 transition-colors"
-                        >
-                          {triggeringObsTransition ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <ArrowRightLeft className="w-4 h-4" />
-                          )}
-                          <span>
-                            {triggeringObsTransition
-                              ? 'Triggering OBS Transition...'
-                              : 'Trigger Scene Transition'}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Primary Beginner Action Row */}
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {installerStatus?.available ? (
-                    <>
-                      <a
-                        href={resolveApiUrl('/obs/bridge/installer/download')}
-                        download={installerStatus.fileName || 'MaidanLive OBS Bridge Setup.exe'}
-                        className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-slate-900 rounded-xl hover:bg-slate-800 whitespace-nowrap shrink-0"
-                      >
-                        <Download className="w-4 h-4 text-[#EA580C]" />
-                        <span>
-                          Download Windows Bridge{installerStatus.version ? ` v${installerStatus.version}` : ''} ({installerSizeMb})
-                        </span>
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyText(
-                            'bridgeInstallerUrl',
-                            resolveApiUrl('/obs/bridge/installer/download')
-                          )
-                        }
-                        className="min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 whitespace-nowrap shrink-0"
-                        title="Copy direct installer download link if browser iframe blocks downloads"
-                      >
-                        {copiedKey === 'bridgeInstallerUrl' ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        <span>{copiedKey === 'bridgeInstallerUrl' ? 'Link Copied' : 'Copy Installer URL'}</span>
-                      </button>
-                    </>
-                  ) : (
-                    <span className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded-xl">
-                      <Download className="w-4 h-4" />
-                      <span>Windows Installer Preparing...</span>
-                    </span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenOrPairBridge(activeMatchBridge?.bridgeId)}
-                    disabled={generatingPairing}
-                    className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-[#EA580C] rounded-xl hover:bg-orange-600 disabled:opacity-50 whitespace-nowrap shrink-0"
-                  >
-                    {generatingPairing ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Laptop className="w-4 h-4" />
                     )}
-                    <span>
-                      {localBridgeProbe?.running
-                        ? localBridgeProbe.paired
-                          ? 'Re-Pair / Link This Match'
-                          : 'Pair Running Bridge Now'
-                        : 'Open / Pair Bridge'}
-                    </span>
-                  </button>
 
-                  {obsConnected && (
-                    <button
-                      type="button"
-                      onClick={handleSyncObsState}
-                      disabled={refreshingScenes}
-                      className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${refreshingScenes ? 'animate-spin' : ''}`} />
-                      <span>Refresh Scenes</span>
-                    </button>
-                  )}
-
-                  {activeMatchBridge &&
-                    activeMatchBridge.status === 'ACTIVE' &&
-                    !activeMatchBridge.manualDisconnect &&
-                    (activeMatchBridge.connectionStatus === 'ONLINE' ||
-                      activeMatchBridge.bridgeConnectionState === 'RECONNECTING' ||
-                      activeMatchBridge.bridgeConnectionState === 'CONNECTION_LOST') && (
-                    <>
-                      {activeMatchBridge.connectionStatus === 'ONLINE' && (
-                        <button
-                          type="button"
-                          onClick={() => handleReconnectBridgeObs(activeMatchBridge)}
-                          disabled={busyBridgeId === activeMatchBridge.bridgeId}
-                          className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                        <span className="text-slate-600 font-medium">
+                          MediaMTX Receiver
+                        </span>
+                        <span
+                          className={`font-mono font-bold ${
+                            profile.mediamtxState?.running
+                              ? "text-emerald-700"
+                              : "text-slate-500"
+                          }`}
                         >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>Reconnect OBS</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleDisconnectBridge(activeMatchBridge)}
-                        disabled={busyBridgeId === activeMatchBridge.bridgeId}
-                        className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 disabled:opacity-50 whitespace-nowrap shrink-0"
-                      >
-                        <Unplug className="w-3.5 h-3.5" />
-                        <span>Disconnect Bridge</span>
-                      </button>
-                    </>
-                  )}
-                </div>
+                          {profile.mediamtxState?.running
+                            ? `Running (${
+                                profile.mediamtxState.activePathCount ??
+                                profile.mediamtxState.activePaths?.length ??
+                                0
+                              } paths)`
+                            : "Standby"}
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                        <span className="text-slate-600 font-medium">
+                          Public Failover &amp; Streams
+                        </span>
+                        <Link
+                          to="/admin/live-streams"
+                          className="font-semibold text-[#EA580C] hover:underline"
+                        >
+                          Open Live Streams →
+                        </Link>
+                      </div>
+                    </div>
+                  </section>
 
-                {/* Live 5-Minute Single-Use Pairing Code Box (Fallback if browser blocks protocol) */}
-                {pairingInfo && (
-                  <div className="p-4 rounded-xl bg-slate-950 text-slate-100 border border-slate-800 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
                       <div>
-                        <p className="text-xs font-bold text-emerald-400">
-                          One-Time Pairing Code Ready (Single-Use · Expires in{' '}
-                          <span className="font-mono tabular-nums">
-                            {countdownMin}:{countdownSec}
-                          </span>
-                          )
-                        </p>
-                        <p className="text-[11px] text-slate-300 mt-0.5">
-                          If MaidanLive OBS Bridge did not open automatically, open it from your Windows Desktop shortcut and enter this Pairing Code:
+                        <h2 className="font-display text-base font-bold text-slate-900">
+                          OBS Broadcast Overlay Status
+                        </h2>
+                        <p className="text-xs text-slate-500">
+                          Style, positioning &amp; scale are managed in Overlay
+                          Studio.
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setPairingInfo(null)}
-                        className="text-xs text-slate-400 hover:text-white px-2 py-1"
+                      <Link
+                        to={`/broadcast/overlay/${matchId}`}
+                        className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600"
                       >
-                        Dismiss
-                      </button>
+                        <Tv className="w-3.5 h-3.5" />
+                        <span>Overlay Studio →</span>
+                      </Link>
                     </div>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <div className="px-4 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-xl font-extrabold tracking-[0.18em] text-amber-300 tabular-nums">
-                        {pairingInfo.pairingCode}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyText('pairCode', pairingInfo.pairingCode)}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-600"
-                      >
-                        {copiedKey === 'pairCode' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>Copy Code</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copyText('pairServer', pairingInfo.serverUrl)}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-100 text-xs font-semibold hover:bg-slate-700"
-                      >
-                        {copiedKey === 'pairServer' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>Copy Server URL</span>
-                      </button>
-                      <a
-                        href={pairingInfo.protocolUrl}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-100 text-xs font-semibold hover:bg-slate-700"
-                      >
-                        <Laptop className="w-3.5 h-3.5" />
-                        <span>Launch App Protocol</span>
-                      </a>
-                    </div>
-                  </div>
-                )}
 
-              </section>
-
-              {/* Registered Windows Local OBS Bridges Panel (Paired Devices List + Advanced Toggle) */}
-              <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <KeyRound className="w-4 h-4 text-[#EA580C]" />
-                      <h2 className="font-display text-base font-bold text-slate-900">
-                        Paired Bridges &amp; Match Assignments
-                      </h2>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Manage authorized OBS Bridge devices, switch assigned matches, reconnect OBS, or revoke access at any time.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvancedBridgeSetup((v) => !v)}
-                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
-                  >
-                    <Terminal className="w-3.5 h-3.5" />
-                    <span>
-                      {showAdvancedBridgeSetup
-                        ? 'Hide Advanced / Manual Setup'
-                        : 'Advanced: Manual Registration & Direct WS'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Register New Bridge Form (Shown inside Advanced Manual Setup) */}
-                {showAdvancedBridgeSetup && (
-                <form
-                  onSubmit={handleRegisterBridge}
-                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end bg-slate-50 border border-slate-200 rounded-xl p-3.5"
-                >
-                  <div className="lg:col-span-3">
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Bridge Name
-                    </label>
-                    <input
-                      type="text"
-                      value={bridgeNameDraft}
-                      onChange={(e) => setBridgeNameDraft(e.target.value)}
-                      placeholder="e.g. Ground Laptop OBS"
-                      className="w-full min-h-[38px] px-3 text-xs bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                  <div className="lg:col-span-3">
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Device / Operator Label
-                    </label>
-                    <input
-                      type="text"
-                      value={bridgeLabelDraft}
-                      onChange={(e) => setBridgeLabelDraft(e.target.value)}
-                      placeholder="e.g. Stadium Pitch-1 Windows PC"
-                      className="w-full min-h-[38px] px-3 text-xs bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                  <div className="lg:col-span-3">
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Bridge Owner
-                    </label>
-                    <select
-                      value={bridgeOwnerDraft}
-                      onChange={(e) => setBridgeOwnerDraft(e.target.value)}
-                      className="w-full min-h-[38px] px-3 text-xs bg-white border border-slate-300 rounded-lg"
-                    >
-                      <option value="">Current User ({adminUser?.name || 'Me'})</option>
-                      {(studio?.operators || []).map((op) => (
-                        <option key={op.id} value={op.id}>
-                          {op.name} ({op.role})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="lg:col-span-3 flex flex-wrap items-center justify-between gap-2">
-                    <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={assignBridgeToCurrentMatch}
-                        onChange={(e) => setAssignBridgeToCurrentMatch(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-300 text-[#EA580C]"
-                      />
-                      <span>Assign to match</span>
-                    </label>
-                    <button
-                      type="submit"
-                      disabled={registeringBridge}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600 disabled:opacity-50 whitespace-nowrap shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{registeringBridge ? 'Registering...' : 'Register Windows Bridge'}</span>
-                    </button>
-                  </div>
-                </form>
-                )}
-
-                {/* One-Time Generated Bridge Token & Downloadable config.json */}
-                {createdBridgeSecret && (
-                  <div className="p-4 rounded-xl bg-slate-950 text-slate-100 border border-slate-800 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-bold text-emerald-400">
-                          Bridge Credentials Ready (Token shown once — store locally on your OBS laptop):
-                        </p>
-                        <p className="text-[11px] font-mono text-slate-300 mt-0.5">
-                          Bridge ID: <strong className="text-white">{createdBridgeSecret.bridge.bridgeId}</strong> · Token Prefix: {createdBridgeSecret.bridge.tokenPrefix}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                        OBS Browser Source URL (1920×1080)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={studio.scoreboardOverlayUrl}
+                          onFocus={(e) => e.currentTarget.select()}
+                          className="flex-1 min-h-[36px] px-3 text-xs font-mono border border-slate-300 rounded-lg bg-slate-50"
+                        />
                         <button
                           type="button"
-                          onClick={() => downloadBridgeConfigJson(createdBridgeSecret)}
-                          className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-600 whitespace-nowrap shrink-0"
+                          onClick={() =>
+                            copyText("sbUrl", studio.scoreboardOverlayUrl)
+                          }
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3 text-xs font-semibold bg-slate-900 text-white rounded-lg"
                         >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download config.json</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => copyText('bridgeCmd', createdBridgeSecret.command)}
-                          className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold hover:bg-slate-700 whitespace-nowrap shrink-0"
-                        >
-                          {copiedKey === 'bridgeCmd' ? (
+                          {copiedKey === "sbUrl" ? (
                             <Check className="w-3.5 h-3.5 text-emerald-400" />
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
-                          <span>Copy CLI</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCreatedBridgeSecret(null)}
-                          className="min-h-[34px] px-2.5 py-1 text-xs text-slate-400 hover:text-white"
-                        >
-                          Dismiss
+                          <span>
+                            {copiedKey === "sbUrl" ? "Copied" : "Copy"}
+                          </span>
                         </button>
                       </div>
                     </div>
-                    <pre className="text-[11px] font-mono whitespace-pre-wrap break-all bg-slate-900/80 p-2.5 rounded-lg border border-slate-800 text-slate-200">
-                      {createdBridgeSecret.command}
-                    </pre>
-                    <p className="text-[11px] text-slate-400">
-                      Tip: Open the downloaded <span className="font-mono text-slate-200">config.json</span> inside <span className="font-mono text-slate-200">deploy/obs-agent/</span> and replace <span className="font-mono text-amber-300">YOUR_OBS_WEBSOCKET_PASSWORD</span> with your local OBS Studio port 4455 password, then run <span className="font-mono text-slate-200">start-windows-bridge.bat</span>.
-                    </p>
-                  </div>
-                )}
 
-                {/* Registered Bridges Table / Cards */}
-                {bridges.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-2">
-                    No registered Windows OBS bridges yet. Click <strong>Register Windows Bridge</strong> above to generate your persistent Bridge ID and <span className="font-mono">config.json</span>.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {bridges.map((br) => {
-                      const isAssigned = matchId ? br.assignedMatchIds.includes(matchId) : false;
-                      const isRevoked = br.status === 'REVOKED';
-                      const isManualBridgeDisconnect = Boolean(br.manualDisconnect) && !isRevoked;
-                      const isOnline = br.connectionStatus === 'ONLINE' && !isRevoked && !isManualBridgeDisconnect;
-                      const isAutoRecovering =
-                        !isRevoked &&
-                        !isManualBridgeDisconnect &&
-                        !isOnline &&
-                        (br.bridgeConnectionState === 'RECONNECTING' ||
-                          br.bridgeConnectionState === 'CONNECTION_LOST' ||
-                          br.connectionStatus === 'RECONNECTING' ||
-                          br.connectionStatus === 'CONNECTION_LOST');
-                      const busy = busyBridgeId === br.bridgeId;
-                      return (
-                        <div
-                          key={br.bridgeId}
-                          className={`p-3.5 rounded-xl border space-y-2.5 ${
-                            isRevoked
-                              ? 'border-red-200 bg-red-50/40'
-                              : isOnline && isAssigned
-                                ? 'border-emerald-300 bg-emerald-50/30'
-                                : 'border-slate-200 bg-slate-50/70'
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-mono text-xs font-bold text-slate-900">
-                                  {br.bridgeId}
-                                </span>
-                                <span className="text-xs font-bold text-slate-800 truncate">
-                                  · {br.name}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                                Owner: <strong>{br.ownerName || 'Admin'}</strong>
-                                {br.label && br.label !== br.name ? ` · ${br.label}` : ''}
-                              </p>
+                    <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="block text-[10px] text-slate-500 uppercase">
+                          Style / Mode
+                        </span>
+                        <span className="font-bold text-slate-900 truncate block">
+                          {currentOverlay.style} ·{" "}
+                          {currentOverlay.visible
+                            ? currentOverlay.mode
+                            : "hidden"}
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="block text-[10px] text-slate-500 uppercase">
+                          Sponsors / Staged
+                        </span>
+                        <span className="font-bold text-slate-900 truncate block">
+                          {profile.selectedSponsorIds.length} active ·{" "}
+                          {currentOverlay.sponsorAdName || "None"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-slate-500">
+                        Configure sponsor banners &amp; timeout ads:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("ads")}
+                        className="min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                      >
+                        <Megaphone className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Sponsor &amp; Timeout Ads →</span>
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              )}
+
+              {/* ============================================================== */}
+              {/* TAB 2B: DEDICATED SPONSOR AD & TIMEOUT AD STUDIO               */}
+              {/* ============================================================== */}
+              {activeTab === "ads" && matchId && (
+                <BroadcastSponsorAndTimeoutTab
+                  matchId={matchId}
+                  matchSport={studio.match.gameName}
+                  sponsors={studio.sponsors}
+                  selectedSponsorIds={profile.selectedSponsorIds}
+                  overlayConfig={currentOverlay}
+                  savingOverlay={savingOverlay}
+                  savingSponsors={savingSponsors}
+                  canManageCatalog={Boolean(
+                    adminUser &&
+                      (adminUser.role === "SUPER_ADMIN" ||
+                        adminUser.role === "ADMIN" ||
+                        adminUser.permissions?.manageSponsors),
+                  )}
+                  onUpdateOverlay={handleUpdateOverlay}
+                  onToggleMatchSponsor={handleToggleSponsor}
+                  onSponsorsChanged={refetch}
+                  onBackToControlRoom={() => setActiveTab("control_room")}
+                  onNotifySuccess={notifySuccess}
+                  onNotifyError={(msg) => setActionError(msg)}
+                />
+              )}
+
+              {/* ============================================================== */}
+              {/* TAB 4: ONE-CLICK WINDOWS OBS BRIDGE & CONNECTION STUDIO         */}
+              {/* ============================================================== */}
+              {activeTab === "settings" &&
+                (() => {
+                  const activeMatchBridge =
+                    bridges.find(
+                      (b) =>
+                        b.status === "ACTIVE" &&
+                        ((matchId && b.assignedMatchIds.includes(matchId)) ||
+                          b.connectionStatus === "ONLINE"),
+                    ) ||
+                    bridges.find((b) => b.status === "ACTIVE") ||
+                    null;
+                  const bridgeIsOnline = Boolean(
+                    profile.agentOnline ||
+                      activeMatchBridge?.connectionStatus === "ONLINE",
+                  );
+                  const installerSizeMb =
+                    installerStatus?.sizeBytes && installerStatus.sizeBytes > 0
+                      ? `${(installerStatus.sizeBytes / (1024 * 1024)).toFixed(
+                          1,
+                        )} MB`
+                      : "Windows x64 Installer";
+                  const countdownMin = String(
+                    Math.floor(pairingRemainingSec / 60),
+                  ).padStart(2, "0");
+                  const countdownSec = String(
+                    pairingRemainingSec % 60,
+                  ).padStart(2, "0");
+
+                  return (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-slate-900">
+                      {/* BEGINNER-FRIENDLY ONE-CLICK WINDOWS BRIDGE SETUP CARD */}
+                      <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <Laptop className="w-4 h-4 text-[#EA580C]" />
+                              <h2 className="font-display text-base font-bold text-slate-900">
+                                MaidanLive Windows OBS Bridge (One-Click Desktop
+                                App)
+                              </h2>
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
-                                  isRevoked
-                                    ? 'bg-red-100 text-red-800 border-red-200'
-                                    : isManualBridgeDisconnect
-                                      ? 'bg-slate-200 text-slate-700 border-slate-300'
-                                      : br.bridgeConnectionState === 'CONNECTED' || isOnline
-                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                        : isAutoRecovering
-                                          ? 'bg-amber-100 text-amber-800 border-amber-200'
-                                          : 'bg-slate-200 text-slate-700 border-slate-300'
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              No Node.js, terminal commands, or JSON editing
+                              required. Install once on your streaming PC, pair
+                              in one click, and switch OBS scenes remotely while
+                              YouTube Live stays continuous.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={checkInstallerAndLocalBridge}
+                              disabled={probingLocalBridge}
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${
+                                  probingLocalBridge ? "animate-spin" : ""
                                 }`}
-                              >
-                                {isRevoked
-                                  ? 'REVOKED'
-                                  : isManualBridgeDisconnect
-                                    ? 'DISCONNECTED (ADMIN)'
-                                    : br.bridgeConnectionState === 'RECONNECTING' || br.connectionStatus === 'RECONNECTING'
-                                      ? 'RECONNECTING'
-                                      : br.bridgeConnectionState === 'CONNECTION_LOST' || br.connectionStatus === 'CONNECTION_LOST'
-                                        ? 'RECONNECTING'
-                                        : isOnline
-                                          ? 'CONNECTED'
-                                          : 'OFFLINE'}
-                              </span>
-                              {!isRevoked && (
-                                <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${obsStatusBadgeClass(
-                                    br.obsStatus
-                                  )}`}
-                                >
-                                  OBS {br.obsStatus}
+                              />
+                              <span>Check Local App</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={loadBridges}
+                              disabled={loadingBridges}
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${
+                                  loadingBridges ? "animate-spin" : ""
+                                }`}
+                              />
+                              <span>Refresh Status</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Clear Real-Time Bridge & OBS Status Strip */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              Desktop Bridge App
+                            </p>
+                            <div className="mt-1 flex items-center gap-2">
+                              {localBridgeProbe?.running ? (
+                                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                                  <CheckCircle2 className="w-4 h-4" />
+                                  Running Locally on PC
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                                  <Circle className="w-3.5 h-3.5 text-slate-400" />
+                                  Not Detected in Browser
                                 </span>
                               )}
                             </div>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              {localBridgeProbe?.running
+                                ? localBridgeProbe.paired
+                                  ? `Paired (${
+                                      localBridgeProbe.bridgeId || "Active"
+                                    })${
+                                      localBridgeProbe.bridgeVersion ||
+                                      localBridgeProbe.version
+                                        ? ` · v${
+                                            localBridgeProbe.bridgeVersion ||
+                                            localBridgeProbe.version
+                                          }`
+                                        : ""
+                                    }`
+                                  : "Ready to pair in 1 click"
+                                : "Download & launch setup if not installed"}
+                            </p>
                           </div>
 
-                          <div className="text-[11px] font-mono text-slate-600 space-y-0.5">
-                            <p>
-                              Token: {br.tokenPrefix || '—'} · Matches: {br.assignedMatchIds.length}
-                              {br.obsVersion ? ` · OBS ${br.obsVersion}` : ''}
-                              {br.bridgeVersion ? ` · Bridge v${br.bridgeVersion}` : ''}
+                          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              Bridge Connection
+                            </p>
+                            <div className="mt-1 flex items-center gap-2">
+                              {(() => {
+                                const isAdminPausedBridge = Boolean(
+                                  activeMatchBridge?.manualDisconnect ||
+                                    profile.manualDisconnect,
+                                );
+                                const explicitState =
+                                  activeMatchBridge?.bridgeConnectionState ||
+                                  profile.bridgeConnectionState ||
+                                  (bridgeIsOnline ? "CONNECTED" : "OFFLINE");
+                                if (explicitState === "CONNECTED") {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                                      <Wifi className="w-4 h-4" />
+                                      CONNECTED (
+                                      {activeMatchBridge?.bridgeId ||
+                                        profile.agentLabel ||
+                                        "Connected"}
+                                      )
+                                    </span>
+                                  );
+                                }
+                                if (explicitState === "RECONNECTING") {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700">
+                                      <Wifi className="w-4 h-4 animate-pulse" />
+                                      RECONNECTING...
+                                    </span>
+                                  );
+                                }
+                                if (explicitState === "CONNECTION_LOST") {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700">
+                                      <Wifi className="w-4 h-4 animate-pulse" />
+                                      RECONNECTING (LINK HELD)
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                                    <WifiOff className="w-4 h-4 text-slate-400" />
+                                    {isAdminPausedBridge
+                                      ? "DISCONNECTED (ADMIN)"
+                                      : "OFFLINE"}
+                                  </span>
+                                );
+                              })()}
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              {activeMatchBridge?.manualDisconnect ||
+                              profile.manualDisconnect
+                                ? "Paused by Administrator — click Reconnect in OBS Bridge app to resume"
+                                : activeMatchBridge?.lastDisconnectReason ||
+                                  profile.lastDisconnectReason
+                                ? `Auto-reconnecting (${
+                                    activeMatchBridge?.lastDisconnectReason ||
+                                    profile.lastDisconnectReason
+                                  })`
+                                : bridgeIsOnline
+                                ? `${
+                                    profile.bridgeVersion ||
+                                    activeMatchBridge?.bridgeVersion
+                                      ? `Bridge v${
+                                          profile.bridgeVersion ||
+                                          activeMatchBridge?.bridgeVersion
+                                        } · `
+                                      : "Legacy Bridge · "
+                                  }${
+                                    profile.mediamtxControlSupported ||
+                                    activeMatchBridge?.mediamtxControlSupported
+                                      ? "MediaMTX Remote Ready"
+                                      : "MediaMTX Remote Upgrade Needed"
+                                  }`
+                                : "Outbound secure tunnel (stays connected until Admin disconnects)"}
+                            </p>
+                          </div>
+
+                          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              OBS Studio (Local PC)
+                            </p>
+                            <div className="mt-1 flex items-center gap-2">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${obsStatusBadgeClass(
+                                  profile.connectionStatus,
+                                )}`}
+                              >
+                                OBS {profile.connectionStatus}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              {obsConnected
+                                ? `${profile.obsVersion || "OBS"} · ${
+                                    profile.obsScenes.length
+                                  } scenes`
+                                : profile.manualDisconnect
+                                ? "Disconnected by Admin — click Connect OBS Studio to resume"
+                                : profile.lastError ||
+                                  "Auto-reconnecting to OBS port 4455 (stays linked until Admin disconnects)"}
+                            </p>
+                          </div>
+
+                          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              Assigned Match
                             </p>
                             <p
-                              className={
-                                br.mediamtxControlSupported
-                                  ? 'text-emerald-700 font-semibold'
-                                  : isOnline
-                                    ? 'text-amber-700 font-semibold'
-                                    : 'text-slate-500'
-                              }
+                              className="mt-1 text-xs font-bold text-slate-900 truncate"
+                              title={studio?.match?.matchTitle}
                             >
-                              MediaMTX Remote:{' '}
-                              {br.mediamtxControlSupported
-                                ? 'Supported'
-                                : isOnline
-                                  ? 'Unsupported (Upgrade Bridge)'
-                                  : 'Unknown until Bridge connects'}
+                              {studio?.match?.matchTitle || "Current Match"}
                             </p>
-                            {br.activeObsScene && isOnline && (
-                              <p className="text-[#EA580C] font-semibold">
-                                Active Scene: {br.activeObsScene} ({br.obsScenes.length} scenes)
-                              </p>
-                            )}
-                            {br.lastConnectedAt && (
-                              <p className="text-slate-500">
-                                Last Connected: {new Date(br.lastConnectedAt).toLocaleString()}
-                              </p>
-                            )}
-                            {br.lastError && (
-                              <p className="text-red-700 truncate" title={br.lastError}>
-                                {br.lastError}
-                              </p>
-                            )}
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              Active Scene:{" "}
+                              <strong className="text-[#EA580C]">
+                                {profile.activeObsScene || "None"}
+                              </strong>
+                            </p>
                           </div>
+                        </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/80">
-                            {matchId && !isRevoked && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleToggleBridgeMatch(br)}
-                                className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border whitespace-nowrap shrink-0 ${
-                                  isAssigned
-                                    ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
-                                    : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100'
-                                } disabled:opacity-50`}
-                              >
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>{isAssigned ? 'Assigned to Match' : 'Attach to Match'}</span>
-                              </button>
-                            )}
-                            {!isRevoked ? (
-                              <>
-                                {isOnline && (
-                                  <>
-                                    {br.obsStatus === 'CONNECTED' && (
-                                      <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() => void handleTriggerBridgeSceneTransition(br)}
-                                        className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#EA580C] text-white border border-[#EA580C] hover:bg-orange-600 disabled:opacity-50 whitespace-nowrap shrink-0"
-                                      >
-                                        <ArrowRightLeft className="w-3 h-3" />
-                                        <span>Trigger Transition</span>
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleReconnectBridgeObs(br)}
-                                      className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap shrink-0"
-                                    >
-                                      <RefreshCw className="w-3 h-3" />
-                                      <span>Reconnect OBS</span>
-                                    </button>
-                                  </>
-                                )}
-                                {(isOnline || isAutoRecovering) && !isManualBridgeDisconnect && (
+                        {/* Live Primary Audio Peak Meter & Studio Mode Scene Transition Deck */}
+                        {(() => {
+                          const effectiveMeter =
+                            (obsConnected
+                              ? audioMeter || profile.audioMeter
+                              : null) ||
+                            (localBridgeProbe?.obsConnected
+                              ? localBridgeProbe?.audioMeter
+                              : null) ||
+                            null;
+                          const effectiveObsConnected = Boolean(
+                            obsConnected ||
+                              (localBridgeProbe?.running &&
+                                localBridgeProbe?.obsConnected),
+                          );
+                          const availableSceneNames =
+                            profile.obsScenes && profile.obsScenes.length > 0
+                              ? profile.obsScenes
+                              : activeMatchBridge?.obsScenes &&
+                                activeMatchBridge.obsScenes.length > 0
+                              ? activeMatchBridge.obsScenes
+                              : localBridgeProbe?.obsScenes || [];
+                          const availableTransitions =
+                            profile.obsTransitions &&
+                            profile.obsTransitions.length > 0
+                              ? profile.obsTransitions
+                              : activeMatchBridge?.obsTransitions &&
+                                activeMatchBridge.obsTransitions.length > 0
+                              ? activeMatchBridge.obsTransitions
+                              : localBridgeProbe?.obsTransitions || [];
+                          const effectiveStudioMode = Boolean(
+                            profile.studioModeEnabled ??
+                              activeMatchBridge?.studioModeEnabled ??
+                              localBridgeProbe?.studioModeEnabled,
+                          );
+                          const effectivePreviewScene =
+                            previewSceneDraft ||
+                            profile.previewObsScene ||
+                            activeMatchBridge?.previewObsScene ||
+                            localBridgeProbe?.previewObsScene ||
+                            "";
+                          const effectiveProgramScene =
+                            profile.activeObsScene ||
+                            activeMatchBridge?.activeObsScene ||
+                            localBridgeProbe?.activeObsScene ||
+                            "None";
+                          const effectiveTransition =
+                            selectedTransitionDraft ||
+                            profile.currentTransitionName ||
+                            activeMatchBridge?.currentTransitionName ||
+                            localBridgeProbe?.currentTransitionName ||
+                            "";
+
+                          return (
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                              <div className="lg:col-span-7">
+                                <ObsAudioPeakMeter
+                                  audioMeter={effectiveMeter}
+                                  obsConnected={effectiveObsConnected}
+                                  primaryAudioInput={
+                                    profile.primaryAudioInput ||
+                                    localBridgeProbe?.primaryAudioInput ||
+                                    ""
+                                  }
+                                  availableAudioInputs={
+                                    effectiveMeter?.availableAudioInputs ||
+                                    (profile.obsInputs || []).map(
+                                      (i) => i.inputName,
+                                    )
+                                  }
+                                  theme="light"
+                                  selectingInput={selectingAudioInput}
+                                  togglingMute={togglingAudioMute}
+                                  onSelectPrimaryInput={(name) =>
+                                    void handleSelectPrimaryAudioInput(name)
+                                  }
+                                  onToggleMute={(name, next) =>
+                                    void handleTogglePrimaryAudioMute(
+                                      name,
+                                      next,
+                                    )
+                                  }
+                                />
+                              </div>
+
+                              <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col justify-between gap-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <ArrowRightLeft className="w-4 h-4 text-[#EA580C]" />
+                                    <div>
+                                      <p className="text-xs font-bold text-slate-900">
+                                        OBS Scene Transition (WebSocket v5)
+                                      </p>
+                                      <p className="text-[11px] text-slate-500">
+                                        Program:{" "}
+                                        <strong className="font-mono text-slate-800">
+                                          {effectiveProgramScene}
+                                        </strong>
+                                        {effectivePreviewScene ? (
+                                          <>
+                                            {" · "}Preview:{" "}
+                                            <strong className="font-mono text-emerald-700">
+                                              {effectivePreviewScene}
+                                            </strong>
+                                          </>
+                                        ) : null}
+                                      </p>
+                                    </div>
+                                  </div>
+
                                   <button
                                     type="button"
-                                    disabled={busy}
-                                    onClick={() => handleDisconnectBridge(br)}
-                                    className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                    disabled={
+                                      !obsConnected || togglingStudioMode
+                                    }
+                                    onClick={() =>
+                                      void handleSetStudioMode(
+                                        !effectiveStudioMode,
+                                      )
+                                    }
+                                    className={`min-h-[28px] px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold border disabled:opacity-45 ${
+                                      effectiveStudioMode
+                                        ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                        : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"
+                                    }`}
                                   >
-                                    <Unplug className="w-3 h-3" />
-                                    <span>Disconnect</span>
+                                    {togglingStudioMode
+                                      ? "SYNCING..."
+                                      : effectiveStudioMode
+                                      ? "STUDIO MODE ON"
+                                      : "STUDIO MODE OFF"}
+                                  </button>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                                      Preview Scene
+                                    </label>
+                                    <select
+                                      aria-label="OBS Preview Scene"
+                                      value={effectivePreviewScene}
+                                      disabled={
+                                        !effectiveObsConnected ||
+                                        availableSceneNames.length === 0
+                                      }
+                                      onChange={(e) => {
+                                        const nextScene = e.target.value;
+                                        setPreviewSceneDraft(nextScene);
+                                        if (obsConnected && nextScene) {
+                                          void handleSetPreviewScene(nextScene);
+                                        }
+                                      }}
+                                      className="w-full min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 disabled:opacity-50"
+                                    >
+                                      {availableSceneNames.length === 0 ? (
+                                        <option value="">No OBS scenes</option>
+                                      ) : (
+                                        availableSceneNames.map((scene) => (
+                                          <option key={scene} value={scene}>
+                                            {scene}
+                                          </option>
+                                        ))
+                                      )}
+                                    </select>
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                                      Transition
+                                    </label>
+                                    <select
+                                      aria-label="OBS Scene Transition"
+                                      value={effectiveTransition}
+                                      disabled={
+                                        !effectiveObsConnected ||
+                                        availableTransitions.length === 0
+                                      }
+                                      onChange={(e) =>
+                                        setSelectedTransitionDraft(
+                                          e.target.value,
+                                        )
+                                      }
+                                      className="w-full min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 disabled:opacity-50"
+                                    >
+                                      {availableTransitions.length === 0 ? (
+                                        <option value="">
+                                          Active OBS Transition
+                                        </option>
+                                      ) : (
+                                        availableTransitions.map((t) => (
+                                          <option
+                                            key={t.transitionName}
+                                            value={t.transitionName}
+                                          >
+                                            {t.transitionName}
+                                          </option>
+                                        ))
+                                      )}
+                                    </select>
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={
+                                    !effectiveObsConnected ||
+                                    triggeringObsTransition
+                                  }
+                                  onClick={() =>
+                                    void handleTriggerObsSceneTransition()
+                                  }
+                                  className="w-full min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-bold disabled:opacity-45 transition-colors"
+                                >
+                                  {triggeringObsTransition ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <ArrowRightLeft className="w-4 h-4" />
+                                  )}
+                                  <span>
+                                    {triggeringObsTransition
+                                      ? "Triggering OBS Transition..."
+                                      : "Trigger Scene Transition"}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {/* Primary Beginner Action Row */}
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {installerStatus?.available ? (
+                            <>
+                              <a
+                                href={resolveApiUrl(
+                                  "/obs/bridge/installer/download",
+                                )}
+                                download={
+                                  installerStatus.fileName ||
+                                  "MaidanLive OBS Bridge Setup.exe"
+                                }
+                                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-slate-900 rounded-xl hover:bg-slate-800 whitespace-nowrap shrink-0"
+                              >
+                                <Download className="w-4 h-4 text-[#EA580C]" />
+                                <span>
+                                  Download Windows Bridge
+                                  {installerStatus.version
+                                    ? ` v${installerStatus.version}`
+                                    : ""}{" "}
+                                  ({installerSizeMb})
+                                </span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyText(
+                                    "bridgeInstallerUrl",
+                                    resolveApiUrl(
+                                      "/obs/bridge/installer/download",
+                                    ),
+                                  )
+                                }
+                                className="min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 whitespace-nowrap shrink-0"
+                                title="Copy direct installer download link if browser iframe blocks downloads"
+                              >
+                                {copiedKey === "bridgeInstallerUrl" ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {copiedKey === "bridgeInstallerUrl"
+                                    ? "Link Copied"
+                                    : "Copy Installer URL"}
+                                </span>
+                              </button>
+                            </>
+                          ) : (
+                            <span className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded-xl">
+                              <Download className="w-4 h-4" />
+                              <span>Windows Installer Preparing...</span>
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOpenOrPairBridge(
+                                activeMatchBridge?.bridgeId,
+                              )
+                            }
+                            disabled={generatingPairing}
+                            className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-[#EA580C] rounded-xl hover:bg-orange-600 disabled:opacity-50 whitespace-nowrap shrink-0"
+                          >
+                            {generatingPairing ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Laptop className="w-4 h-4" />
+                            )}
+                            <span>
+                              {localBridgeProbe?.running
+                                ? localBridgeProbe.paired
+                                  ? "Re-Pair / Link This Match"
+                                  : "Pair Running Bridge Now"
+                                : "Open / Pair Bridge"}
+                            </span>
+                          </button>
+
+                          {obsConnected && (
+                            <button
+                              type="button"
+                              onClick={handleSyncObsState}
+                              disabled={refreshingScenes}
+                              className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${
+                                  refreshingScenes ? "animate-spin" : ""
+                                }`}
+                              />
+                              <span>Refresh Scenes</span>
+                            </button>
+                          )}
+
+                          {activeMatchBridge &&
+                            activeMatchBridge.status === "ACTIVE" &&
+                            !activeMatchBridge.manualDisconnect &&
+                            (activeMatchBridge.connectionStatus === "ONLINE" ||
+                              activeMatchBridge.bridgeConnectionState ===
+                                "RECONNECTING" ||
+                              activeMatchBridge.bridgeConnectionState ===
+                                "CONNECTION_LOST") && (
+                              <>
+                                {activeMatchBridge.connectionStatus ===
+                                  "ONLINE" && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleReconnectBridgeObs(
+                                        activeMatchBridge,
+                                      )
+                                    }
+                                    disabled={
+                                      busyBridgeId ===
+                                      activeMatchBridge.bridgeId
+                                    }
+                                    className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                  >
+                                    <RefreshCw className="w-3.5 h-3.5" />
+                                    <span>Reconnect OBS</span>
                                   </button>
                                 )}
                                 <button
                                   type="button"
-                                  disabled={busy}
-                                  onClick={() => handleRotateBridgeToken(br)}
-                                  className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                  onClick={() =>
+                                    handleDisconnectBridge(activeMatchBridge)
+                                  }
+                                  disabled={
+                                    busyBridgeId === activeMatchBridge.bridgeId
+                                  }
+                                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 disabled:opacity-50 whitespace-nowrap shrink-0"
                                 >
-                                  <KeyRound className="w-3 h-3" />
-                                  <span>Rotate Token</span>
+                                  <Unplug className="w-3.5 h-3.5" />
+                                  <span>Disconnect Bridge</span>
+                                </button>
+                              </>
+                            )}
+                        </div>
+
+                        {/* Live 5-Minute Single-Use Pairing Code Box (Fallback if browser blocks protocol) */}
+                        {pairingInfo && (
+                          <div className="p-4 rounded-xl bg-slate-950 text-slate-100 border border-slate-800 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="text-xs font-bold text-emerald-400">
+                                  One-Time Pairing Code Ready (Single-Use ·
+                                  Expires in{" "}
+                                  <span className="font-mono tabular-nums">
+                                    {countdownMin}:{countdownSec}
+                                  </span>
+                                  )
+                                </p>
+                                <p className="text-[11px] text-slate-300 mt-0.5">
+                                  If MaidanLive OBS Bridge did not open
+                                  automatically, open it from your Windows
+                                  Desktop shortcut and enter this Pairing Code:
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setPairingInfo(null)}
+                                className="text-xs text-slate-400 hover:text-white px-2 py-1"
+                              >
+                                Dismiss
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3">
+                              <div className="px-4 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-xl font-extrabold tracking-[0.18em] text-amber-300 tabular-nums">
+                                {pairingInfo.pairingCode}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyText("pairCode", pairingInfo.pairingCode)
+                                }
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-600"
+                              >
+                                {copiedKey === "pairCode" ? (
+                                  <Check className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>Copy Code</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyText("pairServer", pairingInfo.serverUrl)
+                                }
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-100 text-xs font-semibold hover:bg-slate-700"
+                              >
+                                {copiedKey === "pairServer" ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>Copy Server URL</span>
+                              </button>
+                              <a
+                                href={pairingInfo.protocolUrl}
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-100 text-xs font-semibold hover:bg-slate-700"
+                              >
+                                <Laptop className="w-3.5 h-3.5" />
+                                <span>Launch App Protocol</span>
+                              </a>
+                            </div>
+                          </div>
+                        )}
+                      </section>
+
+                      {/* Registered Windows Local OBS Bridges Panel (Paired Devices List + Advanced Toggle) */}
+                      <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <KeyRound className="w-4 h-4 text-[#EA580C]" />
+                              <h2 className="font-display text-base font-bold text-slate-900">
+                                Paired Bridges &amp; Match Assignments
+                              </h2>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Manage authorized OBS Bridge devices, switch
+                              assigned matches, reconnect OBS, or revoke access
+                              at any time.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShowAdvancedBridgeSetup((v) => !v)
+                            }
+                            className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
+                          >
+                            <Terminal className="w-3.5 h-3.5" />
+                            <span>
+                              {showAdvancedBridgeSetup
+                                ? "Hide Advanced / Manual Setup"
+                                : "Advanced: Manual Registration & Direct WS"}
+                            </span>
+                          </button>
+                        </div>
+
+                        {/* Register New Bridge Form (Shown inside Advanced Manual Setup) */}
+                        {showAdvancedBridgeSetup && (
+                          <form
+                            onSubmit={handleRegisterBridge}
+                            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end bg-slate-50 border border-slate-200 rounded-xl p-3.5"
+                          >
+                            <div className="lg:col-span-3">
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Bridge Name
+                              </label>
+                              <input
+                                type="text"
+                                value={bridgeNameDraft}
+                                onChange={(e) =>
+                                  setBridgeNameDraft(e.target.value)
+                                }
+                                placeholder="e.g. Ground Laptop OBS"
+                                className="w-full min-h-[38px] px-3 text-xs bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                            <div className="lg:col-span-3">
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Device / Operator Label
+                              </label>
+                              <input
+                                type="text"
+                                value={bridgeLabelDraft}
+                                onChange={(e) =>
+                                  setBridgeLabelDraft(e.target.value)
+                                }
+                                placeholder="e.g. Stadium Pitch-1 Windows PC"
+                                className="w-full min-h-[38px] px-3 text-xs bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                            <div className="lg:col-span-3">
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Bridge Owner
+                              </label>
+                              <select
+                                value={bridgeOwnerDraft}
+                                onChange={(e) =>
+                                  setBridgeOwnerDraft(e.target.value)
+                                }
+                                className="w-full min-h-[38px] px-3 text-xs bg-white border border-slate-300 rounded-lg"
+                              >
+                                <option value="">
+                                  Current User ({adminUser?.name || "Me"})
+                                </option>
+                                {(studio?.operators || []).map((op) => (
+                                  <option key={op.id} value={op.id}>
+                                    {op.name} ({op.role})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="lg:col-span-3 flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={assignBridgeToCurrentMatch}
+                                  onChange={(e) =>
+                                    setAssignBridgeToCurrentMatch(
+                                      e.target.checked,
+                                    )
+                                  }
+                                  className="w-4 h-4 rounded border-slate-300 text-[#EA580C]"
+                                />
+                                <span>Assign to match</span>
+                              </label>
+                              <button
+                                type="submit"
+                                disabled={registeringBridge}
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600 disabled:opacity-50 whitespace-nowrap shrink-0"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>
+                                  {registeringBridge
+                                    ? "Registering..."
+                                    : "Register Windows Bridge"}
+                                </span>
+                              </button>
+                            </div>
+                          </form>
+                        )}
+
+                        {/* One-Time Generated Bridge Token & Downloadable config.json */}
+                        {createdBridgeSecret && (
+                          <div className="p-4 rounded-xl bg-slate-950 text-slate-100 border border-slate-800 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="text-xs font-bold text-emerald-400">
+                                  Bridge Credentials Ready (Token shown once —
+                                  store locally on your OBS laptop):
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-300 mt-0.5">
+                                  Bridge ID:{" "}
+                                  <strong className="text-white">
+                                    {createdBridgeSecret.bridge.bridgeId}
+                                  </strong>{" "}
+                                  · Token Prefix:{" "}
+                                  {createdBridgeSecret.bridge.tokenPrefix}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    downloadBridgeConfigJson(
+                                      createdBridgeSecret,
+                                    )
+                                  }
+                                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-600 whitespace-nowrap shrink-0"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Download config.json</span>
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={busy}
-                                  onClick={() => handleRevokeBridge(br)}
-                                  className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                  onClick={() =>
+                                    copyText(
+                                      "bridgeCmd",
+                                      createdBridgeSecret.command,
+                                    )
+                                  }
+                                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold hover:bg-slate-700 whitespace-nowrap shrink-0"
                                 >
-                                  <Ban className="w-3 h-3" />
-                                  <span>Revoke</span>
+                                  {copiedKey === "bridgeCmd" ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>Copy CLI</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setCreatedBridgeSecret(null)}
+                                  className="min-h-[34px] px-2.5 py-1 text-xs text-slate-400 hover:text-white"
+                                >
+                                  Dismiss
+                                </button>
+                              </div>
+                            </div>
+                            <pre className="text-[11px] font-mono whitespace-pre-wrap break-all bg-slate-900/80 p-2.5 rounded-lg border border-slate-800 text-slate-200">
+                              {createdBridgeSecret.command}
+                            </pre>
+                            <p className="text-[11px] text-slate-400">
+                              Tip: Open the downloaded{" "}
+                              <span className="font-mono text-slate-200">
+                                config.json
+                              </span>{" "}
+                              inside{" "}
+                              <span className="font-mono text-slate-200">
+                                deploy/obs-agent/
+                              </span>{" "}
+                              and replace{" "}
+                              <span className="font-mono text-amber-300">
+                                YOUR_OBS_WEBSOCKET_PASSWORD
+                              </span>{" "}
+                              with your local OBS Studio port 4455 password,
+                              then run{" "}
+                              <span className="font-mono text-slate-200">
+                                start-windows-bridge.bat
+                              </span>
+                              .
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Registered Bridges Table / Cards */}
+                        {bridges.length === 0 ? (
+                          <p className="text-xs text-slate-500 py-2">
+                            No registered Windows OBS bridges yet. Click{" "}
+                            <strong>Register Windows Bridge</strong> above to
+                            generate your persistent Bridge ID and{" "}
+                            <span className="font-mono">config.json</span>.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {bridges.map((br) => {
+                              const isAssigned = matchId
+                                ? br.assignedMatchIds.includes(matchId)
+                                : false;
+                              const isRevoked = br.status === "REVOKED";
+                              const isManualBridgeDisconnect =
+                                Boolean(br.manualDisconnect) && !isRevoked;
+                              const isOnline =
+                                br.connectionStatus === "ONLINE" &&
+                                !isRevoked &&
+                                !isManualBridgeDisconnect;
+                              const isAutoRecovering =
+                                !isRevoked &&
+                                !isManualBridgeDisconnect &&
+                                !isOnline &&
+                                (br.bridgeConnectionState === "RECONNECTING" ||
+                                  br.bridgeConnectionState ===
+                                    "CONNECTION_LOST" ||
+                                  br.connectionStatus === "RECONNECTING" ||
+                                  br.connectionStatus === "CONNECTION_LOST");
+                              const busy = busyBridgeId === br.bridgeId;
+                              return (
+                                <div
+                                  key={br.bridgeId}
+                                  className={`p-3.5 rounded-xl border space-y-2.5 ${
+                                    isRevoked
+                                      ? "border-red-200 bg-red-50/40"
+                                      : isOnline && isAssigned
+                                      ? "border-emerald-300 bg-emerald-50/30"
+                                      : "border-slate-200 bg-slate-50/70"
+                                  }`}
+                                >
+                                  <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-mono text-xs font-bold text-slate-900">
+                                          {br.bridgeId}
+                                        </span>
+                                        <span className="text-xs font-bold text-slate-800 truncate">
+                                          · {br.name}
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                        Owner:{" "}
+                                        <strong>
+                                          {br.ownerName || "Admin"}
+                                        </strong>
+                                        {br.label && br.label !== br.name
+                                          ? ` · ${br.label}`
+                                          : ""}
+                                      </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                      <span
+                                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                                          isRevoked
+                                            ? "bg-red-100 text-red-800 border-red-200"
+                                            : isManualBridgeDisconnect
+                                            ? "bg-slate-200 text-slate-700 border-slate-300"
+                                            : br.bridgeConnectionState ===
+                                                "CONNECTED" || isOnline
+                                            ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                                            : isAutoRecovering
+                                            ? "bg-amber-100 text-amber-800 border-amber-200"
+                                            : "bg-slate-200 text-slate-700 border-slate-300"
+                                        }`}
+                                      >
+                                        {isRevoked
+                                          ? "REVOKED"
+                                          : isManualBridgeDisconnect
+                                          ? "DISCONNECTED (ADMIN)"
+                                          : br.bridgeConnectionState ===
+                                              "RECONNECTING" ||
+                                            br.connectionStatus ===
+                                              "RECONNECTING"
+                                          ? "RECONNECTING"
+                                          : br.bridgeConnectionState ===
+                                              "CONNECTION_LOST" ||
+                                            br.connectionStatus ===
+                                              "CONNECTION_LOST"
+                                          ? "RECONNECTING"
+                                          : isOnline
+                                          ? "CONNECTED"
+                                          : "OFFLINE"}
+                                      </span>
+                                      {!isRevoked && (
+                                        <span
+                                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${obsStatusBadgeClass(
+                                            br.obsStatus,
+                                          )}`}
+                                        >
+                                          OBS {br.obsStatus}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="text-[11px] font-mono text-slate-600 space-y-0.5">
+                                    <p>
+                                      Token: {br.tokenPrefix || "—"} · Matches:{" "}
+                                      {br.assignedMatchIds.length}
+                                      {br.obsVersion
+                                        ? ` · OBS ${br.obsVersion}`
+                                        : ""}
+                                      {br.bridgeVersion
+                                        ? ` · Bridge v${br.bridgeVersion}`
+                                        : ""}
+                                    </p>
+                                    <p
+                                      className={
+                                        br.mediamtxControlSupported
+                                          ? "text-emerald-700 font-semibold"
+                                          : isOnline
+                                          ? "text-amber-700 font-semibold"
+                                          : "text-slate-500"
+                                      }
+                                    >
+                                      MediaMTX Remote:{" "}
+                                      {br.mediamtxControlSupported
+                                        ? "Supported"
+                                        : isOnline
+                                        ? "Unsupported (Upgrade Bridge)"
+                                        : "Unknown until Bridge connects"}
+                                    </p>
+                                    {br.activeObsScene && isOnline && (
+                                      <p className="text-[#EA580C] font-semibold">
+                                        Active Scene: {br.activeObsScene} (
+                                        {br.obsScenes.length} scenes)
+                                      </p>
+                                    )}
+                                    {br.lastConnectedAt && (
+                                      <p className="text-slate-500">
+                                        Last Connected:{" "}
+                                        {new Date(
+                                          br.lastConnectedAt,
+                                        ).toLocaleString()}
+                                      </p>
+                                    )}
+                                    {br.lastError && (
+                                      <p
+                                        className="text-red-700 truncate"
+                                        title={br.lastError}
+                                      >
+                                        {br.lastError}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/80">
+                                    {matchId && !isRevoked && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          handleToggleBridgeMatch(br)
+                                        }
+                                        className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border whitespace-nowrap shrink-0 ${
+                                          isAssigned
+                                            ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
+                                            : "bg-white text-slate-800 border-slate-300 hover:bg-slate-100"
+                                        } disabled:opacity-50`}
+                                      >
+                                        <CheckCircle2 className="w-3 h-3" />
+                                        <span>
+                                          {isAssigned
+                                            ? "Assigned to Match"
+                                            : "Attach to Match"}
+                                        </span>
+                                      </button>
+                                    )}
+                                    {!isRevoked ? (
+                                      <>
+                                        {isOnline && (
+                                          <>
+                                            {br.obsStatus === "CONNECTED" && (
+                                              <button
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={() =>
+                                                  void handleTriggerBridgeSceneTransition(
+                                                    br,
+                                                  )
+                                                }
+                                                className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#EA580C] text-white border border-[#EA580C] hover:bg-orange-600 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                              >
+                                                <ArrowRightLeft className="w-3 h-3" />
+                                                <span>Trigger Transition</span>
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                handleReconnectBridgeObs(br)
+                                              }
+                                              className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                            >
+                                              <RefreshCw className="w-3 h-3" />
+                                              <span>Reconnect OBS</span>
+                                            </button>
+                                          </>
+                                        )}
+                                        {(isOnline || isAutoRecovering) &&
+                                          !isManualBridgeDisconnect && (
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                handleDisconnectBridge(br)
+                                              }
+                                              className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                            >
+                                              <Unplug className="w-3 h-3" />
+                                              <span>Disconnect</span>
+                                            </button>
+                                          )}
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            handleRotateBridgeToken(br)
+                                          }
+                                          className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                        >
+                                          <KeyRound className="w-3 h-3" />
+                                          <span>Rotate Token</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => handleRevokeBridge(br)}
+                                          className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                        >
+                                          <Ban className="w-3 h-3" />
+                                          <span>Revoke</span>
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          handleReactivateBridge(br)
+                                        }
+                                        className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                      >
+                                        <RefreshCw className="w-3 h-3" />
+                                        <span>Reactivate Bridge</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </section>
+
+                      {showAdvancedBridgeSetup && (
+                        <>
+                          <form
+                            onSubmit={handleSaveConnectionSettings}
+                            className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4"
+                          >
+                            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                              <div>
+                                <h2 className="font-display text-base font-bold text-slate-900">
+                                  OBS Studio Connection Architecture
+                                </h2>
+                                <p className="text-xs text-slate-500">
+                                  Use{" "}
+                                  <strong>Local OBS Controller Agent</strong>{" "}
+                                  when OBS runs on a ground laptop behind
+                                  NAT/router, or{" "}
+                                  <strong>Direct WebSocket</strong> on LAN/VPS.
+                                </p>
+                              </div>
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border ${obsStatusBadgeClass(
+                                  profile.connectionStatus,
+                                )}`}
+                              >
+                                {profile.connectionStatus}
+                              </span>
+                            </div>
+
+                            {/* Mode Switcher */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <button
+                                type="button"
+                                onClick={() => setConnMode("local_agent")}
+                                className={`p-3 rounded-xl border text-left transition-colors ${
+                                  connMode === "local_agent"
+                                    ? "border-[#EA580C] bg-orange-50/70"
+                                    : "border-slate-200 bg-slate-50"
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                                  <Terminal className="w-4 h-4 text-[#EA580C]" />
+                                  <span>
+                                    Local OBS Controller Agent (Recommended)
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 mt-1">
+                                  Small Node agent on the OBS laptop connects
+                                  outbound to MaidanLive—zero port forwarding
+                                  required.
+                                </p>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setConnMode("direct_ws")}
+                                className={`p-3 rounded-xl border text-left transition-colors ${
+                                  connMode === "direct_ws"
+                                    ? "border-[#EA580C] bg-orange-50/70"
+                                    : "border-slate-200 bg-slate-50"
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                                  <Server className="w-4 h-4 text-[#EA580C]" />
+                                  <span>Direct OBS WebSocket v5</span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 mt-1">
+                                  Backend connects directly to{" "}
+                                  <span className="font-mono">
+                                    ws(s)://host:4455
+                                  </span>{" "}
+                                  when OBS is reachable by the server.
+                                </p>
+                              </button>
+                            </div>
+
+                            {/* Direct WS & Room Fields */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  Protocol
+                                </label>
+                                <select
+                                  value={obsProtocol}
+                                  onChange={(e) =>
+                                    setObsProtocol(
+                                      e.target.value as "ws" | "wss",
+                                    )
+                                  }
+                                  className="w-full min-h-[40px] px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                                >
+                                  <option value="ws">ws://</option>
+                                  <option value="wss">wss:// (TLS)</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  OBS Host / IP
+                                </label>
+                                <input
+                                  type="text"
+                                  value={obsHost}
+                                  onChange={(e) => setObsHost(e.target.value)}
+                                  placeholder="127.0.0.1"
+                                  className="w-full min-h-[40px] px-3 text-xs font-mono border border-slate-300 rounded-lg"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  OBS Port
+                                </label>
+                                <input
+                                  type="number"
+                                  value={obsPort}
+                                  onChange={(e) => setObsPort(e.target.value)}
+                                  placeholder="4455"
+                                  className="w-full min-h-[40px] px-3 text-xs font-mono border border-slate-300 rounded-lg"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  OBS WebSocket Password{" "}
+                                  {profile.hasPassword
+                                    ? "(Encrypted & Saved)"
+                                    : ""}
+                                </label>
+                                <input
+                                  type="password"
+                                  value={obsPassword}
+                                  onChange={(e) =>
+                                    setObsPassword(e.target.value)
+                                  }
+                                  placeholder={
+                                    profile.hasPassword
+                                      ? "Saved encrypted — enter only to replace"
+                                      : "OBS Tools → WebSocket Server Settings password"
+                                  }
+                                  className="w-full min-h-[40px] px-3 text-xs border border-slate-300 rounded-lg"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  VDO.Ninja Room Identifier
+                                </label>
+                                <input
+                                  type="text"
+                                  value={vdoRoomName}
+                                  onChange={(e) =>
+                                    setVdoRoomName(e.target.value)
+                                  }
+                                  className="w-full min-h-[40px] px-3 text-xs font-mono border border-slate-300 rounded-lg"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
+                              <button
+                                type="submit"
+                                disabled={savingConn}
+                                className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200"
+                              >
+                                {savingConn ? "Saving..." : "Save Settings"}
+                              </button>
+
+                              {connMode === "direct_ws" && (
+                                <button
+                                  type="button"
+                                  disabled={testingConn}
+                                  onClick={handleTestObsConnection}
+                                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                                >
+                                  {testingConn
+                                    ? "Testing OBS WS..."
+                                    : "Test Connection"}
+                                </button>
+                              )}
+
+                              {!obsConnected && (
+                                <button
+                                  type="button"
+                                  disabled={connectingObs}
+                                  onClick={handleConnectObs}
+                                  className="min-h-[40px] px-5 py-2 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600"
+                                >
+                                  {connectingObs
+                                    ? "Connecting..."
+                                    : connMode === "local_agent"
+                                    ? profile.manualDisconnect
+                                      ? "Connect OBS Studio"
+                                      : "Reconnect / Sync OBS"
+                                    : "Connect OBS Studio"}
+                                </button>
+                              )}
+
+                              {(obsConnected ||
+                                (!profile.manualDisconnect &&
+                                  (Boolean(profile.desiredConnected) ||
+                                    profile.connectionStatus ===
+                                      "RECONNECTING" ||
+                                    profile.connectionStatus ===
+                                      "CONNECTION_LOST"))) && (
+                                <button
+                                  type="button"
+                                  disabled={connectingObs}
+                                  onClick={handleDisconnectObs}
+                                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
+                                >
+                                  Disconnect OBS
+                                </button>
+                              )}
+                            </div>
+                          </form>
+
+                          {/* Local OBS Controller Agent Panel */}
+                          <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+                            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                              <div className="flex items-center gap-2">
+                                <KeyRound className="w-4 h-4 text-[#EA580C]" />
+                                <h3 className="font-display text-sm font-bold text-slate-900">
+                                  Local OBS Controller Agent
+                                </h3>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold ${
+                                  profile.manualDisconnect
+                                    ? "bg-slate-100 text-slate-700"
+                                    : profile.bridgeConnectionState ===
+                                        "RECONNECTING" ||
+                                      profile.bridgeConnectionState ===
+                                        "CONNECTION_LOST"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : profile.agentOnline
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-slate-100 text-slate-700"
+                                }`}
+                              >
+                                {profile.manualDisconnect
+                                  ? "DISCONNECTED (ADMIN)"
+                                  : profile.bridgeConnectionState ===
+                                      "RECONNECTING" ||
+                                    profile.bridgeConnectionState ===
+                                      "CONNECTION_LOST"
+                                  ? "BRIDGE RECONNECTING"
+                                  : profile.agentOnline
+                                  ? "BRIDGE CONNECTED"
+                                  : "BRIDGE OFFLINE"}
+                              </span>
+                            </div>
+
+                            <div className="text-xs text-slate-600 space-y-1.5">
+                              <p>
+                                Status:{" "}
+                                <strong className="text-slate-900">
+                                  {profile.manualDisconnect
+                                    ? "Paused by Administrator — click Connect OBS Studio or Reconnect in OBS Bridge"
+                                    : profile.bridgeConnectionState ===
+                                        "RECONNECTING" ||
+                                      profile.bridgeConnectionState ===
+                                        "CONNECTION_LOST"
+                                    ? `Reconnecting automatically (${
+                                        profile.lastDisconnectReason ||
+                                        "network blip"
+                                      }) — stays linked until Admin disconnects`
+                                    : profile.agentOnline
+                                    ? `Connected (${
+                                        profile.agentLabel || "OBS Host"
+                                      })`
+                                    : "BRIDGE OFFLINE — Waiting for local agent handshake"}
+                                </strong>
+                              </p>
+                              {profile.obsVersion && (
+                                <p className="font-mono text-[11px] text-slate-500">
+                                  OBS {profile.obsVersion} · WebSocket{" "}
+                                  {profile.obsWebSocketVersion}
+                                </p>
+                              )}
+                              {profile.hasAgentToken && (
+                                <p className="font-mono text-[11px] text-slate-500">
+                                  Active Token Prefix:{" "}
+                                  <strong>{profile.agentTokenPrefix}...</strong>
+                                </p>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={generatingAgentToken}
+                              onClick={handleGenerateAgentToken}
+                              className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                              <span>
+                                {generatingAgentToken
+                                  ? "Minting Agent Token..."
+                                  : profile.hasAgentToken
+                                  ? "Rotate Local Agent Token"
+                                  : "Generate Local Agent Token"}
+                              </span>
+                            </button>
+
+                            {generatedAgentInfo && (
+                              <div className="p-3 rounded-xl bg-slate-950 text-slate-100 space-y-2 border border-slate-800">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="font-semibold text-emerald-400">
+                                    Run on your Windows OBS laptop (token shown
+                                    once):
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      copyText(
+                                        "agentCmd",
+                                        generatedAgentInfo.command,
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs"
+                                  >
+                                    {copiedKey === "agentCmd" ? (
+                                      <Check className="w-3 h-3 text-emerald-400" />
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                    <span>Copy</span>
+                                  </button>
+                                </div>
+                                <pre className="text-[11px] font-mono whitespace-pre-wrap break-all text-slate-200">
+                                  {generatedAgentInfo.command}
+                                </pre>
+                              </div>
+                            )}
+
+                            <ol className="text-[11px] text-slate-600 list-decimal list-inside space-y-1 pt-1">
+                              <li>
+                                Open OBS Studio →{" "}
+                                <strong>
+                                  Tools → WebSocket Server Settings
+                                </strong>{" "}
+                                → Enable server on port <strong>4455</strong>.
+                              </li>
+                              <li>
+                                On Windows, either install{" "}
+                                <strong>MaidanLive OBS Bridge Setup.exe</strong>{" "}
+                                or use legacy CLI{" "}
+                                <span className="font-mono">
+                                  deploy/obs-agent
+                                </span>
+                                .
+                              </li>
+                              <li>
+                                Once online, switch cameras, toggle scene
+                                sources, apply split layouts, and monitor
+                                YouTube Live continuously.
+                              </li>
+                            </ol>
+                          </section>
+                        </>
+                      )}
+
+                      {/* Local MediaMTX Receiver (Optional — Required Only For Larix Broadcaster) */}
+                      <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Wifi className="w-4 h-4 text-[#EA580C]" />
+                              <h3 className="font-display text-sm font-bold text-slate-900 uppercase tracking-wide">
+                                Local MediaMTX Receiver (Optional — For Larix
+                                Broadcaster Cameras)
+                              </h3>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                                  profile.mediamtxState?.running
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    : "bg-slate-100 text-slate-600 border-slate-200"
+                                }`}
+                              >
+                                {profile.mediamtxState?.running
+                                  ? `MEDIAMTX RUNNING${
+                                      profile.mediamtxState?.version
+                                        ? ` (${profile.mediamtxState.version})`
+                                        : ""
+                                    }`
+                                  : profile.mediamtxState?.installed
+                                  ? `INSTALLED (STOPPED)${
+                                      profile.mediamtxState?.version
+                                        ? ` · ${profile.mediamtxState.version}`
+                                        : ""
+                                    }`
+                                  : "NOT DETECTED (OPTIONAL)"}
+                              </span>
+                              {profile.agentOnline && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                                    profile.mediamtxControlSupported
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      : "bg-amber-50 text-amber-800 border-amber-200"
+                                  }`}
+                                >
+                                  {profile.mediamtxControlSupported
+                                    ? `REMOTE CONTROL READY${
+                                        profile.bridgeVersion
+                                          ? ` · BRIDGE v${profile.bridgeVersion}`
+                                          : ""
+                                      }`
+                                    : `REMOTE CONTROL UNSUPPORTED${
+                                        profile.bridgeVersion
+                                          ? ` (v${profile.bridgeVersion})`
+                                          : " (LEGACY BRIDGE)"
+                                      }`}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Receives direct RTMP/SRT mobile streams from Larix
+                              Broadcaster on your broadcasting PC. VDO.Ninja
+                              cameras continue working independently even if
+                              MediaMTX is stopped.
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={
+                                !profile.agentOnline ||
+                                busyMediamtxAction !== null
+                              }
+                              onClick={() => handleControlMediaMTX("status")}
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-45"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${
+                                  busyMediamtxAction === "status"
+                                    ? "animate-spin"
+                                    : ""
+                                }`}
+                              />
+                              <span>Check Status</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                !profile.agentOnline ||
+                                busyMediamtxAction !== null
+                              }
+                              onClick={() =>
+                                handleControlMediaMTX("sync_config")
+                              }
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-45"
+                            >
+                              <Sliders className="w-3.5 h-3.5" />
+                              <span>Sync mediamtx.yml</span>
+                            </button>
+                            {profile.mediamtxState?.running ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    !profile.agentOnline ||
+                                    busyMediamtxAction !== null
+                                  }
+                                  onClick={() =>
+                                    handleControlMediaMTX("restart")
+                                  }
+                                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-45"
+                                >
+                                  <RotateCcw
+                                    className={`w-3.5 h-3.5 ${
+                                      busyMediamtxAction === "restart"
+                                        ? "animate-spin"
+                                        : ""
+                                    }`}
+                                  />
+                                  <span>
+                                    {busyMediamtxAction === "restart"
+                                      ? "Restarting..."
+                                      : "Restart"}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    !profile.agentOnline ||
+                                    busyMediamtxAction !== null
+                                  }
+                                  onClick={() => handleControlMediaMTX("stop")}
+                                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-45"
+                                >
+                                  <Square className="w-3.5 h-3.5" />
+                                  <span>
+                                    {busyMediamtxAction === "stop"
+                                      ? "Stopping..."
+                                      : "Stop MediaMTX"}
+                                  </span>
                                 </button>
                               </>
                             ) : (
                               <button
                                 type="button"
-                                disabled={busy}
-                                onClick={() => handleReactivateBridge(br)}
-                                className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                                disabled={
+                                  !profile.agentOnline ||
+                                  busyMediamtxAction !== null
+                                }
+                                onClick={() => handleControlMediaMTX("start")}
+                                className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600 disabled:opacity-45"
                               >
-                                <RefreshCw className="w-3 h-3" />
-                                <span>Reactivate Bridge</span>
+                                <Radio className="w-3.5 h-3.5" />
+                                <span>
+                                  {busyMediamtxAction === "start"
+                                    ? "Starting..."
+                                    : "Start MediaMTX"}
+                                </span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={
+                                !profile.agentOnline ||
+                                busyMediamtxAction !== null
+                              }
+                              onClick={() => handleControlMediaMTX("logs")}
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-45"
+                            >
+                              <Terminal className="w-3.5 h-3.5" />
+                              <span>
+                                {busyMediamtxAction === "logs"
+                                  ? "Loading Logs..."
+                                  : "View Logs"}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadMediaMTXYaml()}
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Download mediamtx.yml</span>
+                            </button>
+                            {mediamtxConfig?.yamlConfig && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyText("mtxYaml", mediamtxConfig.yamlConfig)
+                                }
+                                className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                              >
+                                {copiedKey === "mtxYaml" ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>Copy YAML</span>
                               </button>
                             )}
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
 
-              {showAdvancedBridgeSetup && (
-              <>
-              <form
-                onSubmit={handleSaveConnectionSettings}
-                className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4"
-              >
-                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                  <div>
-                    <h2 className="font-display text-base font-bold text-slate-900">
-                      OBS Studio Connection Architecture
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Use <strong>Local OBS Controller Agent</strong> when OBS runs on a ground laptop behind NAT/router, or <strong>Direct WebSocket</strong> on LAN/VPS.
-                    </p>
-                  </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border ${obsStatusBadgeClass(
-                      profile.connectionStatus
-                    )}`}
-                  >
-                    {profile.connectionStatus}
-                  </span>
-                </div>
-
-                {/* Mode Switcher */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setConnMode('local_agent')}
-                    className={`p-3 rounded-xl border text-left transition-colors ${
-                      connMode === 'local_agent'
-                        ? 'border-[#EA580C] bg-orange-50/70'
-                        : 'border-slate-200 bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                      <Terminal className="w-4 h-4 text-[#EA580C]" />
-                      <span>Local OBS Controller Agent (Recommended)</span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      Small Node agent on the OBS laptop connects outbound to MaidanLive—zero port forwarding required.
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setConnMode('direct_ws')}
-                    className={`p-3 rounded-xl border text-left transition-colors ${
-                      connMode === 'direct_ws'
-                        ? 'border-[#EA580C] bg-orange-50/70'
-                        : 'border-slate-200 bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                      <Server className="w-4 h-4 text-[#EA580C]" />
-                      <span>Direct OBS WebSocket v5</span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      Backend connects directly to <span className="font-mono">ws(s)://host:4455</span> when OBS is reachable by the server.
-                    </p>
-                  </button>
-                </div>
-
-                {/* Direct WS & Room Fields */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Protocol</label>
-                    <select
-                      value={obsProtocol}
-                      onChange={(e) => setObsProtocol(e.target.value as 'ws' | 'wss')}
-                      className="w-full min-h-[40px] px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                    >
-                      <option value="ws">ws://</option>
-                      <option value="wss">wss:// (TLS)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">OBS Host / IP</label>
-                    <input
-                      type="text"
-                      value={obsHost}
-                      onChange={(e) => setObsHost(e.target.value)}
-                      placeholder="127.0.0.1"
-                      className="w-full min-h-[40px] px-3 text-xs font-mono border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">OBS Port</label>
-                    <input
-                      type="number"
-                      value={obsPort}
-                      onChange={(e) => setObsPort(e.target.value)}
-                      placeholder="4455"
-                      className="w-full min-h-[40px] px-3 text-xs font-mono border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      OBS WebSocket Password {profile.hasPassword ? '(Encrypted & Saved)' : ''}
-                    </label>
-                    <input
-                      type="password"
-                      value={obsPassword}
-                      onChange={(e) => setObsPassword(e.target.value)}
-                      placeholder={
-                        profile.hasPassword
-                          ? 'Saved encrypted — enter only to replace'
-                          : 'OBS Tools → WebSocket Server Settings password'
-                      }
-                      className="w-full min-h-[40px] px-3 text-xs border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      VDO.Ninja Room Identifier
-                    </label>
-                    <input
-                      type="text"
-                      value={vdoRoomName}
-                      onChange={(e) => setVdoRoomName(e.target.value)}
-                      className="w-full min-h-[40px] px-3 text-xs font-mono border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
-                  <button
-                    type="submit"
-                    disabled={savingConn}
-                    className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200"
-                  >
-                    {savingConn ? 'Saving...' : 'Save Settings'}
-                  </button>
-
-                  {connMode === 'direct_ws' && (
-                    <button
-                      type="button"
-                      disabled={testingConn}
-                      onClick={handleTestObsConnection}
-                      className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
-                    >
-                      {testingConn ? 'Testing OBS WS...' : 'Test Connection'}
-                    </button>
-                  )}
-
-                  {!obsConnected && (
-                    <button
-                      type="button"
-                      disabled={connectingObs}
-                      onClick={handleConnectObs}
-                      className="min-h-[40px] px-5 py-2 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600"
-                    >
-                      {connectingObs
-                        ? 'Connecting...'
-                        : connMode === 'local_agent'
-                          ? profile.manualDisconnect
-                            ? 'Connect OBS Studio'
-                            : 'Reconnect / Sync OBS'
-                          : 'Connect OBS Studio'}
-                    </button>
-                  )}
-
-                  {(obsConnected ||
-                    (!profile.manualDisconnect &&
-                      (Boolean(profile.desiredConnected) ||
-                        profile.connectionStatus === 'RECONNECTING' ||
-                        profile.connectionStatus === 'CONNECTION_LOST'))) && (
-                    <button
-                      type="button"
-                      disabled={connectingObs}
-                      onClick={handleDisconnectObs}
-                      className="min-h-[40px] px-4 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
-                    >
-                      Disconnect OBS
-                    </button>
-                  )}
-                </div>
-              </form>
-
-              {/* Local OBS Controller Agent Panel */}
-              <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                  <div className="flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-[#EA580C]" />
-                    <h3 className="font-display text-sm font-bold text-slate-900">
-                      Local OBS Controller Agent
-                    </h3>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold ${
-                      profile.manualDisconnect
-                        ? 'bg-slate-100 text-slate-700'
-                        : profile.bridgeConnectionState === 'RECONNECTING' ||
-                            profile.bridgeConnectionState === 'CONNECTION_LOST'
-                          ? 'bg-amber-100 text-amber-800'
-                          : profile.agentOnline
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    {profile.manualDisconnect
-                      ? 'DISCONNECTED (ADMIN)'
-                      : profile.bridgeConnectionState === 'RECONNECTING' ||
-                          profile.bridgeConnectionState === 'CONNECTION_LOST'
-                        ? 'BRIDGE RECONNECTING'
-                        : profile.agentOnline
-                          ? 'BRIDGE CONNECTED'
-                          : 'BRIDGE OFFLINE'}
-                  </span>
-                </div>
-
-                <div className="text-xs text-slate-600 space-y-1.5">
-                  <p>
-                    Status:{' '}
-                    <strong className="text-slate-900">
-                      {profile.manualDisconnect
-                        ? 'Paused by Administrator — click Connect OBS Studio or Reconnect in OBS Bridge'
-                        : profile.bridgeConnectionState === 'RECONNECTING' ||
-                            profile.bridgeConnectionState === 'CONNECTION_LOST'
-                          ? `Reconnecting automatically (${profile.lastDisconnectReason || 'network blip'}) — stays linked until Admin disconnects`
-                          : profile.agentOnline
-                            ? `Connected (${profile.agentLabel || 'OBS Host'})`
-                            : 'BRIDGE OFFLINE — Waiting for local agent handshake'}
-                    </strong>
-                  </p>
-                  {profile.obsVersion && (
-                    <p className="font-mono text-[11px] text-slate-500">
-                      OBS {profile.obsVersion} · WebSocket {profile.obsWebSocketVersion}
-                    </p>
-                  )}
-                  {profile.hasAgentToken && (
-                    <p className="font-mono text-[11px] text-slate-500">
-                      Active Token Prefix: <strong>{profile.agentTokenPrefix}...</strong>
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  disabled={generatingAgentToken}
-                  onClick={handleGenerateAgentToken}
-                  className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>
-                    {generatingAgentToken
-                      ? 'Minting Agent Token...'
-                      : profile.hasAgentToken
-                        ? 'Rotate Local Agent Token'
-                        : 'Generate Local Agent Token'}
-                  </span>
-                </button>
-
-                {generatedAgentInfo && (
-                  <div className="p-3 rounded-xl bg-slate-950 text-slate-100 space-y-2 border border-slate-800">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-emerald-400">
-                        Run on your Windows OBS laptop (token shown once):
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => copyText('agentCmd', generatedAgentInfo.command)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs"
-                      >
-                        {copiedKey === 'agentCmd' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                        <span>Copy</span>
-                      </button>
-                    </div>
-                    <pre className="text-[11px] font-mono whitespace-pre-wrap break-all text-slate-200">
-                      {generatedAgentInfo.command}
-                    </pre>
-                  </div>
-                )}
-
-                <ol className="text-[11px] text-slate-600 list-decimal list-inside space-y-1 pt-1">
-                  <li>Open OBS Studio → <strong>Tools → WebSocket Server Settings</strong> → Enable server on port <strong>4455</strong>.</li>
-                  <li>On Windows, either install <strong>MaidanLive OBS Bridge Setup.exe</strong> or use legacy CLI <span className="font-mono">deploy/obs-agent</span>.</li>
-                  <li>Once online, switch cameras, toggle scene sources, apply split layouts, and monitor YouTube Live continuously.</li>
-                </ol>
-              </section>
-              </>
-              )}
-
-              {/* Local MediaMTX Receiver (Optional — Required Only For Larix Broadcaster) */}
-              <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Wifi className="w-4 h-4 text-[#EA580C]" />
-                      <h3 className="font-display text-sm font-bold text-slate-900 uppercase tracking-wide">
-                        Local MediaMTX Receiver (Optional — For Larix Broadcaster Cameras)
-                      </h3>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-                          profile.mediamtxState?.running
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-slate-100 text-slate-600 border-slate-200'
-                        }`}
-                      >
-                        {profile.mediamtxState?.running
-                          ? `MEDIAMTX RUNNING${profile.mediamtxState?.version ? ` (${profile.mediamtxState.version})` : ''}`
-                          : profile.mediamtxState?.installed
-                            ? `INSTALLED (STOPPED)${profile.mediamtxState?.version ? ` · ${profile.mediamtxState.version}` : ''}`
-                            : 'NOT DETECTED (OPTIONAL)'}
-                      </span>
-                      {profile.agentOnline && (
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-                            profile.mediamtxControlSupported
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-amber-50 text-amber-800 border-amber-200'
-                          }`}
-                        >
-                          {profile.mediamtxControlSupported
-                            ? `REMOTE CONTROL READY${profile.bridgeVersion ? ` · BRIDGE v${profile.bridgeVersion}` : ''}`
-                            : `REMOTE CONTROL UNSUPPORTED${profile.bridgeVersion ? ` (v${profile.bridgeVersion})` : ' (LEGACY BRIDGE)'}`}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Receives direct RTMP/SRT mobile streams from Larix Broadcaster on your broadcasting PC. VDO.Ninja cameras continue working independently even if MediaMTX is stopped.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!profile.agentOnline || busyMediamtxAction !== null}
-                      onClick={() => handleControlMediaMTX('status')}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-45"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${busyMediamtxAction === 'status' ? 'animate-spin' : ''}`} />
-                      <span>Check Status</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!profile.agentOnline || busyMediamtxAction !== null}
-                      onClick={() => handleControlMediaMTX('sync_config')}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-45"
-                    >
-                      <Sliders className="w-3.5 h-3.5" />
-                      <span>Sync mediamtx.yml</span>
-                    </button>
-                    {profile.mediamtxState?.running ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={!profile.agentOnline || busyMediamtxAction !== null}
-                          onClick={() => handleControlMediaMTX('restart')}
-                          className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-45"
-                        >
-                          <RotateCcw className={`w-3.5 h-3.5 ${busyMediamtxAction === 'restart' ? 'animate-spin' : ''}`} />
-                          <span>{busyMediamtxAction === 'restart' ? 'Restarting...' : 'Restart'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!profile.agentOnline || busyMediamtxAction !== null}
-                          onClick={() => handleControlMediaMTX('stop')}
-                          className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-45"
-                        >
-                          <Square className="w-3.5 h-3.5" />
-                          <span>{busyMediamtxAction === 'stop' ? 'Stopping...' : 'Stop MediaMTX'}</span>
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!profile.agentOnline || busyMediamtxAction !== null}
-                        onClick={() => handleControlMediaMTX('start')}
-                        className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600 disabled:opacity-45"
-                      >
-                        <Radio className="w-3.5 h-3.5" />
-                        <span>{busyMediamtxAction === 'start' ? 'Starting...' : 'Start MediaMTX'}</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={!profile.agentOnline || busyMediamtxAction !== null}
-                      onClick={() => handleControlMediaMTX('logs')}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-45"
-                    >
-                      <Terminal className="w-3.5 h-3.5" />
-                      <span>{busyMediamtxAction === 'logs' ? 'Loading Logs...' : 'View Logs'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadMediaMTXYaml()}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download mediamtx.yml</span>
-                    </button>
-                    {mediamtxConfig?.yamlConfig && (
-                      <button
-                        type="button"
-                        onClick={() => copyText('mtxYaml', mediamtxConfig.yamlConfig)}
-                        className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
-                      >
-                        {copiedKey === 'mtxYaml' ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
+                        {!profile.agentOnline && (
+                          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                            <strong>Bridge Offline:</strong> Remote buttons
+                            (Check Status / Sync / Start) need the Windows OBS
+                            Bridge online. You can still click{" "}
+                            <strong>Download mediamtx.yml</strong> above and run
+                            MediaMTX directly on your PC.
+                          </div>
                         )}
-                        <span>Copy YAML</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
 
-                {!profile.agentOnline && (
-                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                    <strong>Bridge Offline:</strong> Remote buttons (Check Status / Sync / Start) need the Windows OBS Bridge online. You can still click <strong>Download mediamtx.yml</strong> above and run MediaMTX directly on your PC.
-                  </div>
-                )}
+                        {profile.agentOnline &&
+                          !profile.mediamtxControlSupported && (
+                            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
+                              <div className="space-y-1 max-w-2xl">
+                                <p className="font-bold text-amber-900">
+                                  Connected Windows OBS Bridge Does Not Report
+                                  Remote MediaMTX Support
+                                </p>
+                                <p className="text-amber-800">
+                                  Your connected Bridge (
+                                  {profile.bridgeVersion
+                                    ? `v${profile.bridgeVersion}`
+                                    : "legacy build"}
+                                  ) does not advertise remote MediaMTX control.
+                                  Install the updated Windows OBS Bridge
+                                  {installerStatus?.version
+                                    ? ` (v${installerStatus.version})`
+                                    : ""}{" "}
+                                  to upgrade in place while keeping your
+                                  existing pairing.
+                                </p>
+                                {localBridgeProbe?.running &&
+                                  !localBridgeProbe?.bridgeVersion && (
+                                    <p className="text-[11px] font-semibold text-amber-900">
+                                      Legacy process detected on this PC (likely
+                                      minimized in the Windows System Tray).
+                                      Right-click{" "}
+                                      <strong>MaidanLive OBS Bridge</strong> in
+                                      the System Tray &rarr;{" "}
+                                      <strong>Quit MaidanLive Bridge</strong>,
+                                      then run{" "}
+                                      <strong>
+                                        MaidanLive OBS Bridge Setup.exe
+                                      </strong>
+                                      .
+                                    </p>
+                                  )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                {installerStatus?.available && (
+                                  <>
+                                    <a
+                                      href={resolveApiUrl(
+                                        "/obs/bridge/installer/download",
+                                      )}
+                                      download={
+                                        installerStatus.fileName ||
+                                        "MaidanLive OBS Bridge Setup.exe"
+                                      }
+                                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-slate-900 rounded-lg hover:bg-slate-800 whitespace-nowrap"
+                                    >
+                                      <Download className="w-3.5 h-3.5 text-[#EA580C]" />
+                                      <span>
+                                        Download Updated Bridge
+                                        {installerStatus.version
+                                          ? ` v${installerStatus.version}`
+                                          : ""}
+                                      </span>
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        copyText(
+                                          "bridgeInstallerUrl",
+                                          resolveApiUrl(
+                                            "/obs/bridge/installer/download",
+                                          ),
+                                        )
+                                      }
+                                      className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-amber-950 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 whitespace-nowrap"
+                                      title="Copy direct installer URL if embedded preview blocks file downloads"
+                                    >
+                                      {copiedKey === "bridgeInstallerUrl" ? (
+                                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>
+                                        {copiedKey === "bridgeInstallerUrl"
+                                          ? "Copied"
+                                          : "Copy Link"}
+                                      </span>
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void checkInstallerAndLocalBridge();
+                                    void refetch();
+                                    void loadBridges();
+                                  }}
+                                  disabled={probingLocalBridge}
+                                  className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-amber-950 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  <RefreshCw
+                                    className={`w-3.5 h-3.5 ${
+                                      probingLocalBridge ? "animate-spin" : ""
+                                    }`}
+                                  />
+                                  <span>Re-check</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
-                {profile.agentOnline && !profile.mediamtxControlSupported && (
-                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-1 max-w-2xl">
-                      <p className="font-bold text-amber-900">
-                        Connected Windows OBS Bridge Does Not Report Remote MediaMTX Support
-                      </p>
-                      <p className="text-amber-800">
-                        Your connected Bridge ({profile.bridgeVersion ? `v${profile.bridgeVersion}` : 'legacy build'}) does not advertise remote MediaMTX control. Install the updated Windows OBS Bridge{installerStatus?.version ? ` (v${installerStatus.version})` : ''} to upgrade in place while keeping your existing pairing.
-                      </p>
-                      {localBridgeProbe?.running && !localBridgeProbe?.bridgeVersion && (
-                        <p className="text-[11px] font-semibold text-amber-900">
-                          Legacy process detected on this PC (likely minimized in the Windows System Tray). Right-click <strong>MaidanLive OBS Bridge</strong> in the System Tray &rarr; <strong>Quit MaidanLive Bridge</strong>, then run <strong>MaidanLive OBS Bridge Setup.exe</strong>.
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {installerStatus?.available && (
-                        <>
-                          <a
-                            href={resolveApiUrl('/obs/bridge/installer/download')}
-                            download={installerStatus.fileName || 'MaidanLive OBS Bridge Setup.exe'}
-                            className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-slate-900 rounded-lg hover:bg-slate-800 whitespace-nowrap"
-                          >
-                            <Download className="w-3.5 h-3.5 text-[#EA580C]" />
-                            <span>Download Updated Bridge{installerStatus.version ? ` v${installerStatus.version}` : ''}</span>
-                          </a>
+                        <FeedbackBanner
+                          type="error"
+                          message={mediamtxControlError}
+                          onDismiss={() => setMediamtxControlError(null)}
+                        />
+                        <FeedbackBanner
+                          type="success"
+                          message={mediamtxControlSuccess}
+                          onDismiss={() => setMediamtxControlSuccess(null)}
+                        />
+
+                        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+                          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              Ingest Endpoints (.env)
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-900 mt-1 truncate">
+                              RTMP:{" "}
+                              {mediamtxConfig?.envConfig?.rtmpBase ||
+                                "rtmp://localhost:1935"}
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-700 truncate">
+                              SRT:{" "}
+                              {mediamtxConfig?.envConfig?.srtBase ||
+                                "srt://localhost:8890"}
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              Local Ports &amp; Control API
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-900 mt-1">
+                              {profile.mediamtxState?.rtmpPort || 1935} (RTMP):{" "}
+                              {profile.mediamtxState?.rtmpPortOpen
+                                ? "OPEN"
+                                : "IDLE"}
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-700">
+                              {profile.mediamtxState?.srtPort || 8890} (SRT):{" "}
+                              {profile.mediamtxState?.srtPortOpen
+                                ? "OPEN"
+                                : "IDLE"}
+                            </p>
+                            <p className="font-mono text-[10px] text-slate-500 mt-0.5">
+                              API :{profile.mediamtxState?.apiPort || 9997}{" "}
+                              {profile.mediamtxState?.apiReachable
+                                ? "REACHABLE"
+                                : profile.mediamtxState?.apiConfigured === false
+                                ? "DISABLED IN YAML"
+                                : "OFFLINE"}
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              Detected LAN IPs (For Phones)
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-900 mt-1 truncate">
+                              {(profile.mediamtxState?.lanIps?.length
+                                ? profile.mediamtxState.lanIps
+                                : mediamtxConfig?.lanIps || []
+                              ).join(", ") || "No LAN IP detected"}
+                            </p>
+                            {profile.mediamtxState?.configPath && (
+                              <p
+                                className="text-[10px] font-mono text-slate-500 truncate mt-1"
+                                title={profile.mediamtxState.configPath}
+                              >
+                                YAML (
+                                {profile.mediamtxState.configSource || "local"}
+                                ): {profile.mediamtxState.configPath}
+                              </p>
+                            )}
+                          </div>
+                          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              Active Ingest Streams
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-900 mt-1">
+                              {profile.mediamtxState?.activePathCount ??
+                                profile.mediamtxState?.activePaths?.length ??
+                                0}{" "}
+                              active path(s)
+                              {Array.isArray(
+                                profile.mediamtxState?.detectedPids,
+                              ) && profile.mediamtxState.detectedPids.length > 0
+                                ? ` · PID ${profile.mediamtxState.detectedPids.join(
+                                    ", ",
+                                  )}`
+                                : ""}
+                            </p>
+                            {profile.mediamtxState?.executablePath && (
+                              <p
+                                className="text-[10px] font-mono text-slate-500 truncate mt-0.5"
+                                title={profile.mediamtxState.executablePath}
+                              >
+                                Bin: {profile.mediamtxState.executablePath}
+                              </p>
+                            )}
+                            {profile.mediamtxState?.lastError && (
+                              <p
+                                className="text-[10px] text-red-600 truncate mt-0.5"
+                                title={profile.mediamtxState.lastError}
+                              >
+                                {profile.mediamtxState.lastError}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {showMediamtxLogs && (
+                          <div className="rounded-xl border border-slate-800 bg-slate-950 text-slate-200 p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                              <span className="text-xs font-mono font-bold text-slate-100">
+                                Recent MediaMTX Output &amp; Errors (Secrets
+                                Redacted)
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    !profile.agentOnline ||
+                                    busyMediamtxAction !== null
+                                  }
+                                  onClick={() => handleControlMediaMTX("logs")}
+                                  className="text-[11px] font-semibold text-orange-400 hover:underline disabled:opacity-50"
+                                >
+                                  Refresh
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowMediamtxLogs(false)}
+                                  className="text-[11px] font-semibold text-slate-400 hover:text-white"
+                                >
+                                  Hide
+                                </button>
+                              </div>
+                            </div>
+                            <div className="max-h-48 overflow-y-auto font-mono text-[11px] space-y-1">
+                              {(mediamtxLogs.length > 0
+                                ? mediamtxLogs
+                                : profile.mediamtxState?.recentLogs || []
+                              ).length === 0 ? (
+                                <p className="text-slate-400 py-2">
+                                  No MediaMTX log entries recorded yet.
+                                </p>
+                              ) : (
+                                (mediamtxLogs.length > 0
+                                  ? mediamtxLogs
+                                  : profile.mediamtxState?.recentLogs || []
+                                ).map((entry) => (
+                                  <div
+                                    key={entry.id}
+                                    className={`break-words ${
+                                      entry.level === "error"
+                                        ? "text-red-300"
+                                        : entry.level === "warn"
+                                        ? "text-amber-300"
+                                        : "text-slate-300"
+                                    }`}
+                                  >
+                                    <span className="text-slate-500">
+                                      [
+                                      {new Date(
+                                        entry.timestamp,
+                                      ).toLocaleTimeString()}
+                                      ]
+                                    </span>{" "}
+                                    <span className="uppercase font-bold">
+                                      {entry.level}
+                                    </span>{" "}
+                                    {entry.message}
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {!profile.mediamtxState?.running && (
+                          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-1">
+                            <p className="font-bold text-slate-900">
+                              Quick Manual Start (Works even without Bridge
+                              remote-start):
+                            </p>
+                            <p>
+                              1. Click <strong>Download mediamtx.yml</strong>{" "}
+                              above and place it in the same folder as{" "}
+                              <span className="font-mono font-semibold">
+                                mediamtx.exe
+                              </span>{" "}
+                              (e.g.{" "}
+                              <span className="font-mono">C:\MediaMTX\</span>).
+                            </p>
+                            <p>
+                              2. Run{" "}
+                              <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                                .\mediamtx.exe .\mediamtx.yml
+                              </span>{" "}
+                              (or with Docker:{" "}
+                              <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                                docker compose -f
+                                deploy/mediamtx/docker-compose.yml up -d
+                              </span>
+                              ).
+                            </p>
+                          </div>
+                        )}
+                      </section>
+
+                      {/* OBS Browser Source Auto-Injection Rule (OBS Settings) */}
+                      <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="font-display text-sm font-bold text-slate-900 uppercase tracking-wide">
+                              OBS Scoreboard Browser Source Injection Rule
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                              Configure the OBS source name automatically kept
+                              topmost in dynamically created multi-cam scenes.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={autoSyncScoreboard}
+                              onChange={(e) =>
+                                setAutoSyncScoreboard(e.target.checked)
+                              }
+                              className="w-4 h-4 rounded border-slate-300 text-[#EA580C]"
+                            />
+                            <span>
+                              Auto-create &amp; keep Scoreboard Browser Source
+                              on top
+                            </span>
+                          </label>
+                          <input
+                            type="text"
+                            value={scoreboardSourceName}
+                            onChange={(e) =>
+                              setScoreboardSourceName(e.target.value)
+                            }
+                            placeholder="OBS Scoreboard Source Name"
+                            className="flex-1 min-w-[200px] min-h-[36px] px-3 text-xs font-mono border border-slate-300 rounded-lg"
+                          />
                           <button
                             type="button"
-                            onClick={() =>
-                              copyText(
-                                'bridgeInstallerUrl',
-                                resolveApiUrl('/obs/bridge/installer/download')
-                              )
-                            }
-                            className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-amber-950 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 whitespace-nowrap"
-                            title="Copy direct installer URL if embedded preview blocks file downloads"
+                            disabled={savingConn}
+                            onClick={() => handleSaveConnectionSettings()}
+                            className="min-h-[36px] px-4 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 disabled:opacity-50"
                           >
-                            {copiedKey === 'bridgeInstallerUrl' ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                            <span>{copiedKey === 'bridgeInstallerUrl' ? 'Copied' : 'Copy Link'}</span>
+                            {savingConn ? "Saving..." : "Save OBS Overlay Rule"}
                           </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void checkInstallerAndLocalBridge();
-                          void refetch();
-                          void loadBridges();
-                        }}
-                        disabled={probingLocalBridge}
-                        className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-amber-950 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${probingLocalBridge ? 'animate-spin' : ''}`} />
-                        <span>Re-check</span>
-                      </button>
+                        </div>
+                      </section>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
-                <FeedbackBanner
-                  type="error"
-                  message={mediamtxControlError}
-                  onDismiss={() => setMediamtxControlError(null)}
-                />
-                <FeedbackBanner
-                  type="success"
-                  message={mediamtxControlSuccess}
-                  onDismiss={() => setMediamtxControlSuccess(null)}
-                />
-
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Ingest Endpoints (.env)
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-900 mt-1 truncate">
-                      RTMP: {mediamtxConfig?.envConfig?.rtmpBase || 'rtmp://localhost:1935'}
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-700 truncate">
-                      SRT: {mediamtxConfig?.envConfig?.srtBase || 'srt://localhost:8890'}
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Local Ports &amp; Control API
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-900 mt-1">
-                      {profile.mediamtxState?.rtmpPort || 1935} (RTMP):{' '}
-                      {profile.mediamtxState?.rtmpPortOpen ? 'OPEN' : 'IDLE'}
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-700">
-                      {profile.mediamtxState?.srtPort || 8890} (SRT):{' '}
-                      {profile.mediamtxState?.srtPortOpen ? 'OPEN' : 'IDLE'}
-                    </p>
-                    <p className="font-mono text-[10px] text-slate-500 mt-0.5">
-                      API :{profile.mediamtxState?.apiPort || 9997}{' '}
-                      {profile.mediamtxState?.apiReachable
-                        ? 'REACHABLE'
-                        : profile.mediamtxState?.apiConfigured === false
-                          ? 'DISABLED IN YAML'
-                          : 'OFFLINE'}
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Detected LAN IPs (For Phones)
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-900 mt-1 truncate">
-                      {(profile.mediamtxState?.lanIps?.length
-                        ? profile.mediamtxState.lanIps
-                        : mediamtxConfig?.lanIps || []
-                      ).join(', ') || 'No LAN IP detected'}
-                    </p>
-                    {profile.mediamtxState?.configPath && (
-                      <p
-                        className="text-[10px] font-mono text-slate-500 truncate mt-1"
-                        title={profile.mediamtxState.configPath}
-                      >
-                        YAML ({profile.mediamtxState.configSource || 'local'}):{' '}
-                        {profile.mediamtxState.configPath}
-                      </p>
-                    )}
-                  </div>
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Active Ingest Streams
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-900 mt-1">
-                      {profile.mediamtxState?.activePathCount ??
-                        profile.mediamtxState?.activePaths?.length ??
-                        0}{' '}
-                      active path(s)
-                      {Array.isArray(profile.mediamtxState?.detectedPids) &&
-                      profile.mediamtxState.detectedPids.length > 0
-                        ? ` · PID ${profile.mediamtxState.detectedPids.join(', ')}`
-                        : ''}
-                    </p>
-                    {profile.mediamtxState?.executablePath && (
-                      <p className="text-[10px] font-mono text-slate-500 truncate mt-0.5" title={profile.mediamtxState.executablePath}>
-                        Bin: {profile.mediamtxState.executablePath}
-                      </p>
-                    )}
-                    {profile.mediamtxState?.lastError && (
-                      <p className="text-[10px] text-red-600 truncate mt-0.5" title={profile.mediamtxState.lastError}>
-                        {profile.mediamtxState.lastError}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {showMediamtxLogs && (
-                  <div className="rounded-xl border border-slate-800 bg-slate-950 text-slate-200 p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                      <span className="text-xs font-mono font-bold text-slate-100">
-                        Recent MediaMTX Output &amp; Errors (Secrets Redacted)
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={!profile.agentOnline || busyMediamtxAction !== null}
-                          onClick={() => handleControlMediaMTX('logs')}
-                          className="text-[11px] font-semibold text-orange-400 hover:underline disabled:opacity-50"
-                        >
-                          Refresh
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowMediamtxLogs(false)}
-                          className="text-[11px] font-semibold text-slate-400 hover:text-white"
-                        >
-                          Hide
-                        </button>
-                      </div>
-                    </div>
-                    <div className="max-h-48 overflow-y-auto font-mono text-[11px] space-y-1">
-                      {(mediamtxLogs.length > 0
-                        ? mediamtxLogs
-                        : profile.mediamtxState?.recentLogs || []
-                      ).length === 0 ? (
-                        <p className="text-slate-400 py-2">No MediaMTX log entries recorded yet.</p>
-                      ) : (
-                        (mediamtxLogs.length > 0
-                          ? mediamtxLogs
-                          : profile.mediamtxState?.recentLogs || []
-                        ).map((entry) => (
-                          <div
-                            key={entry.id}
-                            className={`break-words ${
-                              entry.level === 'error'
-                                ? 'text-red-300'
-                                : entry.level === 'warn'
-                                  ? 'text-amber-300'
-                                  : 'text-slate-300'
-                            }`}
-                          >
-                            <span className="text-slate-500">
-                              [{new Date(entry.timestamp).toLocaleTimeString()}]
-                            </span>{' '}
-                            <span className="uppercase font-bold">{entry.level}</span>{' '}
-                            {entry.message}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {!profile.mediamtxState?.running && (
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-1">
-                    <p className="font-bold text-slate-900">
-                      Quick Manual Start (Works even without Bridge remote-start):
-                    </p>
-                    <p>
-                      1. Click <strong>Download mediamtx.yml</strong> above and place it in the same folder as <span className="font-mono font-semibold">mediamtx.exe</span> (e.g. <span className="font-mono">C:\MediaMTX\</span>).
-                    </p>
-                    <p>
-                      2. Run <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">.\mediamtx.exe .\mediamtx.yml</span> (or with Docker: <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">docker compose -f deploy/mediamtx/docker-compose.yml up -d</span>).
-                    </p>
-                  </div>
-                )}
-              </section>
-
-              {/* OBS Browser Source Auto-Injection Rule (OBS Settings) */}
-              <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* ============================================================== */}
+              {/* AUDIT LOGS HANDOFF SUMMARY (ADMIN ONLY)                        */}
+              {/* ============================================================== */}
+              {activeTab === "settings" && !isBroadcasterRole && (
+                <section className="bg-white text-slate-900 border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="font-display text-sm font-bold text-slate-900 uppercase tracking-wide">
-                      OBS Scoreboard Browser Source Injection Rule
-                    </h3>
+                    <h2 className="font-display text-sm font-bold text-slate-900">
+                      Broadcast Production Audit Logs ({studio.auditLogs.length}{" "}
+                      events recorded)
+                    </h2>
                     <p className="text-xs text-slate-500">
-                      Configure the OBS source name automatically kept topmost in dynamically created multi-cam scenes.
+                      All OBS connections, camera cuts, layout switches, and
+                      override events are centralized in Audit Logs.
                     </p>
                   </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoSyncScoreboard}
-                      onChange={(e) => setAutoSyncScoreboard(e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300 text-[#EA580C]"
-                    />
-                    <span>Auto-create &amp; keep Scoreboard Browser Source on top</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={scoreboardSourceName}
-                    onChange={(e) => setScoreboardSourceName(e.target.value)}
-                    placeholder="OBS Scoreboard Source Name"
-                    className="flex-1 min-w-[200px] min-h-[36px] px-3 text-xs font-mono border border-slate-300 rounded-lg"
-                  />
-                  <button
-                    type="button"
-                    disabled={savingConn}
-                    onClick={() => handleSaveConnectionSettings()}
-                    className="min-h-[36px] px-4 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 disabled:opacity-50"
+                  <Link
+                    to="/admin/audit-logs"
+                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap"
                   >
-                    {savingConn ? 'Saving...' : 'Save OBS Overlay Rule'}
-                  </button>
-                </div>
-              </section>
-            </div>
-            );
-          })()}
-
-          {/* ============================================================== */}
-          {/* AUDIT LOGS HANDOFF SUMMARY (ADMIN ONLY)                        */}
-          {/* ============================================================== */}
-          {activeTab === 'settings' && !isBroadcasterRole && (
-            <section className="bg-white text-slate-900 border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-sm font-bold text-slate-900">
-                  Broadcast Production Audit Logs ({studio.auditLogs.length} events recorded)
-                </h2>
-                <p className="text-xs text-slate-500">
-                  All OBS connections, camera cuts, layout switches, and override events are centralized in Audit Logs.
-                </p>
-              </div>
-              <Link
-                to="/admin/audit-logs"
-                className="min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap"
-              >
-                <span>Open Audit Logs →</span>
-              </Link>
-            </section>
-          )}
+                    <span>Open Audit Logs →</span>
+                  </Link>
+                </section>
+              )}
             </>
           )}
         </div>
@@ -6349,7 +7774,7 @@ export function AdminObsBroadcastStudioPage() {
         onClose={() => setCameraModalOpen(false)}
         editingCamera={editingCamera}
         operators={studio?.operators || []}
-        vdoRoomName={profile?.vdoRoomName || ''}
+        vdoRoomName={profile?.vdoRoomName || ""}
         onSave={handleSaveCamera}
       />
 
@@ -6362,7 +7787,8 @@ export function AdminObsBroadcastStudioPage() {
         }}
         camera={
           wizardCamera
-            ? cameras.find((c) => c.cameraId === wizardCamera.cameraId) || wizardCamera
+            ? cameras.find((c) => c.cameraId === wizardCamera.cameraId) ||
+              wizardCamera
             : null
         }
         mobileConnectUrl={wizardConnectUrl}
@@ -6371,13 +7797,22 @@ export function AdminObsBroadcastStudioPage() {
           if (!matchId) return;
           try {
             setActionError(null);
-            const res = await obsStudioService.updateCamera(matchId, cameraId, patch);
+            const res = await obsStudioService.updateCamera(
+              matchId,
+              cameraId,
+              patch,
+            );
             if (res?.camera) {
               setWizardCamera(res.camera);
             }
             await refetch();
           } catch (err) {
-            setActionError(extractApiError(err, 'Failed to update camera selection setting.'));
+            setActionError(
+              extractApiError(
+                err,
+                "Failed to update camera selection setting.",
+              ),
+            );
           }
         }}
       />
@@ -6391,15 +7826,19 @@ export function AdminObsBroadcastStudioPage() {
             setLarixTargetCamera(null);
           }}
           matchId={matchId}
-          matchTitle={studio?.match?.matchTitle || 'Current Match'}
+          matchTitle={studio?.match?.matchTitle || "Current Match"}
           camera={
             larixTargetCamera
-              ? cameras.find((c) => c.cameraId === larixTargetCamera.cameraId) || larixTargetCamera
+              ? cameras.find(
+                  (c) => c.cameraId === larixTargetCamera.cameraId,
+                ) || larixTargetCamera
               : null
           }
           obsConnected={obsConnected}
           mediamtxConfig={mediamtxConfig}
-          mediamtxState={profile?.mediamtxState || mediamtxConfig?.mediamtxState || null}
+          mediamtxState={
+            profile?.mediamtxState || mediamtxConfig?.mediamtxState || null
+          }
           onCreateLarixCamera={handleCreateLarixCamera}
           onSwitchProtocol={handleSwitchLarixProtocol}
           onRotateCredentials={handleRotateLarixCredentials}
@@ -6413,8 +7852,10 @@ export function AdminObsBroadcastStudioPage() {
       {/* Delete Camera Confirmation */}
       <ConfirmDialog
         open={Boolean(deleteCameraTarget)}
-        title={`Remove ${deleteCameraTarget?.name || 'Camera'}?`}
-        message={`This revokes the smartphone link for "${deleteCameraTarget?.label || deleteCameraTarget?.name}" and removes it from this match studio.`}
+        title={`Remove ${deleteCameraTarget?.name || "Camera"}?`}
+        message={`This revokes the smartphone link for "${
+          deleteCameraTarget?.label || deleteCameraTarget?.name
+        }" and removes it from this match studio.`}
         confirmLabel="Remove Camera"
         variant="danger"
         loading={deletingCamera}
@@ -6458,7 +7899,9 @@ export function AdminObsBroadcastStudioPage() {
               className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-700"
             >
               <Shield className="w-3.5 h-3.5" />
-              <span>{togglingOverride ? 'Locking...' : 'Engage Override Lock'}</span>
+              <span>
+                {togglingOverride ? "Locking..." : "Engage Override Lock"}
+              </span>
             </button>
           </div>
         </div>
@@ -6478,7 +7921,9 @@ export function AdminObsBroadcastStudioPage() {
         obsInputs={discoveredObsInputs}
         obsScenes={profile?.obsScenes || []}
         existingCameras={cameras}
-        scoreboardSourceName={profile?.scoreboardSourceName || 'MaidanLive Scoreboard'}
+        scoreboardSourceName={
+          profile?.scoreboardSourceName || "MaidanLive Scoreboard"
+        }
         onRefreshObsInputs={handleRefreshObsInputs}
         onSaveMappings={handleSaveCameraMappings}
       />
@@ -6490,19 +7935,21 @@ export function AdminObsBroadcastStudioPage() {
           setSetupModalMode(null);
           setSetupEditStream(null);
         }}
-        mode={setupModalMode === 'edit' ? 'edit' : 'create'}
+        mode={setupModalMode === "edit" ? "edit" : "create"}
         initialStream={setupEditStream}
         onInitialized={async (created) => {
           setYtVerification(null);
           notifySuccess(
-            `Match "${created.matchTitle || created.teamAName || 'New Match'}" initialized cleanly (Unpublished Draft).`
+            `Match "${
+              created.matchTitle || created.teamAName || "New Match"
+            }" initialized cleanly (Unpublished Draft).`,
           );
           await Promise.all([loadMatches(), refreshStreams()]);
           setStickyMatchId(created.id);
           navigate(`${studioBaseRoute}/${created.id}`);
         }}
         onUpdated={async () => {
-          notifySuccess('Match setup metadata updated.');
+          notifySuccess("Match setup metadata updated.");
           await Promise.all([refetch(), loadMatches()]);
         }}
       />
@@ -6553,9 +8000,16 @@ export function AdminObsBroadcastStudioPage() {
             />
           </div>
           <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
-            Layout: <strong className="font-mono text-slate-900">{stagedLayoutType}</strong> · Cameras staged:{' '}
+            Layout:{" "}
             <strong className="font-mono text-slate-900">
-              {Math.min(MAX_CONTROL_ROOM_CAMERAS, Math.max(1, stagedCameraIds.length))}
+              {stagedLayoutType}
+            </strong>{" "}
+            · Cameras staged:{" "}
+            <strong className="font-mono text-slate-900">
+              {Math.min(
+                MAX_CONTROL_ROOM_CAMERAS,
+                Math.max(1, stagedCameraIds.length),
+              )}
             </strong>
           </div>
           <div className="flex items-center justify-end gap-2">
@@ -6572,7 +8026,7 @@ export function AdminObsBroadcastStudioPage() {
               className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-purple-600 rounded-lg hover:bg-purple-500 disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>{savingNewScene ? 'Saving...' : 'Save Scene'}</span>
+              <span>{savingNewScene ? "Saving..." : "Save Scene"}</span>
             </button>
           </div>
         </form>
@@ -6660,7 +8114,9 @@ export function AdminObsBroadcastStudioPage() {
                   <select
                     value={detailStatus}
                     onChange={(e) =>
-                      setDetailStatus(e.target.value as 'UPCOMING' | 'LIVE' | 'ENDED')
+                      setDetailStatus(
+                        e.target.value as "UPCOMING" | "LIVE" | "ENDED",
+                      )
                     }
                     className="w-full min-h-[38px] px-3 text-sm bg-white border border-slate-300 rounded-lg"
                   >
@@ -6675,7 +8131,9 @@ export function AdminObsBroadcastStudioPage() {
                   </label>
                   <select
                     value={detailProvider}
-                    onChange={(e) => setDetailProvider(e.target.value as StreamingProvider)}
+                    onChange={(e) =>
+                      setDetailProvider(e.target.value as StreamingProvider)
+                    }
                     className="w-full min-h-[38px] px-3 text-sm bg-white border border-slate-300 rounded-lg"
                   >
                     <option value="youtube">YouTube Live</option>
@@ -6731,7 +8189,9 @@ export function AdminObsBroadcastStudioPage() {
                 </label>
                 <select
                   value={detailSbStyle}
-                  onChange={(e) => setDetailSbStyle(e.target.value as ScoreboardStyleId)}
+                  onChange={(e) =>
+                    setDetailSbStyle(e.target.value as ScoreboardStyleId)
+                  }
                   className="w-full min-h-[38px] px-3 text-sm bg-white border border-slate-300 rounded-lg"
                 >
                   {SCOREBOARD_STYLES.map((st) => (
@@ -6747,7 +8207,11 @@ export function AdminObsBroadcastStudioPage() {
                 </label>
                 <select
                   value={detailFullSbStyle}
-                  onChange={(e) => setDetailFullSbStyle(e.target.value as FullScoreboardStyleId)}
+                  onChange={(e) =>
+                    setDetailFullSbStyle(
+                      e.target.value as FullScoreboardStyleId,
+                    )
+                  }
                   className="w-full min-h-[38px] px-3 text-sm bg-white border border-slate-300 rounded-lg"
                 >
                   {FULL_SCOREBOARD_STYLES.map((st) => (
@@ -6799,17 +8263,23 @@ export function AdminObsBroadcastStudioPage() {
                 <span>Also apply this match&apos;s camera layout in OBS</span>
               </label>
 
-              {prevStudioMatchIdRef.current && prevStudioMatchIdRef.current !== matchId && (
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={detailCopyStyleFromPrev}
-                    onChange={(e) => setDetailCopyStyleFromPrev(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <span>Copy scoreboard theme &amp; brand logo position from previous match</span>
-                </label>
-              )}
+              {prevStudioMatchIdRef.current &&
+                prevStudioMatchIdRef.current !== matchId && (
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={detailCopyStyleFromPrev}
+                      onChange={(e) =>
+                        setDetailCopyStyleFromPrev(e.target.checked)
+                      }
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>
+                      Copy scoreboard theme &amp; brand logo position from
+                      previous match
+                    </span>
+                  </label>
+                )}
 
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input
@@ -6818,7 +8288,10 @@ export function AdminObsBroadcastStudioPage() {
                   onChange={(e) => updateAutoSwitchPreference(e.target.checked)}
                   className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                 />
-                <span>Auto-switch OBS automatically whenever the match dropdown changes</span>
+                <span>
+                  Auto-switch OBS automatically whenever the match dropdown
+                  changes
+                </span>
               </label>
             </div>
           </div>
@@ -6842,14 +8315,19 @@ export function AdminObsBroadcastStudioPage() {
                 <ArrowRightLeft className="w-3.5 h-3.5" />
               )}
               <span>
-                {switchingObsBroadcast ? 'Switching OBS...' : 'Apply Details & Switch OBS'}
+                {switchingObsBroadcast
+                  ? "Switching OBS..."
+                  : "Apply Details & Switch OBS"}
               </span>
             </button>
           </div>
         </form>
       </Modal>
 
-      <RealtimeDiagnosticsDrawer open={diagOpen} onClose={() => setDiagOpen(false)} />
+      <RealtimeDiagnosticsDrawer
+        open={diagOpen}
+        onClose={() => setDiagOpen(false)}
+      />
 
       {/* Dockable Slide-Over Quick Live Scorer Drawer (stays inside dark Control Room) */}
       {quickScorerOpen && studio?.match && canQuickScore && (
@@ -6893,7 +8371,10 @@ export function AdminObsBroadcastStudioPage() {
             </div>
             <div className="flex-1 overflow-y-auto p-3.5">
               <QuickLiveScoreControls
-                stream={buildPreviewStreamFromStudioMatch(studio.match, currentOverlay)}
+                stream={buildPreviewStreamFromStudioMatch(
+                  studio.match,
+                  currentOverlay,
+                )}
                 score={liveMatchScore}
                 onScoreChange={(next) => setLiveMatchScore(next)}
                 onStreamChange={(nextStream) =>
@@ -6907,7 +8388,7 @@ export function AdminObsBroadcastStudioPage() {
                             endedAt: nextStream.endedAt ?? null,
                           },
                         }
-                      : prev
+                      : prev,
                   )
                 }
                 onRefresh={() => void refreshStudioPage()}
