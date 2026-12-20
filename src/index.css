@@ -1237,3 +1237,182 @@ html[data-customer-theme="dark"] .hover\:text-slate-700:hover {
 .ml-story-slide-prev {
   animation: mlStorySlidePrev 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* =========================================================
+   Semantic Customer Theme Tokens (Light & Dark Arena)
+   ========================================================= */
+:root {
+  --ml-bg: #f8fafc;
+  --ml-surface: #ffffff;
+  --ml-surface-soft: #f1f5f9;
+  --ml-card: #ffffff;
+  --ml-card-elevated: #ffffff;
+  --ml-border: #e2e8f0;
+  --ml-border-strong: #cbd5e1;
+  --ml-text: #0f172a;
+  --ml-text-secondary: #334155;
+  --ml-text-muted: #64748b;
+  --ml-accent: #ff6b00;
+  --ml-accent-strong: #ea580c;
+  --ml-accent-soft: rgba(255, 107, 0, 0.12);
+}
+
+html[data-customer-theme="dark"] {
+  --ml-bg: #080c16;
+  --ml-surface: #0b101b;
+  --ml-surface-soft: #121927;
+  --ml-card: #121927;
+  --ml-card-elevated: #1a2234;
+  --ml-border: rgba(255, 255, 255, 0.1);
+  --ml-border-strong: rgba(255, 255, 255, 0.18);
+  --ml-text: #f8fafc;
+  --ml-text-secondary: #cbd5e1;
+  --ml-text-muted: #94a3b8;
+  --ml-accent: #ff7a1a;
+  --ml-accent-strong: #ea580c;
+  --ml-accent-soft: rgba(255, 107, 0, 0.18);
+}
+
+.ml-surface {
+  background-color: var(--ml-surface);
+  color: var(--ml-text);
+  border-color: var(--ml-border);
+}
+
+.ml-card {
+  background-color: var(--ml-card);
+  color: var(--ml-text);
+  border-color: var(--ml-border);
+}
+
+.ml-text-primary {
+  color: var(--ml-text);
+}
+
+.ml-text-secondary {
+  color: var(--ml-text-secondary);
+}
+
+.ml-text-muted {
+  color: var(--ml-text-muted);
+}
+
+.ml-border {
+  border-color: var(--ml-border);
+}
+
+/* Crisp Broadcast Scoreboard Micro-Animations */
+@keyframes mlScoreRoll {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 60%, 0) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ml-score-roll {
+  display: inline-block;
+  animation: mlScoreRoll 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes mlScoreFlash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 107, 0, 0.7), inset 0 0 0 1px rgba(255, 180, 70, 0.85);
+  }
+  55% {
+    box-shadow: 0 0 18px 2px rgba(255, 107, 0, 0.38), inset 0 0 0 1px rgba(255, 180, 70, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 107, 0, 0), inset 0 0 0 0 rgba(255, 180, 70, 0);
+  }
+}
+
+.ml-score-flash {
+  animation: mlScoreFlash 820ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mlTickerFade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  12% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.ml-ticker-swap {
+  animation: mlTickerFade 4500ms ease-in-out both;
+}
+
+@keyframes mlDoOrDiePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65);
+  }
+  50% {
+    box-shadow: 0 0 14px 2px rgba(239, 68, 68, 0.35);
+  }
+}
+
+.ml-do-or-die-pulse {
+  animation: mlDoOrDiePulse 1.35s ease-in-out infinite;
+}
+
+@keyframes mlSuperTackleGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.7), 0 0 8px rgba(245, 158, 11, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 0 1.5px rgba(251, 191, 36, 0.95), 0 0 16px rgba(245, 158, 11, 0.5);
+  }
+}
+
+.ml-super-tackle-glow {
+  animation: mlSuperTackleGlow 1.8s ease-in-out infinite;
+}
+
+@keyframes mlPowerplayGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 14px 1px rgba(34, 211, 238, 0.45);
+  }
+}
+
+.ml-powerplay-glow {
+  animation: mlPowerplayGlow 2.1s ease-in-out infinite;
+}
+
+@keyframes mlTabUnderlineIn {
+  from {
+    transform: scaleX(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.ml-tab-underline {
+  transform-origin: center;
+  animation: mlTabUnderlineIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+

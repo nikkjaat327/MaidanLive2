@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Heart, Lock, Radio, Search } from "lucide-react";
+import { Eye, EyeOff, Heart, Lock, Radio, Search } from "lucide-react";
 import { SPORT_OPTIONS } from "../../constants/sports.ts";
 import { LiveStreamData } from "../../types/index.ts";
 import { extractApiError } from "../../services/api/httpClient.ts";
@@ -32,6 +32,10 @@ import {
   useNearMePreference,
   useNearMeRanked,
 } from "../../utils/locationPref.ts";
+import {
+  usePreferredSport,
+  useSpoilerFreeMode,
+} from "../../utils/viewerPreferences.ts";
 
 export function LiveStreamsPage() {
   const isOnline = useOnlineStatus();
@@ -44,10 +48,13 @@ export function LiveStreamsPage() {
     () => getCachedViewerData<LiveStreamData[]>("live_streams_list_v1"),
     [],
   );
+  const { preferredSport, setPreferredSport } = usePreferredSport();
+  const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
   const [statusFilter, setStatusFilter] = useState<
     "ALL" | "LIVE" | "UPCOMING" | "ENDED"
   >("ALL");
-  const [sportFilter, setSportFilter] = useState<string>("ALL");
+  const sportFilter = preferredSport || "ALL";
+  const setSportFilter = (next: string) => setPreferredSport(next);
   const [search, setSearch] = useState("");
   const nearMePref = useNearMePreference();
   const isNearMeActive = isNearMeActivePref(nearMePref);
@@ -165,10 +172,10 @@ export function LiveStreamsPage() {
           <div className="min-w-0">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#FF6B00]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444] animate-pulse" />
-              Live Coverage
+              {t("live.liveCoverage", "Live Coverage")}
             </span>
             <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.1rem] font-extrabold tracking-tight text-slate-900 mt-1">
-              Live &amp; Scheduled Broadcasts
+              {t("live.title", "Live & Scheduled Broadcasts")}
             </h1>
             <p className="text-sm text-slate-500 mt-1 max-w-xl">
               {t("live.subtitle")}
@@ -225,9 +232,14 @@ export function LiveStreamsPage() {
                         fm.teamBName || "Team B"
                       }`}
                   </p>
-                  {activeScore && (
+                  {activeScore && !(spoilerFree && (liveObj?.status || fm.status) === "ENDED") && (
                     <p className="font-mono tabular-nums text-[11px] font-semibold text-slate-600">
                       {activeScore.teamAScore} - {activeScore.teamBScore}
+                    </p>
+                  )}
+                  {spoilerFree && (liveObj?.status || fm.status) === "ENDED" && (
+                    <p className="text-[11px] font-semibold text-[#EA580C]">
+                      {t("match.spoilerHidden", "Score hidden (Spoiler-Free)")}
                     </p>
                   )}
                 </Link>
@@ -285,6 +297,40 @@ export function LiveStreamsPage() {
                 </span>
               )}
             </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                aria-pressed={statusFilter === "LIVE"}
+                onClick={() => setStatusFilter((prev) => (prev === "LIVE" ? "ALL" : "LIVE"))}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap ${
+                  statusFilter === "LIVE"
+                    ? "bg-red-600 border-red-600 text-white shadow-sm"
+                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${statusFilter === "LIVE" ? "bg-white animate-pulse" : "bg-red-500"}`} />
+                <span>{t("live.liveOnly", "Live Only")}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={spoilerFree}
+                onClick={toggleSpoilerFree}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap ${
+                  spoilerFree
+                    ? "bg-[#EA580C] border-[#EA580C] text-white"
+                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                {spoilerFree ? (
+                  <EyeOff className="w-3.5 h-3.5" />
+                ) : (
+                  <Eye className="w-3.5 h-3.5 text-slate-500" />
+                )}
+                <span>{t("replays.spoilerFree", "Spoiler-Free")}: {spoilerFree ? "ON" : "OFF"}</span>
+              </button>
+            </div>
           </div>
 
           {/* Sport filter chips */}
@@ -299,7 +345,7 @@ export function LiveStreamsPage() {
                   : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
               }`}
             >
-              All Sports
+              {t("common.allSports", "All Sports")}
             </button>
             {SPORT_OPTIONS.map((sp) => {
               const active = sportFilter === sp;

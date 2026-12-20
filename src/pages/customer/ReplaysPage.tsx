@@ -5,7 +5,7 @@ import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
-import { useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
+import { usePreferredSport, useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
@@ -25,7 +25,9 @@ export function ReplaysPage() {
   const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
   const { t } = useLanguage();
 
-  const [sportFilter, setSportFilter] = useState('');
+  const { preferredSport, setPreferredSport } = usePreferredSport();
+  const sportFilter = preferredSport === 'ALL' ? '' : preferredSport;
+  const setSportFilter = (next: string) => setPreferredSport(next || 'ALL');
   const [search, setSearch] = useState('');
   const [errorDismissed, setErrorDismissed] = useState(false);
 

@@ -390,6 +390,7 @@ export function AdminScoreboardPage() {
                 <QuickLiveScoreControls
                   stream={stream}
                   score={score}
+                  history={history}
                   onScoreChange={setScore}
                   onStreamChange={setStream}
                   onRefresh={refreshScoreboardPage}

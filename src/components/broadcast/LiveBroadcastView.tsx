@@ -536,6 +536,7 @@ export function LiveBroadcastView({
   const stageSentinelRef = useRef<HTMLDivElement | null>(null);
   const [isScrolledPastStage, setIsScrolledPastStage] = useState(false);
   const [miniDismissed, setMiniDismissed] = useState(false);
+  const [desktopChatOpen, setDesktopChatOpen] = useState(true);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [chatShareOpen, setChatShareOpen] = useState(false);
   const [revealedSpoiler, setRevealedSpoiler] = useState(false);
@@ -1705,7 +1706,16 @@ export function LiveBroadcastView({
 
   return (
     <div className="space-y-4">
-      {/* 1. PERSISTENT VIDEO STAGE (NEVER REMOUNTS ON ORIENTATION / FULLSCREEN / MINI-PLAYER / SCORE TOGGLE) */}
+      {/* 1. PERSISTENT VIDEO STAGE (Desktop side-by-side with Live Chat & Polls like JioHotstar / YouTube Live) */}
+      <div
+        className={
+          isFullscreenActive
+            ? ''
+            : broadcast.chatEnabled && desktopChatOpen
+              ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-4 lg:items-start'
+              : ''
+        }
+      >
       <div
         className={
           isFullscreenActive
@@ -2309,6 +2319,23 @@ export function LiveBroadcastView({
                 Open Scorer Console
               </Link>
             )}
+            {broadcast.chatEnabled && !isFullscreenActive && (
+              <button
+                type="button"
+                onClick={() => setDesktopChatOpen((v) => !v)}
+                className="hidden lg:inline-flex items-center gap-1 text-slate-300 hover:text-white font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <span>
+                  {desktopChatOpen
+                    ? isHi
+                      ? 'बड़ा वीडियो'
+                      : 'Theater Mode'
+                    : isHi
+                      ? 'चैट दिखाएं'
+                      : 'Show Chat'}
+                </span>
+              </button>
+            )}
             {canPlayVideo && activeVideoId && (
               <a
                 href={`https://www.youtube.com/watch?v=${activeVideoId}`}
@@ -2322,6 +2349,16 @@ export function LiveBroadcastView({
             )}
           </div>
         </div>
+      </div>
+      {broadcast.chatEnabled && desktopChatOpen && !isFullscreenActive && (
+        <aside className="hidden lg:flex lg:flex-col h-[460px] xl:h-[520px] rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
+          <LiveChatAndPollsPanel
+            streamId={broadcast.id}
+            chatEnabled={broadcast.chatEnabled}
+            sport={broadcast.sport}
+          />
+        </aside>
+      )}
       </div>
 
       {/* Sticky Top Score Strip when scrolled far down past video player */}
@@ -2698,6 +2735,31 @@ export function LiveBroadcastView({
                 <span>{new Date(broadcast.matchDate).toLocaleString()}</span>
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => toggleScoreOnlyMode()}
+              aria-pressed={videoDisabled}
+              className={`ml-auto min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${
+                videoDisabled
+                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {videoDisabled ? (
+                <VideoOff className="w-3.5 h-3.5" />
+              ) : (
+                <Video className="w-3.5 h-3.5 text-[#EA580C]" />
+              )}
+              <span>
+                {videoDisabled
+                  ? isHi
+                    ? 'वीडियो चलाएं'
+                    : 'Resume Video'
+                  : isHi
+                    ? 'सिर्फ़ स्कोरबोर्ड (डेटा सेवर)'
+                    : 'Scoreboard Only'}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -2739,8 +2801,8 @@ export function LiveBroadcastView({
           />
         </div>
 
-        {/* 3. MATCH CENTER TABS (Compact single-row scrollable thumb bar on mobile, inline strip on desktop) */}
-        <div className="sticky top-14 lg:static z-20 -mx-3 px-3 py-1.5 bg-slate-50/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none sm:mx-0 sm:px-0 lg:py-0 flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar border-b border-slate-200/70 lg:border-b-0">
+        {/* 3. MATCH CENTER TABS (Sleek underline tab bar on mobile & desktop) */}
+        <div className="sticky top-14 lg:static z-20 -mx-3 px-3 bg-white/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none sm:mx-0 sm:px-0 flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar border-b border-slate-200">
           {[
             ...(broadcast.sport === 'Cricket'
               ? [{ id: 'scorecard' as const, label: isHi ? 'स्कोरकार्ड' : 'Scorecard' }]
@@ -2751,13 +2813,13 @@ export function LiveBroadcastView({
               ? [
                   {
                     id: 'raids' as const,
-                    label: `${isHi ? 'रेड इतिहास' : 'Raid History'} (${kabaddiActiveRaids.length})`,
+                    label: `${isHi ? 'रेड' : 'Raids'} (${kabaddiActiveRaids.length})`,
                   },
                 ]
               : []),
             {
               id: 'stats' as const,
-              label: `${isHi ? 'खिलाड़ी आँकड़े' : 'Player Stats'} (${
+              label: `${isHi ? 'आँकड़े' : 'Stats'} (${
                 broadcast.sport === 'Kabaddi'
                   ? kabaddiStatRows.length
                   : broadcast.sport === 'Cricket'
@@ -2769,7 +2831,7 @@ export function LiveBroadcastView({
               id: 'lineups' as const,
               label: `${isHi ? 'लाइनअप' : 'Lineups'} (${mergedRoster.teamA.length + mergedRoster.teamB.length})`,
             },
-            { id: 'chat' as const, label: isHi ? 'लाइव चैट व पोल' : 'Live Chat & Polls' },
+            { id: 'chat' as const, label: isHi ? 'लाइव चैट' : 'Live Chat' },
             ...(broadcast.highlightsEnabled && (!resolvedAuth || highlights.length > 0)
               ? [
                   {
@@ -2785,24 +2847,31 @@ export function LiveBroadcastView({
             ...(upcomingFixtures.length > 0
               ? [{ id: 'fixtures' as const, label: `${isHi ? 'आगामी मैच' : 'Upcoming'} (${upcomingFixtures.length})` }]
               : []),
-            { id: 'info' as const, label: isHi ? 'टीमें व पार्टनर' : 'Teams & Partners' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                userPickedTabRef.current = true;
-                setActiveTab(tab.id);
-              }}
-              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
-                activeTab === tab.id
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+            { id: 'info' as const, label: isHi ? 'टीमें व पार्टनर' : 'Info' },
+          ].map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  userPickedTabRef.current = true;
+                  setActiveTab(tab.id);
+                }}
+                aria-selected={isActive}
+                className={`relative min-h-[44px] px-3.5 py-2 text-xs font-bold whitespace-nowrap transition-colors ${
+                  isActive
+                    ? 'text-[#EA580C]'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {isActive && (
+                  <span className="ml-tab-underline absolute inset-x-2 bottom-0 h-[2.5px] rounded-full bg-[#EA580C]" />
+                )}
+              </button>
+            );
+          })}
         </div>
 
         {activeTab === 'commentary' && <LiveCommentaryFeed history={history} />}
@@ -2822,15 +2891,17 @@ export function LiveBroadcastView({
           <div className="-mx-3 sm:mx-0 bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-xl p-3.5 sm:p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-sm font-bold text-slate-900">
-                Kabaddi Raid & Action Timeline
+                {isHi ? 'कबड्डी रेड और एक्शन टाइमलाइन' : 'Kabaddi Raid & Action Timeline'}
               </h2>
               <span className="font-mono text-xs text-slate-500">
-                {kabaddiActiveRaids.length} events
+                {kabaddiActiveRaids.length} {isHi ? 'इवेंट' : 'events'}
               </span>
             </div>
             {kabaddiActiveRaids.length === 0 ? (
               <p className="text-sm text-slate-500 py-4 text-center">
-                No raids or match events logged yet.
+                {isHi
+                  ? 'अभी तक कोई रेड या मैच इवेंट दर्ज नहीं हुआ है।'
+                  : 'No raids or match events logged yet.'}
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -2899,20 +2970,83 @@ export function LiveBroadcastView({
 
         {activeTab === 'stats' && (
           <div className="-mx-3 sm:mx-0 bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-xl p-3.5 sm:p-4 space-y-3">
-            <h2 className="font-display text-sm font-bold text-slate-900">
-              Match Player Statistics
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-bold text-slate-900">
+                {isHi ? 'मैच खिलाड़ी आँकड़े' : 'Match Player Statistics'}
+              </h2>
+            </div>
+            {postMatchTopPerformer.name && (
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center shrink-0">
+                    <Trophy className="w-4 h-4 text-amber-600" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">
+                      {isHi ? 'सर्वश्रेष्ठ खिलाड़ी' : 'Top Performer'}
+                    </p>
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {postMatchTopPerformer.name}
+                    </p>
+                  </div>
+                </div>
+                <span className="font-mono tabular-nums text-xs font-extrabold text-[#EA580C] shrink-0">
+                  {postMatchTopPerformer.summary}
+                </span>
+              </div>
+            )}
             {broadcast.sport === 'Kabaddi' && kabaddiDetails ? (
               !kabaddiDetails.viewerDisplaySettings.showPlayerStats ? (
                 <p className="text-sm text-slate-500 py-4 text-center">
-                  Player statistics are disabled by the match organizer.
+                  {isHi
+                    ? 'आयोजक द्वारा खिलाड़ी आँकड़े बंद किए गए हैं।'
+                    : 'Player statistics are disabled by the match organizer.'}
                 </p>
               ) : kabaddiStatRows.length === 0 ? (
                 <p className="text-sm text-slate-500 py-4 text-center">
-                  No player statistics recorded for this Kabaddi match yet.
+                  {isHi
+                    ? 'इस कबड्डी मैच के लिए अभी कोई खिलाड़ी आँकड़े दर्ज नहीं हैं।'
+                    : 'No player statistics recorded for this Kabaddi match yet.'}
                 </p>
               ) : (
-                <div className="overflow-x-auto">
+                <>
+                  {/* Mobile scannable stat cards */}
+                  <div className="md:hidden space-y-2">
+                    {kabaddiStatRows.map((row) => (
+                      <div
+                        key={`mob-${row.id}`}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">
+                            {row.jersey != null ? `#${row.jersey} ` : ''}
+                            {row.name}
+                            {row.isMvp && (
+                              <span className="ml-1.5 text-[10px] font-extrabold text-amber-700">
+                                POTM
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">{row.teamName}</p>
+                        </div>
+                        <div className="flex items-center gap-2.5 font-mono tabular-nums text-[11px] shrink-0">
+                          <div className="text-center">
+                            <span className="block font-extrabold text-slate-900">{row.raidPoints}</span>
+                            <span className="text-[9px] text-slate-500">R</span>
+                          </div>
+                          <div className="text-center">
+                            <span className="block font-bold text-slate-800">{row.tacklePoints}</span>
+                            <span className="text-[9px] text-slate-500">T</span>
+                          </div>
+                          <div className="text-center">
+                            <span className="block font-bold text-slate-700">{row.bonusPoints}</span>
+                            <span className="text-[9px] text-slate-500">B</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -2968,14 +3102,53 @@ export function LiveBroadcastView({
                     </tbody>
                   </table>
                 </div>
+                </>
               )
             ) : broadcast.sport === 'Cricket' ? (
               cricketPlayerStatRows.length === 0 ? (
                 <p className="text-sm text-slate-500 py-4 text-center">
-                  No player statistics recorded for this Cricket match yet.
+                  {isHi
+                    ? 'इस क्रिकेट मैच के लिए अभी कोई खिलाड़ी आँकड़े दर्ज नहीं हैं।'
+                    : 'No player statistics recorded for this Cricket match yet.'}
                 </p>
               ) : (
-                <div className="overflow-x-auto">
+                <>
+                  {/* Mobile scannable stat cards */}
+                  <div className="md:hidden space-y-2">
+                    {cricketPlayerStatRows.map((row) => (
+                      <div
+                        key={`mob-${row.key}`}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">
+                            {row.jersey != null ? `#${row.jersey} ` : ''}
+                            {row.name}
+                            {row.onStrike && <span className="text-[#EA580C] ml-0.5">*</span>}
+                            {row.isMvp && (
+                              <span className="ml-1.5 text-[10px] font-extrabold text-amber-700">
+                                POTM
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {[row.teamName, row.statusNote].filter(Boolean).join(' · ')}
+                          </p>
+                        </div>
+                        <div className="text-right font-mono tabular-nums shrink-0">
+                          <p className="text-xs font-extrabold text-slate-900">
+                            {row.runs} <span className="font-normal text-slate-500">({row.balls})</span>
+                          </p>
+                          <p className="text-[10px] text-slate-500">
+                            {row.overs !== '—'
+                              ? `${row.overs}-${row.runsConceded}-${row.wickets}`
+                              : `SR ${row.strikeRate}`}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -3039,6 +3212,7 @@ export function LiveBroadcastView({
                     </tbody>
                   </table>
                 </div>
+                </>
               )
             ) : generalSportStatRows.length === 0 ? (
               <p className="text-sm text-slate-500 py-4 text-center">

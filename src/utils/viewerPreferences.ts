@@ -329,3 +329,51 @@ export function useFeedAudioMuted() {
 
   return { feedMuted: muted, setFeedMuted, toggleFeedMuted };
 }
+
+const PREFERRED_SPORT_STORAGE_KEY = 'maidanlive_preferred_sport';
+export const PREFERRED_SPORT_EVENT = 'maidanlive:preferred-sport-changed';
+
+export function getPreferredSportPreference(): string {
+  if (typeof window === 'undefined') return 'ALL';
+  try {
+    const val = window.localStorage.getItem(PREFERRED_SPORT_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : 'ALL';
+  } catch {
+    return 'ALL';
+  }
+}
+
+export function setPreferredSportPreference(sport: string): void {
+  if (typeof window === 'undefined') return;
+  const clean = sport && sport.trim() ? sport.trim() : 'ALL';
+  try {
+    window.localStorage.setItem(PREFERRED_SPORT_STORAGE_KEY, clean);
+  } catch {
+    // Ignore storage quota / private mode restrictions
+  }
+  window.dispatchEvent(new CustomEvent(PREFERRED_SPORT_EVENT, { detail: { sport: clean } }));
+}
+
+export function usePreferredSport() {
+  const [preferredSport, setPreferredSportState] = useState<string>(() =>
+    getPreferredSportPreference()
+  );
+
+  useEffect(() => {
+    const sync = () => setPreferredSportState(getPreferredSportPreference());
+    window.addEventListener(PREFERRED_SPORT_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(PREFERRED_SPORT_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const setPreferredSport = useCallback((sport: string) => {
+    setPreferredSportPreference(sport);
+    setPreferredSportState(sport && sport.trim() ? sport.trim() : 'ALL');
+  }, []);
+
+  return { preferredSport, setPreferredSport };
+}
+

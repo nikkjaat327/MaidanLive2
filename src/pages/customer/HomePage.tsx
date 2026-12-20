@@ -42,7 +42,10 @@ import { useViewerScope } from "../../hooks/queries/useAuthScope.ts";
 import { useLanguage } from "../../context/LanguageContext.tsx";
 import { useCustomerTheme } from "../../context/CustomerThemeContext.tsx";
 import { usePullToRefresh } from "../../context/PullToRefreshContext.tsx";
-import { useSpoilerFreeMode } from "../../utils/viewerPreferences.ts";
+import {
+  usePreferredSport,
+  useSpoilerFreeMode,
+} from "../../utils/viewerPreferences.ts";
 import { formatCricketOvers } from "../../utils/cricketScoring.ts";
 import {
   getNextYouTubeThumbnailFallback,
@@ -267,7 +270,9 @@ export function HomePage() {
     [],
   );
 
-  const [selectedSport, setSelectedSport] = useState<string>("ALL");
+  const { preferredSport, setPreferredSport } = usePreferredSport();
+  const selectedSport = preferredSport || "ALL";
+  const setSelectedSport = (next: string) => setPreferredSport(next || "ALL");
   const [forYouTab, setForYouTab] = useState<"reels" | "highlights" | "skills">(
     "reels",
   );
@@ -2300,8 +2305,14 @@ export function HomePage() {
                 isDarkArena ? "text-white" : "text-slate-900"
               }`}
             >
-              Upcoming Streams
+              {t("home.upcomingToday", "Upcoming Streams")}
             </h2>
+            <Link
+              to="/live"
+              className="text-xs font-bold text-[#EA580C] hover:underline whitespace-nowrap"
+            >
+              {t("home.seeAll", "See All")} →
+            </Link>
           </div>
 
           {loading ? (
@@ -2313,14 +2324,18 @@ export function HomePage() {
               description="Upcoming fixtures scheduled by organizers will be listed here before kickoff or toss."
             />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3">
-              {upcoming.map(({ item: stream, distanceKm }) => (
-                <StreamCard
+            <div className="flex sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-3 overflow-x-auto sm:overflow-visible no-scrollbar snap-x snap-mandatory pb-1 sm:pb-0 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
+              {upcoming.slice(0, 6).map(({ item: stream, distanceKm }) => (
+                <div
                   key={stream.id}
-                  stream={stream}
-                  to={`/live/${stream.id}`}
-                  distanceKm={distanceKm}
-                />
+                  className="min-w-[82vw] max-w-[330px] sm:min-w-0 sm:max-w-none shrink-0 snap-start"
+                >
+                  <StreamCard
+                    stream={stream}
+                    to={`/live/${stream.id}`}
+                    distanceKm={distanceKm}
+                  />
+                </div>
               ))}
             </div>
           )}
@@ -2335,8 +2350,14 @@ export function HomePage() {
                 isDarkArena ? "text-white" : "text-slate-900"
               }`}
             >
-              Recently Completed
+              {t("live.ended", "Recently Completed")}
             </h2>
+            <Link
+              to="/replays"
+              className="text-xs font-bold text-[#EA580C] hover:underline whitespace-nowrap"
+            >
+              {t("home.seeAll", "See All")} →
+            </Link>
           </div>
 
           {loading ? (
@@ -2347,14 +2368,18 @@ export function HomePage() {
               description="Finished matches and their final preserved scoreboards appear here once streams end."
             />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3">
-              {completed.map(({ item: stream, distanceKm }) => (
-                <StreamCard
+            <div className="flex sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-3 overflow-x-auto sm:overflow-visible no-scrollbar snap-x snap-mandatory pb-1 sm:pb-0 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
+              {completed.slice(0, 6).map(({ item: stream, distanceKm }) => (
+                <div
                   key={stream.id}
-                  stream={stream}
-                  to={`/live/${stream.id}`}
-                  distanceKm={distanceKm}
-                />
+                  className="min-w-[82vw] max-w-[330px] sm:min-w-0 sm:max-w-none shrink-0 snap-start"
+                >
+                  <StreamCard
+                    stream={stream}
+                    to={`/live/${stream.id}`}
+                    distanceKm={distanceKm}
+                  />
+                </div>
               ))}
             </div>
           )}
@@ -2369,7 +2394,7 @@ export function HomePage() {
                 isDarkArena ? "text-white" : "text-slate-900"
               }`}
             >
-              Available Replays
+              {t("replays.title", "Available Replays")}
             </h2>
             <div className="flex items-center gap-3">
               <button

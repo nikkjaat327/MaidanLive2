@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Clock,
+  Eye,
+  EyeOff,
+  Keyboard,
   Lock,
   Maximize2,
   Play,
@@ -17,7 +20,9 @@ import type {
   LiveScoreData,
   LiveStreamData,
   PlayerData,
+  ScoreHistoryItem,
 } from '../../types/index.ts';
+import { HotstarBroadcastOverlay } from './HotstarBroadcastOverlay.tsx';
 import type { SportOption } from '../../constants/sports.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { liveStreamService } from '../../services/liveStream/liveStreamService.ts';
@@ -61,6 +66,7 @@ import {
 interface QuickLiveScoreControlsProps {
   stream: LiveStreamData;
   score: LiveScoreData | null;
+  history?: ScoreHistoryItem[];
   players?: PlayerData[];
   onScoreChange: (score: LiveScoreData) => void;
   onStreamChange?: (stream: LiveStreamData) => void;
@@ -81,6 +87,7 @@ const WICKET_TYPES = [
 export function QuickLiveScoreControls({
   stream,
   score,
+  history,
   players: propPlayers,
   onScoreChange,
   onStreamChange,
@@ -90,10 +97,43 @@ export function QuickLiveScoreControls({
   const [busy, setBusy] = useState(false);
   const [reopeningMatch, setReopeningMatch] = useState(false);
   const [pendingOps, setPendingOps] = useState(0);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [scorerMode, setScorerMode] = useState<'simple' | 'pro'>(() => {
+    try {
+      return window.localStorage.getItem('maidanlive_scorer_mode') === 'simple'
+        ? 'simple'
+        : 'pro';
+    } catch {
+      return 'pro';
+    }
+  });
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [showLivePreview, setShowLivePreview] = useState(false);
+  const [confirmAdArmed, setConfirmAdArmed] = useState(false);
+  const confirmAdTimerRef = useRef<number | null>(null);
+  const [recentActions, setRecentActions] = useState<
+    Array<{ id: string; text: string; at: string; queued?: boolean }>
+  >([]);
   const scoreRef = useRef<LiveScoreData | null>(score);
   const confirmedScoreRef = useRef<LiveScoreData | null>(score);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const [fetchedPlayers, setFetchedPlayers] = useState<PlayerData[]>([]);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      if (confirmAdTimerRef.current !== null) {
+        window.clearTimeout(confirmAdTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     return subscribePendingScoreCount(stream.id, setPendingOps);
@@ -225,6 +265,134 @@ export function QuickLiveScoreControls({
     [stream.overlayConfig]
   );
 
+  const toggleScorerMode = () => {
+    setScorerMode((prev) => {
+      const next = prev === 'pro' ? 'simple' : 'pro';
+      try {
+        window.localStorage.setItem('maidanlive_scorer_mode', next);
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
+
+  const hotkeyActionsRef = useRef({
+    sport,
+    enabled:
+      stream.status === 'LIVE' &&
+      !matchCompletionLock.locked &&
+      !wicketModalOpen &&
+      !secondInningsOpen &&
+      !subModalOpen,
+    onCricketRun: (runs: number) => {
+      if (effectiveCricketLock) return;
+      void submitEvent({ type: 'RUN', runs }, `+${runs} Run${runs === 1 ? '' : 's'}`, 'Cricket');
+    },
+    onCricketWicket: () => {
+      if (effectiveCricketLock) return;
+      setNewBatsman('');
+      setWicketModalOpen(true);
+    },
+    onUndo: () => {
+      if (terminalBusy || matchCompletionLock.locked) return;
+      void handleUndo();
+    },
+    onTimeout: () => {
+      if (busy || matchCompletionLock.locked) return;
+      void handleTimeoutAction(timeoutInfo.isTimeout ? 'END' : 'A');
+    },
+    onToggleFullScoreboard: () => {
+      if (busy) return;
+      void handleToggleOverlayTakeover('full_scoreboard');
+    },
+  });
+  hotkeyActionsRef.current = {
+    sport,
+    enabled:
+      stream.status === 'LIVE' &&
+      !matchCompletionLock.locked &&
+      !wicketModalOpen &&
+      !secondInningsOpen &&
+      !subModalOpen,
+    onCricketRun: (runs: number) => {
+      if (effectiveCricketLock) return;
+      void submitEvent({ type: 'RUN', runs }, `+${runs} Run${runs === 1 ? '' : 's'}`, 'Cricket');
+    },
+    onCricketWicket: () => {
+      if (effectiveCricketLock) return;
+      setNewBatsman('');
+      setWicketModalOpen(true);
+    },
+    onUndo: () => {
+      if (terminalBusy || matchCompletionLock.locked) return;
+      void handleUndo();
+    },
+    onTimeout: () => {
+      if (busy || matchCompletionLock.locked) return;
+      void handleTimeoutAction(timeoutInfo.isTimeout ? 'END' : 'A');
+    },
+    onToggleFullScoreboard: () => {
+      if (busy) return;
+      void handleToggleOverlayTakeover('full_scoreboard');
+    },
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const ctx = hotkeyActionsRef.current;
+      if (!ctx.enabled) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 'z') {
+        e.preventDefault();
+        ctx.onUndo();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (ctx.sport === 'Cricket' && ['0', '1', '2', '3', '4', '6'].includes(key)) {
+        e.preventDefault();
+        ctx.onCricketRun(Number(key));
+      } else if (ctx.sport === 'Cricket' && key === 'w') {
+        e.preventDefault();
+        ctx.onCricketWicket();
+      } else if (key === 'u') {
+        e.preventDefault();
+        ctx.onUndo();
+      } else if (key === 't') {
+        e.preventDefault();
+        ctx.onTimeout();
+      } else if (key === 'f') {
+        e.preventDefault();
+        ctx.onToggleFullScoreboard();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const lastSixActions = useMemo(() => {
+    if (history && history.length > 0) {
+      return history.slice(0, 6).map((item) => ({
+        id: item._id,
+        text: item.action || item.eventType || 'Score Update',
+        at: item.createdAt
+          ? new Date(item.createdAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })
+          : '',
+        queued: false,
+      }));
+    }
+    return recentActions.slice(0, 6);
+  }, [history, recentActions]);
+
   // Show when stream is LIVE or ENDED (locked until OPEN MATCH AGAIN is clicked)
   if (stream.status !== 'LIVE' && stream.status !== 'ENDED') {
     return null;
@@ -298,11 +466,25 @@ export function QuickLiveScoreControls({
         } else if (!res.queued) {
           onRefresh?.();
         }
+        const actionLabel = res.queued
+          ? `Cached offline (${successFallback})`
+          : res.historyItem?.action || successFallback;
+        setRecentActions((prev) => [
+          {
+            id: traceId,
+            text: actionLabel,
+            at: new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            }),
+            queued: Boolean(res.queued),
+          },
+          ...prev.slice(0, 5),
+        ]);
         setFeedback({
           type: 'success',
-          text: res.queued
-            ? `Cached offline (${successFallback})`
-            : res.historyItem?.action || successFallback,
+          text: actionLabel,
         });
       } catch (err) {
         if (getPendingScoreCount(stream.id) <= 1) {
@@ -569,7 +751,7 @@ export function QuickLiveScoreControls({
     <div className={`rounded-xl border p-4 space-y-3 ${shellClass}`}>
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Zap className="w-4 h-4 text-[#EA580C] shrink-0" />
           <h3 className="font-display text-sm font-bold tracking-wide uppercase">
             Quick Live Score Controls
@@ -577,9 +759,72 @@ export function QuickLiveScoreControls({
           <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-red-600/15 text-red-400 border border-red-500/30 font-semibold">
             {sport}
           </span>
+          {/* Instant Sync / Offline Indicator */}
+          <span
+            className={`inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+              !isOnline
+                ? 'bg-red-500/15 text-red-400 border-red-500/40'
+                : pendingOps > 0
+                  ? 'bg-amber-500/15 text-amber-400 border-amber-500/40'
+                  : 'bg-emerald-500/15 text-emerald-500 border-emerald-500/40'
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                !isOnline
+                  ? 'bg-red-400'
+                  : pendingOps > 0
+                    ? 'bg-amber-400 animate-pulse'
+                    : 'bg-emerald-500'
+              }`}
+            />
+            {!isOnline
+              ? 'Offline · Queued'
+              : pendingOps > 0
+                ? `Syncing (${pendingOps})`
+                : 'Synced'}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Simple vs Pro Mode Switch */}
+          <button
+            type="button"
+            onClick={toggleScorerMode}
+            className={`min-h-[34px] px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap ${
+              scorerMode === 'simple'
+                ? 'bg-emerald-600 text-white border-emerald-500'
+                : btnNeutral
+            }`}
+            title="Switch between Simple volunteer mode and Pro broadcast mode"
+          >
+            {scorerMode === 'simple' ? 'Simple Mode' : 'Pro Mode'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowLivePreview((v) => !v)}
+            className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap ${
+              showLivePreview ? 'bg-[#EA580C] text-white border-orange-500' : btnNeutral
+            }`}
+          >
+            {showLivePreview ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">Preview</span>
+          </button>
+
+          {scorerMode === 'pro' && (
+            <button
+              type="button"
+              onClick={() => setShowHotkeys((v) => !v)}
+              className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap ${
+                showHotkeys ? 'bg-indigo-600 text-white border-indigo-400' : btnNeutral
+              }`}
+              title="Toggle keyboard shortcuts cheat-sheet"
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           <select
             value={
               STANDARD_MATCH_STATUSES.includes((score?.matchStatus || 'LIVE').toUpperCase() as any)
@@ -621,6 +866,34 @@ export function QuickLiveScoreControls({
         </div>
       </div>
 
+      {/* Optional Live Scoreboard Preview right inside scoring panel */}
+      {showLivePreview && (
+        <div className="relative h-[132px] sm:h-[150px] rounded-xl overflow-hidden border border-slate-700 bg-[radial-gradient(#334155_1px,transparent_1px)] [background-size:14px_14px] bg-slate-950">
+          <HotstarBroadcastOverlay
+            stream={stream}
+            score={score}
+            config={{ ...currentOverlay, visible: true }}
+            destination="obs"
+          />
+        </div>
+      )}
+
+      {/* Toggleable Keyboard Shortcuts Strip */}
+      {scorerMode === 'pro' && showHotkeys && (
+        <div className={`px-3 py-2 rounded-lg border flex flex-wrap items-center gap-2 text-[11px] ${subBarClass}`}>
+          <span className="font-bold text-indigo-400">Hotkeys:</span>
+          {sport === 'Cricket' && (
+            <>
+              <span className="font-mono px-1.5 py-0.5 rounded bg-slate-800 text-white">0–6 Runs</span>
+              <span className="font-mono px-1.5 py-0.5 rounded bg-slate-800 text-white">W Wicket</span>
+            </>
+          )}
+          <span className="font-mono px-1.5 py-0.5 rounded bg-slate-800 text-white">U / Ctrl+Z Undo</span>
+          <span className="font-mono px-1.5 py-0.5 rounded bg-slate-800 text-white">T Timeout</span>
+          <span className="font-mono px-1.5 py-0.5 rounded bg-slate-800 text-white">F Full Scoreboard</span>
+        </div>
+      )}
+
       {matchCompletionLock.locked && (
         <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
           <div className="flex items-center gap-2 font-semibold">
@@ -661,7 +934,70 @@ export function QuickLiveScoreControls({
         </div>
       )}
 
-      {/* Team Timeout & Full-Screen Broadcast Takeover Row */}
+      {/* Last 6 Actions Tape with instant 1-tap Undo */}
+      {lastSixActions.length > 0 && (
+        <div className={`px-3 py-2 rounded-lg border space-y-1.5 ${subBarClass}`}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider">
+              Last {lastSixActions.length} Actions
+            </span>
+            <button
+              type="button"
+              disabled={terminalBusy || matchCompletionLock.locked}
+              onClick={handleUndo}
+              className="text-[10px] font-bold text-[#EA580C] hover:underline disabled:opacity-40"
+            >
+              Undo Last
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {lastSixActions.map((act, i) => (
+              <span
+                key={act.id}
+                className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-mono whitespace-nowrap shrink-0 ${
+                  i === 0
+                    ? 'border-[#EA580C]/50 bg-orange-500/10 text-orange-400 font-bold'
+                    : isDark
+                      ? 'border-slate-700 bg-slate-900 text-slate-300'
+                      : 'border-slate-200 bg-white text-slate-700'
+                }`}
+              >
+                <span className="truncate max-w-[150px]">{act.text}</span>
+                {act.at && <span className="opacity-60">{act.at}</span>}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Dedicated Mobile Courtside Thumb-Pad (one-handed scoring) */}
+      {!matchCompletionLock.locked && sport === 'Cricket' && !effectiveCricketLock && (
+        <div className="sm:hidden grid grid-cols-4 gap-2 pt-1">
+          {[
+            { label: '0', onClick: () => void submitEvent({ type: 'RUN', runs: 0 }, 'Dot ball', 'Cricket'), cls: btnNeutral },
+            { label: '1', onClick: () => void submitEvent({ type: 'RUN', runs: 1 }, '+1 Run', 'Cricket'), cls: btnNeutral },
+            { label: '2', onClick: () => void submitEvent({ type: 'RUN', runs: 2 }, '+2 Runs', 'Cricket'), cls: btnNeutral },
+            { label: '4', onClick: () => void submitEvent({ type: 'RUN', runs: 4 }, 'FOUR!', 'Cricket'), cls: 'bg-sky-600 text-white border-sky-500' },
+            { label: '6', onClick: () => void submitEvent({ type: 'RUN', runs: 6 }, 'SIX!', 'Cricket'), cls: 'bg-purple-600 text-white border-purple-500' },
+            { label: 'W', onClick: () => { setNewBatsman(''); setWicketModalOpen(true); }, cls: 'bg-red-600 text-white border-red-500' },
+            { label: 'WD', onClick: () => void submitEvent({ type: 'EXTRA', extraType: 'WIDE', runs: 1 }, 'Wide +1', 'Cricket'), cls: 'bg-amber-600 text-white border-amber-500' },
+            { label: 'NB', onClick: () => void submitEvent({ type: 'EXTRA', extraType: 'NO_BALL', runs: 1 }, 'No Ball +1', 'Cricket'), cls: 'bg-amber-600 text-white border-amber-500' },
+          ].map((btn) => (
+            <button
+              key={`mob-cric-${btn.label}`}
+              type="button"
+              disabled={busy}
+              onClick={btn.onClick}
+              className={`min-h-[50px] rounded-xl border font-mono text-base font-black active:scale-95 transition-transform disabled:opacity-40 ${btn.cls}`}
+            >
+              {btn.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Team Timeout & Full-Screen Broadcast Takeover Row (Pro Mode) */}
+      {scorerMode === 'pro' && (
       <div className={`px-3 py-2 rounded-lg border flex flex-wrap items-center gap-2 ${subBarClass}`}>
         <button
           type="button"
@@ -677,18 +1013,48 @@ export function QuickLiveScoreControls({
           <span>{currentOverlay.fullScoreboardVisible ? 'Hide Full Scoreboard' : 'Show Full Scoreboard'}</span>
         </button>
 
+        {/* 2-Step Confirm Guardrail for Fullscreen Ad Takeover */}
         <button
           type="button"
           disabled={busy}
-          onClick={() => handleToggleOverlayTakeover('fullscreen_ad')}
+          onClick={() => {
+            if (currentOverlay.timeoutFullscreenSponsorAdActive) {
+              setConfirmAdArmed(false);
+              void handleToggleOverlayTakeover('fullscreen_ad');
+              return;
+            }
+            if (!confirmAdArmed) {
+              setConfirmAdArmed(true);
+              if (confirmAdTimerRef.current !== null) {
+                window.clearTimeout(confirmAdTimerRef.current);
+              }
+              confirmAdTimerRef.current = window.setTimeout(() => {
+                setConfirmAdArmed(false);
+              }, 3500);
+              return;
+            }
+            setConfirmAdArmed(false);
+            if (confirmAdTimerRef.current !== null) {
+              window.clearTimeout(confirmAdTimerRef.current);
+            }
+            void handleToggleOverlayTakeover('fullscreen_ad');
+          }}
           className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
             currentOverlay.timeoutFullscreenSponsorAdActive
               ? 'bg-amber-600 text-white border-amber-400'
-              : btnNeutral
+              : confirmAdArmed
+                ? 'bg-red-600 text-white border-red-400 animate-pulse'
+                : btnNeutral
           }`}
         >
           <Tv className="w-3.5 h-3.5" />
-          <span>{currentOverlay.timeoutFullscreenSponsorAdActive ? 'Close Fullscreen Ad' : 'Fullscreen Timeout Ad'}</span>
+          <span>
+            {currentOverlay.timeoutFullscreenSponsorAdActive
+              ? 'Close Fullscreen Ad'
+              : confirmAdArmed
+                ? 'Tap Again to Show Ad'
+                : 'Fullscreen Timeout Ad'}
+          </span>
         </button>
 
         <button
@@ -730,6 +1096,7 @@ export function QuickLiveScoreControls({
           </button>
         )}
       </div>
+      )}
 
       {/* CRICKET QUICK CONTROLS */}
       {sport === 'Cricket' && (

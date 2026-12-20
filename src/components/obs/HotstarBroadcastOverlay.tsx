@@ -17,6 +17,11 @@ import { resolveObsTheme } from './obsTheme.ts';
 import { ScoreboardStyleRenderer } from './ScoreboardStyleRenderer.tsx';
 import { ScoreboardEventTakeoverOverlay } from './ScoreboardEventTakeoverOverlay.tsx';
 import { LowerThirdReplacementView } from './LowerThirdReplacementView.tsx';
+import {
+  RotatingTelemetryStrip,
+  resolveMatchStateTheme,
+  useScoreChangeFlash,
+} from './ScoreboardLiveEnhancements.tsx';
 
 interface HotstarBroadcastOverlayProps {
   stream: LiveStreamData;
@@ -70,6 +75,13 @@ export function HotstarBroadcastOverlay({
   const lowerThirdSystem = normalizeLowerThirdSystemConfig(config.lowerThirdSystem);
   const rawActiveOverlay = lowerThirdSystem.activeOverlay || null;
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const matchStateTheme = resolveMatchStateTheme(stream, score);
+  const scoreFlashKey = useScoreChangeFlash(score);
+  const showEnhancementStrip =
+    !isCustomCanvas &&
+    config.mode !== 'score_only' &&
+    styleId !== 'minimal_corner_bug' &&
+    stream.status === 'LIVE';
 
   useEffect(() => {
     if (!rawActiveOverlay?.expiresAtIso) return;
@@ -290,8 +302,11 @@ export function HotstarBroadcastOverlay({
               className={`pointer-events-auto min-w-0 transition-[width,max-width] duration-200 ease-out ${wrapperWidthClass}`}
             >
               <div
+                key={scoreFlashKey > 0 ? `sb-shell-${scoreFlashKey}` : 'sb-shell-0'}
                 style={clipShellStyle}
-                className={`relative overflow-hidden w-full ${hasCustomRadius ? '' : 'rounded-xl'}`}
+                className={`relative overflow-hidden w-full ${hasCustomRadius ? '' : 'rounded-xl'} ${
+                  scoreFlashKey > 0 ? 'ml-score-flash' : ''
+                } ${matchStateTheme?.wrapperGlowClass || ''}`}
               >
                 <div style={scoreboardSlideStyle} className="relative w-full overflow-hidden">
                   <ScoreboardStyleRenderer
@@ -304,6 +319,14 @@ export function HotstarBroadcastOverlay({
                     brandLogoUrl={brandLogoUrl}
                     fitBox={Boolean(obsBox)}
                   />
+                  {showEnhancementStrip && (
+                    <RotatingTelemetryStrip
+                      stream={stream}
+                      score={score}
+                      isPortrait={isPortrait}
+                      stateTheme={matchStateTheme}
+                    />
+                  )}
                 </div>
                 <ScoreboardEventTakeoverOverlay
                   activeItem={activeEventItem}
