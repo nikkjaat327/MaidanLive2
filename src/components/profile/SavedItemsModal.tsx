@@ -203,7 +203,10 @@ export function SavedItemsModal({
           followedTeamIds: res.followedTeamIds,
         });
       }
-      await queryClient.invalidateQueries({ queryKey: ['teams'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['teams'] }),
+        queryClient.invalidateQueries({ queryKey: ['savedHub'] }),
+      ]);
     } finally {
       setBusyId(null);
     }

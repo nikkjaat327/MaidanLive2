@@ -527,7 +527,22 @@ router.get(
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const bookmarks = await AcademyBookmark.find({ userId: req.user!._id }).lean();
-      res.json({ academyIds: bookmarks.map((b: any) => String(b.academyId)) });
+      const rawIds = bookmarks
+        .map((b: any) => String(b.academyId))
+        .filter((id) => mongoose.Types.ObjectId.isValid(id));
+      if (rawIds.length === 0) {
+        res.json({ academyIds: [] });
+        return;
+      }
+      const existingAcademies = await Academy.find({
+        _id: { $in: rawIds },
+        approvalStatus: 'APPROVED',
+      })
+        .select('_id')
+        .lean();
+      const validSet = new Set(existingAcademies.map((a: any) => String(a._id)));
+      const academyIds = rawIds.filter((id) => validSet.has(id));
+      res.json({ academyIds });
     } catch {
       res.status(500).json({ message: 'Failed to load bookmarks.' });
     }

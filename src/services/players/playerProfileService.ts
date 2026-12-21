@@ -149,6 +149,27 @@ export const playerProfileService = {
     return data;
   },
 
+  async fetchMyIdentityDocBlob(): Promise<{ blob: Blob; mimeType: string }> {
+    const res = await customerApi.get<Blob>('/player-profiles/me/identity-doc', {
+      responseType: 'blob',
+    });
+    return {
+      blob: res.data,
+      mimeType: String(res.headers['content-type'] || res.data.type || 'application/octet-stream'),
+    };
+  },
+
+  async fetchMyRestrictedDocBlob(fileId: string): Promise<{ blob: Blob; mimeType: string }> {
+    const res = await customerApi.get<Blob>(
+      `/player-profiles/me/restricted-doc/${encodeURIComponent(fileId)}`,
+      { responseType: 'blob' }
+    );
+    return {
+      blob: res.data,
+      mimeType: String(res.headers['content-type'] || res.data.type || 'application/octet-stream'),
+    };
+  },
+
   async listPublicVerifiedPlayers(params?: {
     search?: string;
     sport?: string;

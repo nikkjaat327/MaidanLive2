@@ -183,12 +183,31 @@ export function AdminPlayerVerificationDetailPage() {
           Back to Player Registrations
         </Link>
         <FeedbackBanner type="error" message={error || 'Player profile not found.'} />
+        <button
+          type="button"
+          onClick={() => void detailQuery.refetch()}
+          className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+        >
+          Retry Loading
+        </button>
       </div>
     );
   }
 
+  const hasIdDoc = Boolean(
+    profile.identityVerification?.verificationMethod !== 'NONE' &&
+      (profile.identityVerification?.hasIdentityDoc ||
+        profile.identityVerification?.identityDocName)
+  );
+  const idVerified = profile.identityVerification?.status === 'VERIFIED' && hasIdDoc;
+  const hasAchCert = achievements.some((a) => Boolean(a.proofFileId));
+  const verifiedAchCount = achievements.filter(
+    (a) => a.verificationStatus === 'VERIFIED' && Boolean(a.proofFileId)
+  ).length;
+  const badgeActive = idVerified && hasAchCert;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/admin/player-registrations"
@@ -209,6 +228,84 @@ export function AdminPlayerVerificationDetailPage() {
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
+      {/* 2-Document Verification Badge Checklist */}
+      <div
+        className={`rounded-2xl border p-4 space-y-3 ${
+          badgeActive
+            ? 'bg-emerald-50/80 border-emerald-200'
+            : 'bg-amber-50/75 border-amber-200'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck
+              className={`w-5 h-5 shrink-0 ${
+                badgeActive ? 'text-emerald-700' : 'text-amber-600'
+              }`}
+            />
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Verification Badge Eligibility Checklist
+              </h2>
+              <p className="text-xs text-slate-600">
+                Both documents (Aadhaar / Govt ID and at least 1 Achievement Certificate) are required for the public Verified Badge.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-extrabold whitespace-nowrap ${
+              badgeActive
+                ? 'bg-emerald-600 text-white'
+                : 'bg-white border border-amber-300 text-amber-900'
+            }`}
+          >
+            {badgeActive ? 'Badge Active ✓' : 'Badge Locked'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-slate-500" />
+              1. Aadhaar / Govt ID
+            </span>
+            {idVerified ? (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                Verified ✓
+              </span>
+            ) : hasIdDoc ? (
+              <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-bold">
+                Uploaded ({profile.identityVerification?.status || 'PENDING'})
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
+                Missing
+              </span>
+            )}
+          </div>
+
+          <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5 text-amber-600" />
+              2. Achievement Certificate
+            </span>
+            {verifiedAchCount > 0 ? (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                {verifiedAchCount} Verified ✓
+              </span>
+            ) : hasAchCert ? (
+              <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-bold">
+                Uploaded (Pending)
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
+                Missing
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
       {profile.lastUpdatedFields && profile.lastUpdatedFields.length > 0 && (
         <UpdatedFieldsDiffPanel
           diffs={profile.lastUpdatedFields}
@@ -220,7 +317,7 @@ export function AdminPlayerVerificationDetailPage() {
       )}
 
       {/* Top Profile & Review Controls */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 pb-4 border-b border-slate-100">
             <TeamAvatar

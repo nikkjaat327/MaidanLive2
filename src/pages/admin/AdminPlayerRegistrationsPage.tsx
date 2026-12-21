@@ -104,6 +104,17 @@ export function AdminPlayerRegistrationsPage() {
       </div>
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+      {profilesQuery.isError && (
+        <div className="flex justify-start">
+          <button
+            type="button"
+            onClick={() => void profilesQuery.refetch()}
+            className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+          >
+            Retry Loading Queue
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <TableSkeleton rows={6} />
@@ -156,6 +167,19 @@ export function AdminPlayerRegistrationsPage() {
                   {p.identityVerificationStatus === 'VERIFIED' && (
                     <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold">
                       ID Verified ✓
+                    </span>
+                  )}
+                  {p.identityVerificationStatus === 'VERIFIED' && p.achievementsSummary.total > 0 ? (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold">
+                      Badge Eligible ✓
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-bold">
+                      {p.identityVerificationStatus === 'VERIFIED'
+                        ? 'Needs Certificate'
+                        : p.achievementsSummary.total > 0
+                          ? 'Needs ID Verify'
+                          : 'Docs Missing'}
                     </span>
                   )}
                   {(p.lastUpdatedFieldsCount || 0) > 0 && (
@@ -265,6 +289,19 @@ export function AdminPlayerRegistrationsPage() {
                         {p.identityVerificationStatus === 'VERIFIED' && (
                           <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
                             ID ✓
+                          </span>
+                        )}
+                        {p.identityVerificationStatus === 'VERIFIED' && p.achievementsSummary.total > 0 ? (
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                            Badge ✓
+                          </span>
+                        ) : (
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                            {p.identityVerificationStatus === 'VERIFIED'
+                              ? 'Cert Missing'
+                              : p.achievementsSummary.total > 0
+                                ? 'ID Pending'
+                                : '0/2 Docs'}
                           </span>
                         )}
                       </div>

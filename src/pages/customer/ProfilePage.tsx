@@ -54,7 +54,7 @@ import { platformOpsService } from "../../services/platformOps/platformOpsServic
 import { useViewerScope } from "../../hooks/queries/useAuthScope.ts";
 import { useMyPlayerSummaryQuery } from "../../hooks/queries/usePlayersQueries.ts";
 import { useMyAcademySummaryQuery } from "../../hooks/queries/useEngagementQueries.ts";
-import { useMyTeamsQuery } from "../../hooks/queries/useTeamsQueries.ts";
+import { useMyTeamsQuery, useTeamsListQuery } from "../../hooks/queries/useTeamsQueries.ts";
 import {
   useBlockedUsersQuery,
   useFollowRequestsQuery,
@@ -97,6 +97,10 @@ export function ProfilePage() {
   });
   const followRequestsQuery = useFollowRequestsQuery(Boolean(customerUser));
   const blockedUsersQuery = useBlockedUsersQuery(Boolean(customerUser));
+  const allTeamsQuery = useTeamsListQuery(
+    undefined,
+    Boolean(customerUser && (customerUser.followedTeamIds?.length ?? 0) > 0),
+  );
   const savedPostsCountQuery = useQuery({
     queryKey: ["savedHub", "postsCount", customerScope] as const,
     queryFn: () => communityService.listPosts({ savedOnly: true, limit: 1 }, true),
@@ -111,10 +115,18 @@ export function ProfilePage() {
     staleTime: 0,
     refetchOnMount: "always",
   });
+  const validFollowedTeamsCount = (() => {
+    const ids = customerUser?.followedTeamIds || [];
+    if (ids.length === 0) return 0;
+    const idSet = new Set(ids);
+    const activeTeams = allTeamsQuery.data;
+    if (!activeTeams) return 0;
+    return activeTeams.filter((t) => idSet.has(t.id)).length;
+  })();
   const totalSavedCount =
     (savedPostsCountQuery.data?.total ?? 0) +
     (savedAcademiesCountQuery.data?.length ?? 0) +
-    (customerUser?.followedTeamIds?.length ?? 0);
+    validFollowedTeamsCount;
 
   const playerSummary = playerSummaryQuery.data ?? null;
   const academySummary = academySummaryQuery.data

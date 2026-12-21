@@ -906,6 +906,76 @@ router.post(
   }
 );
 
+router.get(
+  '/player-profiles/me/identity-doc',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const profile: any = await PlayerProfile.findOne({ userId: req.user!._id })
+        .select('+identityVerification.identityDocFileId')
+        .lean();
+      const fileId = profile?.identityVerification?.identityDocFileId;
+      if (!fileId) {
+        res.status(404).json({ message: 'No identity document attached.' });
+        return;
+      }
+      const stored: any = await StoredFile.findById(fileId).lean();
+      if (!stored || !stored.dataBase64) {
+        res.status(404).json({ message: 'Identity document file not found.' });
+        return;
+      }
+      const buf = Buffer.from(stored.dataBase64, 'base64');
+      res.setHeader('Content-Type', stored.mimeType || 'application/octet-stream');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader(
+        'Content-Disposition',
+        `inline; filename="${String(stored.fileName || 'identity-doc').replace(/["\r\n]/g, '')}"`
+      );
+      res.send(buf);
+    } catch (err) {
+      console.error('[MyIdentityDocPreview] Error:', err);
+      res.status(500).json({ message: 'Failed to load identity document.' });
+    }
+  }
+);
+
+router.get(
+  '/player-profiles/me/restricted-doc/:fileId',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const fileId = String(req.params.fileId || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(fileId)) {
+        res.status(400).json({ message: 'Invalid document ID.' });
+        return;
+      }
+      const stored: any = await StoredFile.findById(fileId).lean();
+      if (!stored || !stored.dataBase64) {
+        res.status(404).json({ message: 'Document not found.' });
+        return;
+      }
+      const isOwner = String(stored.ownerUserId || '') === String(req.user!._id);
+      const allowedPurpose =
+        stored.purpose === 'PLAYER_IDENTITY_DOC' || stored.purpose === 'ACHIEVEMENT_PROOF';
+      if (!isOwner || !allowedPurpose) {
+        res.status(403).json({ message: 'You do not have access to this document.' });
+        return;
+      }
+      const buf = Buffer.from(stored.dataBase64, 'base64');
+      res.setHeader('Content-Type', stored.mimeType || 'application/octet-stream');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader(
+        'Content-Disposition',
+        `inline; filename="${String(stored.fileName || 'document').replace(/["\r\n]/g, '')}"`
+      );
+      res.send(buf);
+    } catch (err) {
+      console.error('[MyRestrictedDocPreview] Error:', err);
+      res.status(500).json({ message: 'Failed to load document.' });
+    }
+  }
+);
+
 // ==================== CUSTOMER PLAYER PROFILE ROUTES ====================
 
 router.get('/player-profiles/policy', async (_req: Request, res: Response) => {
@@ -1915,6 +1985,8 @@ router.post(
       profile.identityVerification.aadhaarEncrypted = '';
       profile.identityVerification.aadhaarHash = '';
       profile.identityVerification.identityDocFileId = null;
+      profile.identityVerification.identityDocName = '';
+      profile.identityVerification.status = 'NOT_SUBMITTED';
       profile.identityVerification.retentionStatus = 'PURGED';
       profile.identityVerification.deletionRequestedAt = new Date();
       await profile.save();
