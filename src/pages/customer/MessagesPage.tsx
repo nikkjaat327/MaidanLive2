@@ -37,6 +37,7 @@ import {
   MoreVertical,
   Palette,
   Pause,
+  Phone,
   Pin,
   PinOff,
   Play,
@@ -109,10 +110,10 @@ import { ChatWaveformAudio } from '../../components/messages/ChatWaveformAudio.t
 import { ChatAttachmentTray } from '../../components/messages/ChatAttachmentTray.tsx';
 import {
   ChatWallpaperModal,
-  getChatWallpaperStyle,
-  readChatWallpaperPreference,
-  writeChatWallpaperPreference,
-  type ChatWallpaperId,
+  getChatWallpaperLayers,
+  readChatWallpaperConfig,
+  writeChatWallpaperConfig,
+  type ChatWallpaperConfig,
 } from '../../components/messages/ChatWallpaperModal.tsx';
 import { MessageReactionsModal } from '../../components/messages/MessageReactionsModal.tsx';
 import { MessageInfoModal } from '../../components/messages/MessageInfoModal.tsx';
@@ -474,9 +475,9 @@ export function MessagesPage() {
   const [, setPresenceTick] = useState(0);
   const prefetchedConvIdsRef = useRef<Set<string>>(new Set());
 
-  // WhatsApp-style wallpaper, attachment tray, sticky scroll date & unread divider
-  const [chatWallpaper, setChatWallpaper] = useState<ChatWallpaperId>(() =>
-    readChatWallpaperPreference(customerUser?.id)
+  // WhatsApp-style wallpaper (custom photo + transparency), attachment tray, sticky scroll date & unread divider
+  const [chatWallpaperConfig, setChatWallpaperConfig] = useState<ChatWallpaperConfig>(() =>
+    readChatWallpaperConfig(customerUser?.id)
   );
   const [wallpaperModalOpen, setWallpaperModalOpen] = useState(false);
   const [attachTrayOpen, setAttachTrayOpen] = useState(false);
@@ -534,7 +535,7 @@ export function MessagesPage() {
 
   // Keep chat wallpaper synced to active user scope
   useEffect(() => {
-    setChatWallpaper(readChatWallpaperPreference(customerUser?.id));
+    setChatWallpaperConfig(readChatWallpaperConfig(customerUser?.id));
   }, [customerUser?.id]);
 
   // Keep "Last seen Xm ago" relative labels fresh in real time
@@ -3079,10 +3080,10 @@ export function MessagesPage() {
             <>
               {/* Thread Header */}
               <div
-                className={`shrink-0 px-3.5 sm:px-5 py-3.5 sm:py-4 border-b flex items-center justify-between gap-3 shadow-sm ${
+                className={`shrink-0 px-3 sm:px-5 py-3 border-b flex items-center justify-between gap-2.5 z-20 ${
                   isDarkArena
                     ? 'bg-[#0E141E] border-white/[0.09]'
-                    : 'bg-white border-slate-200'
+                    : 'bg-white border-slate-100 shadow-[0_2px_10px_rgba(15,23,42,0.04)]'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -3090,10 +3091,10 @@ export function MessagesPage() {
                     type="button"
                     onClick={() => navigate('/messages')}
                     aria-label="Back to conversations"
-                    className={`md:hidden min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center shrink-0 ${
+                    className={`md:hidden min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
                       isDarkArena
                         ? 'text-slate-200 hover:bg-white/10'
-                        : 'text-slate-600 hover:bg-slate-100'
+                        : 'text-[#0B162B] hover:bg-slate-100'
                     }`}
                   >
                     <ArrowLeft className="w-5 h-5" />
@@ -3110,9 +3111,9 @@ export function MessagesPage() {
                         e.preventDefault();
                         setConvActionTarget(activeConv);
                       }}
-                      className="flex items-center gap-2.5 min-w-0 text-left"
+                      className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
                     >
-                      <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0">
+                      <div className="w-11 h-11 rounded-full bg-[#0F172A] text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
                         {activeConv.group.avatarUrl ? (
                           <AppImage
                             src={activeConv.group.avatarUrl}
@@ -3122,14 +3123,16 @@ export function MessagesPage() {
                             maxWidth={120}
                             className="w-full h-full rounded-full"
                           />
+                        ) : isTournamentConversation(activeConv) ? (
+                          <Trophy className="w-5 h-5 text-amber-400" />
                         ) : (
-                          <Users className="w-5 h-5 text-orange-300" />
+                          <Users className="w-5 h-5 text-[#FF8A3D]" />
                         )}
                       </div>
                       <div className="min-w-0">
                         <p
-                          className={`text-sm font-bold truncate flex items-center gap-1.5 ${
-                            isDarkArena ? 'text-white' : 'text-slate-900'
+                          className={`text-[17px] leading-tight font-extrabold tracking-tight truncate flex items-center gap-1.5 ${
+                            isDarkArena ? 'text-white' : 'text-[#0B162B]'
                           }`}
                         >
                           <span className="truncate">{activeConv.group.name}</span>
@@ -3141,7 +3144,7 @@ export function MessagesPage() {
                                   ? 'Verified Tournament'
                                   : 'Verified Team'
                               }
-                              className={`w-4 h-4 stroke-white shrink-0 ${
+                              className={`w-[17px] h-[17px] stroke-white shrink-0 ${
                                 activeConv.group.verifiedType === 'tournament' ||
                                 isTournamentConversation(activeConv)
                                   ? 'text-[#2563EB] fill-[#2563EB]'
@@ -3154,7 +3157,7 @@ export function MessagesPage() {
                           )}
                         </p>
                         <p
-                          className={`text-[11px] truncate ${
+                          className={`text-[12px] font-medium truncate mt-0.5 ${
                             isDarkArena ? 'text-slate-400' : 'text-slate-500'
                           }`}
                         >
@@ -3248,19 +3251,44 @@ export function MessagesPage() {
                 </div>
 
                 {(activeConv?.peer || (activeConv?.conversationType === 'group' && activeConv.group)) && (
-                  <div ref={headerMenuRef} className="relative shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setHeaderMenuOpen((p) => !p)}
-                      aria-label="Chat options"
-                      className={`min-h-[40px] min-w-[40px] rounded-xl border flex items-center justify-center transition-all duration-200 cursor-pointer ${
+                      onClick={() => showToast(isHi ? 'वॉइस कॉलिंग जल्द आ रही है।' : 'Voice calling coming soon.')}
+                      aria-label="Voice call"
+                      className={`w-9 h-9 rounded-full border flex items-center justify-center transition cursor-pointer ${
                         isDarkArena
-                          ? 'border-white/10 text-slate-200 hover:bg-white/10'
-                          : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                          ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                          : 'border-slate-200 bg-white text-[#0B162B] hover:bg-slate-50 shadow-[0_1px_4px_rgba(15,23,42,0.05)]'
                       }`}
                     >
-                      <MoreVertical className="w-4 h-4" />
+                      <Phone className="w-[17px] h-[17px]" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => showToast(isHi ? 'वीडियो कॉलिंग जल्द आ रही है।' : 'Video calling coming soon.')}
+                      aria-label="Video call"
+                      className={`w-9 h-9 rounded-full border flex items-center justify-center transition cursor-pointer ${
+                        isDarkArena
+                          ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                          : 'border-slate-200 bg-white text-[#0B162B] hover:bg-slate-50 shadow-[0_1px_4px_rgba(15,23,42,0.05)]'
+                      }`}
+                    >
+                      <VideoIcon className="w-[17px] h-[17px]" />
+                    </button>
+                    <div ref={headerMenuRef} className="relative shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setHeaderMenuOpen((p) => !p)}
+                        aria-label="Chat options"
+                        className={`w-9 h-9 rounded-full border flex items-center justify-center transition cursor-pointer ${
+                          isDarkArena
+                            ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                            : 'border-slate-200 bg-white text-[#0B162B] hover:bg-slate-50 shadow-[0_1px_4px_rgba(15,23,42,0.05)]'
+                        }`}
+                      >
+                        <MoreVertical className="w-[17px] h-[17px]" />
+                      </button>
 
                     {headerMenuOpen && (
                       <div className="absolute right-0 mt-1.5 w-56 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-30 text-xs font-semibold">
@@ -3457,6 +3485,7 @@ export function MessagesPage() {
                         ) : null}
                       </div>
                     )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -3555,18 +3584,26 @@ export function MessagesPage() {
                 </div>
               )}
 
-              {/* Messages Feed */}
+              {/* Messages Feed with layered custom wallpaper & transparency */}
+              {(() => {
+                const wpLayers = getChatWallpaperLayers(chatWallpaperConfig, isDarkArena);
+                return (
               <div
-                style={getChatWallpaperStyle(chatWallpaper, isDarkArena)}
-                className="relative flex-1 min-h-0 flex flex-col"
+                style={wpLayers.baseStyle}
+                className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
               >
+                <div
+                  aria-hidden="true"
+                  style={wpLayers.patternStyle}
+                  className="pointer-events-none absolute inset-0 z-0 transition-opacity duration-150"
+                />
                 {activeStickyDate && !loadingMsgs && messages.length > 0 && (
                   <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-20">
                     <span
-                      className={`px-3 py-1 rounded-full text-[11px] font-semibold shadow-sm backdrop-blur-md ${
+                      className={`px-3.5 py-1 rounded-full text-[11px] font-bold shadow-[0_2px_8px_rgba(15,23,42,0.08)] backdrop-blur-md ${
                         isDarkArena
                           ? 'bg-[#141923]/90 text-slate-200 border border-white/10'
-                          : 'bg-white/90 text-slate-700 border border-slate-200/80'
+                          : 'bg-white/95 text-[#1E293B] border border-slate-100'
                       }`}
                     >
                       {activeStickyDate}
@@ -3610,7 +3647,7 @@ export function MessagesPage() {
                       }, 1200);
                     }
                   }}
-                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin p-3.5 sm:p-4"
+                  className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin px-3.5 sm:px-5 py-3.5"
                 >
                   {loadingMsgs ? (
                     <div className="space-y-3 py-2 animate-pulse" aria-label="Loading messages">
@@ -3664,21 +3701,27 @@ export function MessagesPage() {
                         return (
                           <React.Fragment key={m.id}>
                             {showDateSeparator && datePillLabel && (
-                              <div className="flex justify-center py-1.5">
+                              <div className="flex justify-center py-2">
                                 <span
-                                  className={`px-3 py-0.5 rounded-full text-[11px] font-semibold ${
+                                  className={`px-3.5 py-1 rounded-full text-[12px] font-bold shadow-[0_2px_8px_rgba(15,23,42,0.08)] ${
                                     isDarkArena
                                       ? 'bg-[#141923] text-slate-300 border border-white/[0.08]'
-                                      : 'bg-slate-200/85 text-slate-600'
+                                      : 'bg-white text-[#1E293B]'
                                   }`}
                                 >
                                   {datePillLabel}
                                 </span>
                               </div>
                             )}
-                            <div className="flex justify-center py-1">
-                              <span className="px-3 py-1 rounded-full bg-slate-200/80 text-slate-700 text-[11px] font-medium text-center max-w-[85%]">
-                                {m.text}
+                            <div className="flex justify-center py-1.5">
+                              <span
+                                className={`px-4 py-1.5 rounded-full text-[12px] font-semibold text-center max-w-[85%] shadow-[0_1px_4px_rgba(15,23,42,0.06)] ${
+                                  isDarkArena
+                                    ? 'bg-[#182132]/90 text-slate-200 border border-white/[0.08]'
+                                    : 'bg-[#EDF1F7]/95 text-[#1E293B]'
+                                }`}
+                              >
+                                {m.text.replace(/\bthe group\b/gi, 'the team')}
                               </span>
                             </div>
                           </React.Fragment>
@@ -3751,12 +3794,12 @@ export function MessagesPage() {
                       return (
                         <React.Fragment key={m.id}>
                           {showDateSeparator && datePillLabel && (
-                            <div className="flex justify-center py-2">
+                            <div className="flex justify-center py-2.5">
                               <span
-                                className={`px-3 py-0.5 rounded-full text-[11px] font-semibold shadow-2xs ${
+                                className={`px-3.5 py-1 rounded-full text-[12px] font-bold shadow-[0_2px_8px_rgba(15,23,42,0.08)] ${
                                   isDarkArena
                                     ? 'bg-[#141923]/90 text-slate-300 border border-white/[0.08]'
-                                    : 'bg-white/85 text-slate-600 border border-slate-200/70'
+                                    : 'bg-white text-[#1E293B]'
                                 }`}
                               >
                                 {datePillLabel}
@@ -3806,6 +3849,31 @@ export function MessagesPage() {
                                 <Reply className="w-3.5 h-3.5" />
                               </span>
                             )}
+                            <div
+                              className={`flex items-start gap-2.5 ${
+                                isGroupMsg && !isMine
+                                  ? 'max-w-[88%] sm:max-w-[74%]'
+                                  : 'max-w-[82%] sm:max-w-[70%]'
+                              }`}
+                            >
+                              {isGroupMsg && !isMine && (
+                                isFirstInGroup ? (
+                                  <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 mt-0.5 shadow-sm">
+                                    <AppImage
+                                      src={m.sender?.avatarUrl}
+                                      alt={m.sender?.name || 'Member'}
+                                      name={m.sender?.name || 'Member'}
+                                      variant="avatar"
+                                      maxWidth={96}
+                                      className="w-full h-full rounded-full text-[11px] font-extrabold"
+                                      fallbackClassName="bg-[#FF6B00] text-white"
+                                    />
+                                  </div>
+                                ) : (
+                                  <div className="w-8 shrink-0" aria-hidden="true" />
+                                )
+                              )}
+                              <div className={`relative flex flex-col min-w-0 max-w-full ${isMine ? 'items-end' : 'items-start'}`}>
                             <div
                               onContextMenu={(e) => {
                                 e.preventDefault();
@@ -3872,22 +3940,18 @@ export function MessagesPage() {
                                   ? { transform: `translateX(${swipeDx}px)`, transition: 'none' }
                                   : undefined
                               }
-                              className={`max-w-[82%] sm:max-w-[70%] rounded-2xl overflow-hidden shadow-xs select-none transition ${
+                              className={`max-w-full min-w-[108px] rounded-[18px] overflow-hidden select-none transition ${
                                 isMine
-                                  ? `${isFirstInGroup ? 'rounded-tr-sm' : ''} ${
-                                      isDarkArena
-                                        ? 'bg-[#1D2433] text-white border border-white/[0.08]'
-                                        : 'bg-slate-900 text-white'
-                                    }`
-                                  : `${isFirstInGroup ? 'rounded-tl-sm' : ''} ${
-                                      isDarkArena
-                                        ? 'bg-[#131822] border border-white/[0.08] text-slate-100'
-                                        : 'bg-white border border-slate-200 text-slate-900'
-                                    }`
+                                  ? isDarkArena
+                                    ? 'bg-[#1D2433] text-white border border-white/[0.08] shadow-sm'
+                                    : 'bg-[#111C2D] text-white shadow-[0_4px_12px_rgba(11,22,43,0.18)]'
+                                  : isDarkArena
+                                    ? 'bg-[#131822] border border-white/[0.08] text-slate-100 shadow-sm'
+                                    : 'bg-white border border-slate-100/90 text-[#0B162B] shadow-[0_2px_10px_rgba(15,23,42,0.07)]'
                               } ${m._optimisticStatus === 'failed' ? 'ring-1 ring-red-400' : ''}`}
                             >
                           {isGroupMsg && !isMine && isFirstInGroup && m.sender?.name && (
-                            <p className="px-3 pt-2 text-[11px] font-bold text-[#EA580C] truncate">
+                            <p className="px-3.5 pt-2.5 text-[12.5px] leading-tight font-bold text-[#FF6B00] truncate">
                               {m.sender.name}
                             </p>
                           )}
@@ -4555,13 +4619,13 @@ export function MessagesPage() {
                             </div>
                           )}
                           {m.text && (
-                            <p className="px-3.5 py-2 text-sm whitespace-pre-wrap break-words">
+                            <p className={`px-3.5 ${isGroupMsg && !isMine && isFirstInGroup ? 'pt-1 pb-1' : 'pt-2.5 pb-1'} text-[15px] leading-snug font-medium whitespace-pre-wrap break-words`}>
                               {m.text}
                             </p>
                           )}
                           <div
-                            className={`px-3 pb-1.5 flex items-center justify-end gap-1.5 text-[10px] ${
-                              isMine ? 'text-slate-300' : 'text-slate-400'
+                            className={`px-3.5 pb-2 flex items-center gap-1.5 text-[11px] font-medium ${
+                              isMine ? 'justify-end text-slate-300/85' : 'justify-start text-slate-400'
                             }`}
                           >
                             <span>{formatShortTime(m.createdAt)}</span>
@@ -4681,6 +4745,8 @@ export function MessagesPage() {
                               <SmilePlus className="w-3.5 h-3.5" />
                             </button>
                           )}
+                              </div>
+                            </div>
                         </div>
                         </React.Fragment>
                       );
@@ -4739,6 +4805,8 @@ export function MessagesPage() {
                   </button>
                 )}
               </div>
+                );
+              })()}
 
               {/* Composer (blocked while group invite pending or admins-only for non-admin) */}
               {activeConv?.isGroupInvitePending ? (
@@ -4765,10 +4833,10 @@ export function MessagesPage() {
                 </div>
               ) : (
                 <div
-                  className={`shrink-0 border-t shadow-[0_-8px_28px_rgba(0,0,0,0.10)] pb-[max(12px,env(safe-area-inset-bottom))] ${
+                  className={`shrink-0 border-t pb-[max(12px,env(safe-area-inset-bottom))] ${
                     isDarkArena
                       ? 'bg-[#0E141E] border-white/[0.09]'
-                      : 'bg-white border-slate-200'
+                      : 'bg-white border-slate-100 shadow-[0_-4px_20px_rgba(15,23,42,0.05)]'
                   }`}
                 >
                   {replyingTo && (
@@ -4933,7 +5001,7 @@ export function MessagesPage() {
 
                       <form
                         onSubmit={handleSendText}
-                        className="px-3 pt-2.5 flex items-center gap-2"
+                        className="px-3 sm:px-4 pt-2.5 flex items-center gap-2.5"
                       >
                         <button
                           type="button"
@@ -4941,13 +5009,13 @@ export function MessagesPage() {
                           disabled={uploadingMedia}
                           aria-label={attachTrayOpen ? 'Close attachment tray' : 'Open attachment tray'}
                           aria-expanded={attachTrayOpen}
-                          title="Share photos, videos, matches & more"
-                          className={`min-h-[44px] min-w-[44px] rounded-2xl border flex items-center justify-center shrink-0 transition-all duration-200 disabled:opacity-50 cursor-pointer ${
+                          title="Share photos, camera, videos, matches & more"
+                          className={`w-11 h-11 rounded-full border flex items-center justify-center shrink-0 transition-all duration-200 disabled:opacity-50 cursor-pointer ${
                             attachTrayOpen
-                              ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                              ? 'bg-[#FF6B00] border-[#FF6B00] text-white'
                               : isDarkArena
-                                ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
-                                : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                                ? 'border-white/15 bg-[#141923] hover:bg-white/10 text-slate-200'
+                                : 'border-slate-200 bg-white hover:bg-slate-50 text-[#0B162B] shadow-[0_2px_8px_rgba(15,23,42,0.06)]'
                           }`}
                         >
                           <Plus
@@ -4955,28 +5023,6 @@ export function MessagesPage() {
                               attachTrayOpen ? 'rotate-45' : ''
                             }`}
                           />
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={uploadingMedia}
-                          onClick={() => {
-                            setAttachTrayOpen(false);
-                            if (Capacitor.isNativePlatform()) {
-                              void handleNativeChatPhoto('CAMERA');
-                            } else {
-                              cameraInputRef.current?.click();
-                            }
-                          }}
-                          aria-label="Take photo with camera"
-                          title="Camera"
-                          className={`min-h-[44px] min-w-[44px] rounded-2xl border flex items-center justify-center shrink-0 transition disabled:opacity-50 cursor-pointer ${
-                            isDarkArena
-                              ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200'
-                              : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          <Camera className="w-4 h-4 text-[#FF6B00]" />
                         </button>
 
                         <input
@@ -5004,10 +5050,10 @@ export function MessagesPage() {
                           }}
                           maxLength={2000}
                           placeholder="Message..."
-                          className={`flex-1 min-h-[46px] px-4 py-2.5 text-sm border rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/60 shadow-inner ${
+                          className={`flex-1 min-h-[44px] px-5 py-2.5 text-[14.5px] border-[1.5px] rounded-full focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 transition ${
                             isDarkArena
-                              ? 'bg-[#141923] border-white/10 text-white placeholder:text-slate-500'
-                              : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
+                              ? 'bg-[#141923] border-[#FF6B00]/70 text-white placeholder:text-slate-400'
+                              : 'bg-white border-[#FF7A18] text-[#0B162B] placeholder:text-slate-400'
                           }`}
                         />
 
@@ -5016,7 +5062,7 @@ export function MessagesPage() {
                             type="submit"
                             disabled={!textInput.trim()}
                             aria-label="Send message"
-                            className="min-h-[46px] min-w-[48px] px-4 rounded-2xl bg-gradient-to-r from-[#FF7A18] to-[#F45B00] text-white font-bold inline-flex items-center justify-center shadow-lg shadow-orange-500/20 hover:brightness-110 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                            className="w-11 h-11 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white inline-flex items-center justify-center shadow-md shadow-orange-500/25 active:scale-95 transition disabled:opacity-50 cursor-pointer shrink-0"
                           >
                             <Send className="w-4 h-4" />
                           </button>
@@ -5030,13 +5076,13 @@ export function MessagesPage() {
                             }}
                             aria-label="Record voice note"
                             title="Record voice note"
-                            className={`min-h-[44px] min-w-[44px] px-3.5 rounded-2xl border inline-flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer ${
+                            className={`w-11 h-11 rounded-full inline-flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer shrink-0 ${
                               isDarkArena
-                                ? 'border-white/10 bg-[#141923] hover:bg-white/10 text-slate-200 hover:text-[#FF6B00]'
-                                : 'border-slate-200 bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-[#EA580C]'
+                                ? 'bg-[#FF6B00]/20 hover:bg-[#FF6B00]/30 text-[#FF8A3D]'
+                                : 'bg-[#FFF2E8] hover:bg-[#FFE4CE] text-[#FF6B00]'
                             }`}
                           >
-                            <Mic className="w-4 h-4" />
+                            <Mic className="w-5 h-5" />
                           </button>
                         )}
                       </form>
@@ -6740,12 +6786,15 @@ export function MessagesPage() {
 
       <ChatWallpaperModal
         open={wallpaperModalOpen}
-        current={chatWallpaper}
+        config={chatWallpaperConfig}
         isDarkArena={isDarkArena}
-        onSelect={(wp) => {
-          setChatWallpaper(wp);
-          writeChatWallpaperPreference(customerUser?.id, wp);
-          showToast('Chat wallpaper updated.');
+        onSave={(nextCfg) => {
+          const ok = writeChatWallpaperConfig(customerUser?.id, nextCfg);
+          if (ok) {
+            setChatWallpaperConfig(nextCfg);
+            showToast('Chat wallpaper updated.');
+          }
+          return ok;
         }}
         onClose={() => setWallpaperModalOpen(false)}
       />
