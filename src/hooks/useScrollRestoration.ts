@@ -65,58 +65,27 @@ export function useScrollRestoration(
   const location = useLocation();
   const key = storageKey || `${location.pathname}${location.search}`;
   const ready = options?.ready !== false;
-  const delayMs = options?.delayMs ?? 0;
-  const restoredForKeyRef = useRef<string | null>(null);
+  const resetForKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-
-    const savePosition = () => {
-      const y = window.scrollY || window.pageYOffset || 0;
-      memoryScrollMap.set(key, y);
-      const map = readStoredMap();
-      map[key] = y;
-      writeStoredMap(map);
-    };
-
-    let timer: number | null = null;
-    const onScroll = () => {
-      if (timer !== null) return;
-      timer = window.setTimeout(() => {
-        timer = null;
-        savePosition();
-      }, 150);
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      if (timer !== null) {
-        window.clearTimeout(timer);
-      }
-      savePosition();
-    };
-  }, [key]);
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+    clearScrollRestorationCache();
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !ready) return;
-    if (restoredForKeyRef.current === key) return;
-    restoredForKeyRef.current = key;
+    if (resetForKeyRef.current === key) return;
+    resetForKeyRef.current = key;
 
-    const stored = readStoredMap();
-    const savedY = memoryScrollMap.get(key) ?? stored[key];
-    if (typeof savedY !== 'number' || savedY <= 0) return;
-
-    const runRestore = () => {
-      window.requestAnimationFrame(() => {
-        window.scrollTo({ top: savedY, behavior: 'auto' });
-      });
-    };
-
-    if (delayMs > 0) {
-      const t = window.setTimeout(runRestore, delayMs);
-      return () => window.clearTimeout(t);
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    if (document.documentElement) {
+      document.documentElement.scrollTop = 0;
     }
-    runRestore();
-  }, [key, ready, delayMs]);
+    if (document.body) {
+      document.body.scrollTop = 0;
+    }
+  }, [key, ready]);
 }

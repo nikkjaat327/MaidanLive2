@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import {
   AlertCircle,
@@ -7,43 +7,54 @@ import {
   AtSign,
   CheckCircle2,
   Clock,
+  Eye,
+  EyeOff,
+  Globe,
   Loader2,
+  Lock,
   Mail,
+  MapPin,
+  Phone,
   RefreshCw,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  User,
+  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { authService } from '../../services/auth/authService.ts';
+import {
+  signInWithSocialPopup,
+  type SocialAuthProvider,
+} from '../../services/auth/socialAuthService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { BrandLogo } from '../../components/common/BrandLogo.tsx';
+import { AuthHeroShell } from '../../components/auth/AuthHeroShell.tsx';
+import { SocialAuthButtons } from '../../components/auth/SocialAuthButtons.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
-import { resolveConfiguredDefaultRoute } from '../../utils/defaultTab.ts';
-import type { PendingRegistrationState, RegistrationConfigData } from '../../types/index.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import {
+  clearLastCustomerRoute,
+  isSafeInternalReturnPath,
+  resolvePostAuthPath,
+} from '../../utils/authReturn.ts';
+import type { PendingRegistrationState, RegistrationConfigData } from '../../types/index.ts';
 
 const COUNTRY_CODE_OPTIONS = [
-  { code: '+91', label: 'India (+91)' },
-  { code: '+1', label: 'US / Canada (+1)' },
-  { code: '+44', label: 'UK (+44)' },
-  { code: '+971', label: 'UAE (+971)' },
-  { code: '+61', label: 'Australia (+61)' },
-  { code: '+65', label: 'Singapore (+65)' },
-  { code: '+880', label: 'Bangladesh (+880)' },
-  { code: '+977', label: 'Nepal (+977)' },
-  { code: '+94', label: 'Sri Lanka (+94)' },
-  { code: 'OTHER', label: 'Other (+Code)' },
+  { code: '+91', flag: '🇮🇳', label: '🇮🇳 +91' },
+  { code: '+1', flag: '🇺🇸', label: '🇺🇸 +1' },
+  { code: '+44', flag: '🇬🇧', label: '🇬🇧 +44' },
+  { code: '+971', flag: '🇦🇪', label: '🇦🇪 +971' },
+  { code: '+61', flag: '🇦🇺', label: '🇦🇺 +61' },
+  { code: '+65', flag: '🇸🇬', label: '🇸🇬 +65' },
+  { code: '+880', flag: '🇧🇩', label: '🇧🇩 +880' },
+  { code: '+977', flag: '🇳🇵', label: '🇳🇵 +977' },
+  { code: '+94', flag: '🇱🇰', label: '🇱🇰 +94' },
+  { code: 'OTHER', flag: '🌍', label: 'Other' },
 ] as const;
-
-function getSafeNextPath(raw: string | null): string {
-  if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
-    return raw;
-  }
-  return resolveConfiguredDefaultRoute();
-}
 
 function validateClientUsername(raw: string): { valid: boolean; normalized: string; message?: string } {
   let u = raw.trim().toLowerCase();
@@ -84,12 +95,17 @@ function isExpiredStatusError(err: unknown): boolean {
 
 export function CustomerRegisterPage() {
   const { customerUser, registerCustomer, completeCustomerSession } = useAuth();
-  const { theme } = useCustomerTheme();
+  const { theme, isDarkArena } = useCustomerTheme();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
-  const nextPath = getSafeNextPath(searchParams.get('next'));
+
   const rawNext = searchParams.get('next');
+  const nextPath = resolvePostAuthPath(rawNext, (location.state as { from?: unknown } | null)?.from);
+  const loginLinkTo = isSafeInternalReturnPath(rawNext)
+    ? `/login?next=${encodeURIComponent(rawNext)}`
+    : '/login';
 
   const [config, setConfig] = useState<RegistrationConfigData | null>(null);
   const [initializing, setInitializing] = useState(true);
@@ -102,8 +118,10 @@ export function CustomerRegisterPage() {
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [favoriteSport, setFavoriteSport] = useState('');
   const [loading, setLoading] = useState(false);
+  const [socialLoading, setSocialLoading] = useState<SocialAuthProvider | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -131,7 +149,6 @@ export function CustomerRegisterPage() {
   const [mobileError, setMobileError] = useState<string | null>(null);
   const [mobileSuccess, setMobileSuccess] = useState<string | null>(null);
 
-  // Timestamp-based countdowns so app-switching / tab throttling stays accurate
   const [emailCooldownEndsAt, setEmailCooldownEndsAt] = useState<number>(0);
   const [mobileCooldownEndsAt, setMobileCooldownEndsAt] = useState<number>(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -153,7 +170,6 @@ export function CustomerRegisterPage() {
     );
   }, []);
 
-  // Load OTP configuration & resume any in-progress verification session
   useEffect(() => {
     let active = true;
     async function init() {
@@ -194,7 +210,6 @@ export function CustomerRegisterPage() {
     };
   }, [applyPendingSnapshot]);
 
-  // 1-second timer tick while verification cooldowns are active
   useEffect(() => {
     if (!verificationToken) return;
     const hasEmailTimer = emailCooldownEndsAt > Date.now();
@@ -207,7 +222,6 @@ export function CustomerRegisterPage() {
     return () => window.clearInterval(timer);
   }, [verificationToken, emailCooldownEndsAt, mobileCooldownEndsAt]);
 
-  // Live username availability check
   useEffect(() => {
     const trimmed = username.trim();
     if (!trimmed) {
@@ -262,6 +276,11 @@ export function CustomerRegisterPage() {
     return <Navigate to={nextPath} replace />;
   }
 
+  function finishAuth() {
+    clearLastCustomerRoute();
+    navigate(nextPath, { replace: true });
+  }
+
   const emailOtpEnabled = Boolean(config?.emailOtpEnabled);
   const mobileOtpEnabled = Boolean(config?.mobileOtpEnabled);
   const anyOtpEnabled = emailOtpEnabled || mobileOtpEnabled;
@@ -271,6 +290,39 @@ export function CustomerRegisterPage() {
     emailCooldownEndsAt > nowMs ? Math.ceil((emailCooldownEndsAt - nowMs) / 1000) : 0;
   const mobileCooldownSeconds =
     mobileCooldownEndsAt > nowMs ? Math.ceil((mobileCooldownEndsAt - nowMs) / 1000) : 0;
+
+  async function handleSocialAuth(provider: SocialAuthProvider) {
+    try {
+      setSocialLoading(provider);
+      setError(null);
+      setNotice(null);
+      const popupRes = await signInWithSocialPopup(provider);
+      if (popupRes.cancelled || !popupRes.idToken) {
+        return;
+      }
+      const res = await authService.loginWithSocialFirebase({
+        provider,
+        idToken: popupRes.idToken,
+        favoriteSport: favoriteSport || undefined,
+        city: city.trim() || undefined,
+      });
+      completeCustomerSession({
+        token: res.token,
+        refreshToken: res.refreshToken,
+        user: res.user,
+      });
+      finishAuth();
+    } catch (err) {
+      setError(
+        extractApiError(
+          err,
+          `Unable to continue with ${provider === 'google' ? 'Google' : 'Apple'}.`
+        )
+      );
+    } finally {
+      setSocialLoading(null);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -300,8 +352,7 @@ export function CustomerRegisterPage() {
       return;
     }
 
-    const effectiveCountryCode =
-      countryCode === 'OTHER' ? undefined : countryCode;
+    const effectiveCountryCode = countryCode === 'OTHER' ? undefined : countryCode;
 
     try {
       setLoading(true);
@@ -314,7 +365,7 @@ export function CustomerRegisterPage() {
         email,
         password,
         phone: trimmedPhone || undefined,
-        countryCode: mobileOtpEnabled ? effectiveCountryCode : undefined,
+        countryCode: effectiveCountryCode,
         favoriteSport,
         city: city.trim() || undefined,
       });
@@ -332,7 +383,7 @@ export function CustomerRegisterPage() {
         return;
       }
 
-      navigate(nextPath, { replace: true });
+      finishAuth();
     } catch (err) {
       const msg = extractApiError(err, 'Registration failed.');
       setError(msg);
@@ -383,7 +434,7 @@ export function CustomerRegisterPage() {
           refreshToken: res.refreshToken,
           user: res.user,
         });
-        navigate(nextPath, { replace: true });
+        finishAuth();
         return;
       }
 
@@ -429,7 +480,7 @@ export function CustomerRegisterPage() {
           refreshToken: res.refreshToken,
           user: res.user,
         });
-        navigate(nextPath, { replace: true });
+        finishAuth();
         return;
       }
 
@@ -523,31 +574,49 @@ export function CustomerRegisterPage() {
     }
   }
 
+  const labelClass = `inline-flex items-center gap-1.5 text-[13px] font-semibold mb-1 ${
+    isDarkArena ? 'text-slate-200' : 'text-slate-800'
+  }`;
+  const iconClass = `w-4 h-4 shrink-0 ${isDarkArena ? 'text-slate-400' : 'text-slate-600'}`;
+  const inputClass = `w-full min-h-[42px] px-3.5 py-2 text-sm rounded-xl border transition-colors focus:outline-none focus:ring-2 focus:ring-[#FF6B00] focus:border-[#FF6B00] ${
+    isDarkArena
+      ? 'bg-[#171E2E] border-white/15 text-white placeholder:text-slate-400'
+      : 'bg-white border-slate-300/90 text-slate-900 placeholder:text-slate-400'
+  }`;
+
   if (initializing) {
     return (
-      <div className="max-w-md mx-auto px-4 py-12">
-        <div className="bg-white border border-slate-200 rounded-xl p-8 flex flex-col items-center justify-center gap-3 text-center">
-          <Loader2 className="w-6 h-6 text-[#EA580C] animate-spin" />
-          <p className="text-sm font-medium text-slate-600">Loading registration setup...</p>
+      <AuthHeroShell isDarkArena={isDarkArena}>
+        <div className="py-10 flex flex-col items-center justify-center gap-3 text-center">
+          <Loader2 className="w-6 h-6 text-[#FF6B00] animate-spin" />
+          <p className={`text-sm font-medium ${isDarkArena ? 'text-slate-300' : 'text-slate-600'}`}>
+            Loading registration setup...
+          </p>
         </div>
-      </div>
+      </AuthHeroShell>
     );
   }
 
-  // Dual / Single OTP Verification Step
   if (verificationToken && pendingState) {
     const isDualMode = pendingState.requireEmailOtp && pendingState.requireMobileOtp;
     return (
-      <div className={`${isDualMode ? 'max-w-2xl' : 'max-w-md'} mx-auto px-4 py-8 sm:py-10`}>
-        <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-7 space-y-5">
+      <AuthHeroShell
+        isDarkArena={isDarkArena}
+        maxWidthClass={isDualMode ? 'max-w-2xl' : 'max-w-[480px]'}
+      >
+        <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
             <div>
-              <div className="mb-3">
+              <div className="mb-2">
                 <BrandLogo themeTone={theme} size="md" />
               </div>
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#EA580C] shrink-0" />
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+                <ShieldCheck className="w-5 h-5 text-[#FF6B00] shrink-0" />
+                <h1
+                  className={`font-display text-xl sm:text-2xl font-extrabold ${
+                    isDarkArena ? 'text-white' : 'text-[#0F172A]'
+                  }`}
+                >
                   {isDualMode
                     ? 'Verify Email & Mobile'
                     : pendingState.requireEmailOtp
@@ -555,15 +624,22 @@ export function CustomerRegisterPage() {
                       : 'Verify Your Mobile Number'}
                 </h1>
               </div>
-              <p className="text-sm text-slate-500 mt-1">
-                Account <span className="font-mono font-semibold text-slate-800">@{pendingState.username}</span>{' '}
+              <p className={`text-xs mt-1 ${isDarkArena ? 'text-slate-300' : 'text-slate-600'}`}>
+                Account{' '}
+                <span className={`font-mono font-bold ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
+                  @{pendingState.username}
+                </span>{' '}
                 will activate as soon as{' '}
                 {isDualMode
                   ? 'both verification steps are completed (in any order).'
                   : 'verification is completed.'}
               </p>
-              <p className="text-xs text-slate-500 mt-1 inline-flex items-center gap-1.5 tabular-nums">
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <p
+                className={`text-[11px] mt-1 inline-flex items-center gap-1.5 tabular-nums ${
+                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
                 <span>Codes expire in {pendingState.otpExpiryMinutes} minutes</span>
               </p>
             </div>
@@ -572,7 +648,11 @@ export function CustomerRegisterPage() {
               type="button"
               onClick={handleCancelVerification}
               disabled={cancelingPending}
-              className="self-start inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 shrink-0"
+              className={`self-start inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-semibold border rounded-xl disabled:opacity-60 shrink-0 cursor-pointer ${
+                isDarkArena
+                  ? 'text-slate-200 border-white/15 hover:bg-white/10'
+                  : 'text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{cancelingPending ? 'Resetting...' : 'Change details'}</span>
@@ -586,10 +666,14 @@ export function CustomerRegisterPage() {
             {pendingState.requireEmailOtp && (
               <section
                 aria-label="Email OTP Verification"
-                className={`rounded-xl border p-4 sm:p-5 space-y-4 ${
+                className={`rounded-2xl border p-4 space-y-3 ${
                   pendingState.emailVerified
-                    ? 'bg-emerald-50 border-emerald-200'
-                    : 'bg-slate-50 border-slate-200'
+                    ? isDarkArena
+                      ? 'bg-emerald-500/10 border-emerald-500/30'
+                      : 'bg-emerald-50 border-emerald-200'
+                    : isDarkArena
+                      ? 'bg-[#171E2E] border-white/10'
+                      : 'bg-slate-50 border-slate-200'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -597,18 +681,34 @@ export function CustomerRegisterPage() {
                     <div className="flex items-center gap-2">
                       <Mail
                         className={`w-4 h-4 shrink-0 ${
-                          pendingState.emailVerified ? 'text-emerald-700' : 'text-[#EA580C]'
+                          pendingState.emailVerified ? 'text-emerald-500' : 'text-[#FF6B00]'
                         }`}
                       />
-                      <h2 className="text-sm font-bold text-slate-900">Email Verification</h2>
+                      <h2
+                        className={`text-sm font-bold ${
+                          isDarkArena ? 'text-white' : 'text-slate-900'
+                        }`}
+                      >
+                        Email Verification
+                      </h2>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1 font-mono truncate">
+                    <p
+                      className={`text-xs mt-1 font-mono truncate ${
+                        isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
                       {pendingState.maskedEmail}
                     </p>
                   </div>
                   <span
                     className={`inline-flex items-center gap-1 text-xs font-bold shrink-0 ${
-                      pendingState.emailVerified ? 'text-emerald-700' : 'text-amber-800'
+                      pendingState.emailVerified
+                        ? isDarkArena
+                          ? 'text-emerald-400'
+                          : 'text-emerald-700'
+                        : isDarkArena
+                          ? 'text-amber-400'
+                          : 'text-amber-800'
                     }`}
                   >
                     {pendingState.emailVerified ? (
@@ -626,14 +726,9 @@ export function CustomerRegisterPage() {
                 </div>
 
                 {pendingState.emailVerified ? (
-                  <div className="text-xs text-emerald-800 font-medium space-y-1">
-                    <p>Email address verified.</p>
-                    {pendingState.requireMobileOtp && !pendingState.phoneVerified && (
-                      <p className="text-slate-600">
-                        Complete mobile verification to activate your account.
-                      </p>
-                    )}
-                  </div>
+                  <p className={`text-xs font-medium ${isDarkArena ? 'text-emerald-300' : 'text-emerald-800'}`}>
+                    Email address verified.
+                  </p>
                 ) : (
                   <form onSubmit={handleVerifyEmail} className="space-y-3">
                     {emailError && (
@@ -653,10 +748,7 @@ export function CustomerRegisterPage() {
                     )}
 
                     <div>
-                      <label
-                        htmlFor="email-otp-input"
-                        className="block text-xs font-semibold text-slate-700 mb-1.5"
-                      >
+                      <label htmlFor="email-otp-input" className={labelClass}>
                         Enter 6-digit Email OTP
                       </label>
                       <input
@@ -668,9 +760,9 @@ export function CustomerRegisterPage() {
                         value={emailOtp}
                         onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="000000"
-                        className="w-full min-h-[48px] px-3 py-2 text-lg font-mono font-bold tracking-[0.35em] text-center tabular-nums border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                        className={`${inputClass} min-h-[48px] text-lg font-mono font-bold tracking-[0.35em] text-center tabular-nums`}
                       />
-                      <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                      <p className={`text-[11px] mt-1 tabular-nums ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                         {pendingState.emailAttemptsRemaining} of {pendingState.otpMaxAttempts} attempts remaining
                       </p>
                     </div>
@@ -678,7 +770,7 @@ export function CustomerRegisterPage() {
                     <button
                       type="submit"
                       disabled={emailVerifying || pendingState.emailAttemptsRemaining <= 0}
-                      className="w-full min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-700 disabled:opacity-60"
+                      className="w-full min-h-[44px] px-4 py-2 text-sm font-bold text-white rounded-full bg-gradient-to-r from-[#FF7B00] to-[#FF5500] hover:from-[#FF6B00] hover:to-[#EA580C] disabled:opacity-60 cursor-pointer"
                     >
                       {emailVerifying ? 'Verifying Email...' : 'Verify Email OTP'}
                     </button>
@@ -687,7 +779,11 @@ export function CustomerRegisterPage() {
                       type="button"
                       onClick={handleResendEmail}
                       disabled={emailCooldownSeconds > 0 || emailResending}
-                      className="w-full min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 tabular-nums"
+                      className={`w-full min-h-[42px] px-3 py-2 text-xs font-semibold border rounded-xl disabled:opacity-60 inline-flex items-center justify-center gap-1.5 tabular-nums cursor-pointer ${
+                        isDarkArena
+                          ? 'bg-[#111726] border-white/15 text-slate-200 hover:bg-white/5'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${emailResending ? 'animate-spin' : ''}`} />
                       <span>
@@ -706,10 +802,14 @@ export function CustomerRegisterPage() {
             {pendingState.requireMobileOtp && (
               <section
                 aria-label="Mobile SMS OTP Verification"
-                className={`rounded-xl border p-4 sm:p-5 space-y-4 ${
+                className={`rounded-2xl border p-4 space-y-3 ${
                   pendingState.phoneVerified
-                    ? 'bg-emerald-50 border-emerald-200'
-                    : 'bg-slate-50 border-slate-200'
+                    ? isDarkArena
+                      ? 'bg-emerald-500/10 border-emerald-500/30'
+                      : 'bg-emerald-50 border-emerald-200'
+                    : isDarkArena
+                      ? 'bg-[#171E2E] border-white/10'
+                      : 'bg-slate-50 border-slate-200'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -717,18 +817,34 @@ export function CustomerRegisterPage() {
                     <div className="flex items-center gap-2">
                       <Smartphone
                         className={`w-4 h-4 shrink-0 ${
-                          pendingState.phoneVerified ? 'text-emerald-700' : 'text-[#EA580C]'
+                          pendingState.phoneVerified ? 'text-emerald-500' : 'text-[#FF6B00]'
                         }`}
                       />
-                      <h2 className="text-sm font-bold text-slate-900">Mobile SMS Verification</h2>
+                      <h2
+                        className={`text-sm font-bold ${
+                          isDarkArena ? 'text-white' : 'text-slate-900'
+                        }`}
+                      >
+                        Mobile SMS Verification
+                      </h2>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1 font-mono truncate tabular-nums">
+                    <p
+                      className={`text-xs mt-1 font-mono truncate tabular-nums ${
+                        isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
                       {pendingState.maskedPhone}
                     </p>
                   </div>
                   <span
                     className={`inline-flex items-center gap-1 text-xs font-bold shrink-0 ${
-                      pendingState.phoneVerified ? 'text-emerald-700' : 'text-amber-800'
+                      pendingState.phoneVerified
+                        ? isDarkArena
+                          ? 'text-emerald-400'
+                          : 'text-emerald-700'
+                        : isDarkArena
+                          ? 'text-amber-400'
+                          : 'text-amber-800'
                     }`}
                   >
                     {pendingState.phoneVerified ? (
@@ -746,14 +862,9 @@ export function CustomerRegisterPage() {
                 </div>
 
                 {pendingState.phoneVerified ? (
-                  <div className="text-xs text-emerald-800 font-medium space-y-1">
-                    <p>Mobile number verified.</p>
-                    {pendingState.requireEmailOtp && !pendingState.emailVerified && (
-                      <p className="text-slate-600">
-                        Complete email verification to activate your account.
-                      </p>
-                    )}
-                  </div>
+                  <p className={`text-xs font-medium ${isDarkArena ? 'text-emerald-300' : 'text-emerald-800'}`}>
+                    Mobile number verified.
+                  </p>
                 ) : (
                   <form onSubmit={handleVerifyMobile} className="space-y-3">
                     {mobileError && (
@@ -773,10 +884,7 @@ export function CustomerRegisterPage() {
                     )}
 
                     <div>
-                      <label
-                        htmlFor="mobile-otp-input"
-                        className="block text-xs font-semibold text-slate-700 mb-1.5"
-                      >
+                      <label htmlFor="mobile-otp-input" className={labelClass}>
                         Enter SMS OTP
                       </label>
                       <input
@@ -788,9 +896,9 @@ export function CustomerRegisterPage() {
                         value={mobileOtp}
                         onChange={(e) => setMobileOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="000000"
-                        className="w-full min-h-[48px] px-3 py-2 text-lg font-mono font-bold tracking-[0.35em] text-center tabular-nums border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                        className={`${inputClass} min-h-[48px] text-lg font-mono font-bold tracking-[0.35em] text-center tabular-nums`}
                       />
-                      <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                      <p className={`text-[11px] mt-1 tabular-nums ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                         {pendingState.mobileAttemptsRemaining} of {pendingState.otpMaxAttempts} attempts remaining
                       </p>
                     </div>
@@ -798,7 +906,7 @@ export function CustomerRegisterPage() {
                     <button
                       type="submit"
                       disabled={mobileVerifying || pendingState.mobileAttemptsRemaining <= 0}
-                      className="w-full min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-700 disabled:opacity-60"
+                      className="w-full min-h-[44px] px-4 py-2 text-sm font-bold text-white rounded-full bg-gradient-to-r from-[#FF7B00] to-[#FF5500] hover:from-[#FF6B00] hover:to-[#EA580C] disabled:opacity-60 cursor-pointer"
                     >
                       {mobileVerifying ? 'Verifying SMS OTP...' : 'Verify Mobile OTP'}
                     </button>
@@ -807,7 +915,11 @@ export function CustomerRegisterPage() {
                       type="button"
                       onClick={handleResendMobile}
                       disabled={mobileCooldownSeconds > 0 || mobileResending}
-                      className="w-full min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 tabular-nums"
+                      className={`w-full min-h-[42px] px-3 py-2 text-xs font-semibold border rounded-xl disabled:opacity-60 inline-flex items-center justify-center gap-1.5 tabular-nums cursor-pointer ${
+                        isDarkArena
+                          ? 'bg-[#111726] border-white/15 text-slate-200 hover:bg-white/5'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${mobileResending ? 'animate-spin' : ''}`} />
                       <span>
@@ -824,22 +936,32 @@ export function CustomerRegisterPage() {
             )}
           </div>
         </div>
-      </div>
+      </AuthHeroShell>
     );
   }
 
   return (
-    <div className="max-w-md mx-auto px-4 py-8 sm:py-10">
-      <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
-        <div>
-          <div className="mb-4">
+    <AuthHeroShell isDarkArena={isDarkArena}>
+      <div className="space-y-4">
+        {/* Centered brand + heading */}
+        <div className="text-center space-y-1.5">
+          <div className="flex justify-center mb-1">
             <BrandLogo themeTone={theme} size="md" />
           </div>
-          <h1 className="font-display text-2xl font-bold text-slate-900">
+          <h1
+            className={`font-display text-[25px] sm:text-[27px] font-extrabold tracking-tight leading-tight ${
+              isDarkArena ? 'text-white' : 'text-[#0F172A]'
+            }`}
+          >
             {t('auth.createAccount', 'Create Account')}
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Create your MaidanLive identity to join sports updates, message players, follow teams, and register squads.
+          <p
+            className={`text-[12.5px] leading-relaxed max-w-[330px] mx-auto ${
+              isDarkArena ? 'text-slate-300' : 'text-slate-600'
+            }`}
+          >
+            Create your MaidanLive identity to join sports updates, message players, follow teams,
+            and register squads.
           </p>
         </div>
 
@@ -856,26 +978,38 @@ export function CustomerRegisterPage() {
         <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
         <FeedbackBanner type="info" message={notice} onDismiss={() => setNotice(null)} />
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3">
+          {/* Full Name */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Full Name</label>
+            <label htmlFor="reg-name" className={labelClass}>
+              <User className={iconClass} />
+              <span>
+                Full Name <span className="text-red-500">*</span>
+              </span>
+            </label>
             <input
+              id="reg-name"
               type="text"
               required
+              autoComplete="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g., Nikhil Sharma"
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+              className={inputClass}
             />
           </div>
 
+          {/* Username */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Username <span className="text-red-500">*</span>
+            <label htmlFor="reg-username" className={labelClass}>
+              <AtSign className={iconClass} />
+              <span>
+                Username <span className="text-red-500">*</span>
+              </span>
             </label>
             <div className="relative">
-              <AtSign className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id="reg-username"
                 type="text"
                 required
                 autoCapitalize="none"
@@ -884,13 +1018,13 @@ export function CustomerRegisterPage() {
                 maxLength={30}
                 value={username}
                 onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
-                placeholder="nikhil_123"
-                className={`w-full min-h-[44px] pl-9 pr-10 py-2 text-sm font-mono border rounded-lg focus:outline-none focus:ring-2 ${
+                placeholder="e.g., nikhil_123"
+                className={`${inputClass} pr-10 ${
                   usernameStatus === 'available'
-                    ? 'border-emerald-500 focus:ring-emerald-500'
+                    ? '!border-emerald-500 focus:!ring-emerald-500'
                     : usernameStatus === 'taken' || usernameStatus === 'invalid'
-                      ? 'border-red-400 focus:ring-red-500'
-                      : 'border-slate-300 focus:ring-[#EA580C]'
+                      ? '!border-red-400 focus:!ring-red-500'
+                      : ''
                 }`}
               />
               <div className="absolute right-3 top-1/2 -translate-y-1/2">
@@ -898,7 +1032,7 @@ export function CustomerRegisterPage() {
                   <Loader2 className="w-4 h-4 text-slate-400 animate-spin" />
                 )}
                 {usernameStatus === 'available' && (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                 )}
                 {(usernameStatus === 'taken' || usernameStatus === 'invalid') && (
                   <AlertCircle className="w-4 h-4 text-red-500" />
@@ -907,25 +1041,35 @@ export function CustomerRegisterPage() {
             </div>
             {usernameFeedback ? (
               <p
-                className={`text-xs mt-1 font-medium ${
+                className={`text-[11px] mt-1 font-medium ${
                   usernameStatus === 'available'
-                    ? 'text-emerald-600'
+                    ? isDarkArena
+                      ? 'text-emerald-400'
+                      : 'text-emerald-600'
                     : usernameStatus === 'checking'
-                      ? 'text-slate-500'
-                      : 'text-red-600'
+                      ? isDarkArena
+                        ? 'text-slate-400'
+                        : 'text-slate-500'
+                      : isDarkArena
+                        ? 'text-red-400'
+                        : 'text-red-600'
                 }`}
               >
                 {usernameFeedback}
               </p>
             ) : (
-              <p className="text-[11px] text-slate-400 mt-1">
-                3–30 characters: letters, numbers, underscores (_) or dots (.).
+              <p className={`text-[11px] mt-1 ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                3–20 characters (letters, numbers, underscores, no spaces).
               </p>
             )}
             {usernameSuggestions.length > 0 && (
-              <div className="mt-2 space-y-1">
-                <p className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-[#EA580C]" />
+              <div className="mt-1.5 space-y-1">
+                <p
+                  className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
+                    isDarkArena ? 'text-slate-300' : 'text-slate-500'
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3 text-[#FF6B00]" />
                   <span>Try an available username:</span>
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -934,7 +1078,11 @@ export function CustomerRegisterPage() {
                       key={s}
                       type="button"
                       onClick={() => setUsername(s)}
-                      className="min-h-[36px] px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-mono font-bold text-[#EA580C] hover:bg-orange-100"
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold cursor-pointer ${
+                        isDarkArena
+                          ? 'bg-[#FF6B00]/15 border-[#FF6B00]/35 text-[#FF9B4A] hover:bg-[#FF6B00]/25'
+                          : 'bg-orange-50 border-orange-200 text-[#EA580C] hover:bg-orange-100'
+                      }`}
                     >
                       @{s}
                     </button>
@@ -944,130 +1092,143 @@ export function CustomerRegisterPage() {
             )}
           </div>
 
+          {/* Email */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Email {emailOtpEnabled && <span className="text-red-500">*</span>}
+            <label htmlFor="reg-email" className={labelClass}>
+              <Mail className={iconClass} />
+              <span>
+                Email <span className="text-red-500">*</span>
+              </span>
             </label>
             <input
+              id="reg-email"
               type="email"
               required
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+              className={inputClass}
             />
             {emailOtpEnabled && (
-              <p className="text-[11px] text-slate-500 mt-1">
+              <p className={`text-[11px] mt-1 ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
                 A 6-digit verification code will be sent to this email address.
               </p>
             )}
           </div>
 
-          {mobileOtpEnabled ? (
-            <div className="space-y-3">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Mobile Number <span className="text-red-500">*</span>
-                </label>
-                <div className="flex gap-2">
-                  <select
-                    aria-label="Country Code"
-                    value={countryCode}
-                    onChange={(e) => setCountryCode(e.target.value)}
-                    className="min-h-[44px] px-2.5 py-2 text-sm border border-slate-300 rounded-lg bg-white shrink-0 max-w-[140px]"
-                  >
-                    {COUNTRY_CODE_OPTIONS.map((opt) => (
-                      <option key={opt.code} value={opt.code}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="tel"
-                    required
-                    inputMode="tel"
-                    autoComplete="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder={
-                      countryCode === '+91'
-                        ? '9876543210'
-                        : countryCode === 'OTHER'
-                          ? '+44 7911 123456'
-                          : 'Mobile number'
-                    }
-                    className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2 text-sm tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  An SMS OTP will be sent to verify your number (stored in international E.164 format).
-                </p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  City (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="e.g., Jaipur"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Phone (Optional)
-                </label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 ..."
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  City (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="e.g., Jaipur"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-            </div>
-          )}
-
+          {/* Phone with flag + country code */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
+            <label htmlFor="reg-phone" className={labelClass}>
+              <Phone className={iconClass} />
+              <span>
+                {mobileOtpEnabled ? (
+                  <>
+                    Mobile Number <span className="text-red-500">*</span>
+                  </>
+                ) : (
+                  'Phone (Optional)'
+                )}
+              </span>
+            </label>
+            <div className="flex gap-2">
+              <select
+                aria-label="Country Code"
+                value={countryCode}
+                onChange={(e) => setCountryCode(e.target.value)}
+                className={`min-h-[42px] px-2.5 py-2 text-sm font-semibold rounded-xl border shrink-0 focus:outline-none focus:ring-2 focus:ring-[#FF6B00] ${
+                  isDarkArena
+                    ? 'bg-[#171E2E] border-white/15 text-white'
+                    : 'bg-white border-slate-300/90 text-slate-900'
+                }`}
+              >
+                {COUNTRY_CODE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                id="reg-phone"
+                type="tel"
+                required={mobileOtpEnabled}
+                inputMode="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Enter mobile number"
+                className={`${inputClass} flex-1 min-w-0 tabular-nums`}
+              />
+            </div>
+            {mobileOtpEnabled && (
+              <p className={`text-[11px] mt-1 ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                An SMS OTP will be sent to verify your number.
+              </p>
+            )}
+          </div>
+
+          {/* City */}
+          <div>
+            <label htmlFor="reg-city" className={labelClass}>
+              <MapPin className={iconClass} />
+              <span>City (Optional)</span>
+            </label>
             <input
-              type="password"
-              required
-              minLength={6}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 6 characters"
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+              id="reg-city"
+              type="text"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              placeholder="e.g., Jaipur"
+              className={inputClass}
             />
           </div>
 
+          {/* Password */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Favorite Sport (Optional)
+            <label htmlFor="reg-password" className={labelClass}>
+              <Lock className={iconClass} />
+              <span>
+                Password <span className="text-red-500">*</span>
+              </span>
+            </label>
+            <div className="relative">
+              <input
+                id="reg-password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={6}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimum 6 characters"
+                className={`${inputClass} pr-11`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className={`absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  isDarkArena
+                    ? 'text-slate-400 hover:text-white hover:bg-white/10'
+                    : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                {showPassword ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Favorite Sport */}
+          <div>
+            <label htmlFor="reg-sport" className={labelClass}>
+              <Globe className={iconClass} />
+              <span>Favorite Sport (Optional)</span>
             </label>
             <select
+              id="reg-sport"
               value={favoriteSport}
               onChange={(e) => setFavoriteSport(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              className={`${inputClass} font-medium`}
             >
               <option value="">Select sport</option>
               {SPORT_OPTIONS.map((sp) => (
@@ -1082,32 +1243,44 @@ export function CustomerRegisterPage() {
             type="submit"
             disabled={
               loading ||
+              Boolean(socialLoading) ||
               providerMisconfigured ||
               usernameStatus === 'taken' ||
               usernameStatus === 'invalid'
             }
-            className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
+            className="w-full min-h-[48px] mt-1 px-5 py-3 text-[15px] font-bold text-white rounded-full bg-gradient-to-r from-[#FF7B00] to-[#FF5500] hover:from-[#FF6B00] hover:to-[#EA580C] shadow-[0_8px_20px_rgba(255,107,0,0.3)] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer"
           >
-            {loading
-              ? anyOtpEnabled
-                ? 'Sending verification code...'
-                : 'Creating account...'
-              : anyOtpEnabled
-                ? 'Continue & Verify'
-                : 'Create Account'}
+            <UserPlus className="w-[18px] h-[18px]" />
+            <span>
+              {loading
+                ? anyOtpEnabled
+                  ? 'Sending verification code...'
+                  : 'Creating account...'
+                : anyOtpEnabled
+                  ? 'Continue & Verify'
+                  : 'Create Account'}
+            </span>
           </button>
+
+          <SocialAuthButtons
+            loadingProvider={socialLoading}
+            disabled={loading || providerMisconfigured}
+            isDarkArena={isDarkArena}
+            onSelect={handleSocialAuth}
+          />
         </form>
 
-        <p className="text-sm text-slate-600 text-center">
+        <p
+          className={`text-[13px] text-center pt-1 ${
+            isDarkArena ? 'text-slate-300' : 'text-slate-600'
+          }`}
+        >
           Already registered?{' '}
-          <Link
-            to={rawNext ? `/login?next=${encodeURIComponent(rawNext)}` : '/login'}
-            className="font-semibold text-[#EA580C] hover:underline"
-          >
-            Sign in
+          <Link to={loginLinkTo} className="font-bold text-[#FF6B00] hover:underline">
+            Sign In
           </Link>
         </p>
       </div>
-    </div>
+    </AuthHeroShell>
   );
 }

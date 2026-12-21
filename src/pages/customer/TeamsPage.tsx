@@ -1,115 +1,184 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { BellPlus, Check, Search, Shield, Users } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
-import { TeamData } from '../../types/index.ts';
-import { engagementService } from '../../services/engagement/engagementService.ts';
-import { communityService } from '../../services/community/communityService.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
-import { SPORT_OPTIONS } from '../../constants/sports.ts';
-import { useAuth } from '../../hooks/useAuth.ts';
-import { queryKeys } from '../../cache/queryKeys.ts';
-import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
-import { useMyPlayerSummaryQuery } from '../../hooks/queries/usePlayersQueries.ts';
-import { useMyTeamsQuery, useTeamsListQuery } from '../../hooks/queries/useTeamsQueries.ts';
-import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
-import { CardGridSkeleton } from '../../components/common/LoadingSkeleton.tsx';
-import { EmptyState } from '../../components/common/EmptyState.tsx';
-import { ErrorState } from '../../components/common/ErrorState.tsx';
-import { OfflineState } from '../../components/common/OfflineState.tsx';
-import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
-import { Modal } from '../../components/common/Modal.tsx';
-import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
-import { AppImage } from '../../components/common/AppImage.tsx';
-import { ShareButton } from '../../components/common/ShareButton.tsx';
-import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
-import { buildTeamUrl } from '../../utils/shareUrl.ts';
-import { getSportSquadLimits } from '../../utils/sportPositions.ts';
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  ArrowRight,
+  BadgeCheck,
+  Bookmark,
+  CheckCircle2,
+  LayoutGrid,
+  Lock,
+  MapPin,
+  MoreHorizontal,
+  PlayCircle,
+  Search,
+  Shield,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trophy,
+  Users,
+  X,
+} from "lucide-react";
+import teamsSquadHero from "../../assets/images/teams_squad_hero_1797837694804.jpg";
+import { useQueryClient } from "@tanstack/react-query";
+import { TeamData } from "../../types/index.ts";
+import { engagementService } from "../../services/engagement/engagementService.ts";
+import { communityService } from "../../services/community/communityService.ts";
+import { extractApiError } from "../../services/api/httpClient.ts";
+import { SPORT_OPTIONS } from "../../constants/sports.ts";
+import { useAuth } from "../../hooks/useAuth.ts";
+import { queryKeys } from "../../cache/queryKeys.ts";
+import { useViewerScope } from "../../hooks/queries/useAuthScope.ts";
+import { useMyPlayerSummaryQuery } from "../../hooks/queries/usePlayersQueries.ts";
+import {
+  useMyTeamsQuery,
+  useTeamsListQuery,
+} from "../../hooks/queries/useTeamsQueries.ts";
+import { useTournamentsListQuery } from "../../hooks/queries/useTournamentsQueries.ts";
+import { useStreamsListQuery } from "../../hooks/queries/useMatchesQueries.ts";
+import { useScrollRestoration } from "../../hooks/useScrollRestoration.ts";
+import { CardGridSkeleton } from "../../components/common/LoadingSkeleton.tsx";
+import { EmptyState } from "../../components/common/EmptyState.tsx";
+import { ErrorState } from "../../components/common/ErrorState.tsx";
+import { OfflineState } from "../../components/common/OfflineState.tsx";
+import { FeedbackBanner } from "../../components/common/FeedbackBanner.tsx";
+import { Modal } from "../../components/common/Modal.tsx";
+import { TeamAvatar } from "../../components/common/TeamAvatar.tsx";
+import { AppImage } from "../../components/common/AppImage.tsx";
+import { ImagePlaceholder } from "../../components/common/ImagePlaceholder.tsx";
+import {
+  SportGlyph,
+  SportKey,
+  formatCompactCount,
+  renderCardSportGlyph,
+} from "../../components/home/homeHelpers.tsx";
+import { useOnlineStatus } from "../../hooks/useOnlineStatus.ts";
+import { getSportSquadLimits } from "../../utils/sportPositions.ts";
 import {
   buildPlayerRegistrationRedirectPath,
   hasCompletedPlayerId,
   isPlayerIdRequiredApiError,
-} from '../../utils/playerIdGate.ts';
-import { useLanguage } from '../../context/LanguageContext.tsx';
+} from "../../utils/playerIdGate.ts";
+import { useLanguage } from "../../context/LanguageContext.tsx";
+import { useCustomerTheme } from "../../context/CustomerThemeContext.tsx";
+
+type TeamsTab = "all" | "verified" | "my-teams" | "following";
+type AvailabilityFilter = "" | "trials" | "open-slots" | "full";
+
+const FEATURED_SPORTS: SportKey[] = [
+  "Cricket",
+  "Kabaddi",
+  "Football",
+  "Volleyball",
+];
+
+function isTeamVerified(team: TeamData): boolean {
+  return Boolean(team.tournamentId || team.hasStartingLineup);
+}
+
+function getInitialTab(
+  tabParam: string | null,
+  hasUser: boolean,
+): TeamsTab {
+  if (tabParam === "verified") return "verified";
+  if (tabParam === "following") return "following";
+  if (tabParam === "my-teams" && hasUser) return "my-teams";
+  return "all";
+}
 
 export function TeamsPage() {
   const isOnline = useOnlineStatus();
   const { customerUser, updateCustomerUser } = useAuth();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isHi = language === "hi";
+  const { isDarkArena } = useCustomerTheme();
   const { customerScope } = useViewerScope();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab =
-    searchParams.get('tab') === 'my-teams' && customerUser ? 'my-teams' : 'all';
 
-  const [activeTab, setActiveTab] = useState<'all' | 'my-teams'>(initialTab);
-  const [search, setSearch] = useState('');
-  const [sportFilter, setSportFilter] = useState('');
+  const [activeTab, setActiveTab] = useState<TeamsTab>(() =>
+    getInitialTab(searchParams.get("tab"), Boolean(customerUser)),
+  );
+  const [search, setSearch] = useState("");
+  const [sportFilter, setSportFilter] = useState("");
+  const [cityFilter, setCityFilter] = useState("");
+  const [availabilityFilter, setAvailabilityFilter] =
+    useState<AvailabilityFilter>("");
+  const [lineupOnly, setLineupOnly] = useState(false);
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [moreSportsExpanded, setMoreSportsExpanded] = useState(false);
+
   const [busyId, setBusyId] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [creatingTeam, setCreatingTeam] = useState(false);
   const [createDraft, setCreateDraft] = useState({
-    name: '',
-    shortName: '',
-    sportType: 'Cricket',
-    city: '',
-    captainName: '',
-    bio: '',
+    name: "",
+    shortName: "",
+    sportType: "Cricket",
+    city: "",
+    captainName: "",
+    bio: "",
   });
 
-  const teamParams = {
-    ...(sportFilter ? { sportType: sportFilter } : {}),
-    ...(search.trim() ? { search: search.trim() } : {}),
-  };
-
-  const teamsQuery = useTeamsListQuery(teamParams);
+  // Unfiltered list keeps hero counts & city/sport options stable
+  const allTeamsQuery = useTeamsListQuery();
+  const tournamentsQuery = useTournamentsListQuery();
+  const streamsQuery = useStreamsListQuery();
   const myTeamsQuery = useMyTeamsQuery(Boolean(customerUser));
   const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
   const playerSummary = playerSummaryQuery.data ?? null;
 
-  const teams = teamsQuery.data || [];
-  const loading = teamsQuery.isPending && !teamsQuery.data;
+  const allTeams = allTeamsQuery.data || [];
+  const tournamentsCount = (tournamentsQuery.data || []).length;
+  const liveMatchesCount = useMemo(
+    () => (streamsQuery.data || []).filter((s) => s.status === "LIVE").length,
+    [streamsQuery.data],
+  );
+  const loading = allTeamsQuery.isPending && !allTeamsQuery.data;
   const myTeams = customerUser ? myTeamsQuery.data?.teams || [] : [];
-  const hasAnyMyTeams = Boolean(customerUser && myTeams.length > 0);
-  const canOpenMyTeamsTab = Boolean(customerUser);
-  const myTeamsLoading = Boolean(customerUser) && myTeamsQuery.isPending && !myTeamsQuery.data;
+  const myTeamsLoading =
+    Boolean(customerUser) && myTeamsQuery.isPending && !myTeamsQuery.data;
 
   useEffect(() => {
-    if (searchParams.get('tab') === 'my-teams' && canOpenMyTeamsTab) {
-      setActiveTab('my-teams');
-    } else if (searchParams.get('tab') !== 'my-teams' || !customerUser) {
-      setActiveTab('all');
-      if (searchParams.get('tab') === 'my-teams' && !customerUser) {
-        setSearchParams({}, { replace: true });
-      }
+    const tabParam = searchParams.get("tab");
+    if (tabParam === "my-teams") {
+      setActiveTab("my-teams");
+    } else if (tabParam === "verified") {
+      setActiveTab("verified");
+    } else if (tabParam === "following") {
+      setActiveTab("following");
+    } else if (!tabParam) {
+      setActiveTab("all");
     }
 
-    if (searchParams.get('create') === '1') {
+    if (searchParams.get("create") === "1") {
       if (!customerUser) {
-        navigate('/login');
+        navigate("/login");
         return;
       }
       if (playerSummaryQuery.isPending) return;
       if (!hasCompletedPlayerId(playerSummary)) {
-        navigate(buildPlayerRegistrationRedirectPath('/teams?create=1', 'team-create'), {
-          replace: true,
-        });
+        navigate(
+          buildPlayerRegistrationRedirectPath(
+            "/teams?create=1",
+            "team-create",
+          ),
+          { replace: true },
+        );
         return;
       }
       setCreateDraft((prev) => ({
         ...prev,
-        captainName: prev.captainName || customerUser.name || '',
+        captainName: prev.captainName || customerUser.name || "",
       }));
       setCreateModalOpen(true);
       const next = new URLSearchParams(searchParams);
-      next.delete('create');
+      next.delete("create");
       setSearchParams(next, { replace: true });
     }
   }, [
     searchParams,
-    canOpenMyTeamsTab,
     customerUser,
     playerSummaryQuery.isPending,
     playerSummary,
@@ -119,28 +188,106 @@ export function TeamsPage() {
 
   const error =
     mutationError ||
-    (teamsQuery.isError
-      ? extractApiError(teamsQuery.error, 'Unable to load teams.')
+    (allTeamsQuery.isError
+      ? extractApiError(allTeamsQuery.error, "Unable to load teams.")
       : myTeamsQuery.isError
-        ? extractApiError(myTeamsQuery.error, 'Unable to load your teams.')
-        : null);
+      ? extractApiError(myTeamsQuery.error, "Unable to load your teams.")
+      : null);
 
   const loadTeams = useCallback(() => {
     setMutationError(null);
-    void teamsQuery.refetch();
-  }, [teamsQuery]);
+    void allTeamsQuery.refetch();
+  }, [allTeamsQuery]);
 
-  useScrollRestoration(`teams:${activeTab}:${sportFilter}`, { ready: !loading });
+  useScrollRestoration(`teams:${activeTab}:${sportFilter}`, {
+    ready: !loading,
+  });
 
-  function switchTab(next: 'all' | 'my-teams') {
-    if (next === 'my-teams' && !canOpenMyTeamsTab) return;
+  function switchTab(next: TeamsTab) {
     setActiveTab(next);
-    if (next === 'my-teams') {
-      setSearchParams({ tab: 'my-teams' }, { replace: true });
-    } else {
+    if (next === "all") {
       setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ tab: next }, { replace: true });
     }
   }
+
+  const extraSports = useMemo(() => {
+    const featuredSet = new Set<string>(FEATURED_SPORTS);
+    const extras = new Set<string>();
+    for (const sp of SPORT_OPTIONS) {
+      if (!featuredSet.has(sp)) extras.add(sp);
+    }
+    for (const team of allTeams) {
+      const sp = team.sportType?.trim();
+      if (sp && !featuredSet.has(sp)) extras.add(sp);
+    }
+    return Array.from(extras);
+  }, [allTeams]);
+
+  const cityOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const team of allTeams) {
+      if (team.city?.trim()) set.add(team.city.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [allTeams]);
+
+  const followedIds = useMemo(
+    () => new Set(customerUser?.followedTeamIds || []),
+    [customerUser?.followedTeamIds],
+  );
+
+  const filteredTeams = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allTeams.filter((team) => {
+      if (sportFilter && team.sportType !== sportFilter) return false;
+      if (cityFilter && (team.city || "").trim().toLowerCase() !== cityFilter.toLowerCase()) {
+        return false;
+      }
+      if (lineupOnly && !team.hasStartingLineup) return false;
+      const count = team.playerCount ?? 0;
+      const maxSquad =
+        team.maxSquadSize ?? getSportSquadLimits(team.sportType).maxSquadSize;
+      const slotsLeft = team.slotsAvailable ?? Math.max(0, maxSquad - count);
+      if (availabilityFilter === "trials" && !team.recruitingOpen) return false;
+      if (availabilityFilter === "open-slots" && slotsLeft <= 0) return false;
+      if (availabilityFilter === "full" && slotsLeft > 0) return false;
+
+      if (q) {
+        const tourName =
+          typeof team.tournamentId === "object" && team.tournamentId
+            ? team.tournamentId.name
+            : "";
+        const hay =
+          `${team.name} ${team.shortName || ""} ${team.city || ""} ${team.sportType || ""} ${team.captainName || ""} ${tourName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allTeams, search, sportFilter, cityFilter, availabilityFilter, lineupOnly]);
+
+  const verifiedTeams = useMemo(
+    () => filteredTeams.filter((team) => isTeamVerified(team)),
+    [filteredTeams],
+  );
+
+  const followingTeams = useMemo(
+    () => filteredTeams.filter((team) => followedIds.has(team.id)),
+    [filteredTeams, followedIds],
+  );
+
+  const activeModalFilterCount = [
+    cityFilter,
+    availabilityFilter,
+    lineupOnly ? "1" : "",
+  ].filter(Boolean).length;
+
+  const resetModalFilters = () => {
+    setCityFilter("");
+    setAvailabilityFilter("");
+    setLineupOnly(false);
+  };
 
   async function handleCreateTeamSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -158,16 +305,16 @@ export function TeamsPage() {
       });
       setCreateModalOpen(false);
       setCreateDraft({
-        name: '',
-        shortName: '',
-        sportType: 'Cricket',
-        city: '',
-        captainName: customerUser?.name || '',
-        bio: '',
+        name: "",
+        shortName: "",
+        sportType: "Cricket",
+        city: "",
+        captainName: customerUser?.name || "",
+        bio: "",
       });
       await Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) }),
-        qc.invalidateQueries({ queryKey: ['teams', 'list'] }),
+        qc.invalidateQueries({ queryKey: ["teams", "list"] }),
       ]);
       if (res?.team?.id) {
         navigate(`/teams/${res.team.id}`);
@@ -175,10 +322,14 @@ export function TeamsPage() {
     } catch (err) {
       if (isPlayerIdRequiredApiError(err)) {
         setCreateModalOpen(false);
-        navigate(buildPlayerRegistrationRedirectPath('/teams?create=1', 'team-create'));
+        navigate(
+          buildPlayerRegistrationRedirectPath("/teams?create=1", "team-create"),
+        );
         return;
       }
-      setMutationError(extractApiError(err, 'Unable to create team right now.'));
+      setMutationError(
+        extractApiError(err, "Unable to create team right now."),
+      );
     } finally {
       setCreatingTeam(false);
     }
@@ -188,267 +339,725 @@ export function TeamsPage() {
     e.preventDefault();
     e.stopPropagation();
     if (!customerUser) {
-      setMutationError('Sign in to follow teams and get live match alerts.');
+      navigate("/login?next=%2Fteams");
       return;
     }
-    const followed = new Set(customerUser.followedTeamIds || []);
-    const isFollowing = followed.has(team.id);
+    const isFollowing = followedIds.has(team.id);
     try {
       setBusyId(team.id);
       setMutationError(null);
       const res = isFollowing
         ? await engagementService.unfollowTeam(team.id)
         : await engagementService.followTeam(team.id);
-      updateCustomerUser({ ...customerUser, followedTeamIds: res.followedTeamIds });
-      qc.setQueriesData<TeamData[]>({ queryKey: ['teams', 'list'] }, (old) =>
+      updateCustomerUser({
+        ...customerUser,
+        followedTeamIds: res.followedTeamIds,
+      });
+      qc.setQueriesData<TeamData[]>({ queryKey: ["teams", "list"] }, (old) =>
         Array.isArray(old)
-          ? old.map((t) => (t.id === team.id ? { ...t, followersCount: res.followersCount } : t))
-          : old
+          ? old.map((tm) =>
+              tm.id === team.id
+                ? { ...tm, followersCount: res.followersCount }
+                : tm,
+            )
+          : old,
       );
-      void qc.invalidateQueries({ queryKey: ['following'] });
+      void qc.invalidateQueries({ queryKey: ["following"] });
     } catch (err) {
-      setMutationError(extractApiError(err, 'Unable to update follow status.'));
+      setMutationError(
+        extractApiError(err, "Unable to update follow status."),
+      );
     } finally {
       setBusyId(null);
     }
   }
 
-  const followedIds = new Set(customerUser?.followedTeamIds || []);
-  const setError = setMutationError;
+  const displayedTeams =
+    activeTab === "verified"
+      ? verifiedTeams
+      : activeTab === "following"
+      ? followingTeams
+      : filteredTeams;
 
-  return (
-    <div className="relative w-full mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5 sm:space-y-6 pb-24">
+  const surfaceCard = isDarkArena
+    ? "bg-[#111827] border-white/10 text-slate-100"
+    : "bg-white border-slate-200 text-slate-900";
+
+  const renderTeamCard = (team: TeamData, idx: number) => {
+    const tourName =
+      typeof team.tournamentId === "object" && team.tournamentId
+        ? team.tournamentId.name
+        : "";
+    const isFollowed = followedIds.has(team.id);
+    const verified = isTeamVerified(team);
+    const isFeatured = idx === 0;
+    const playerCount = team.playerCount ?? 0;
+    const maxSquad =
+      team.maxSquadSize ?? getSportSquadLimits(team.sportType).maxSquadSize;
+
+    const secondTag = team.shortName
+      ? team.shortName
+      : tourName
+      ? tourName
+      : `${playerCount}/${maxSquad}`;
+    const thirdTag = team.recruitingOpen
+      ? isHi
+        ? "ट्रायल्स खुले"
+        : "Open Trials"
+      : team.hasStartingLineup
+      ? isHi
+        ? "लाइनअप जारी"
+        : "Lineup Set"
+      : isHi
+      ? "क्लब"
+      : "Club";
+
+    return (
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 bg-gradient-to-b from-emerald-500/10 via-transparent to-transparent"
-      />
-
-      {/* Header */}
-      <header className="space-y-4">
-        <div className="min-w-0">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-600">
-            <Users className="w-3.5 h-3.5" />
-            {t('teams.badge', 'Squads & Clubs')}
-          </span>
-          <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.1rem] font-extrabold tracking-tight text-slate-900 mt-1">
-            {t('teams.title', 'Teams')}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1 max-w-xl">
-            {t('teams.subtitle', 'Registered squads and clubs competing across MaidanLive broadcasts.')}
-          </p>
-        </div>
-
-        {/* Single-row compact switcher: [All Teams] [My Teams] [+ filters on All] */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          <button
-            type="button"
-            onClick={() => switchTab('all')}
-            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all active:scale-[.97] ${
-              activeTab === 'all'
-                ? 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/20'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+        key={team.id}
+        className={`group rounded-2xl border p-3 sm:p-3.5 transition-all duration-200 hover:-translate-y-0.5 ${
+          isFeatured
+            ? isDarkArena
+              ? "bg-[#111827] border-[#FF6B00]/80 shadow-lg shadow-orange-600/15"
+              : "bg-white border-[#FF6B00]/65 shadow-sm hover:shadow-md"
+            : isDarkArena
+            ? "bg-[#111827] border-white/10 hover:border-[#FF6B00]/50 shadow-lg shadow-black/25"
+            : "bg-white border-slate-200/90 hover:border-[#FF6B00]/45 shadow-sm hover:shadow-md"
+        }`}
+      >
+        <div className="flex items-start gap-3 sm:gap-3.5">
+          {/* Team Emblem */}
+          <Link
+            to={`/teams/${team.id}`}
+            className={`w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-xl overflow-hidden border bg-[#0B1020] shrink-0 ${
+              isDarkArena ? "border-white/10" : "border-slate-200/70"
             }`}
           >
-            <span>{t('teams.allTeams', 'All Teams')}</span>
-            <span className="font-mono text-[10px] opacity-80">({teams.length})</span>
-          </button>
+            <ImagePlaceholder
+              src={team.logoUrl}
+              alt={team.name}
+              variant="team"
+              className="w-full h-full object-cover"
+            />
+          </Link>
 
-          {canOpenMyTeamsTab && (
-            <button
-              type="button"
-              onClick={() => switchTab('my-teams')}
-              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all active:scale-[.97] ${
-                activeTab === 'my-teams'
-                  ? 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/20'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5 shrink-0" />
-              <span>My Teams</span>
-              <span
-                className={`px-1 py-0.5 rounded font-mono text-[10px] font-bold leading-none ${
-                  activeTab === 'my-teams'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-white text-slate-700'
+          {/* Content */}
+          <div className="min-w-0 flex-1 space-y-2">
+            {/* Title + Verified + Bookmark */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 space-y-0.5">
+                <Link
+                  to={`/teams/${team.id}`}
+                  className="inline-flex items-center gap-1.5 min-w-0 max-w-full"
+                >
+                  <h2
+                    className={`font-display text-[15px] sm:text-base font-extrabold truncate group-hover:text-[#FF6B00] transition-colors ${
+                      isDarkArena ? "text-white" : "text-slate-900"
+                    }`}
+                  >
+                    {team.name}
+                  </h2>
+                  {verified && (
+                    <BadgeCheck
+                      aria-label={isHi ? "सत्यापित टीम" : "Verified squad"}
+                      className="w-4 h-4 text-[#FF6B00] shrink-0 fill-[#FF6B00]/15"
+                    />
+                  )}
+                </Link>
+
+                <p
+                  className={`inline-flex items-center gap-1 text-xs truncate max-w-full ${
+                    isDarkArena ? "text-slate-400" : "text-slate-500"
+                  }`}
+                >
+                  {team.city ? (
+                    <>
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="truncate">{team.city}</span>
+                    </>
+                  ) : team.captainName ? (
+                    <span className="truncate">
+                      {isHi ? "कप्तान:" : "Capt."} {team.captainName}
+                    </span>
+                  ) : (
+                    <span>{team.sportType}</span>
+                  )}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={busyId === team.id}
+                aria-pressed={isFollowed}
+                aria-label={
+                  isFollowed
+                    ? isHi
+                      ? "अनफ़ॉलो करें"
+                      : "Unfollow team"
+                    : isHi
+                    ? "टीम फ़ॉलो करें"
+                    : "Follow team"
+                }
+                title={
+                  isFollowed
+                    ? isHi
+                      ? "फ़ॉलोइंग"
+                      : "Following"
+                    : isHi
+                    ? "फ़ॉलो करें"
+                    : "Follow"
+                }
+                onClick={(e) => void handleFollowToggle(e, team)}
+                className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-all active:scale-95 disabled:opacity-60 ${
+                  isFollowed
+                    ? isDarkArena
+                      ? "bg-[#FF6B00]/20 text-[#FF8A33]"
+                      : "bg-orange-50 text-[#FF6B00]"
+                    : isDarkArena
+                    ? "text-slate-400 hover:text-white hover:bg-white/10"
+                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
                 }`}
               >
-                {myTeams.length}
-              </span>
+                <Bookmark
+                  className={`w-[18px] h-[18px] ${
+                    isFollowed ? "fill-current" : ""
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Bottom Metadata + View Team CTA */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10.5px] sm:text-[11px] font-bold border ${
+                    isDarkArena
+                      ? "bg-white/5 border-white/10 text-slate-200"
+                      : "bg-slate-50 border-slate-200 text-slate-700"
+                  }`}
+                >
+                  {renderCardSportGlyph(team.sportType)}
+                  <span>{team.sportType}</span>
+                </span>
+
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10.5px] sm:text-[11px] font-semibold border max-w-[120px] truncate ${
+                    isDarkArena
+                      ? "bg-white/5 border-white/10 text-slate-300"
+                      : "bg-slate-50 border-slate-200 text-slate-600"
+                  }`}
+                >
+                  <Trophy className="w-3 h-3 shrink-0 text-slate-400" />
+                  <span className="truncate">{secondTag}</span>
+                </span>
+
+                <span
+                  className={`hidden xs:inline-flex sm:inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10.5px] sm:text-[11px] font-semibold border ${
+                    team.recruitingOpen
+                      ? isDarkArena
+                        ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-300"
+                        : "bg-emerald-50 border-emerald-200 text-emerald-700"
+                      : isDarkArena
+                      ? "bg-white/5 border-white/10 text-slate-300"
+                      : "bg-slate-50 border-slate-200 text-slate-600"
+                  }`}
+                >
+                  <Users className="w-3 h-3 shrink-0" />
+                  <span>{thirdTag}</span>
+                </span>
+              </div>
+
+              <Link
+                to={`/teams/${team.id}`}
+                className={`min-h-[34px] px-3 py-1 rounded-full border text-[11.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-all active:scale-95 ${
+                  isDarkArena
+                    ? "bg-[#FF6B00]/12 border-[#FF6B00]/50 text-[#FF8A33] hover:bg-[#FF6B00] hover:text-white"
+                    : "bg-orange-50/70 border-[#FF6B00]/55 text-[#EA580C] hover:bg-[#FF6B00] hover:text-white hover:border-[#FF6B00]"
+                }`}
+              >
+                <span>{isHi ? "टीम देखें" : "View Team"}</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 py-3 sm:py-5 pb-24 space-y-4 sm:space-y-5">
+      {/* HERO BANNER */}
+      <section className="relative rounded-2xl overflow-hidden bg-[#0B1020] min-h-[205px] sm:min-h-[235px] flex items-center shadow-lg">
+        <img
+          src={teamsSquadHero}
+          alt={
+            isHi
+              ? "MaidanLive किट में खिलाड़ियों की टीम"
+              : "Athletes wearing MaidanLive team kits"
+          }
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-right sm:object-[80%_18%]"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              "linear-gradient(90deg, rgba(11,16,32,0.97) 0%, rgba(11,16,32,0.90) 36%, rgba(11,16,32,0.48) 58%, rgba(11,16,32,0.08) 100%)",
+          }}
+        />
+        <div className="relative z-10 w-full p-4 sm:p-7 max-w-xl space-y-2 sm:space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-400">
+            <Users className="w-3.5 h-3.5" />
+            <span>{t("teams.badge", "Squads & Clubs")}</span>
+          </div>
+
+          <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-[1.06]">
+            {t("teams.title", "Teams")}
+          </h1>
+
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-[260px] sm:max-w-sm">
+            {t(
+              "teams.subtitle",
+              "Registered squads and clubs competing across MaidanLive broadcasts.",
+            )}
+          </p>
+
+          {/* 3 Real-Data Glassmorphic Stat Tiles */}
+          <div className="grid grid-cols-3 gap-2 pt-1.5 max-w-[340px] sm:max-w-[390px]">
+            <div className="rounded-xl bg-[#0F172A]/75 backdrop-blur-md border border-white/15 px-2.5 py-2 flex items-center gap-2 min-w-0">
+              <Users className="w-4 h-4 text-[#FF8A33] shrink-0 hidden sm:block" />
+              <div className="min-w-0">
+                <p className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-white leading-tight truncate">
+                  {formatCompactCount(allTeams.length)}
+                </p>
+                <p className="text-[10px] text-slate-300 truncate leading-tight">
+                  {isHi ? "टीमें" : "Teams"}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#0F172A]/75 backdrop-blur-md border border-white/15 px-2.5 py-2 flex items-center gap-2 min-w-0">
+              <Trophy className="w-4 h-4 text-[#FF8A33] shrink-0 hidden sm:block" />
+              <div className="min-w-0">
+                <p className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-white leading-tight truncate">
+                  {formatCompactCount(tournamentsCount)}
+                </p>
+                <p className="text-[10px] text-slate-300 truncate leading-tight">
+                  {isHi ? "टूर्नामेंट" : "Tournaments"}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#0F172A]/75 backdrop-blur-md border border-white/15 px-2.5 py-2 flex items-center gap-2 min-w-0">
+              <PlayCircle className="w-4 h-4 text-[#FF8A33] shrink-0 hidden sm:block" />
+              <div className="min-w-0">
+                <p className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-white leading-tight truncate">
+                  {formatCompactCount(liveMatchesCount)}
+                </p>
+                <p className="text-[10px] text-slate-300 truncate leading-tight">
+                  {isHi ? "लाइव मैच" : "Live Matches"}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SEARCH BAR + FILTER BUTTON */}
+      <div className="flex items-center gap-2.5">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={
+              isHi
+                ? "नाम, शहर या खेल से टीम खोजें..."
+                : "Search teams by name, city or sport..."
+            }
+            aria-label={
+              isHi
+                ? "नाम, शहर या खेल से टीम खोजें"
+                : "Search teams by name, city or sport"
+            }
+            className={`w-full min-h-[44px] pl-10 pr-9 rounded-full border text-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition ${
+              isDarkArena
+                ? "bg-[#111827] border-white/10 text-white placeholder:text-slate-400"
+                : "bg-[#F3F5F8] border-slate-200/80 text-slate-900 placeholder:text-slate-400"
+            }`}
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label={isHi ? "खोज साफ़ करें" : "Clear search"}
+              className={`absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                isDarkArena
+                  ? "text-slate-400 hover:text-white"
+                  : "text-slate-400 hover:text-slate-700"
+              }`}
+            >
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
-      </header>
 
-      {/* Filters row (only on All Teams tab) */}
-      {activeTab === 'all' && (
-        <section
-          aria-label="Team filters"
-          className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3 shadow-sm"
+        <button
+          type="button"
+          onClick={() => setFilterModalOpen(true)}
+          className={`relative min-h-[44px] px-3.5 sm:px-4 rounded-full border text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shrink-0 transition-all active:scale-95 ${
+            activeModalFilterCount > 0
+              ? isDarkArena
+                ? "bg-[#FF6B00]/20 border-[#FF6B00] text-[#FF8A33]"
+                : "bg-orange-50 border-[#FF6B00] text-[#EA580C]"
+              : isDarkArena
+              ? "bg-[#111827] border-white/10 text-slate-200 hover:border-white/25"
+              : "bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-xs"
+          }`}
         >
-          <div className="relative flex-1 min-w-[180px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search teams..."
-              className="w-full min-h-[40px] pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
-            />
-          </div>
+          <SlidersHorizontal className="w-4 h-4 shrink-0" />
+          <span>{isHi ? "फ़िल्टर" : "Filter"}</span>
+          {activeModalFilterCount > 0 && (
+            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF6B00] text-white text-[10px] font-bold font-mono inline-flex items-center justify-center leading-none">
+              {activeModalFilterCount}
+            </span>
+          )}
+        </button>
+      </div>
 
-          <select
-            value={sportFilter}
-            onChange={(e) => setSportFilter(e.target.value)}
-            className="min-h-[40px] px-3 py-2 text-xs sm:text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
-          >
-            <option value="">All Sports</option>
-            {SPORT_OPTIONS.map((sp) => (
-              <option key={sp} value={sp}>
-                {sp}
-              </option>
-            ))}
-          </select>
-        </section>
-      )}
+      {/* SPORT ICON TILE ROW (fits all 6 on mobile; More expands all extra sports in SAME row) */}
+      <div
+        className={
+          moreSportsExpanded
+            ? "flex items-center gap-1.5 sm:gap-2.5 overflow-x-auto no-scrollbar pb-0.5"
+            : "grid grid-cols-6 gap-1.5 sm:gap-2.5"
+        }
+      >
+        <button
+          type="button"
+          onClick={() => setSportFilter("")}
+          className={`${
+            moreSportsExpanded
+              ? "min-w-[74px] sm:min-w-[92px] shrink-0"
+              : "min-w-0"
+          } min-h-[58px] sm:min-h-[66px] px-1 sm:px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
+            sportFilter === ""
+              ? isDarkArena
+                ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF8A33]"
+                : "bg-orange-50 border-[#FF6B00]/70 text-[#EA580C] shadow-xs"
+              : isDarkArena
+              ? "bg-[#111827] border-white/10 text-slate-300 hover:border-white/25"
+              : "bg-white border-slate-200 text-slate-700 hover:border-slate-300"
+          }`}
+        >
+          <LayoutGrid className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0" />
+          <span className="text-[10px] sm:text-[11px] font-bold leading-none truncate max-w-full">
+            {isHi ? "सभी" : "All Sports"}
+          </span>
+        </button>
 
-      <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+        {FEATURED_SPORTS.map((sport) => {
+          const active = sportFilter === sport;
+          return (
+            <button
+              key={sport}
+              type="button"
+              onClick={() => setSportFilter(active ? "" : sport)}
+              className={`${
+                moreSportsExpanded
+                  ? "min-w-[74px] sm:min-w-[92px] shrink-0"
+                  : "min-w-0"
+              } min-h-[58px] sm:min-h-[66px] px-1 sm:px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
+                active
+                  ? isDarkArena
+                    ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF8A33]"
+                    : "bg-orange-50 border-[#FF6B00]/70 text-[#EA580C] shadow-xs"
+                  : isDarkArena
+                  ? "bg-[#111827] border-white/10 text-slate-300 hover:border-white/25"
+                  : "bg-white border-slate-200 text-slate-700 hover:border-slate-300"
+              }`}
+            >
+              <SportGlyph
+                sport={sport}
+                className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0"
+              />
+              <span className="text-[10px] sm:text-[11px] font-bold leading-none truncate max-w-full">
+                {sport}
+              </span>
+            </button>
+          );
+        })}
 
-      {activeTab === 'my-teams' && canOpenMyTeamsTab ? (
-        <div className="space-y-6">
-          {myTeamsLoading ? (
-            <CardGridSkeleton count={3} />
-          ) : !hasAnyMyTeams ? (
-            <EmptyState
-              variant="teams"
-              icon={<Users className="w-6 h-6" />}
-              title="No teams yet"
-              description="Tap + in the navigation bar to create your own squad, or accept a team invite once your Player ID is complete."
-            />
-          ) : (
-            <section className="space-y-3.5">
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                  <Users className="w-4 h-4" />
+        {moreSportsExpanded &&
+          extraSports.map((sport) => {
+            const active = sportFilter === sport;
+            return (
+              <button
+                key={sport}
+                type="button"
+                onClick={() => setSportFilter(active ? "" : sport)}
+                className={`min-w-[74px] sm:min-w-[92px] shrink-0 min-h-[58px] sm:min-h-[66px] px-1.5 sm:px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
+                  active
+                    ? isDarkArena
+                      ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF8A33]"
+                      : "bg-orange-50 border-[#FF6B00]/70 text-[#EA580C] shadow-xs"
+                    : isDarkArena
+                    ? "bg-[#111827] border-white/10 text-slate-300 hover:border-white/25"
+                    : "bg-white border-slate-200 text-slate-700 hover:border-slate-300"
+                }`}
+              >
+                <Trophy className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0 text-[#FF6B00]" />
+                <span className="text-[10px] sm:text-[11px] font-bold leading-none truncate max-w-full">
+                  {sport === "Other" ? (isHi ? "अन्य" : "Other") : sport}
                 </span>
-                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
-                  My Teams{' '}
-                  <span className="text-xs font-semibold text-emerald-600">
-                    ({myTeams.length})
-                  </span>
-                </h2>
-              </div>
+              </button>
+            );
+          })}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {myTeams.map((team) => (
-                  <Link
-                    key={team.id}
-                    to={`/teams/${team.id}`}
-                    className="group bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 shadow-sm hover:shadow-xl hover:border-emerald-400 hover:-translate-y-0.5 transition-all duration-200"
-                  >
-                    <div className="flex items-start gap-3.5">
-                      <TeamAvatar
-                        name={team.name}
-                        logoUrl={team.logoUrl}
-                        size="lg"
-                        variant="team"
-                        fallbackMode="placeholder"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-slate-500 font-semibold truncate">
-                            {team.sportType}
-                            {team.shortName ? ` · ${team.shortName}` : ''}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide shrink-0 ${
-                              team.myRoleInTeam === 'CAPTAIN'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-emerald-100 text-emerald-800'
-                            }`}
-                          >
-                            {team.myRoleInTeam}
-                          </span>
-                        </div>
-                        <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate group-hover:text-emerald-700 transition-colors">
-                          {team.name}
-                        </h3>
-                        {team.city && (
-                          <p className="text-xs text-slate-500 truncate">{team.city}</p>
-                        )}
-                        {team.tournamentName && (
-                          <p className="text-xs text-emerald-700 font-semibold truncate">
-                            {team.tournamentName}
-                          </p>
-                        )}
-                      </div>
-                    </div>
+        <button
+          type="button"
+          aria-expanded={moreSportsExpanded}
+          onClick={() => setMoreSportsExpanded((v) => !v)}
+          className={`${
+            moreSportsExpanded
+              ? "min-w-[74px] sm:min-w-[92px] shrink-0"
+              : "min-w-0"
+          } min-h-[58px] sm:min-h-[66px] px-1 sm:px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
+            !moreSportsExpanded && extraSports.includes(sportFilter)
+              ? isDarkArena
+                ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF8A33]"
+                : "bg-orange-50 border-[#FF6B00]/70 text-[#EA580C] shadow-xs"
+              : isDarkArena
+              ? "bg-[#111827] border-white/10 text-slate-300 hover:border-white/25"
+              : "bg-white border-slate-200 text-slate-700 hover:border-slate-300"
+          }`}
+        >
+          {moreSportsExpanded ? (
+            <X className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0" />
+          ) : (
+            <MoreHorizontal className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0" />
+          )}
+          <span className="text-[10px] sm:text-[11px] font-bold leading-none truncate max-w-full">
+            {moreSportsExpanded
+              ? isHi
+                ? "कम"
+                : "Less"
+              : !moreSportsExpanded && extraSports.includes(sportFilter)
+              ? sportFilter === "Other"
+                ? isHi
+                  ? "अन्य"
+                  : "Other"
+                : sportFilter
+              : isHi
+              ? "अधिक"
+              : "More"}
+          </span>
+        </button>
+      </div>
 
-                    <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                      <div className="flex -space-x-2 overflow-hidden">
-                        {team.membersPreview.slice(0, 4).map((m) => (
-                          <div
-                            key={m.userId}
-                            title={m.name}
-                            className="relative w-7 h-7 rounded-full ring-2 ring-white overflow-hidden shrink-0"
-                          >
-                            <AppImage
-                              src={m.avatarUrl}
-                              name={m.name || 'P'}
-                              alt={m.name}
-                              variant="avatar"
-                              maxWidth={64}
-                              showSkeleton={false}
-                              className="w-full h-full rounded-full text-[10px] font-bold"
-                              fallbackClassName="bg-[#111827] text-white"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                      <span className="text-[11px] font-bold text-[#FF6B00] tabular-nums">
-                        {team.memberCount}/
-                        {team.maxSquadSize ?? getSportSquadLimits(team.sportType).maxSquadSize}{' '}
-                        · Open Squad
-                      </span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </section>
+      {/* 4-TAB UNDERLINE SWITCHER */}
+      <nav
+        aria-label={isHi ? "टीम श्रेणियां" : "Team views"}
+        className={`flex items-center justify-between border-b overflow-x-auto no-scrollbar ${
+          isDarkArena ? "border-white/10" : "border-slate-200"
+        }`}
+      >
+        {(
+          [
+            {
+              id: "all",
+              label: `${t("teams.allTeams", "All Teams")} (${filteredTeams.length})`,
+              icon: null,
+            },
+            {
+              id: "verified",
+              label: isHi ? "सत्यापित" : "Verified",
+              icon: ShieldCheck,
+            },
+            {
+              id: "my-teams",
+              label: isHi ? "मेरी टीमें" : "My Teams",
+              icon: Users,
+            },
+            {
+              id: "following",
+              label: isHi ? "फ़ॉलोइंग" : "Following",
+              icon: Bookmark,
+            },
+          ] as Array<{
+            id: TeamsTab;
+            label: string;
+            icon: typeof ShieldCheck | null;
+          }>
+        ).map((tab) => {
+          const isActive = activeTab === tab.id;
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => switchTab(tab.id)}
+              className={`relative flex-1 min-w-fit min-h-[44px] px-2.5 sm:px-4 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 transition-colors ${
+                isActive
+                  ? isDarkArena
+                    ? "text-white"
+                    : "text-slate-900"
+                  : isDarkArena
+                  ? "text-slate-400 hover:text-slate-200"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
+              <span className="tabular-nums">{tab.label}</span>
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 inset-x-1 sm:inset-x-3 h-[3px] rounded-t-full bg-[#FF6B00]"
+                />
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Active filter chips */}
+      {activeModalFilterCount > 0 && activeTab !== "my-teams" && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {cityFilter && (
+            <button
+              type="button"
+              onClick={() => setCityFilter("")}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-bold ${
+                isDarkArena
+                  ? "bg-[#FF6B00]/15 border-[#FF6B00]/40 text-[#FF8A33]"
+                  : "bg-orange-50 border-orange-200 text-[#EA580C]"
+              }`}
+            >
+              <MapPin className="w-3 h-3" />
+              <span>{cityFilter}</span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
+          {availabilityFilter && (
+            <button
+              type="button"
+              onClick={() => setAvailabilityFilter("")}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-bold ${
+                isDarkArena
+                  ? "bg-[#FF6B00]/15 border-[#FF6B00]/40 text-[#FF8A33]"
+                  : "bg-orange-50 border-orange-200 text-[#EA580C]"
+              }`}
+            >
+              <span>
+                {availabilityFilter === "trials"
+                  ? isHi
+                    ? "ट्रायल्स खुले"
+                    : "Open for Trials"
+                  : availabilityFilter === "open-slots"
+                  ? isHi
+                    ? "स्लॉट खाली"
+                    : "Slots Open"
+                  : isHi
+                  ? "टीम पूरी"
+                  : "Squad Full"}
+              </span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
+          {lineupOnly && (
+            <button
+              type="button"
+              onClick={() => setLineupOnly(false)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-bold ${
+                isDarkArena
+                  ? "bg-[#FF6B00]/15 border-[#FF6B00]/40 text-[#FF8A33]"
+                  : "bg-orange-50 border-orange-200 text-[#EA580C]"
+              }`}
+            >
+              <span>{isHi ? "लाइनअप प्रकाशित" : "Lineup Published"}</span>
+              <X className="w-3 h-3" />
+            </button>
           )}
         </div>
-      ) : loading ? (
-        <CardGridSkeleton count={6} />
-      ) : !isOnline && teams.length === 0 ? (
-        <OfflineState onRetry={loadTeams} />
-      ) : error && teams.length === 0 ? (
-        <ErrorState message={error} onRetry={loadTeams} />
-      ) : teams.length === 0 ? (
-        <EmptyState
-          variant="teams"
-          icon={<Users className="w-6 h-6" />}
-          title="No teams found"
-          description="Try clearing your search or filter to view registered squads."
-        />
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {teams.map((team) => {
-            const tourName =
-              typeof team.tournamentId === 'object' && team.tournamentId
-                ? team.tournamentId.name
-                : '';
-            const isFollowed = followedIds.has(team.id);
-            const followedCount = team.playerCount ?? 0;
-            const maxSquad =
-              team.maxSquadSize ?? getSportSquadLimits(team.sportType).maxSquadSize;
-            const slotsLeft =
-              team.slotsAvailable ?? Math.max(0, maxSquad - followedCount);
-            const shareUrl = buildTeamUrl(team.id);
-            return (
-              <div
-                key={team.id}
-                className="group bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex items-start gap-3.5 hover:border-emerald-400 hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200"
+      )}
+
+      <FeedbackBanner
+        type="error"
+        message={error}
+        onDismiss={() => setMutationError(null)}
+      />
+
+      {/* MY TEAMS TAB */}
+      {activeTab === "my-teams" ? (
+        !customerUser ? (
+          <div
+            className={`rounded-2xl border p-6 sm:p-8 text-center space-y-4 ${surfaceCard}`}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#FF6B00]/15 text-[#FF6B00] flex items-center justify-center mx-auto">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 max-w-sm mx-auto">
+              <h2 className="font-display text-lg font-extrabold">
+                {isHi ? "अपनी टीमें देखें" : "View Your Teams"}
+              </h2>
+              <p
+                className={`text-xs sm:text-sm ${
+                  isDarkArena ? "text-slate-400" : "text-slate-500"
+                }`}
               >
-                <Link to={`/teams/${team.id}`} className="shrink-0">
+                {isHi
+                  ? "अपनी बनाई हुई टीमें और स्क्वाड देखने के लिए साइन इन करें।"
+                  : "Sign in to manage squads you created or joined on MaidanLive."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <Link
+                to="/login?next=%2Fteams%3Ftab%3Dmy-teams"
+                className="min-h-[42px] px-5 py-2 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs sm:text-sm font-bold inline-flex items-center transition-colors"
+              >
+                {isHi ? "साइन इन करें" : "Sign In"}
+              </Link>
+              <Link
+                to="/register?next=%2Fteams%3Ftab%3Dmy-teams"
+                className={`min-h-[42px] px-5 py-2 rounded-full border text-xs sm:text-sm font-bold inline-flex items-center transition-colors ${
+                  isDarkArena
+                    ? "border-white/20 text-white hover:bg-white/10"
+                    : "border-slate-300 text-slate-800 hover:bg-slate-50"
+                }`}
+              >
+                {isHi ? "खाता बनाएं" : "Create Account"}
+              </Link>
+            </div>
+          </div>
+        ) : myTeamsLoading ? (
+          <CardGridSkeleton count={3} />
+        ) : myTeams.length === 0 ? (
+          <EmptyState
+            variant="teams"
+            icon={<Shield className="w-6 h-6" />}
+            title={isHi ? "अभी तक कोई टीम नहीं" : "No teams yet"}
+            description={
+              isHi
+                ? "अपनी टीम बनाने के लिए नेविगेशन बार में + बटन दबाएं या टीम आमंत्रण स्वीकार करें।"
+                : "Tap + in the navigation bar to create your own squad, or accept a team invite once your Player ID is complete."
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {myTeams.map((team) => (
+              <Link
+                key={team.id}
+                to={`/teams/${team.id}`}
+                className={`group rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all hover:-translate-y-0.5 ${surfaceCard} ${
+                  isDarkArena
+                    ? "hover:border-[#FF6B00]/50 shadow-lg shadow-black/25"
+                    : "hover:border-[#FF6B00]/45 shadow-sm hover:shadow-md"
+                }`}
+              >
+                <div className="flex items-start gap-3.5">
                   <TeamAvatar
                     name={team.name}
                     logoUrl={team.logoUrl}
@@ -456,101 +1065,278 @@ export function TeamsPage() {
                     variant="team"
                     fallbackMode="placeholder"
                   />
-                </Link>
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500 min-w-0 truncate font-semibold">
-                      <span className="truncate">{team.sportType}</span>
-                      {team.shortName && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono shrink-0">{team.shortName}</span>
-                        </>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        disabled={busyId === team.id}
-                        onClick={(e) => handleFollowToggle(e, team)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 transition-all active:scale-[.97] disabled:opacity-60 ${
-                          isFollowed
-                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[11px] font-semibold truncate ${
+                          isDarkArena ? "text-slate-400" : "text-slate-500"
                         }`}
                       >
-                        {isFollowed ? (
-                          <Check className="w-3 h-3" />
-                        ) : (
-                          <BellPlus className="w-3 h-3" />
-                        )}
-                        <span>{isFollowed ? 'Following' : 'Follow'}</span>
-                      </button>
-                      <ShareButton
-                        variant="card-icon"
-                        title={team.name}
-                        text={`${team.sportType} squad on MaidanLive`}
-                        url={shareUrl}
-                        shareCard={{
-                          type: 'TEAM',
-                          teamId: team.id,
-                          teamName: team.name,
-                          shortName: team.shortName,
-                          sport: team.sportType,
-                          city: team.city,
-                          captainName: team.captainName,
-                          tournamentName: tourName || undefined,
-                          teamLogoUrl: team.logoUrl,
-                          shareUrl,
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <Link to={`/teams/${team.id}`} className="block space-y-1">
-                    <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate group-hover:text-emerald-700 transition-colors">
-                      {team.name}
-                    </h2>
-                    {team.city && (
-                      <p className="text-xs text-slate-500 truncate">{team.city}</p>
-                    )}
-                    {team.captainName && (
-                      <p className="text-xs text-slate-600 truncate">
-                        Captain: {team.captainName}
-                      </p>
-                    )}
-                    {tourName && (
-                      <p className="text-xs text-emerald-700 font-semibold truncate">{tourName}</p>
-                    )}
-                    {team.recruitingOpen && (
-                      <p className="text-xs font-semibold text-emerald-700 truncate">
-                        Open for Trials
-                        {team.recruitingRoles?.length
-                          ? ` · Needs ${team.recruitingRoles.slice(0, 2).join(', ')}`
-                          : team.recruitingNote
-                            ? ` · ${team.recruitingNote}`
-                            : ''}
-                      </p>
-                    )}
-                    <p className="text-xs font-bold text-[#FF6B00] pt-1 flex flex-wrap items-center gap-1.5 tabular-nums">
-                      <Users className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {followedCount}/{maxSquad} Squad ·{' '}
-                        {slotsLeft > 0
-                          ? `${slotsLeft} slot${slotsLeft === 1 ? '' : 's'} open`
-                          : 'Squad Full'}
+                        {team.sportType}
+                        {team.shortName ? ` · ${team.shortName}` : ""}
                       </span>
-                      {team.hasStartingLineup && (
-                        <span className="text-slate-500 font-medium">· Lineup Published</span>
-                      )}
-                    </p>
-                  </Link>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0 ${
+                          team.myRoleInTeam === "CAPTAIN"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {team.myRoleInTeam}
+                      </span>
+                    </div>
+                    <h3
+                      className={`font-display text-base sm:text-lg font-bold truncate group-hover:text-[#FF6B00] transition-colors ${
+                        isDarkArena ? "text-white" : "text-slate-900"
+                      }`}
+                    >
+                      {team.name}
+                    </h3>
+                    {team.city && (
+                      <p
+                        className={`text-xs truncate inline-flex items-center gap-1 ${
+                          isDarkArena ? "text-slate-400" : "text-slate-500"
+                        }`}
+                      >
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span>{team.city}</span>
+                      </p>
+                    )}
+                    {team.tournamentName && (
+                      <p className="text-xs text-[#FF6B00] font-semibold truncate">
+                        {team.tournamentName}
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+
+                <div
+                  className={`flex items-center justify-between pt-3 border-t ${
+                    isDarkArena ? "border-white/10" : "border-slate-100"
+                  }`}
+                >
+                  <div className="flex -space-x-2 overflow-hidden">
+                    {team.membersPreview.slice(0, 4).map((m) => (
+                      <div
+                        key={m.userId}
+                        title={m.name}
+                        className={`relative w-7 h-7 rounded-full ring-2 overflow-hidden shrink-0 ${
+                          isDarkArena ? "ring-[#111827]" : "ring-white"
+                        }`}
+                      >
+                        <AppImage
+                          src={m.avatarUrl}
+                          name={m.name || "P"}
+                          alt={m.name}
+                          variant="avatar"
+                          maxWidth={64}
+                          showSkeleton={false}
+                          className="w-full h-full rounded-full text-[10px] font-bold"
+                          fallbackClassName="bg-[#111827] text-white"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <span className="text-xs font-bold text-[#FF6B00] tabular-nums inline-flex items-center gap-1">
+                    <span>
+                      {team.memberCount}/
+                      {team.maxSquadSize ??
+                        getSportSquadLimits(team.sportType).maxSquadSize}{" "}
+                      · {isHi ? "देखें" : "Open"}
+                    </span>
+                    <ArrowRight className="w-3 h-3" />
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )
+      ) : activeTab === "following" && !customerUser ? (
+        <div
+          className={`rounded-2xl border p-6 sm:p-8 text-center space-y-4 ${surfaceCard}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-[#FF6B00]/15 text-[#FF6B00] flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" />
+          </div>
+          <div className="space-y-1 max-w-sm mx-auto">
+            <h2 className="font-display text-lg font-extrabold">
+              {isHi ? "फ़ॉलो की गई टीमें" : "Followed Teams"}
+            </h2>
+            <p
+              className={`text-xs sm:text-sm ${
+                isDarkArena ? "text-slate-400" : "text-slate-500"
+              }`}
+            >
+              {isHi
+                ? "अपनी पसंदीदा टीमों को बुकमार्क व फ़ॉलो करने के लिए साइन इन करें।"
+                : "Sign in to bookmark and follow squads for live match updates."}
+            </p>
+          </div>
+          <Link
+            to="/login?next=%2Fteams%3Ftab%3Dfollowing"
+            className="min-h-[42px] px-5 py-2 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs sm:text-sm font-bold inline-flex items-center transition-colors"
+          >
+            {isHi ? "साइन इन करें" : "Sign In"}
+          </Link>
+        </div>
+      ) : loading ? (
+        <CardGridSkeleton count={6} />
+      ) : !isOnline && allTeams.length === 0 ? (
+        <OfflineState onRetry={loadTeams} />
+      ) : error && allTeams.length === 0 ? (
+        <ErrorState message={error} onRetry={loadTeams} />
+      ) : displayedTeams.length === 0 ? (
+        <EmptyState
+          variant="teams"
+          icon={<Users className="w-6 h-6" />}
+          title={
+            activeTab === "following"
+              ? isHi
+                ? "अभी कोई फ़ॉलो की गई टीम नहीं"
+                : "No followed teams yet"
+              : activeTab === "verified"
+              ? isHi
+                ? "कोई सत्यापित टीम नहीं मिली"
+                : "No verified teams found"
+              : isHi
+              ? "कोई टीम नहीं मिली"
+              : "No teams found"
+          }
+          description={
+            activeTab === "following"
+              ? isHi
+                ? "किसी भी टीम पर बुकमार्क आइकन दबाकर उसे यहां सेव करें।"
+                : "Tap the bookmark icon on any team card to pin it here."
+              : isHi
+              ? "अपना खोज शब्द या फ़िल्टर बदलकर देखें।"
+              : "Try clearing your search or filter to view registered squads."
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          {displayedTeams.map((team, idx) => renderTeamCard(team, idx))}
         </div>
       )}
 
+      {/* FILTER MODAL (Light-safe explicit colors, zero stray dark:* conflicts) */}
+      <Modal
+        open={filterModalOpen}
+        onClose={() => setFilterModalOpen(false)}
+        title={isHi ? "टीम फ़िल्टर करें" : "Filter Teams"}
+        subtitle={
+          isHi
+            ? "शहर, उपलब्धता और लाइनअप के आधार पर टीमें खोजें"
+            : "Narrow squads by city, availability, and published lineup"
+        }
+        maxWidthClass="max-w-sm"
+      >
+        <div className="space-y-4">
+          {/* City */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="teams-city-filter"
+              className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
+            >
+              {isHi ? "शहर" : "City"}
+            </label>
+            <select
+              id="teams-city-filter"
+              value={cityFilter}
+              onChange={(e) => setCityFilter(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00]"
+            >
+              <option value="">{isHi ? "सभी शहर" : "All Cities"}</option>
+              {cityOptions.map((city) => (
+                <option key={city} value={city}>
+                  {city}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Squad Availability */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              {isHi ? "स्क्वाड उपलब्धता" : "Squad Availability"}
+            </p>
+            <div className="grid grid-cols-1 gap-2">
+              {(
+                [
+                  { value: "", label: isHi ? "सभी टीमें" : "All Squads" },
+                  {
+                    value: "trials",
+                    label: isHi ? "ट्रायल्स के लिए खुली" : "Open for Trials",
+                  },
+                  {
+                    value: "open-slots",
+                    label: isHi ? "स्लॉट खाली हैं" : "Slots Available",
+                  },
+                  { value: "full", label: isHi ? "स्क्वाड पूरा" : "Squad Full" },
+                ] as Array<{ value: AvailabilityFilter; label: string }>
+              ).map((opt) => {
+                const selected = availabilityFilter === opt.value;
+                return (
+                  <button
+                    key={opt.value || "all"}
+                    type="button"
+                    onClick={() => setAvailabilityFilter(opt.value)}
+                    className={`min-h-[44px] px-4 py-2 rounded-xl border text-sm font-semibold flex items-center justify-between transition-all active:scale-[0.99] ${
+                      selected
+                        ? "bg-orange-50 border-[#FF6B00] text-[#EA580C] font-bold shadow-xs"
+                        : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {selected && (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-[#FF6B00]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Starting Lineup */}
+          <button
+            type="button"
+            aria-pressed={lineupOnly}
+            onClick={() => setLineupOnly((v) => !v)}
+            className={`w-full min-h-[44px] px-4 py-2 rounded-xl border text-sm font-semibold flex items-center justify-between transition-all active:scale-[0.99] ${
+              lineupOnly
+                ? "bg-orange-50 border-[#FF6B00] text-[#EA580C] font-bold shadow-xs"
+                : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <span>
+              {isHi ? "केवल प्रकाशित लाइनअप" : "Published Lineup Only"}
+            </span>
+            {lineupOnly && (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#FF6B00]" />
+            )}
+          </button>
+
+          <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={resetModalFilters}
+              className="min-h-[42px] px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition-all active:scale-[.97]"
+            >
+              {isHi ? "रीसेट करें" : "Reset"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterModalOpen(false)}
+              className="min-h-[42px] px-5 py-2 text-xs font-bold text-white bg-[#FF6B00] hover:bg-[#EA580C] rounded-xl shadow-md shadow-orange-600/20 transition-all active:scale-[.97]"
+            >
+              {isHi
+                ? `परिणाम देखें (${filteredTeams.length})`
+                : `Show ${filteredTeams.length} Teams`}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* CREATE TEAM MODAL */}
       <Modal
         open={createModalOpen}
         onClose={() => setCreateModalOpen(false)}
@@ -570,7 +1356,9 @@ export function TeamsPage() {
                 minLength={2}
                 maxLength={120}
                 value={createDraft.name}
-                onChange={(e) => setCreateDraft((d) => ({ ...d, name: e.target.value }))}
+                onChange={(e) =>
+                  setCreateDraft((d) => ({ ...d, name: e.target.value }))
+                }
                 placeholder="e.g. Rampur Strikers"
                 className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
@@ -581,7 +1369,9 @@ export function TeamsPage() {
               </label>
               <select
                 value={createDraft.sportType}
-                onChange={(e) => setCreateDraft((d) => ({ ...d, sportType: e.target.value }))}
+                onChange={(e) =>
+                  setCreateDraft((d) => ({ ...d, sportType: e.target.value }))
+                }
                 className="w-full min-h-[44px] px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
               >
                 {SPORT_OPTIONS.map((sp) => (
@@ -600,7 +1390,10 @@ export function TeamsPage() {
                 maxLength={8}
                 value={createDraft.shortName}
                 onChange={(e) =>
-                  setCreateDraft((d) => ({ ...d, shortName: e.target.value.toUpperCase() }))
+                  setCreateDraft((d) => ({
+                    ...d,
+                    shortName: e.target.value.toUpperCase(),
+                  }))
                 }
                 placeholder="e.g. RPS"
                 className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
@@ -614,7 +1407,9 @@ export function TeamsPage() {
                 type="text"
                 maxLength={100}
                 value={createDraft.city}
-                onChange={(e) => setCreateDraft((d) => ({ ...d, city: e.target.value }))}
+                onChange={(e) =>
+                  setCreateDraft((d) => ({ ...d, city: e.target.value }))
+                }
                 placeholder="e.g. Meerut"
                 className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
@@ -627,7 +1422,9 @@ export function TeamsPage() {
                 type="text"
                 maxLength={120}
                 value={createDraft.captainName}
-                onChange={(e) => setCreateDraft((d) => ({ ...d, captainName: e.target.value }))}
+                onChange={(e) =>
+                  setCreateDraft((d) => ({ ...d, captainName: e.target.value }))
+                }
                 placeholder="Captain full name"
                 className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
@@ -640,7 +1437,9 @@ export function TeamsPage() {
                 rows={3}
                 maxLength={600}
                 value={createDraft.bio}
-                onChange={(e) => setCreateDraft((d) => ({ ...d, bio: e.target.value }))}
+                onChange={(e) =>
+                  setCreateDraft((d) => ({ ...d, bio: e.target.value }))
+                }
                 placeholder="Tell players about your squad, home ground, or playing style..."
                 className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
               />
@@ -659,7 +1458,7 @@ export function TeamsPage() {
               disabled={creatingTeam || createDraft.name.trim().length < 2}
               className="min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] hover:opacity-95 text-white text-xs sm:text-sm font-bold shadow-lg shadow-orange-600/20 disabled:opacity-60 transition-all active:scale-[.97]"
             >
-              {creatingTeam ? 'Creating...' : 'Create Team'}
+              {creatingTeam ? "Creating..." : "Create Team"}
             </button>
           </div>
         </form>

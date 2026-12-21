@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import mongoose from 'mongoose';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
@@ -1488,6 +1490,259 @@ router.post('/login', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[Auth] Customer login error:', err);
     res.status(500).json({ message: 'Failed to sign in.' });
+  }
+});
+
+let cachedFirebaseWebConfig: { projectId: string; apiKey: string } | null | undefined;
+function getFirebaseWebConfig(): { projectId: string; apiKey: string } | null {
+  if (cachedFirebaseWebConfig !== undefined) return cachedFirebaseWebConfig;
+  const envProjectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+  const envApiKey = (process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || '').trim();
+  if (envProjectId && envApiKey) {
+    cachedFirebaseWebConfig = { projectId: envProjectId, apiKey: envApiKey };
+    return cachedFirebaseWebConfig;
+  }
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+        projectId?: string;
+        apiKey?: string;
+      };
+      if (parsed.projectId && parsed.apiKey) {
+        cachedFirebaseWebConfig = {
+          projectId: String(parsed.projectId).trim(),
+          apiKey: String(parsed.apiKey).trim(),
+        };
+        return cachedFirebaseWebConfig;
+      }
+    }
+  } catch {
+    // Ignore config read error
+  }
+  cachedFirebaseWebConfig = null;
+  return null;
+}
+
+// Customer Social Sign-In (Google & Apple via verified Firebase ID token)
+router.post('/social/firebase', async (req: Request, res: Response) => {
+  try {
+    const rawProvider = typeof req.body.provider === 'string' ? req.body.provider.trim().toLowerCase() : '';
+    const idToken = typeof req.body.idToken === 'string' ? req.body.idToken.trim() : '';
+    const favoriteSport = sanitizeText(typeof req.body.favoriteSport === 'string' ? req.body.favoriteSport : '', 40);
+    const city = sanitizeText(typeof req.body.city === 'string' ? req.body.city : '', 100);
+
+    if (rawProvider !== 'google' && rawProvider !== 'apple') {
+      res.status(400).json({ message: 'Unsupported sign-in provider.' });
+      return;
+    }
+    const provider: 'google' | 'apple' = rawProvider;
+    const expectedProviderId = provider === 'google' ? 'google.com' : 'apple.com';
+
+    const jwtParts = idToken.split('.');
+    if (!idToken || jwtParts.length !== 3 || idToken.length > 10_000) {
+      res.status(400).json({ message: 'A valid sign-in token is required.' });
+      return;
+    }
+
+    const fbConfig = getFirebaseWebConfig();
+    if (!fbConfig) {
+      res.status(503).json({
+        message: 'Social sign-in is not configured on the server yet.',
+      });
+      return;
+    }
+
+    let decodedPayload: { aud?: string; iss?: string; exp?: number; sub?: string };
+    try {
+      const b64 = jwtParts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      decodedPayload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
+    } catch {
+      res.status(401).json({ message: 'Invalid sign-in token format.' });
+      return;
+    }
+
+    const expectedIssuer = `https://securetoken.google.com/${fbConfig.projectId}`;
+    if (
+      decodedPayload.aud !== fbConfig.projectId ||
+      decodedPayload.iss !== expectedIssuer ||
+      typeof decodedPayload.exp !== 'number' ||
+      decodedPayload.exp * 1000 <= Date.now()
+    ) {
+      res.status(401).json({ message: 'Sign-in token is invalid or expired.' });
+      return;
+    }
+
+    // Verify signature, expiry, disabled status, and revocation directly with Google Identity Toolkit
+    const lookupRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fbConfig.apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+
+    const lookupData = (await lookupRes.json().catch(() => null)) as {
+      users?: Array<{
+        localId?: string;
+        email?: string;
+        emailVerified?: boolean;
+        displayName?: string;
+        photoUrl?: string;
+        disabled?: boolean;
+        providerUserInfo?: Array<{
+          providerId?: string;
+          federatedId?: string;
+          displayName?: string;
+          email?: string;
+          photoUrl?: string;
+        }>;
+      }>;
+    } | null;
+
+    if (!lookupRes.ok || !lookupData?.users?.length) {
+      res.status(401).json({ message: 'Could not verify your social sign-in. Please try again.' });
+      return;
+    }
+
+    const fbUser = lookupData.users[0];
+    if (fbUser.disabled || !fbUser.localId) {
+      res.status(403).json({ message: 'This account has been disabled.' });
+      return;
+    }
+
+    const matchingProvider = (fbUser.providerUserInfo || []).find(
+      (p) => p.providerId === expectedProviderId
+    );
+    if (!matchingProvider) {
+      res.status(401).json({
+        message: `This sign-in token does not belong to ${provider === 'google' ? 'Google' : 'Apple'}.`,
+      });
+      return;
+    }
+
+    const verifiedEmail = sanitizeText(
+      String(fbUser.email || matchingProvider.email || '').toLowerCase(),
+      160
+    );
+    if (!verifiedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verifiedEmail)) {
+      res.status(400).json({
+        message: `No email address was returned by ${provider === 'google' ? 'Google' : 'Apple'}. Please allow email sharing and try again.`,
+      });
+      return;
+    }
+
+    const emailVerified = Boolean(fbUser.emailVerified);
+    const subjectKey = `${provider}:${sanitizeText(fbUser.localId, 140)}`;
+    const displayName = sanitizeText(
+      fbUser.displayName || matchingProvider.displayName || verifiedEmail.split('@')[0] || 'Player',
+      120
+    );
+    const safeAvatar = sanitizeImageUrl(fbUser.photoUrl || matchingProvider.photoUrl || '');
+
+    let user: any = await User.findOne({ providerSubject: subjectKey });
+    let isNewUser = false;
+
+    if (!user) {
+      const existingByEmail = await User.findOne({ email: verifiedEmail });
+      if (existingByEmail) {
+        if (!emailVerified) {
+          res.status(403).json({
+            message: 'Please verify your email address with the provider before linking this account.',
+          });
+          return;
+        }
+        if (ADMIN_PORTAL_ROLES.includes(existingByEmail.role)) {
+          res.status(403).json({
+            message: 'Please sign in with your password for this staff/admin account.',
+          });
+          return;
+        }
+        user = existingByEmail;
+        if (!user.providerSubject) {
+          user.providerSubject = subjectKey;
+          user.authProvider = provider;
+        }
+        if (!user.avatarUrl && safeAvatar) user.avatarUrl = safeAvatar;
+        if (!user.emailVerified) user.emailVerified = true;
+      }
+    }
+
+    if (user) {
+      if (!user.isActive) {
+        res.status(403).json({ message: 'This account is inactive.' });
+        return;
+      }
+      if (user.suspendedUntil && new Date(user.suspendedUntil).getTime() > Date.now()) {
+        res.status(403).json({
+          message: user.suspensionReason
+            ? `Account suspended: ${user.suspensionReason}`
+            : 'Your account is temporarily suspended.',
+        });
+        return;
+      }
+      if (!user.username) {
+        const assigned = await generateUniqueUsernameForUser(user);
+        user.username = assigned;
+        user.usernameNormalized = assigned;
+      } else if (!user.usernameNormalized) {
+        user.usernameNormalized = normalizeUsername(user.username);
+      }
+      user.failedLoginAttempts = 0;
+      user.lockedUntil = null;
+      user.lastLoginAt = new Date();
+      await user.save();
+    } else {
+      isNewUser = true;
+      const randomPasswordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+      const assignedUsername = await generateUniqueUsernameForUser({
+        name: displayName,
+        email: verifiedEmail,
+      } as any);
+      user = await User.create({
+        name: displayName,
+        username: assignedUsername,
+        usernameNormalized: normalizeUsername(assignedUsername),
+        email: verifiedEmail,
+        passwordHash: randomPasswordHash,
+        role: 'SPECTATOR',
+        permissions: {
+          manageStreams: false,
+          manageScores: false,
+          manageTournaments: false,
+          manageTeams: false,
+          managePlayers: false,
+          moderateChat: false,
+          manageSponsors: false,
+          manageVenues: false,
+          declareResults: false,
+        },
+        granularPermissions: ['teams:register'],
+        avatarUrl: safeAvatar || '',
+        emailVerified: true,
+        phoneVerified: false,
+        accountStatus: 'ACTIVE',
+        authProvider: provider,
+        providerSubject: subjectKey,
+        favoriteSport,
+        city,
+        lastLoginAt: new Date(),
+      });
+    }
+
+    const session = await createSessionForUser(user, 'customer', req);
+    res.status(isNewUser ? 201 : 200).json({
+      token: session.token,
+      refreshToken: session.refreshToken,
+      sessionId: session.sessionId,
+      user: serializeUser(user),
+      isNewUser,
+    });
+  } catch (err) {
+    console.error('[Auth] Social Firebase login error:', err);
+    res.status(500).json({ message: 'Unable to complete social sign-in. Please try again.' });
   }
 });
 

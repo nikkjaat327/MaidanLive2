@@ -216,6 +216,21 @@ export const authService = {
     return data;
   },
 
+  async loginWithSocialFirebase(payload: {
+    provider: 'google' | 'apple';
+    idToken: string;
+    favoriteSport?: string;
+    city?: string;
+  }): Promise<AuthResponse & { isNewUser?: boolean }> {
+    const { data } = await publicApi.post<AuthResponse & { isNewUser?: boolean }>(
+      '/auth/social/firebase',
+      payload
+    );
+    if (data.refreshToken) this.saveCustomerRefreshToken(data.refreshToken);
+    if (data.user) this.saveCustomerUserCache(data.user);
+    return data;
+  },
+
   async fetchCustomerProfile(): Promise<AuthUser> {
     const { data } = await customerApi.get<{ user: AuthUser }>('/auth/me');
     this.saveCustomerUserCache(data.user);

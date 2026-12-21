@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -37,6 +37,7 @@ import { initializeNativePushListeners } from "./services/push/pushService.ts";
 import { openExternalUrl } from "./services/native/fileAndShareService.ts";
 import { useAuth } from "./hooks/useAuth.ts";
 import { useEnvAssets } from "./hooks/useEnvAssets.ts";
+import { clearScrollRestorationCache } from "./hooks/useScrollRestoration.ts";
 
 import { CustomerLayout } from "./components/layout/CustomerLayout.tsx";
 import {
@@ -481,6 +482,31 @@ function NativeRoutePreserver() {
   return null;
 }
 
+function ScrollToTopOnNavigate() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if ("scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
+    }
+    clearScrollRestorationCache();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (typeof window === "undefined") return;
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    if (document.documentElement) {
+      document.documentElement.scrollTop = 0;
+    }
+    if (document.body) {
+      document.body.scrollTop = 0;
+    }
+  }, [pathname]);
+
+  return null;
+}
+
 function InitialHomeOrDefaultRoute() {
   const location = useLocation();
   const [target] = useState<string | null>(() => {
@@ -592,6 +618,7 @@ export default function App() {
                 <PullToRefreshProvider>
                   <UndoToastProvider>
                   <EnvHeadIconsSync />
+                  <ScrollToTopOnNavigate />
                   <NativeRoutePreserver />
                   <AndroidBackButtonHandler />
                   <NativePushRouterBridge />

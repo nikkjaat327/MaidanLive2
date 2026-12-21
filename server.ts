@@ -498,6 +498,7 @@ async function startServer() {
   });
 
   app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/social/firebase', authLimiter);
   app.use('/api/auth/register', authLimiter);
   app.use('/api/auth/register/verify-email', authLimiter);
   app.use('/api/auth/register/verify-mobile', authLimiter);

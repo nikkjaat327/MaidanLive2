@@ -132,6 +132,8 @@ export interface IUser extends Document {
   emailVerified?: boolean;
   phoneVerified?: boolean;
   accountStatus?: 'ACTIVE' | 'PENDING_VERIFICATION' | 'SUSPENDED';
+  authProvider?: 'local' | 'google' | 'apple';
+  providerSubject?: string;
   verificationCompletedAt?: Date | null;
   favoriteSport?: string;
   failedLoginAttempts: number;
@@ -259,6 +261,18 @@ const userSchema = new Schema<IUser>(
       enum: ['ACTIVE', 'PENDING_VERIFICATION', 'SUSPENDED'],
       default: 'ACTIVE',
       index: true,
+    },
+    authProvider: {
+      type: String,
+      enum: ['local', 'google', 'apple'],
+      default: 'local',
+    },
+    providerSubject: {
+      type: String,
+      trim: true,
+      maxlength: 160,
+      unique: true,
+      sparse: true,
     },
     verificationCompletedAt: { type: Date, default: null },
     favoriteSport: { type: String, trim: true, default: '' },

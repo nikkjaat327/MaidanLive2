@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { markInitialDefaultTabHandled } from '../../utils/defaultTab.ts';
+import { buildLoginUrlWithReturn, saveLastCustomerRoute } from '../../utils/authReturn.ts';
 import { useLowDataMode } from '../../utils/viewerPreferences.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
@@ -132,6 +133,10 @@ export function CustomerLayout() {
       clearUnseenUpdates();
     }
   }, [isUpdatesRoute, clearUnseenUpdates]);
+
+  useEffect(() => {
+    saveLastCustomerRoute(`${location.pathname}${location.search}${location.hash}`);
+  }, [location.pathname, location.search, location.hash]);
 
   useEffect(() => {
     return retainFeedRoom();
@@ -738,7 +743,7 @@ export function CustomerLayout() {
               </Link>
             ) : (
               <Link
-                to="/login"
+                to={buildLoginUrlWithReturn(location.pathname, location.search, location.hash)}
                 aria-label={t('nav.signIn')}
                 className={`${
                   isDarkArena
@@ -932,9 +937,9 @@ export function CustomerLayout() {
             to={customerUser ? '/messages' : '/login?next=/messages'}
             onPointerEnter={() => customerUser && prefetchRoute('/messages')}
             onTouchStart={() => customerUser && prefetchRoute('/messages')}
-            className={({ isActive }) =>
+            className={() =>
               `relative flex flex-col items-center justify-center h-full px-1 pb-1 text-[10px] leading-none font-medium transition-colors ${
-                isActive
+                isMessagesRoute
                   ? 'text-[#FF6B00] font-semibold'
                   : isDarkArena
                     ? 'text-slate-200 hover:text-white'
@@ -942,11 +947,11 @@ export function CustomerLayout() {
               }`
             }
           >
-            {({ isActive }) => (
+            {() => (
               <>
                 <span className="relative inline-flex">
                   <MessageCircle
-                    className={`w-[18px] h-[18px] ${isActive ? 'fill-[#FF6B00]/20' : ''}`}
+                    className={`w-[18px] h-[18px] ${isMessagesRoute ? 'fill-[#FF6B00]/20' : ''}`}
                   />
                   {unreadDmCount > 0 && (
                     <span
@@ -961,7 +966,7 @@ export function CustomerLayout() {
                 <span className="mt-1 truncate max-w-full tracking-tight">
                   {t('nav.chat', 'Chat')}
                 </span>
-                {isActive && (
+                {isMessagesRoute && (
                   <span
                     aria-hidden="true"
                     className="absolute bottom-1 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full bg-[#FF6B00]"
