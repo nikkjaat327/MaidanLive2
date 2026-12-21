@@ -45,6 +45,7 @@ import {
   CreateActionSheet,
   type CreateSheetAction,
 } from '../community/CreateActionSheet.tsx';
+import { CustomerQuickNavBar } from './CustomerQuickNavBar.tsx';
 
 const LazyGlobalSearchModal = lazy(() =>
   import('../common/GlobalSearchModal.tsx').then((m) => ({ default: m.GlobalSearchModal }))
@@ -769,6 +770,7 @@ export function CustomerLayout() {
             : 'flex-1 w-full'
         }
       >
+        <CustomerQuickNavBar onPrefetchRoute={prefetchRoute} />
         <Outlet key={routeRefreshKey} />
       </main>
 

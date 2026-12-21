@@ -1,0 +1,111 @@
+import { memo, useMemo } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
+import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
+
+const QUICK_NAV_PATHS = new Set([
+  '/',
+  '/live',
+  '/tournaments',
+  '/teams',
+  '/players',
+  '/academies',
+  '/leaderboards',
+]);
+
+interface CustomerQuickNavBarProps {
+  onPrefetchRoute?: (path: string) => void;
+}
+
+export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
+  onPrefetchRoute,
+}: CustomerQuickNavBarProps) {
+  const location = useLocation();
+  const { t } = useLanguage();
+  const { isDarkArena } = useCustomerTheme();
+
+  const shouldShow = QUICK_NAV_PATHS.has(location.pathname);
+
+  const streamsQuery = useStreamsListQuery(undefined, shouldShow);
+  const anyLiveMatchActive = useMemo(
+    () => Boolean(streamsQuery.data?.some((s) => s.status === 'LIVE')),
+    [streamsQuery.data],
+  );
+
+  const items = useMemo(
+    () => [
+      { to: '/', label: t('home.forYou', 'For You'), isForYou: true },
+      { to: '/live', label: t('home.liveNow', 'Live Now'), showLiveDot: true },
+      { to: '/tournaments', label: t('nav.tournaments', 'Tournaments') },
+      { to: '/teams', label: t('nav.teams', 'Teams') },
+      { to: '/players', label: t('nav.players', 'Players') },
+      { to: '/academies', label: t('nav.academies', 'Academy') },
+      { to: '/leaderboards', label: t('nav.leaderboards', 'Leaderboard') },
+    ],
+    [t],
+  );
+
+  if (!shouldShow) return null;
+
+  const activePillClass =
+    'min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white border border-[#FF6B00] text-xs sm:text-[13px] font-bold whitespace-nowrap shrink-0 shadow-md shadow-orange-600/15 cursor-pointer transition-all active:scale-[.97] snap-start inline-flex items-center gap-1.5';
+
+  const inactivePillClass = `min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all active:scale-[.97] snap-start shadow-sm ${
+    isDarkArena
+      ? 'bg-[#111726] border-white/15 hover:border-white/30 text-slate-100'
+      : 'bg-white border-slate-200 hover:border-slate-300 text-slate-800'
+  }`;
+
+  return (
+    <div className="w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2.5 md:pt-4">
+      <nav
+        aria-label="Quick section navigation"
+        className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1.5 snap-x scroll-px-3"
+      >
+        {items.map((item) => {
+          const isActive = location.pathname === item.to;
+
+          if (item.isForYou && location.pathname === '/') {
+            return (
+              <button
+                key={item.to}
+                type="button"
+                aria-current="page"
+                onClick={() => {
+                  document
+                    .getElementById('for-you-section')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className={activePillClass}
+              >
+                {item.label}
+              </button>
+            );
+          }
+
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              aria-current={isActive ? 'page' : undefined}
+              onPointerEnter={() => onPrefetchRoute?.(item.to)}
+              onTouchStart={() => onPrefetchRoute?.(item.to)}
+              className={isActive ? activePillClass : inactivePillClass}
+            >
+              <span>{item.label}</span>
+              {item.showLiveDot && anyLiveMatchActive && (
+                <span
+                  className={`w-2 h-2 rounded-full animate-pulse ${
+                    isActive ? 'bg-white' : 'bg-[#EF4444]'
+                  }`}
+                  aria-label="Live matches active"
+                />
+              )}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+});

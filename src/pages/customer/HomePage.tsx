@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Eye, EyeOff } from 'lucide-react';
 import { LiveStreamData } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { academyService } from '../../services/academies/academyService.ts';
@@ -67,7 +65,7 @@ export function HomePage() {
     recentlyWatchedStore.getMatches(),
   );
   const [errorDismissed, setErrorDismissed] = useState(false);
-  const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
+  const { spoilerFree } = useSpoilerFreeMode();
   const trackedSponsorsRef = useRef<Set<string>>(new Set());
 
   const streamsQuery = useStreamsListQuery();
@@ -337,82 +335,10 @@ export function HomePage() {
       .slice(0, 10);
   }, [reelsList]);
 
-  const anyLiveMatchActive = !loading && streams.some((s) => s.status === 'LIVE');
   const myTeams = myTeamsQuery.data?.teams || [];
 
-  const topNavLinks = useMemo(
-    () => [
-      { to: '/tournaments', label: t('nav.tournaments', 'Tournaments') },
-      { to: '/teams', label: t('nav.teams', 'Teams') },
-      { to: '/players', label: t('nav.players', 'Players') },
-      { to: '/academies', label: t('nav.academies', 'Academy') },
-      { to: '/leaderboards', label: t('nav.leaderboards', 'Leaderboard') },
-    ],
-    [t],
-  );
-
   return (
-    <div className="relative isolate space-y-5 md:space-y-6 pb-24 md:pb-8">
-      {/* Clean Single-Line Underline Navigation Bar */}
-      <div
-        className={`w-full border-b ${
-          isDarkArena ? 'border-white/10' : 'border-slate-200/80'
-        }`}
-      >
-        <div className="w-full mx-auto px-3 sm:px-5 lg:px-8">
-          <nav
-            aria-label="Home quick navigation"
-            className="flex items-center gap-5 overflow-x-auto no-scrollbar scroll-px-3"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedSport('ALL');
-                document
-                  .getElementById('for-you-section')
-                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-              className={`min-h-[42px] py-2 border-b-2 border-[#FF6B00] text-xs sm:text-[13px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                isDarkArena ? 'text-white' : 'text-slate-900'
-              }`}
-            >
-              {t('home.forYou', 'For You')}
-            </button>
-
-            <Link
-              to="/live"
-              className={`min-h-[42px] py-2 border-b-2 border-transparent text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
-                isDarkArena
-                  ? 'text-slate-300 hover:text-white hover:border-white/30'
-                  : 'text-slate-600 hover:text-slate-900 hover:border-slate-300'
-              }`}
-            >
-              <span>{t('home.liveNow', 'Live Now')}</span>
-              {anyLiveMatchActive && (
-                <span
-                  className="w-2 h-2 rounded-full bg-[#EF4444] animate-pulse"
-                  aria-label="Live matches active"
-                />
-              )}
-            </Link>
-
-            {topNavLinks.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={`min-h-[42px] py-2 border-b-2 border-transparent text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center transition-colors ${
-                  isDarkArena
-                    ? 'text-slate-300 hover:text-white hover:border-white/30'
-                    : 'text-slate-600 hover:text-slate-900 hover:border-slate-300'
-                }`}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-        </div>
-      </div>
-
+    <div className="relative isolate space-y-5 md:space-y-6 pb-24 md:pb-8 pt-2.5 md:pt-3">
       {/* Featured Hero Carousel */}
       <div className="w-full mx-auto px-3 sm:px-5 lg:px-8">
         <HomeHeroCarousel
@@ -425,35 +351,28 @@ export function HomePage() {
         />
       </div>
 
-      {/* Sport Shortcuts + Prominent Spoiler-Free Discovery Bar */}
+      {/* Sport Shortcuts */}
       <div className="w-full mx-auto px-3 sm:px-5 lg:px-8">
-        <div
-          className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b ${
-            isDarkArena ? 'border-white/10' : 'border-slate-200/80'
-          }`}
-        >
-          <div className="grid grid-cols-4 sm:flex sm:items-center gap-2.5 sm:gap-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="grid grid-cols-4 gap-2.5 sm:gap-3 flex-1">
             {SPORT_KEYS.map((sp) => {
               const active = selectedSport === sp;
               const label = getSportLabel(sp, t);
               return (
-                <button
-                  key={sp}
-                  type="button"
-                  aria-label={`${t('home.filterBySport', 'Filter by')} ${label}`}
-                  aria-pressed={active}
-                  onClick={() => setSelectedSport(active ? 'ALL' : sp)}
-                  className="group min-w-0 flex flex-col sm:flex-row items-center gap-1.5 sm:gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] rounded-xl"
-                >
-                  <span
-                    className={`relative w-11 h-11 sm:w-10 sm:h-10 shrink-0 rounded-2xl border overflow-hidden flex items-center justify-center transition-all group-active:scale-[0.96] ${
+                <div key={sp} className="min-w-0 flex flex-col items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`${t('home.filterBySport', 'Filter by')} ${label}`}
+                    aria-pressed={active}
+                    onClick={() => setSelectedSport(active ? 'ALL' : sp)}
+                    className={`group relative w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-2xl border overflow-hidden p-0 flex items-center justify-center transition-all hover:scale-[1.04] active:scale-[0.97] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] focus-visible:ring-offset-2 ${
                       active
                         ? isDarkArena
                           ? 'bg-[#FF6B00]/15 border-[#FF6B00] ring-1 ring-[#FF6B00]/50'
-                          : 'bg-orange-50 border-[#EA580C] ring-2 ring-[#EA580C]/35'
+                          : 'bg-orange-50 border-[#EA580C] ring-2 ring-[#EA580C]/40'
                         : isDarkArena
-                        ? 'bg-[#121927] border-white/15 group-hover:border-white/30'
-                        : 'bg-white border-slate-200 group-hover:border-slate-300'
+                        ? 'bg-[#121927] border-white/15 hover:border-white/30'
+                        : 'bg-white border-slate-200 hover:border-slate-300 shadow-xs'
                     }`}
                   >
                     <img
@@ -463,64 +382,23 @@ export function HomePage() {
                       loading="lazy"
                       decoding="async"
                       draggable={false}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-110"
                     />
-                  </span>
+                  </button>
                   <span
-                    className={`text-[11px] sm:text-xs font-semibold truncate max-w-full ${
+                    className={`text-[11px] sm:text-xs font-semibold truncate max-w-full pointer-events-none ${
                       active
                         ? 'text-[#FF6B00] font-bold'
                         : isDarkArena
-                        ? 'text-slate-200 group-hover:text-white'
-                        : 'text-slate-700 group-hover:text-slate-900'
+                        ? 'text-slate-200'
+                        : 'text-slate-700'
                     }`}
                   >
                     {label}
                   </span>
-                </button>
+                </div>
               );
             })}
-          </div>
-
-          <div className="flex items-center justify-between sm:justify-end gap-2">
-            {selectedSport !== 'ALL' ? (
-              <button
-                type="button"
-                onClick={handleClearSport}
-                className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
-                  isDarkArena
-                    ? 'bg-white/5 border-white/15 text-slate-200 hover:bg-white/10'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                {t('common.allSports', 'All Sports')}
-              </button>
-            ) : (
-              <span className="sm:hidden" />
-            )}
-
-            <button
-              type="button"
-              onClick={toggleSpoilerFree}
-              aria-pressed={spoilerFree}
-              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                spoilerFree
-                  ? 'bg-[#EA580C] border-[#EA580C] text-white'
-                  : isDarkArena
-                  ? 'bg-[#121927] border-white/15 text-slate-200 hover:border-white/30'
-                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              {spoilerFree ? (
-                <EyeOff className="w-3.5 h-3.5 text-orange-100 shrink-0" />
-              ) : (
-                <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              )}
-              <span>
-                {t('replays.spoilerFree', 'Spoiler-Free')}:{' '}
-                {spoilerFree ? t('home.spoilerOn', 'ON') : t('home.spoilerOff', 'OFF')}
-              </span>
-            </button>
           </div>
         </div>
       </div>

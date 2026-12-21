@@ -170,6 +170,10 @@ const TRANSLATIONS: Record<string, { en: string; hi: string }> = {
   'replays.signInTitle': { en: 'Sign in required for Match Replays', hi: 'मैच रीप्ले देखने के लिए साइन इन करें' },
   'replays.emptyTitle': { en: 'No replays published yet', hi: 'अभी कोई रीप्ले प्रकाशित नहीं हुआ है' },
   'replays.spoilerFree': { en: 'Spoiler-Free', hi: 'स्पॉइलर-फ्री' },
+  'replays.spoilerFreeDesc': {
+    en: 'Hide scores on completed matches & replays',
+    hi: 'समाप्त मैचों और रीप्ले का स्कोर छुपाएं',
+  },
   'players.badge': { en: 'Athlete Directory', hi: 'खिलाड़ी डायरेक्टरी' },
   'players.title': { en: 'Players Directory', hi: 'खिलाड़ी डायरेक्टरी' },
   'players.subtitle': {

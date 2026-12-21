@@ -9,6 +9,8 @@ import {
   Check,
   ChevronDown,
   ExternalLink,
+  Eye,
+  EyeOff,
   Languages,
   LogOut,
   Moon,
@@ -53,12 +55,14 @@ import { useScrollRestoration } from "../../hooks/useScrollRestoration.ts";
 import { shareNativeOrWeb } from "../../services/native/fileAndShareService.ts";
 import { buildUserProfileUrl } from "../../utils/shareUrl.ts";
 import { AppPermissionsPanel } from "../../components/common/AppPermissionsPanel.tsx";
+import { useSpoilerFreeMode } from "../../utils/viewerPreferences.ts";
 
 export function ProfilePage() {
   const { customerUser, customerLoading, refreshCustomer, logoutCustomer } =
     useAuth();
-  const { language, setLanguage } = useLanguage();
+  const { language, setLanguage, t } = useLanguage();
   const { isDarkArena, setTheme } = useCustomerTheme();
+  const { spoilerFree, toggleSpoilerFree } = useSpoilerFreeMode();
   const isHi = language === "hi";
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
@@ -736,6 +740,63 @@ export function ProfilePage() {
               </button>
             </div>
           </div>
+        </div>
+
+        {/* Spoiler-Free Score Masking Toggle */}
+        <div
+          className={`rounded-xl border p-3.5 flex items-center justify-between gap-3 ${subtleCard}`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 border transition-colors ${
+                spoilerFree
+                  ? isDarkArena
+                    ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-400"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-600"
+                  : isDarkArena
+                  ? "bg-white/5 border-white/10 text-slate-400"
+                  : "bg-white border-slate-200 text-slate-500"
+              }`}
+            >
+              {spoilerFree ? (
+                <EyeOff className="w-4 h-4" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold tracking-tight truncate">
+                {t("replays.spoilerFree", "Spoiler-Free")}
+              </p>
+              <p className={`text-[11px] leading-snug ${muted}`}>
+                {t(
+                  "replays.spoilerFreeDesc",
+                  "Hide scores on completed matches & replays",
+                )}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={spoilerFree}
+            aria-label={t("replays.spoilerFree", "Spoiler-Free")}
+            onClick={toggleSpoilerFree}
+            className={`relative inline-flex h-[32px] w-[58px] shrink-0 cursor-pointer items-center rounded-full p-[3px] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1CA32D] focus-visible:ring-offset-2 ${
+              spoilerFree
+                ? "bg-[#1CA32D]"
+                : isDarkArena
+                ? "bg-slate-600"
+                : "bg-slate-300"
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-[26px] w-[26px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                spoilerFree ? "translate-x-[26px]" : "translate-x-0"
+              }`}
+            />
+          </button>
         </div>
       </section>
 
