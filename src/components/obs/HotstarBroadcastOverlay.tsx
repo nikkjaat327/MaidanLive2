@@ -302,12 +302,19 @@ export function HotstarBroadcastOverlay({
               className={`pointer-events-auto min-w-0 transition-[width,max-width] duration-200 ease-out ${wrapperWidthClass}`}
             >
               <div
-                key={scoreFlashKey > 0 ? `sb-shell-${scoreFlashKey}` : 'sb-shell-0'}
                 style={clipShellStyle}
                 className={`relative overflow-hidden w-full ${hasCustomRadius ? '' : 'rounded-xl'} ${
-                  scoreFlashKey > 0 ? 'ml-score-flash' : ''
-                } ${matchStateTheme?.wrapperGlowClass || ''}`}
+                  matchStateTheme?.wrapperGlowClass || ''
+                }`}
               >
+                {scoreFlashKey > 0 && (
+                  <div
+                    key={`sf-${scoreFlashKey}`}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-20 ml-score-flash"
+                    style={clipShellStyle}
+                  />
+                )}
                 <div style={scoreboardSlideStyle} className="relative w-full overflow-hidden">
                   <ScoreboardStyleRenderer
                     stream={stream}

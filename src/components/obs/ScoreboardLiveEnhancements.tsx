@@ -3,6 +3,7 @@ import type { LiveScoreData, LiveStreamData } from '../../types/index.ts';
 import {
   computeCricketChaseState,
   formatCricketOvers,
+  getCurrentOverBalls,
   normalizeCricketDetails,
 } from '../../utils/cricketScoring.ts';
 import { normalizeKabaddiDetails } from '../../utils/kabaddiScoring.ts';
@@ -22,13 +23,71 @@ export interface MatchStateTheme {
   wrapperGlowClass: string;
 }
 
+function getLatestCricketDeliveryForCurrentInnings(
+  details: ReturnType<typeof normalizeCricketDetails>
+) {
+  const hist = details.deliveryHistory || [];
+  for (let i = hist.length - 1; i >= 0; i -= 1) {
+    const item = hist[i];
+    if (item && item.innings === details.innings) {
+      return item;
+    }
+  }
+  return null;
+}
+
+function getActiveKabaddiRaiderName(
+  details: ReturnType<typeof normalizeKabaddiDetails>
+): string {
+  const timeline = details.raidTimeline || [];
+  for (let i = timeline.length - 1; i >= 0; i -= 1) {
+    const raid = timeline[i];
+    if (!raid || raid.reverted) continue;
+    if (raid.team === details.activeRaidingTeam && raid.playerName?.trim()) {
+      return raid.playerName.trim();
+    }
+  }
+  return '';
+}
+
+function getEffectiveKabaddiPlayersOnCourt(
+  kd: ReturnType<typeof normalizeKabaddiDetails>,
+  side: 'A' | 'B',
+  rawDetails: Record<string, unknown>
+): number {
+  const maxPerSide = kd.rules?.playersPerSide ?? 7;
+  const rawRoster = side === 'A' ? rawDetails.courtPlayersA : rawDetails.courtPlayersB;
+  if (Array.isArray(rawRoster) && rawRoster.length > 0) {
+    return side === 'A' ? kd.playersOnCourtA : kd.playersOnCourtB;
+  }
+  const rawVal = side === 'A' ? rawDetails.playersOnCourtA : rawDetails.playersOnCourtB;
+  if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+    return Math.max(0, Math.min(maxPerSide, Math.round(rawVal)));
+  }
+  return side === 'A' ? kd.playersOnCourtA : kd.playersOnCourtB;
+}
+
+function getKabaddiAllOutCount(
+  side: ReturnType<typeof normalizeKabaddiDetails>['teamA'],
+  bonusPointsPerAllOut: number
+): number {
+  if (typeof side.allOutsInflicted === 'number' && Number.isFinite(side.allOutsInflicted)) {
+    return Math.max(0, side.allOutsInflicted);
+  }
+  if (side.allOutPoints > 0) {
+    const unit = Math.max(1, bonusPointsPerAllOut || 2);
+    return Math.max(1, Math.round(side.allOutPoints / unit));
+  }
+  return 0;
+}
+
 export function resolveMatchStateTheme(
   stream: LiveStreamData,
   score: LiveScoreData | null
 ): MatchStateTheme | null {
   if (!score || stream.status !== 'LIVE') return null;
   const sport = score.sportType || stream.gameName || '';
-  const details = (score.sportSpecificDetails || {}) as Record<string, any>;
+  const details = (score.sportSpecificDetails || {}) as Record<string, unknown>;
 
   if (sport === 'Cricket') {
     const cd = normalizeCricketDetails(details);
@@ -37,7 +96,17 @@ export function resolveMatchStateTheme(
       stream.teamAName || 'Team A',
       stream.teamBName || 'Team B'
     );
-    if (cd.isFreeHit || details.freeHit) {
+    if (chase.isMatchCompleted) return null;
+
+    const latestDelivery = getLatestCricketDeliveryForCurrentInnings(cd);
+    const isFreeHit =
+      Boolean(details.freeHit) ||
+      Boolean(
+        latestDelivery &&
+          (String(latestDelivery.extraType || '').toUpperCase() === 'NO_BALL' ||
+            String(latestDelivery.eventType || '').toUpperCase() === 'NO_BALL')
+      );
+    if (isFreeHit) {
       return {
         id: 'free_hit',
         label: 'FREE HIT',
@@ -45,6 +114,7 @@ export function resolveMatchStateTheme(
         wrapperGlowClass: 'ml-powerplay-glow',
       };
     }
+
     if (chase.isInningsBreak) {
       return {
         id: 'innings_break',
@@ -53,7 +123,9 @@ export function resolveMatchStateTheme(
         wrapperGlowClass: '',
       };
     }
-    const maxBalls = (cd.totalOvers || 0) * 6;
+
+    const oversLimit = cd.oversLimit || 0;
+    const maxBalls = oversLimit * 6;
     const bowledBalls = cd.battingTeam === 'B' ? cd.teamBBalls || 0 : cd.teamABalls || 0;
     if (maxBalls > 0 && maxBalls - bowledBalls > 0 && maxBalls - bowledBalls <= 6) {
       return {
@@ -63,7 +135,9 @@ export function resolveMatchStateTheme(
         wrapperGlowClass: 'ml-do-or-die-pulse',
       };
     }
-    if (details.powerplay || (bowledBalls < 36 && cd.totalOvers >= 10)) {
+
+    const powerplayBalls = oversLimit >= 10 ? Math.min(36, Math.max(12, Math.round(oversLimit * 0.3) * 6)) : 0;
+    if (Boolean(details.powerplay) || (powerplayBalls > 0 && bowledBalls < powerplayBalls)) {
       return {
         id: 'powerplay',
         label: 'POWERPLAY',
@@ -75,7 +149,16 @@ export function resolveMatchStateTheme(
 
   if (sport === 'Kabaddi') {
     const kd = normalizeKabaddiDetails(details);
-    if (kd.isDoOrDieRaid) {
+    if (kd.matchCompleted) return null;
+
+    const doOrDieExpiresAt = kd.doOrDie?.expiresAtIso ? Date.parse(kd.doOrDie.expiresAtIso) : NaN;
+    const doOrDieTimerActive =
+      Boolean(kd.doOrDie?.active) &&
+      (!Number.isFinite(doOrDieExpiresAt) || doOrDieExpiresAt > Date.now());
+    const pendingDoOrDie =
+      kd.activeRaidingTeam === 'A' ? Boolean(kd.pendingDoOrDieA) : Boolean(kd.pendingDoOrDieB);
+
+    if (doOrDieTimerActive || pendingDoOrDie) {
       return {
         id: 'do_or_die',
         label: 'DO-OR-DIE RAID',
@@ -83,11 +166,13 @@ export function resolveMatchStateTheme(
         wrapperGlowClass: 'ml-do-or-die-pulse',
       };
     }
+
+    const maxDefendersForSuperTackle = kd.rules?.superTackleMaxDefenders ?? 3;
     const defOnMat =
       kd.activeRaidingTeam === 'A'
-        ? kd.teamBPlayersOnMat ?? 7
-        : kd.teamAPlayersOnMat ?? 7;
-    if (defOnMat >= 1 && defOnMat <= 3) {
+        ? getEffectiveKabaddiPlayersOnCourt(kd, 'B', details)
+        : getEffectiveKabaddiPlayersOnCourt(kd, 'A', details);
+    if (defOnMat >= 1 && defOnMat <= maxDefendersForSuperTackle) {
       return {
         id: 'super_tackle',
         label: 'SUPER TACKLE ON',
@@ -100,7 +185,8 @@ export function resolveMatchStateTheme(
   if (sport === 'Football') {
     const mins = Number(details.timerMinutes ?? 0);
     const added = Number(details.stoppageMinutes ?? details.addedTime ?? 0);
-    if (added > 0 || mins >= 90 || String(details.half || '').toLowerCase().includes('extra')) {
+    const periodText = String(details.half ?? details.period ?? '').toLowerCase();
+    if (added > 0 || mins >= 90 || periodText.includes('extra') || periodText.includes('stoppage')) {
       return {
         id: 'stoppage_time',
         label: added > 0 ? `+${added}' STOPPAGE` : 'STOPPAGE TIME',
@@ -113,7 +199,9 @@ export function resolveMatchStateTheme(
   if (sport === 'Volleyball') {
     const a = Number(score.teamAScore ?? 0);
     const b = Number(score.teamBScore ?? 0);
-    const target = Number(details.currentSet ?? 1) >= Number(details.bestOfSets ?? 3) ? 15 : 25;
+    const currentSet = Number(details.currentSet ?? 1);
+    const bestOfSets = Number(details.bestOfSets ?? 3);
+    const target = currentSet >= bestOfSets ? 15 : 25;
     if (Math.max(a, b) >= target - 1 && Math.abs(a - b) >= 1) {
       return {
         id: 'match_point',
@@ -133,7 +221,7 @@ export function useScoreChangeFlash(score: LiveScoreData | null): number {
 
   const sig = useMemo(() => {
     if (!score) return '';
-    const d = (score.sportSpecificDetails || {}) as Record<string, any>;
+    const d = (score.sportSpecificDetails || {}) as Record<string, unknown>;
     return [
       score.teamAScore ?? 0,
       score.teamBScore ?? 0,
@@ -168,7 +256,7 @@ function buildTelemetryItems(
 ): TelemetryTickerItem[] {
   if (!score) return [];
   const sport = score.sportType || stream.gameName || '';
-  const d = (score.sportSpecificDetails || {}) as Record<string, any>;
+  const d = (score.sportSpecificDetails || {}) as Record<string, unknown>;
   const items: TelemetryTickerItem[] = [];
 
   if (sport === 'Cricket') {
@@ -187,20 +275,21 @@ function buildTelemetryItems(
         label: 'TARGET',
         value: `${chase.target}${chase.rrr !== null ? ` · RRR ${chase.rrr}` : ''}`,
       });
-    } else if (cd.totalOvers > 0 && crrNum > 0) {
+    } else if (cd.oversLimit > 0 && crrNum > 0) {
       items.push({
-        label: `PROJ (${cd.totalOvers}ov)`,
-        value: `${Math.round(crrNum * cd.totalOvers)}`,
+        label: `PROJ (${cd.oversLimit}ov)`,
+        value: `${Math.round(crrNum * cd.oversLimit)}`,
       });
     }
     if (cd.batsman1 || cd.batsman2) {
       const batters = [cd.batsman1, cd.batsman2].filter(Boolean).join(' & ');
       items.push({ label: 'CREASE', value: batters });
     }
-    if (Array.isArray(d.currentOverBalls) && d.currentOverBalls.length > 0) {
+    const currentOverBalls = getCurrentOverBalls(cd);
+    if (currentOverBalls.length > 0) {
       items.push({
         label: `OV ${formatCricketOvers(bowledBalls)}`,
-        value: d.currentOverBalls.slice(-6).join(' · '),
+        value: currentOverBalls.slice(-6).join(' · '),
       });
     }
     if (cd.bowler) {
@@ -208,34 +297,41 @@ function buildTelemetryItems(
     }
   } else if (sport === 'Kabaddi') {
     const kd = normalizeKabaddiDetails(d);
+    const maxPerSide = kd.rules?.playersPerSide ?? 7;
+    const onCourtA = getEffectiveKabaddiPlayersOnCourt(kd, 'A', d);
+    const onCourtB = getEffectiveKabaddiPlayersOnCourt(kd, 'B', d);
     items.push({
       label: 'MAT',
-      value: `${stream.teamAName || 'A'} ${kd.teamAPlayersOnMat ?? 7} · ${stream.teamBName || 'B'} ${kd.teamBPlayersOnMat ?? 7}`,
+      value: `${stream.teamAName || 'A'} ${onCourtA}/${maxPerSide} · ${stream.teamBName || 'B'} ${onCourtB}/${maxPerSide}`,
     });
     if (kd.activeRaidingTeam) {
       const sideName =
         kd.activeRaidingTeam === 'A'
           ? stream.teamAName || 'Team A'
           : stream.teamBName || 'Team B';
+      const raiderName = getActiveKabaddiRaiderName(kd);
       items.push({
         label: 'RAID',
-        value: kd.activeRaiderName ? `${kd.activeRaiderName} (${sideName})` : sideName,
+        value: raiderName ? `${raiderName} (${sideName})` : sideName,
       });
     }
-    const rA = Number(d.teamARaidPoints ?? 0);
-    const tA = Number(d.teamATacklePoints ?? 0);
-    const rB = Number(d.teamBRaidPoints ?? 0);
-    const tB = Number(d.teamBTacklePoints ?? 0);
+    const rA = kd.teamA?.raidPoints ?? 0;
+    const tA = kd.teamA?.tacklePoints ?? 0;
+    const rB = kd.teamB?.raidPoints ?? 0;
+    const tB = kd.teamB?.tacklePoints ?? 0;
     if (rA + tA + rB + tB > 0) {
       items.push({
         label: 'PTS SPLIT',
         value: `${rA}R/${tA}T vs ${rB}R/${tB}T`,
       });
     }
-    if (kd.teamAAllOuts || kd.teamBAllOuts) {
+    const allOutUnit = kd.rules?.allOutBonusPoints ?? 2;
+    const aoA = getKabaddiAllOutCount(kd.teamA, allOutUnit);
+    const aoB = getKabaddiAllOutCount(kd.teamB, allOutUnit);
+    if (aoA > 0 || aoB > 0) {
       items.push({
         label: 'ALL OUT',
-        value: `${kd.teamAAllOuts ?? 0} - ${kd.teamBAllOuts ?? 0}`,
+        value: `${aoA} - ${aoB}`,
       });
     }
   } else if (sport === 'Football') {
@@ -256,7 +352,7 @@ function buildTelemetryItems(
     if (Array.isArray(d.setHistory) && d.setHistory.length > 0) {
       const historyStr = d.setHistory
         .slice(-3)
-        .map((s: any) => `${s.teamA ?? s.teamAScore ?? 0}-${s.teamB ?? s.teamBScore ?? 0}`)
+        .map((s: Record<string, unknown>) => `${s.teamA ?? s.teamAScore ?? 0}-${s.teamB ?? s.teamBScore ?? 0}`)
         .join(' · ');
       items.push({ label: 'PREV', value: historyStr });
     }
@@ -298,6 +394,7 @@ export function RotatingTelemetryStrip({
 
   if (items.length === 0 && !stateTheme) return null;
   const activeItem = items.length > 0 ? items[idx % items.length] : null;
+  const shouldRotate = items.length > 1;
 
   return (
     <div
@@ -308,15 +405,15 @@ export function RotatingTelemetryStrip({
       <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
         {stateTheme && (
           <span
-            className={`inline-flex items-center px-1.5 py-0.2 rounded border text-[9px] font-black uppercase tracking-wider shrink-0 ${stateTheme.badgeClass}`}
+            className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-black uppercase tracking-wider shrink-0 ${stateTheme.badgeClass}`}
           >
             {stateTheme.label}
           </span>
         )}
         {activeItem && (
           <div
-            key={`${idx}-${activeItem.label}`}
-            className="ml-ticker-swap flex items-center gap-1.5 min-w-0 truncate"
+            key={shouldRotate ? `${idx}-${activeItem.label}` : activeItem.label}
+            className={`${shouldRotate ? 'ml-ticker-swap ' : ''}flex items-center gap-1.5 min-w-0 truncate`}
           >
             <span className="font-bold uppercase tracking-wider text-orange-400 shrink-0">
               {activeItem.label}
@@ -328,7 +425,7 @@ export function RotatingTelemetryStrip({
         )}
       </div>
 
-      {items.length > 1 && (
+      {shouldRotate && (
         <div className="hidden sm:flex items-center gap-1 shrink-0" aria-hidden="true">
           {items.map((_, dotIdx) => (
             <span

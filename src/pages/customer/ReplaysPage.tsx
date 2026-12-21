@@ -89,7 +89,7 @@ export function ReplaysPage() {
             }`}
           >
             {spoilerFree ? (
-              <EyeOff className="w-4 h-4 text-orange-400" />
+              <EyeOff className="w-4 h-4 text-orange-100" />
             ) : (
               <Eye className="w-4 h-4 text-slate-500" />
             )}
@@ -188,7 +188,7 @@ export function ReplaysPage() {
                 to={`/live/${stream.id}?mode=replay`}
                 useReplayThumbnail
               />
-              {stream.replayDescription && (
+              {stream.replayDescription && !spoilerFree && (
                 <p className="text-xs text-slate-600 px-1 line-clamp-2">{stream.replayDescription}</p>
               )}
             </div>

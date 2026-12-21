@@ -277,6 +277,76 @@ export function QuickLiveScoreControls({
     });
   };
 
+  const submitQuickCricketRuns = (runs: number, labelOverride?: string) => {
+    const s = quickStriker.trim() || cricketDetails.batsman1 || '';
+    const ns = quickNonStriker.trim() || cricketDetails.batsman2 || '';
+    const bw = quickBowler.trim() || cricketDetails.bowler || '';
+    void submitEvent(
+      {
+        type: 'RUNS',
+        runs,
+        striker: s || undefined,
+        nonStriker: ns || undefined,
+        bowler: bw || undefined,
+      },
+      labelOverride || `+${runs} run${runs === 1 ? '' : 's'}`,
+      'Cricket',
+      {
+        playerId: findDbPlayerId(s, battingRoster),
+        playerName: s || undefined,
+        assistPlayerId: findDbPlayerId(bw, bowlingRoster),
+        assistPlayerName: bw || undefined,
+      }
+    );
+  };
+
+  const submitQuickCricketWide = () => {
+    const s = quickStriker.trim() || cricketDetails.batsman1 || '';
+    const ns = quickNonStriker.trim() || cricketDetails.batsman2 || '';
+    const bw = quickBowler.trim() || cricketDetails.bowler || '';
+    void submitEvent(
+      {
+        type: 'WIDE',
+        extraRuns: 0,
+        striker: s || undefined,
+        nonStriker: ns || undefined,
+        bowler: bw || undefined,
+      },
+      'Wide +1',
+      'Cricket',
+      {
+        playerId: findDbPlayerId(s, battingRoster),
+        playerName: s || undefined,
+        assistPlayerId: findDbPlayerId(bw, bowlingRoster),
+        assistPlayerName: bw || undefined,
+      }
+    );
+  };
+
+  const submitQuickCricketNoBall = () => {
+    const s = quickStriker.trim() || cricketDetails.batsman1 || '';
+    const ns = quickNonStriker.trim() || cricketDetails.batsman2 || '';
+    const bw = quickBowler.trim() || cricketDetails.bowler || '';
+    void submitEvent(
+      {
+        type: 'NO_BALL',
+        extraRuns: 0,
+        batRuns: 0,
+        striker: s || undefined,
+        nonStriker: ns || undefined,
+        bowler: bw || undefined,
+      },
+      'No Ball +1',
+      'Cricket',
+      {
+        playerId: findDbPlayerId(s, battingRoster),
+        playerName: s || undefined,
+        assistPlayerId: findDbPlayerId(bw, bowlingRoster),
+        assistPlayerName: bw || undefined,
+      }
+    );
+  };
+
   const hotkeyActionsRef = useRef({
     sport,
     enabled:
@@ -287,10 +357,11 @@ export function QuickLiveScoreControls({
       !subModalOpen,
     onCricketRun: (runs: number) => {
       if (effectiveCricketLock) return;
-      void submitEvent({ type: 'RUN', runs }, `+${runs} Run${runs === 1 ? '' : 's'}`, 'Cricket');
+      submitQuickCricketRuns(runs, runs === 0 ? 'Dot ball' : runs === 4 ? 'FOUR!' : runs === 6 ? 'SIX!' : undefined);
     },
     onCricketWicket: () => {
       if (effectiveCricketLock) return;
+      setWicketType('CAUGHT');
       setNewBatsman('');
       setWicketModalOpen(true);
     },
@@ -317,10 +388,11 @@ export function QuickLiveScoreControls({
       !subModalOpen,
     onCricketRun: (runs: number) => {
       if (effectiveCricketLock) return;
-      void submitEvent({ type: 'RUN', runs }, `+${runs} Run${runs === 1 ? '' : 's'}`, 'Cricket');
+      submitQuickCricketRuns(runs, runs === 0 ? 'Dot ball' : runs === 4 ? 'FOUR!' : runs === 6 ? 'SIX!' : undefined);
     },
     onCricketWicket: () => {
       if (effectiveCricketLock) return;
+      setWicketType('CAUGHT');
       setNewBatsman('');
       setWicketModalOpen(true);
     },
@@ -974,19 +1046,19 @@ export function QuickLiveScoreControls({
       {!matchCompletionLock.locked && sport === 'Cricket' && !effectiveCricketLock && (
         <div className="sm:hidden grid grid-cols-4 gap-2 pt-1">
           {[
-            { label: '0', onClick: () => void submitEvent({ type: 'RUN', runs: 0 }, 'Dot ball', 'Cricket'), cls: btnNeutral },
-            { label: '1', onClick: () => void submitEvent({ type: 'RUN', runs: 1 }, '+1 Run', 'Cricket'), cls: btnNeutral },
-            { label: '2', onClick: () => void submitEvent({ type: 'RUN', runs: 2 }, '+2 Runs', 'Cricket'), cls: btnNeutral },
-            { label: '4', onClick: () => void submitEvent({ type: 'RUN', runs: 4 }, 'FOUR!', 'Cricket'), cls: 'bg-sky-600 text-white border-sky-500' },
-            { label: '6', onClick: () => void submitEvent({ type: 'RUN', runs: 6 }, 'SIX!', 'Cricket'), cls: 'bg-purple-600 text-white border-purple-500' },
-            { label: 'W', onClick: () => { setNewBatsman(''); setWicketModalOpen(true); }, cls: 'bg-red-600 text-white border-red-500' },
-            { label: 'WD', onClick: () => void submitEvent({ type: 'EXTRA', extraType: 'WIDE', runs: 1 }, 'Wide +1', 'Cricket'), cls: 'bg-amber-600 text-white border-amber-500' },
-            { label: 'NB', onClick: () => void submitEvent({ type: 'EXTRA', extraType: 'NO_BALL', runs: 1 }, 'No Ball +1', 'Cricket'), cls: 'bg-amber-600 text-white border-amber-500' },
+            { label: '0', onClick: () => submitQuickCricketRuns(0, 'Dot ball'), cls: btnNeutral },
+            { label: '1', onClick: () => submitQuickCricketRuns(1, '+1 Run'), cls: btnNeutral },
+            { label: '2', onClick: () => submitQuickCricketRuns(2, '+2 Runs'), cls: btnNeutral },
+            { label: '4', onClick: () => submitQuickCricketRuns(4, 'FOUR!'), cls: 'bg-sky-600 text-white border-sky-500' },
+            { label: '6', onClick: () => submitQuickCricketRuns(6, 'SIX!'), cls: 'bg-purple-600 text-white border-purple-500' },
+            { label: 'W', onClick: () => { setWicketType('CAUGHT'); setNewBatsman(''); setWicketModalOpen(true); }, cls: 'bg-red-600 text-white border-red-500' },
+            { label: 'WD', onClick: submitQuickCricketWide, cls: 'bg-amber-600 text-white border-amber-500' },
+            { label: 'NB', onClick: submitQuickCricketNoBall, cls: 'bg-amber-600 text-white border-amber-500' },
           ].map((btn) => (
             <button
               key={`mob-cric-${btn.label}`}
               type="button"
-              disabled={busy}
+              disabled={effectiveCricketLock}
               onClick={btn.onClick}
               className={`min-h-[50px] rounded-xl border font-mono text-base font-black active:scale-95 transition-transform disabled:opacity-40 ${btn.cls}`}
             >
