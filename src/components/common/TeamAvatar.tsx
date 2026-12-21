@@ -3,7 +3,7 @@ import { AppImage } from './AppImage.tsx';
 interface TeamAvatarProps {
   name: string;
   logoUrl?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   variant?: 'team' | 'player';
   fallbackMode?: 'initials' | 'placeholder';
 }
@@ -16,13 +16,15 @@ export function TeamAvatar({
   fallbackMode = 'initials',
 }: TeamAvatarProps) {
   const dims =
-    size === 'sm'
-      ? 'w-8 h-8 text-xs'
-      : size === 'lg'
-        ? 'w-12 h-12 text-base'
-        : 'w-10 h-10 text-sm';
+    size === 'xs'
+      ? 'w-6 h-6 text-[10px]'
+      : size === 'sm'
+        ? 'w-8 h-8 text-xs'
+        : size === 'lg'
+          ? 'w-12 h-12 text-base'
+          : 'w-10 h-10 text-sm';
 
-  const targetWidth = size === 'sm' ? 96 : size === 'lg' ? 192 : 128;
+  const targetWidth = size === 'xs' ? 64 : size === 'sm' ? 96 : size === 'lg' ? 192 : 128;
 
   return (
     <AppImage
