@@ -37,10 +37,12 @@ export function HuddleStrip({
   return (
     <section
       aria-label={isHi ? 'स्टोरीज़' : 'Stories'}
-      className="py-1"
+      className={`px-3.5 sm:px-4 pt-2 pb-3 border-b ${
+        isDarkArena ? 'border-white/10' : 'border-slate-100'
+      }`}
     >
-      <div className="flex items-start gap-3.5 overflow-x-auto no-scrollbar pb-1">
-        {/* Own Story Ring (Instagram-style Your Story + Add control) */}
+      <div className="flex items-start gap-3 overflow-x-auto no-scrollbar">
+        {/* Own Story Ring (Instagram-style My Story + orange Add badge) */}
         {(showAddControl || ownGroup) && (
           <div className="flex flex-col items-center shrink-0 w-[68px]">
             <div className="relative">
@@ -56,24 +58,18 @@ export function HuddleStrip({
                       ? 'अपनी स्टोरी जोड़ें'
                       : 'Add your story'
                 }
-                className={`w-16 h-16 rounded-full p-[2.5px] transition active:scale-95 cursor-pointer ${
-                  ownGroup
-                    ? 'bg-gradient-to-tr from-amber-400 via-[#EA580C] to-fuchsia-600'
-                    : isDarkArena
-                      ? 'bg-white/20'
-                      : 'bg-slate-300'
-                }`}
+                className="w-[66px] h-[66px] rounded-full p-[2.5px] transition active:scale-95 cursor-pointer bg-gradient-to-tr from-[#FF8A00] via-[#F43F5E] to-[#C026D3]"
               >
                 <div className={`w-full h-full rounded-full ${ringInnerBg} p-[2px]`}>
                   <AppImage
                     src={customerUser?.avatarUrl}
                     name={customerUser?.name || 'You'}
-                    alt={customerUser?.name || 'Your Story'}
+                    alt={customerUser?.name || 'My Story'}
                     variant="avatar"
                     maxWidth={144}
                     showSkeleton={false}
                     className="w-full h-full rounded-full font-bold text-base"
-                    fallbackClassName={isDarkArena ? 'bg-[#18202F] text-white' : 'bg-slate-900 text-white'}
+                    fallbackClassName="bg-gradient-to-br from-[#FF7A00] to-[#FF5500] text-white"
                   />
                 </div>
               </button>
@@ -84,19 +80,19 @@ export function HuddleStrip({
                     e.stopPropagation();
                     onAddHuddle();
                   }}
-                  aria-label={isHi ? 'नई स्टोरी जोड़ें' : 'Add to Your Story'}
-                  className={`absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#EA580C] text-white border-2 ${badgeBorderClass} flex items-center justify-center shadow-sm hover:bg-orange-700 cursor-pointer`}
+                  aria-label={isHi ? 'नई स्टोरी जोड़ें' : 'Add to My Story'}
+                  className={`absolute bottom-0 right-0 w-[22px] h-[22px] rounded-full bg-[#FF6B00] text-white border-2 ${badgeBorderClass} flex items-center justify-center shadow-sm hover:bg-[#EA580C] cursor-pointer`}
                 >
                   <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                 </button>
               )}
             </div>
             <span
-              className={`mt-1.5 text-[11px] font-medium truncate w-full text-center ${
-                isDarkArena ? 'text-slate-300' : 'text-slate-600'
+              className={`mt-1.5 text-[11.5px] font-semibold truncate w-full text-center ${
+                isDarkArena ? 'text-slate-200' : 'text-[#0B162B]'
               }`}
             >
-              {isHi ? 'आपकी स्टोरी' : 'Your Story'}
+              {isHi ? 'मेरी स्टोरी' : 'My Story'}
             </span>
           </div>
         )}
@@ -121,14 +117,12 @@ export function HuddleStrip({
         )}
 
         {peerGroups.map(({ group, originalIndex }) => {
-          const displayHandle = group.author.username
-            ? group.author.username
-            : group.author.name;
-          const isNonFollowing = group.isFollowedByMe === false;
+          const shortName =
+            group.author.name?.trim().split(/\s+/)[0] ||
+            group.author.username ||
+            'Player';
           const ringClass = group.hasUnseen
-            ? isNonFollowing
-              ? 'bg-gradient-to-tr from-amber-400 via-[#EA580C] to-sky-500'
-              : 'bg-gradient-to-tr from-amber-400 via-[#EA580C] to-fuchsia-600'
+            ? 'bg-gradient-to-tr from-[#FF8A00] via-[#F43F5E] to-[#C026D3]'
             : isDarkArena
               ? 'bg-white/25'
               : 'bg-slate-300';
@@ -141,7 +135,7 @@ export function HuddleStrip({
               className="flex flex-col items-center shrink-0 w-[68px] group focus:outline-none cursor-pointer"
             >
               <div
-                className={`w-16 h-16 rounded-full p-[2.5px] transition group-active:scale-95 ${ringClass}`}
+                className={`w-[66px] h-[66px] rounded-full p-[2.5px] transition group-active:scale-95 ${ringClass}`}
               >
                 <div className={`w-full h-full rounded-full ${ringInnerBg} p-[2px]`}>
                   <AppImage
@@ -152,22 +146,22 @@ export function HuddleStrip({
                     maxWidth={144}
                     showSkeleton={false}
                     className="w-full h-full rounded-full font-bold text-base"
-                    fallbackClassName={isDarkArena ? 'bg-[#18202F] text-white' : 'bg-slate-900 text-white'}
+                    fallbackClassName="bg-gradient-to-br from-[#FF7A00] to-[#FF5500] text-white"
                   />
                 </div>
               </div>
               <span
-                className={`mt-1.5 text-[11px] truncate w-full text-center ${
+                className={`mt-1.5 text-[11.5px] truncate w-full text-center ${
                   group.hasUnseen
                     ? isDarkArena
                       ? 'font-semibold text-white'
-                      : 'font-semibold text-slate-900'
+                      : 'font-semibold text-[#0B162B]'
                     : isDarkArena
                       ? 'font-medium text-slate-400'
                       : 'font-medium text-slate-500'
                 }`}
               >
-                {displayHandle}
+                {shortName}
               </span>
             </button>
           );

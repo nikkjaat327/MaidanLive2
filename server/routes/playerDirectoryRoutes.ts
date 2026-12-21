@@ -482,6 +482,12 @@ async function computePlayerCardStats(profile: any) {
   return emptyStats;
 }
 
+function hasUploadedIdentityDocument(profile: any): boolean {
+  const idv = profile?.identityVerification;
+  if (!idv || idv.verificationMethod === 'NONE') return false;
+  return Boolean(idv.identityDocFileId || idv.identityDocName);
+}
+
 function sanitizePublicPlayerProfile(
   profile: any,
   sports: any[],
@@ -491,6 +497,7 @@ function sanitizePublicPlayerProfile(
     cardStats?: any;
     followersCount?: number;
     followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
+    hasAchievementCertUploaded?: boolean;
   }
 ) {
   const privacy = profile.privacySettings || {
@@ -503,6 +510,15 @@ function sanitizePublicPlayerProfile(
   const isMinor = Boolean(profile.isMinor);
   const ageYears = !isMinor ? computeAgeYearsFromDob(profile.dateOfBirth) : null;
   const joinedAt = profile.approvedAt || profile.createdAt || null;
+  const isIdentityVerified = profile.identityVerification?.status === 'VERIFIED';
+  const hasIdentityDoc = hasUploadedIdentityDocument(profile);
+  const hasAchievementCert =
+    typeof extra?.hasAchievementCertUploaded === 'boolean'
+      ? extra.hasAchievementCertUploaded
+      : verifiedAchievements.some((a) => Boolean(a?.proofFileId));
+  const hasVerificationBadge = Boolean(
+    isIdentityVerified && hasIdentityDoc && hasAchievementCert
+  );
 
   return {
     id: profile._id.toString(),
@@ -526,7 +542,8 @@ function sanitizePublicPlayerProfile(
       showAcademyAffiliations: privacy.showAcademyAffiliations !== false,
     },
     isVerifiedPlayer: profile.approvalStatus === 'APPROVED' && Boolean(profile.uniquePlayerId),
-    isIdentityVerified: profile.identityVerification?.status === 'VERIFIED',
+    isIdentityVerified,
+    hasVerificationBadge,
     identityStatus: profile.identityVerification?.status || 'NOT_SUBMITTED',
     approvedAt: profile.approvedAt || null,
     joinedAt,
@@ -910,8 +927,11 @@ router.get(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const profile = await PlayerProfile.findOne({ userId: req.user!._id })
-        .select('approvalStatus uniquePlayerId fullName profilePhotoUrl adminRemarks')
+      const profile: any = await PlayerProfile.findOne({ userId: req.user!._id })
+        .select(
+          'approvalStatus uniquePlayerId fullName profilePhotoUrl adminRemarks identityVerification.verificationMethod identityVerification.identityDocName identityVerification.status'
+        )
+        .select('+identityVerification.identityDocFileId')
         .lean();
       if (!profile) {
         res.json({
@@ -919,9 +939,24 @@ router.get(
           isApproved: false,
           approvalStatus: null,
           uniquePlayerId: null,
+          hasIdentityDoc: false,
+          hasAchievementCertificate: false,
+          hasVerificationBadge: false,
         });
         return;
       }
+      const hasAchievementCertificate = Boolean(
+        await PlayerAchievement.exists({
+          playerProfileId: profile._id,
+          proofFileId: { $ne: null },
+        })
+      );
+      const hasIdentityDoc = hasUploadedIdentityDocument(profile);
+      const hasVerificationBadge = Boolean(
+        profile.identityVerification?.status === 'VERIFIED' &&
+          hasIdentityDoc &&
+          hasAchievementCertificate
+      );
       res.json({
         hasProfile: true,
         id: profile._id.toString(),
@@ -930,6 +965,9 @@ router.get(
         uniquePlayerId: profile.uniquePlayerId || null,
         fullName: profile.fullName,
         profilePhotoUrl: profile.profilePhotoUrl || '',
+        hasIdentityDoc,
+        hasAchievementCertificate,
+        hasVerificationBadge,
       });
     } catch (err) {
       console.error('[PlayerProfileSummary] Error:', err);
@@ -2118,6 +2156,7 @@ router.get(
         approvalStatus: 'APPROVED',
         ...(req.user?._id ? { userId: { $ne: req.user._id } } : {}),
       })
+        .select('+identityVerification.identityDocFileId')
         .sort({ approvedAt: -1, createdAt: -1 })
         .lean();
 
@@ -2134,13 +2173,23 @@ router.get(
     }
 
     const profileIds = searchableProfiles.map((p) => p._id);
-    const [allSports, allVerifiedAchievements] = await Promise.all([
+    const [allSports, allVerifiedAchievements, allProofAchievements] = await Promise.all([
       PlayerSportProfile.find({ playerProfileId: { $in: profileIds } }).lean(),
       PlayerAchievement.find({
         playerProfileId: { $in: profileIds },
         verificationStatus: 'VERIFIED',
       }).lean(),
+      PlayerAchievement.find({
+        playerProfileId: { $in: profileIds },
+        proofFileId: { $ne: null },
+      })
+        .select('playerProfileId')
+        .lean(),
     ]);
+
+    const profilesWithCert = new Set<string>(
+      allProofAchievements.map((a: any) => String(a.playerProfileId))
+    );
 
     const sportsByProfile = new Map<string, any[]>();
     for (const s of allSports) {
@@ -2201,7 +2250,8 @@ router.get(
         p,
         sportsByProfile.get(String(p._id)) || [],
         achByProfile.get(String(p._id)) || [],
-        []
+        [],
+        { hasAchievementCertUploaded: profilesWithCert.has(String(p._id)) }
       )
     );
 
@@ -2226,11 +2276,17 @@ router.get(
 
       let profile: any = null;
       if (/^(?:MLP|ML-PLY)-\d+$/i.test(rawId)) {
-        profile = await PlayerProfile.findOne({ uniquePlayerId: rawId.toUpperCase() }).lean();
+        profile = await PlayerProfile.findOne({ uniquePlayerId: rawId.toUpperCase() })
+          .select('+identityVerification.identityDocFileId')
+          .lean();
       } else if (mongoose.Types.ObjectId.isValid(rawId)) {
-        profile = await PlayerProfile.findById(rawId).lean();
+        profile = await PlayerProfile.findById(rawId)
+          .select('+identityVerification.identityDocFileId')
+          .lean();
       } else {
-        profile = await PlayerProfile.findOne({ uniquePlayerId: rawId }).lean();
+        profile = await PlayerProfile.findOne({ uniquePlayerId: rawId })
+          .select('+identityVerification.identityDocFileId')
+          .lean();
       }
 
       if (!profile || profile.approvalStatus !== 'APPROVED') {
@@ -2238,7 +2294,7 @@ router.get(
         return;
       }
 
-      const [sports, verifiedAchievements, linkedAcademies, cardStats] = await Promise.all([
+      const [sports, verifiedAchievements, hasProofCert, linkedAcademies, cardStats] = await Promise.all([
         PlayerSportProfile.find({ playerProfileId: profile._id }).sort({ createdAt: 1 }).lean(),
         PlayerAchievement.find({
           playerProfileId: profile._id,
@@ -2246,6 +2302,10 @@ router.get(
         })
           .sort({ year: -1 })
           .lean(),
+        PlayerAchievement.exists({
+          playerProfileId: profile._id,
+          proofFileId: { $ne: null },
+        }),
         resolvePlayerLinkedAcademies(profile, true),
         computePlayerCardStats(profile),
       ]);
@@ -2280,6 +2340,7 @@ router.get(
             cardStats,
             followersCount,
             followStatus,
+            hasAchievementCertUploaded: Boolean(hasProofCert),
           }
         ),
       });

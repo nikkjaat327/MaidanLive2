@@ -9,25 +9,35 @@ import {
   ZoomIn,
 } from 'lucide-react';
 
-export type CropAspectKey = 'original' | '1:1' | '4:5' | '9:16' | '16:9';
+export type CropAspectKey = 'original' | '3:4' | '4:5' | '1:1' | '1.91:1' | '9:16' | '16:9';
 
 interface ImageCropEditModalProps {
   open: boolean;
   file: File | null;
   title?: string;
   defaultAspect?: CropAspectKey;
+  allowedAspects?: CropAspectKey[];
+  autoSelectClosestAspect?: boolean;
+  outputSize?: { w: number; h: number };
   allowAspectSwitch?: boolean;
   onCancel: () => void;
   onSkipOriginal?: (file: File) => void;
   onApply: (editedFile: File) => void;
 }
 
-const ASPECT_OPTIONS: Array<{ key: CropAspectKey; label: string; ratio: number | null }> = [
-  { key: 'original', label: 'Original', ratio: null },
-  { key: '1:1', label: '1:1', ratio: 1 },
-  { key: '4:5', label: '4:5', ratio: 4 / 5 },
-  { key: '9:16', label: '9:16', ratio: 9 / 16 },
-  { key: '16:9', label: '16:9', ratio: 16 / 9 },
+const ASPECT_OPTIONS: Array<{
+  key: CropAspectKey;
+  label: string;
+  ratio: number | null;
+  exportSize: { w: number; h: number } | null;
+}> = [
+  { key: 'original', label: 'Original', ratio: null, exportSize: null },
+  { key: '3:4', label: '3:4', ratio: 3 / 4, exportSize: { w: 1080, h: 1440 } },
+  { key: '4:5', label: '4:5', ratio: 4 / 5, exportSize: { w: 1080, h: 1350 } },
+  { key: '1:1', label: '1:1', ratio: 1, exportSize: { w: 1080, h: 1080 } },
+  { key: '1.91:1', label: '1.91:1', ratio: 1080 / 566, exportSize: { w: 1080, h: 566 } },
+  { key: '9:16', label: '9:16', ratio: 9 / 16, exportSize: { w: 1080, h: 1920 } },
+  { key: '16:9', label: '16:9', ratio: 16 / 9, exportSize: { w: 1080, h: 608 } },
 ];
 
 const FILTER_PRESETS = [
@@ -43,6 +53,9 @@ export function ImageCropEditModal({
   file,
   title = 'Crop & Edit Photo',
   defaultAspect = 'original',
+  allowedAspects,
+  autoSelectClosestAspect = false,
+  outputSize,
   allowAspectSwitch = true,
   onCancel,
   onSkipOriginal,
@@ -85,6 +98,12 @@ export function ImageCropEditModal({
   } | null>(null);
   const lastTapRef = useRef<number>(0);
 
+  const visibleAspectOptions = useMemo(() => {
+    if (!allowedAspects || allowedAspects.length === 0) return ASPECT_OPTIONS;
+    const filtered = ASPECT_OPTIONS.filter((opt) => allowedAspects.includes(opt.key));
+    return filtered.length > 0 ? filtered : ASPECT_OPTIONS;
+  }, [allowedAspects]);
+
   useEffect(() => {
     if (!open || !file) {
       setImgUrl('');
@@ -103,14 +122,28 @@ export function ImageCropEditModal({
 
     const img = new Image();
     img.onload = () => {
-      setNaturalSize({ w: img.naturalWidth || 1, h: img.naturalHeight || 1 });
+      const nw = img.naturalWidth || 1;
+      const nh = img.naturalHeight || 1;
+      setNaturalSize({ w: nw, h: nh });
+      if (autoSelectClosestAspect) {
+        const ratio = nw / Math.max(1, nh);
+        if (ratio >= 1.32 && visibleAspectOptions.some((o) => o.key === '1.91:1')) {
+          setAspectKey('1.91:1');
+        } else if (ratio >= 0.92 && ratio < 1.32 && visibleAspectOptions.some((o) => o.key === '1:1')) {
+          setAspectKey('1:1');
+        } else if (ratio <= 0.77 && visibleAspectOptions.some((o) => o.key === '3:4')) {
+          setAspectKey('3:4');
+        } else if (visibleAspectOptions.some((o) => o.key === '4:5')) {
+          setAspectKey('4:5');
+        }
+      }
     };
     img.src = url;
 
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [open, file, defaultAspect]);
+  }, [open, file, defaultAspect, autoSelectClosestAspect, visibleAspectOptions]);
 
   const rotatedDims = useMemo(() => {
     const isSwapped = rotation % 180 !== 0;
@@ -139,9 +172,9 @@ export function ImageCropEditModal({
 
   const stageStyle = useMemo(() => {
     const viewportMaxW =
-      typeof window !== 'undefined' ? Math.max(240, window.innerWidth - 56) : 360;
-    const maxW = Math.min(360, viewportMaxW);
-    const maxH = 340;
+      typeof window !== 'undefined' ? Math.max(260, window.innerWidth - 48) : 380;
+    const maxW = Math.min(390, viewportMaxW);
+    const maxH = 420;
     let w = maxW;
     let h = w / targetRatio;
     if (h > maxH) {
@@ -168,6 +201,14 @@ export function ImageCropEditModal({
       y: Math.max(-maxPanY, Math.min(maxPanY, ny)),
     };
   };
+
+  useEffect(() => {
+    setPan((prev) => {
+      const clamped = clampPan(prev.x, prev.y, zoom);
+      if (clamped.x === prev.x && clamped.y === prev.y) return prev;
+      return clamped;
+    });
+  }, [stageStyle.width, stageStyle.height, rotatedDims.w, rotatedDims.h, zoom]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     try {
@@ -294,15 +335,17 @@ export function ImageCropEditModal({
       const stageW = parseFloat(stageStyle.width) || 320;
       const stageH = parseFloat(stageStyle.height) || 320;
 
-      const maxOutSide = 1440;
-      const outW =
-        effTargetRatio >= 1
-          ? maxOutSide
-          : Math.max(320, Math.round(maxOutSide * effTargetRatio));
-      const outH =
-        effTargetRatio >= 1
-          ? Math.max(320, Math.round(maxOutSide / effTargetRatio))
-          : maxOutSide;
+      const presetOut = outputSize || opt?.exportSize;
+      const outW = presetOut
+        ? presetOut.w
+        : effTargetRatio >= 1
+          ? 1080
+          : Math.max(320, Math.round(1440 * effTargetRatio));
+      const outH = presetOut
+        ? presetOut.h
+        : effTargetRatio >= 1
+          ? Math.max(320, Math.round(1080 / effTargetRatio))
+          : 1440;
 
       const canvas = document.createElement('canvas');
       canvas.width = outW;
@@ -310,7 +353,7 @@ export function ImageCropEditModal({
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Canvas unavailable');
 
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, outW, outH);
       if (cssFilter !== 'brightness(100%) contrast(100%) saturate(100%) sepia(0%) grayscale(0%)') {
         try {
@@ -320,13 +363,22 @@ export function ImageCropEditModal({
         }
       }
 
-      const baseScale = Math.max(stageW / effRotatedW, stageH / effRotatedH);
+      const outBaseScale = Math.max(outW / effRotatedW, outH / effRotatedH);
+      const effScale = outBaseScale * zoom;
+      const drawnOutW = effRotatedW * effScale;
+      const drawnOutH = effRotatedH * effScale;
+      const maxOutPanX = Math.max(0, (drawnOutW - outW) / 2);
+      const maxOutPanY = Math.max(0, (drawnOutH - outH) / 2);
       const scaleToOut = outW / stageW;
+      const clampedOutPanX = Math.max(-maxOutPanX, Math.min(maxOutPanX, pan.x * scaleToOut));
+      const clampedOutPanY = Math.max(-maxOutPanY, Math.min(maxOutPanY, pan.y * scaleToOut));
 
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.save();
-      ctx.translate(outW / 2 + pan.x * scaleToOut, outH / 2 + pan.y * scaleToOut);
+      ctx.translate(outW / 2 + clampedOutPanX, outH / 2 + clampedOutPanY);
       ctx.rotate((rotation * Math.PI) / 180);
-      ctx.scale((flipX ? -1 : 1) * zoom * baseScale * scaleToOut, zoom * baseScale * scaleToOut);
+      ctx.scale((flipX ? -1 : 1) * effScale, effScale);
       ctx.drawImage(img, -realW / 2, -realH / 2, realW, realH);
       ctx.restore();
 
@@ -439,14 +491,23 @@ export function ImageCropEditModal({
           </div>
 
           <p className="text-[11px] text-center text-slate-400">
-            Pinch with 2 fingers or slide to zoom · Double-tap to toggle 2× · Drag to crop
+            {(() => {
+              const activeOpt = ASPECT_OPTIONS.find((o) => o.key === aspectKey);
+              const sizeInfo = outputSize || activeOpt?.exportSize;
+              return sizeInfo ? (
+                <span className="font-semibold text-slate-300 mr-1.5 tabular-nums">
+                  {sizeInfo.w} × {sizeInfo.h} px ·
+                </span>
+              ) : null;
+            })()}
+            Pinch or slide to zoom · Double-tap 2× · Drag to fit frame
           </p>
 
           {/* Aspect Ratio + Rotate/Flip Controls */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             {allowAspectSwitch && (
               <div className="flex flex-wrap items-center gap-1.5">
-                {ASPECT_OPTIONS.map((opt) => (
+                {visibleAspectOptions.map((opt) => (
                   <button
                     key={opt.key}
                     type="button"

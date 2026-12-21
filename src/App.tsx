@@ -63,6 +63,12 @@ function LegacySkillRedirect() {
   return <Navigate to={target} replace />;
 }
 
+function LegacyPostRedirect() {
+  const { postId } = useParams<{ postId?: string }>();
+  const target = postId ? `/updates/${encodeURIComponent(postId)}` : "/updates";
+  return <Navigate to={target} replace />;
+}
+
 const CHUNK_RELOAD_GUARD_KEY = "maidanlive_chunk_reload_at";
 
 function isDynamicImportError(err: unknown): boolean {
@@ -800,6 +806,7 @@ export default function App() {
                     <Route path="/" element={<InitialHomeOrDefaultRoute />} />
                     <Route path="/updates" element={<UpdatesPage />} />
                     <Route path="/updates/:postId" element={<PostDetailPage />} />
+                    <Route path="/posts/:postId" element={<LegacyPostRedirect />} />
                     <Route path="/skills" element={<ReelsPage />} />
                     <Route path="/skills/:reelId" element={<ReelsPage />} />
                     <Route path="/reels" element={<LegacySkillRedirect />} />

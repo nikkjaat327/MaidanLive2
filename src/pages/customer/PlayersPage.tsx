@@ -513,10 +513,12 @@ export function PlayersPage() {
                       >
                         {vp.fullName}
                       </h2>
-                      <BadgeCheck
-                        className="w-4 h-4 text-white fill-[#FF6B00] shrink-0"
-                        aria-label="Verified Player"
-                      />
+                      {vp.hasVerificationBadge && (
+                        <BadgeCheck
+                          className="w-4 h-4 text-white fill-[#FF6B00] shrink-0"
+                          aria-label="Verified Player"
+                        />
+                      )}
                     </div>
 
                     {vp.uniquePlayerId && (

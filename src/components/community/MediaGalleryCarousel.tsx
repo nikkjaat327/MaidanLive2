@@ -25,6 +25,7 @@ interface MediaGalleryCarouselProps {
   imageVariant?: AppImageVariant;
   containerClassName?: string;
   slideClassName?: string;
+  slideStyle?: React.CSSProperties;
   imageClassName?: string;
   imageMaxWidth?: number;
   autoPlayVideoWhenVisible?: boolean;
@@ -35,6 +36,7 @@ interface MediaGalleryCarouselProps {
   dotsBelow?: boolean;
   onImageTap?: (index: number) => void;
   onImageDoubleTap?: (index: number, point?: { xPct: number; yPct: number }) => void;
+  onImageLoadSuccess?: (index: number, dims: { width: number; height: number }) => void;
   onVideoTap?: (index: number, item: CarouselMediaItem) => void;
   onVideoDoubleTap?: (index: number, item: CarouselMediaItem, point?: { xPct: number; yPct: number }) => void;
   allowWrapChevrons?: boolean;
@@ -51,7 +53,8 @@ export function MediaGalleryCarousel({
   imageVariant = 'post',
   containerClassName = '',
   slideClassName = '',
-  imageClassName = 'w-full max-h-[540px] object-contain',
+  slideStyle,
+  imageClassName = 'w-full h-full object-cover',
   imageMaxWidth = 960,
   autoPlayVideoWhenVisible = false,
   showCounterBadge = true,
@@ -61,6 +64,7 @@ export function MediaGalleryCarousel({
   dotsBelow = false,
   onImageTap,
   onImageDoubleTap,
+  onImageLoadSuccess,
   onVideoTap,
   onVideoDoubleTap,
   allowWrapChevrons = true,
@@ -355,6 +359,7 @@ export function MediaGalleryCarousel({
             <div
               key={`${item.url}_${idx}`}
               onClick={(e) => handleSlideClick(idx, e)}
+              style={variant === 'post' && !isVideo ? slideStyle : undefined}
               className={`w-full shrink-0 flex items-center justify-center relative ${slideClassName} ${
                 (isVideo && !isPreview && (onVideoTap || onVideoDoubleTap)) ||
                 (!isVideo && !isPreview && (onImageTap || onImageDoubleTap))
@@ -363,7 +368,7 @@ export function MediaGalleryCarousel({
               }`}
             >
               {!isNear ? (
-                <div className="w-full h-64 bg-slate-900" aria-hidden="true" />
+                <div className="w-full h-full min-h-[260px] bg-slate-100" aria-hidden="true" />
               ) : isVideo ? (
                 <ShortVideoPlayer
                   src={resolveApiMediaUrl(item.url)}
@@ -386,6 +391,7 @@ export function MediaGalleryCarousel({
                   showRetryButton={variant !== 'academy' || items.length === 1}
                   showSkeleton
                   draggable={false}
+                  onLoadSuccess={onImageLoadSuccess ? (dims) => onImageLoadSuccess(idx, dims) : undefined}
                   className="w-full h-full flex items-center justify-center"
                   imgClassName={imageClassName}
                 />

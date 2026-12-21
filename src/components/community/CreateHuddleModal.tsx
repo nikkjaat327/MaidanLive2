@@ -171,7 +171,7 @@ export function CreateHuddleModal({
     setError(null);
     setPreparing(true);
     try {
-      const normalized = await normalizeImageFileForUpload(rawFile, 1440, 0.88);
+      const normalized = await normalizeImageFileForUpload(rawFile, 1920, 0.88);
       const nextUrl = URL.createObjectURL(normalized);
       const dims = await readImageDimensions(nextUrl);
       revokePreview();

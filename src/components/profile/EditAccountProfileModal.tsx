@@ -805,6 +805,7 @@ export function EditAccountProfileModal({
         file={pendingAvatarFile}
         title="Crop & Edit Profile Photo"
         defaultAspect="1:1"
+        outputSize={{ w: 512, h: 512 }}
         allowAspectSwitch={false}
         onCancel={() => setPendingAvatarFile(null)}
         onSkipOriginal={(orig) => {

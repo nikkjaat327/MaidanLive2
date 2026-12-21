@@ -53,14 +53,24 @@ function captureVideoFrameBlob(video: HTMLVideoElement): Promise<Blob | null> {
   return new Promise((resolve) => {
     try {
       if (video.videoWidth > 0 && video.videoHeight > 0) {
+        const outW = 1080;
+        const outH = 1920;
         const canvas = document.createElement('canvas');
-        const scale = Math.min(1, 720 / video.videoWidth);
-        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        canvas.width = outW;
+        canvas.height = outH;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.82);
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          const scale = Math.max(outW / vw, outH / vh);
+          const drawW = vw * scale;
+          const drawH = vh * scale;
+          const dx = (outW - drawW) / 2;
+          const dy = (outH - drawH) / 2;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(video, dx, dy, drawW, drawH);
+          canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.88);
           return;
         }
       }

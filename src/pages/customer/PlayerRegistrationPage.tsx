@@ -102,7 +102,13 @@ export function PlayerRegistrationPage() {
     [gateReason, safeNextPath, isHi]
   );
 
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const initialStep = (() => {
+    const raw = Number(searchParams.get('step'));
+    if (raw === 2) return 2 as const;
+    if (raw === 3 || raw === 4) return 3 as const;
+    return 1 as const;
+  })();
+  const [step, setStep] = useState<1 | 2 | 3>(initialStep);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -268,7 +274,10 @@ export function PlayerRegistrationPage() {
     enabled: !loading && !existingProfile && Boolean(customerUser?.id),
     onRestore: (d) => {
       if (!d) return;
-      if (d.step) setStep(d.step);
+      if (d.step) {
+        const clamped = Number(d.step) >= 3 ? 3 : Number(d.step) === 2 ? 2 : 1;
+        setStep(clamped);
+      }
       if (d.fullName) setFullName(d.fullName);
       if (d.profilePhotoUrl) setProfilePhotoUrl(d.profilePhotoUrl);
       if (d.profilePhotoFileId) setProfilePhotoFileId(d.profilePhotoFileId);
@@ -767,19 +776,18 @@ export function PlayerRegistrationPage() {
       )}
 
       {/* Stepper Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         {[
           { id: 1 as const, label: isHi ? '1. बुनियादी जानकारी' : '1. Basic Info' },
           { id: 2 as const, label: isHi ? '2. खेल' : '2. Sports' },
-          { id: 3 as const, label: isHi ? '3. उपलब्धियां' : '3. Achievements' },
-          { id: 4 as const, label: isHi ? '4. पहचान व सबमिट' : '4. Identity & Submit' },
+          { id: 3 as const, label: isHi ? '3. सत्यापन व सबमिट' : '3. Verification & Submit' },
         ].map((item) => (
           <button
             key={item.id}
             type="button"
             aria-pressed={step === item.id}
             onClick={() => setStep(item.id)}
-            className={`min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-colors ${
+            className={`min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-colors ${
               step === item.id
                 ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs'
                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
@@ -1366,509 +1374,590 @@ export function PlayerRegistrationPage() {
                 onClick={() => setStep(3)}
                 className="px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
               >
-                {isHi ? 'आगे: उपलब्धियां (वैकल्पिक) →' : 'Next: Achievements (Optional) →'}
+                {isHi ? 'आगे: सत्यापन व सबमिट →' : 'Next: Verification & Submit →'}
               </button>
             </div>
           </div>
         )}
 
-        {/* STEP 3: ACHIEVEMENTS WITH MANDATORY PROOF PER ENTRY */}
-        {step === 3 && (
-          <div className="space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-lg font-bold text-slate-900">
-                  {isHi ? 'उपलब्धियां व प्रमाणपत्र (वैकल्पिक)' : 'Achievements & Certificates (Optional)'}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {isHi
-                    ? 'प्रत्येक जोड़ी गई उपलब्धि के लिए सहायक प्रमाण (प्रमाणपत्र, आधिकारिक स्कोरकार्ड या पुरस्कार पत्र) आवश्यक है और स्वतंत्र रूप से सत्यापित किया जाता है।'
-                    : 'Every added achievement requires supporting proof (certificate, official scorecard, or award letter) and is verified independently.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={addAchievement}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                {isHi ? 'उपलब्धि जोड़ें' : 'Add Achievement'}
-              </button>
-            </div>
+        {/* STEP 3: COMBINED VERIFICATION DOCUMENTS (AADHAAR/GOVT ID + ACHIEVEMENT CERTIFICATES) & SUBMIT */}
+        {step === 3 && (() => {
+          const hasIdDocReady = Boolean(
+            identityDocFileId ||
+              (existingProfile?.identityVerification?.verificationMethod !== 'NONE' &&
+                (existingProfile?.identityVerification?.hasIdentityDoc ||
+                  Boolean(existingProfile?.identityVerification?.identityDocName)))
+          );
+          const hasCertReady = achievements.some((a) => Boolean(a.proofFileId));
+          const hasBothReady = hasIdDocReady && hasCertReady;
+          const hasOnlyOneReady = (hasIdDocReady || hasCertReady) && !hasBothReady;
 
-            {achievements.length === 0 ? (
-              <div className="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-6 text-center space-y-2">
-                <Award className="w-7 h-7 text-slate-400 mx-auto" />
-                <p className="text-sm text-slate-600">
-                  {isHi
-                    ? 'अभी कोई उपलब्धि नहीं जोड़ी गई है। उपलब्धियां वैकल्पिक हैं और पंजीकरण के बाद भी कभी जोड़ी जा सकती हैं।'
-                    : 'No achievements added yet. Achievements are optional and can also be added anytime after registration.'}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {achievements.map((ach, idx) => (
-                  <div
-                    key={ach.id || `ach-${idx}`}
-                    className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-800">
-                          {isHi ? `उपलब्धि #${idx + 1}` : `Achievement #${idx + 1}`}
-                        </span>
-                        {ach.verificationStatus && (
-                          <span
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                              ach.verificationStatus === 'VERIFIED'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : ach.verificationStatus === 'REJECTED'
-                                ? 'bg-red-100 text-red-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {ach.verificationStatus.replace(/_/g, ' ')}
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setAchievements((prev) => prev.filter((_, i) => i !== idx))}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        {isHi ? 'हटाएं' : 'Remove'}
-                      </button>
-                    </div>
-
-                    {ach.verificationRemarks && (
-                      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                        {isHi ? 'समीक्षक नोट:' : 'Reviewer Note:'} {ach.verificationRemarks}
-                      </p>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          {isHi ? 'उपलब्धि स्तर *' : 'Achievement Level *'}
-                        </label>
-                        <select
-                          value={ach.level}
-                          onChange={(e) =>
-                            setAchievements((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, level: e.target.value as AchievementLevel } : item
-                              )
-                            )
-                          }
-                          className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-                        >
-                          {ACHIEVEMENT_LEVELS.map((lvl) => (
-                            <option key={lvl} value={lvl}>
-                              {isHi ? ACHIEVEMENT_LEVEL_HI[lvl] || lvl : lvl}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          {isHi ? 'खेल *' : 'Sport *'}
-                        </label>
-                        <input
-                          type="text"
-                          value={ach.sportName}
-                          onChange={(e) =>
-                            setAchievements((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, sportName: e.target.value } : item
-                              )
-                            )
-                          }
-                          placeholder={isHi ? 'जैसे, क्रिकेट' : 'e.g., Cricket'}
-                          className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          {isHi ? 'उपलब्धि शीर्षक *' : 'Achievement Title *'}
-                        </label>
-                        <input
-                          type="text"
-                          value={ach.title}
-                          onChange={(e) =>
-                            setAchievements((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, title: e.target.value } : item))
-                            )
-                          }
-                          placeholder={
-                            isHi
-                              ? 'जैसे, स्वर्ण पदक — राज्य सब-जूनियर कबड्डी चैंपियनशिप'
-                              : 'e.g., Gold Medal — State Sub-Junior Kabaddi Championship'
-                          }
-                          className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          {isHi ? 'टूर्नामेंट / महासंघ' : 'Tournament / Federation'}
-                        </label>
-                        <input
-                          type="text"
-                          value={ach.organizationOrTournament || ''}
-                          onChange={(e) =>
-                            setAchievements((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, organizationOrTournament: e.target.value } : item
-                              )
-                            )
-                          }
-                          placeholder={isHi ? 'जैसे, राज्य खेल महासंघ' : 'e.g., State Sports Federation'}
-                          className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          {isHi ? 'वर्ष *' : 'Year *'}
-                        </label>
-                        <input
-                          type="number"
-                          min={1950}
-                          max={new Date().getFullYear() + 1}
-                          value={ach.year === 0 || (ach.year as unknown) === '' ? '' : ach.year}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            setAchievements((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, year: (raw === '' ? '' : Number(raw)) as number }
-                                  : item
-                              )
-                            );
-                          }}
-                          placeholder={`e.g., ${new Date().getFullYear()}`}
-                          className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          {isHi ? 'विवरण (वैकल्पिक)' : 'Description (Optional)'}
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={ach.description || ''}
-                          onChange={(e) =>
-                            setAchievements((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, description: e.target.value } : item
-                              )
-                            )
-                          }
-                          placeholder={isHi ? 'मैच प्रदर्शन, पदक या पुरस्कार विवरण लिखें...' : 'Mention match performance, medal, or award details...'}
-                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Mandatory Proof Upload */}
-                    <div className="bg-white border border-slate-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 text-xs">
-                        {ach.proofFileId ? (
-                          <>
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                            <span className="font-semibold text-emerald-800 truncate max-w-[260px]">
-                              {isHi ? 'प्रमाण संलग्न: ' : 'Proof Attached: '}
-                              {ach.proofFileName || (isHi ? 'दस्तावेज़' : 'Document')}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
-                            <span className="font-semibold text-red-700">
-                              {isHi
-                                ? 'सहायक प्रमाण आवश्यक (प्रमाणपत्र / स्कोरकार्ड PDF या छवि) *'
-                                : 'Supporting Proof Required (Certificate / Scorecard PDF or Image) *'}
-                            </span>
-                          </>
-                        )}
-                      </div>
-
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>
-                          {uploadingAchIdx === idx
-                            ? isHi
-                              ? 'अपलोड हो रहा है...'
-                              : 'Uploading...'
-                            : ach.proofFileId
-                              ? isHi
-                                ? 'प्रमाण बदलें'
-                                : 'Replace Proof'
-                              : isHi
-                                ? 'प्रमाण अपलोड करें'
-                                : 'Upload Proof'}
-                        </span>
-                        <input
-                          type="file"
-                          accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
-                          className="hidden"
-                          disabled={uploadingAchIdx === idx}
-                          onChange={(e) => handleAchievementProofUpload(idx, e.target.files?.[0] || null)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold"
-              >
-                {isHi ? '← पीछे' : '← Back'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep(4)}
-                className="px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
-              >
-                {isHi ? 'आगे: पहचान सत्यापन →' : 'Next: Identity Verification →'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 4: OPTIONAL IDENTITY VERIFICATION + ACADEMY AFFILIATION + SUBMIT */}
-        {step === 4 && (
-          <div className="space-y-6">
-            <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-                <div>
-                  <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
-                    {registrationPolicy.requirePlayerAdminApproval
-                      ? isHi
-                        ? 'प्लेयर आईडी पंजीकरण (समीक्षा नीति सक्रिय)'
-                        : 'Player ID Registration (Admin Review Enabled)'
-                      : isHi
-                        ? 'तुरंत प्लेयर आईडी पाएं · पहचान सत्यापन वैकल्पिक है'
-                        : 'Instant Player ID · Identity Docs Optional'}
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    {isHi
-                      ? 'आप बिना आधार या सरकारी आईडी के भी अपनी प्लेयर आईडी बना सकते हैं। डिजिटल कार्ड पर "Verified ✓" बैज पाने के लिए पहचान दस्तावेज़ जोड़ें।'
-                      : 'You can create your official Player ID immediately without Aadhaar or Govt ID. Add an optional ID document anytime to earn the "Verified ✓" badge on your Digital Player Card.'}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                aria-pressed={includeIdentityDocs}
-                onClick={() => setIncludeIdentityDocs((prev) => !prev)}
-                className={`min-h-[42px] px-4 py-2 rounded-lg text-xs font-bold border transition-colors shrink-0 ${
-                  includeIdentityDocs
-                    ? 'bg-emerald-700 text-white border-emerald-700'
-                    : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
-                }`}
-              >
-                {includeIdentityDocs
-                  ? isHi
-                    ? '✓ पहचान दस्तावेज़ जोड़ रहे हैं (बंद करें)'
-                    : '✓ Adding Identity Docs (Skip Instead)'
-                  : isHi
-                    ? '+ Verified ✓ बैज के लिए ID जोड़ें (वैकल्पिक)'
-                    : '+ Verify Identity for Verified ✓ Badge (Optional)'}
-              </button>
-            </div>
-
-            {includeIdentityDocs && (
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4">
-                <div className="flex items-start gap-3">
-                  <Lock className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="font-display text-base font-bold text-slate-900">
-                      {isHi ? 'वैकल्पिक पहचान सत्यापन (एन्क्रिप्टेड व सीमित)' : 'Optional Identity Verification (Encrypted & Restricted)'}
-                    </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      {isHi
-                        ? 'आधार संख्या AES-256-GCM द्वारा एन्क्रिप्ट की जाती है, तुरंत मास्क होती है और कभी सार्वजनिक नहीं दिखती। दस्तावेज़ केवल अधिकृत MaidanLive समीक्षकों के लिए सीमित हैं।'
-                        : 'Aadhaar numbers are encrypted at rest with AES-256-GCM, masked immediately, and never displayed publicly. Verification documents are restricted solely to authorized MaidanLive reviewers.'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={verificationMethod === 'AADHAAR'}
-                    onClick={() => setVerificationMethod('AADHAAR')}
-                    className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-                      verificationMethod === 'AADHAAR'
-                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {isHi ? 'आधार सत्यापन' : 'Aadhaar Verification'}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={verificationMethod === 'ALTERNATIVE_GOV_ID'}
-                    onClick={() => setVerificationMethod('ALTERNATIVE_GOV_ID')}
-                    className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-                      verificationMethod === 'ALTERNATIVE_GOV_ID'
-                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {isHi ? 'वैकल्पिक सरकारी आईडी' : 'Alternative Government ID'}
-                  </button>
-                </div>
-
-                {verificationMethod === 'AADHAAR' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isHi ? '12-अंकीय आधार संख्या' : '12-Digit Aadhaar Number'}{' '}
-                        {existingProfile?.identityVerification?.aadhaarMasked
-                          ? isHi
-                            ? '(मौजूदा रखने के लिए खाली छोड़ें)'
-                            : '(Leave blank to keep existing)'
-                          : '*'}
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={14}
-                        value={aadhaarNumber}
-                        onChange={(e) => setAadhaarNumber(e.target.value)}
-                        placeholder={
-                          existingProfile?.identityVerification?.aadhaarMasked || 'XXXX XXXX 1234'
-                        }
-                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isHi ? 'आईडी दस्तावेज़ प्रकार *' : 'ID Document Type *'}
-                      </label>
-                      <select
-                        value={alternativeIdType}
-                        onChange={(e) => setAlternativeIdType(e.target.value)}
-                        className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                      >
-                        <option value="Passport">{isHi ? 'पासपोर्ट' : 'Passport'}</option>
-                        <option value="Driving License">{isHi ? 'ड्राइविंग लाइसेंस' : 'Driving License'}</option>
-                        <option value="Voter ID">{isHi ? 'मतदाता पहचान पत्र' : 'Voter ID'}</option>
-                        <option value="School / University ID">{isHi ? 'स्कूल / कॉलेज आईडी' : 'School / University ID'}</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isHi ? 'आईडी संदर्भ संख्या *' : 'ID Number Reference *'}
-                      </label>
-                      <input
-                        type="text"
-                        value={alternativeIdMasked}
-                        onChange={(e) => setAlternativeIdMasked(e.target.value)}
-                        placeholder={isHi ? 'अंतिम 4 अंक या संदर्भ' : 'Last 4 digits or ref'}
-                        className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 text-xs">
-                    <FileText className="w-4 h-4 text-slate-500 shrink-0" />
-                    {identityDocFileId || existingProfile?.identityVerification?.hasIdentityDoc ? (
-                      <span className="font-semibold text-emerald-700">
-                        {isHi ? 'दस्तावेज़ संलग्न: ' : 'Document Attached: '}
-                        {identityDocName || existingProfile?.identityVerification?.identityDocName || (isHi ? 'सत्यापित अपलोड' : 'Verified Upload')}
-                      </span>
-                    ) : (
-                      <span className="font-semibold text-slate-700">
-                        {isHi
-                          ? 'आगे/पीछे का आधार या सरकारी आईडी अपलोड करें (छवि या PDF) *'
-                          : 'Upload Front/Back Aadhaar or Govt ID (Image or PDF) *'}
-                      </span>
-                    )}
-                  </div>
-
-                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>
-                      {uploadingIdDoc ? (isHi ? 'अपलोड हो रहा है...' : 'Uploading...') : isHi ? 'आईडी दस्तावेज़ अपलोड करें' : 'Upload ID Document'}
-                    </span>
-                    <input
-                      type="file"
-                      accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
-                      className="hidden"
-                      disabled={uploadingIdDoc}
-                      onChange={(e) => handleIdentityDocUpload(e.target.files?.[0] || null)}
+          return (
+            <div className="space-y-5">
+              {/* SINGLE COMBINED CONTAINER FOR BOTH AADHAAR/ID AND ACHIEVEMENT CERTIFICATES */}
+              <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5">
+                {/* Required Both Documents Banner */}
+                <div
+                  className={`rounded-xl border p-4 space-y-3 ${
+                    hasBothReady
+                      ? 'bg-emerald-50 border-emerald-200'
+                      : 'bg-amber-50/80 border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <ShieldCheck
+                      className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        hasBothReady ? 'text-emerald-700' : 'text-amber-600'
+                      }`}
                     />
-                  </label>
+                    <div className="min-w-0">
+                      <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                        {isHi
+                          ? 'वेरिफिकेशन बैज दस्तावेज़ (आधार और प्रमाणपत्र)'
+                          : 'Verification Badge Documents (ID & Certificate)'}
+                      </h2>
+                      <p className="text-xs sm:text-[13px] font-semibold text-slate-800 mt-0.5">
+                        {isHi
+                          ? 'वेरिफिकेशन बैज पाने के लिए कृपया दोनों दस्तावेज़ अपलोड करें: आधार / सरकारी आईडी और कम से कम एक उपलब्धि प्रमाणपत्र।'
+                          : 'For verification badge, please upload both documents: Aadhaar / Govt ID and at least one Achievement Certificate.'}
+                      </p>
+                      <p className="text-[11.5px] text-slate-600 mt-0.5">
+                        {hasBothReady
+                          ? isHi
+                            ? 'दोनों दस्तावेज़ अपलोड हो गए हैं। समीक्षा के बाद आपकी प्रोफ़ाइल पर वेरिफिकेशन बैज दिखाई देगा।'
+                            : 'Both documents are uploaded. Your verification badge will appear after review.'
+                          : hasOnlyOneReady
+                            ? isHi
+                              ? 'अभी केवल 1 दस्तावेज़ अपलोड हुआ है — दोनों अपलोड किए बिना प्रोफ़ाइल पर वेरिफिकेशन बैज नहीं दिखेगा।'
+                              : 'Only 1 of 2 documents uploaded — the verification badge will not show on your profile until both are uploaded.'
+                            : isHi
+                              ? 'दोनों दस्तावेज़ अपलोड किए बिना भी आप अपनी सामान्य प्लेयर आईडी बना सकते हैं, लेकिन वेरिफिकेशन बैज नहीं दिखेगा।'
+                              : 'You can still create your basic Player ID without them, but the verification badge will not show until both documents are uploaded.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Live 2-document status strip */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-semibold ${
+                        hasIdDocReady
+                          ? 'bg-white border-emerald-200 text-emerald-800'
+                          : 'bg-white border-amber-200 text-slate-700'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {isHi ? '1. आधार / सरकारी आईडी' : '1. Aadhaar / Govt ID'}
+                      </span>
+                      {hasIdDocReady ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-700 shrink-0">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {isHi ? 'अपलोड' : 'Uploaded'}
+                        </span>
+                      ) : (
+                        <span className="text-amber-700 shrink-0">
+                          {isHi ? 'आवश्यक' : 'Missing'}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-semibold ${
+                        hasCertReady
+                          ? 'bg-white border-emerald-200 text-emerald-800'
+                          : 'bg-white border-amber-200 text-slate-700'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {isHi ? '2. उपलब्धि प्रमाणपत्र' : '2. Achievement Certificate'}
+                      </span>
+                      {hasCertReady ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-700 shrink-0">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {isHi ? 'अपलोड' : 'Uploaded'}
+                        </span>
+                      ) : (
+                        <span className="text-amber-700 shrink-0">
+                          {isHi ? 'आवश्यक' : 'Missing'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                {/* Explicit Consent when submitting identity docs */}
-                <label className="flex items-start gap-2.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-xl p-3.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={consentAccepted}
-                    onChange={(e) => setConsentAccepted(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    {isHi
-                      ? 'मैं केवल पहचान सत्यापन बैज जारी करने के लिए MaidanLive द्वारा मेरे पहचान दस्तावेज़ को सुरक्षित रूप से एन्क्रिप्ट कर समीक्षा करने की स्पष्ट सहमति देता हूँ।'
-                      : 'I explicitly consent to MaidanLive securely encrypting and reviewing my identity document solely for Identity Verification Badge issuance.'}
-                  </span>
-                </label>
-              </div>
-            )}
+                {/* PART A: AADHAAR / GOVERNMENT ID */}
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <Lock className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                      <div>
+                        <h3 className="font-display text-base font-bold text-slate-900">
+                          {isHi ? '1. आधार / सरकारी आईडी सत्यापन' : '1. Aadhaar / Government ID Verification'}
+                        </h3>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          {isHi
+                            ? 'आधार संख्या AES-256-GCM द्वारा एन्क्रिप्ट की जाती है, तुरंत मास्क होती है और कभी सार्वजनिक नहीं दिखती।'
+                            : 'Aadhaar numbers are encrypted at rest with AES-256-GCM, masked immediately, and never displayed publicly.'}
+                        </p>
+                      </div>
+                    </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setStep(3)}
-                className="px-4 py-2.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold"
-              >
-                {isHi ? '← पीछे' : '← Back'}
-              </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="min-h-[44px] px-6 py-2.5 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold shadow-sm transition-colors disabled:opacity-50"
-              >
-                {submitting
-                  ? isHi
-                    ? 'सबमिट हो रहा है...'
-                    : 'Submitting...'
-                  : existingProfile
+                    <button
+                      type="button"
+                      aria-pressed={includeIdentityDocs}
+                      onClick={() => setIncludeIdentityDocs((prev) => !prev)}
+                      className={`min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-bold border transition-colors shrink-0 ${
+                        includeIdentityDocs
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {includeIdentityDocs
+                        ? isHi
+                          ? '✓ आईडी जोड़ रहे हैं (छोड़ें)'
+                          : '✓ Adding ID Doc (Skip)'
+                        : isHi
+                          ? '+ आधार / सरकारी आईडी जोड़ें'
+                          : '+ Add Aadhaar / Govt ID'}
+                    </button>
+                  </div>
+
+                  {includeIdentityDocs && (
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          aria-pressed={verificationMethod === 'AADHAAR'}
+                          onClick={() => setVerificationMethod('AADHAAR')}
+                          className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                            verificationMethod === 'AADHAAR'
+                              ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {isHi ? 'आधार सत्यापन' : 'Aadhaar Verification'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={verificationMethod === 'ALTERNATIVE_GOV_ID'}
+                          onClick={() => setVerificationMethod('ALTERNATIVE_GOV_ID')}
+                          className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                            verificationMethod === 'ALTERNATIVE_GOV_ID'
+                              ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {isHi ? 'वैकल्पिक सरकारी आईडी' : 'Alternative Government ID'}
+                        </button>
+                      </div>
+
+                      {verificationMethod === 'AADHAAR' ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              {isHi ? '12-अंकीय आधार संख्या' : '12-Digit Aadhaar Number'}{' '}
+                              {existingProfile?.identityVerification?.aadhaarMasked
+                                ? isHi
+                                  ? '(मौजूदा रखने के लिए खाली छोड़ें)'
+                                  : '(Leave blank to keep existing)'
+                                : '*'}
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={14}
+                              value={aadhaarNumber}
+                              onChange={(e) => setAadhaarNumber(e.target.value)}
+                              placeholder={
+                                existingProfile?.identityVerification?.aadhaarMasked || 'XXXX XXXX 1234'
+                              }
+                              className="w-full min-h-[42px] px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              {isHi ? 'आईडी दस्तावेज़ प्रकार *' : 'ID Document Type *'}
+                            </label>
+                            <select
+                              value={alternativeIdType}
+                              onChange={(e) => setAlternativeIdType(e.target.value)}
+                              className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                            >
+                              <option value="Passport">{isHi ? 'पासपोर्ट' : 'Passport'}</option>
+                              <option value="Driving License">{isHi ? 'ड्राइविंग लाइसेंस' : 'Driving License'}</option>
+                              <option value="Voter ID">{isHi ? 'मतदाता पहचान पत्र' : 'Voter ID'}</option>
+                              <option value="School / University ID">{isHi ? 'स्कूल / कॉलेज आईडी' : 'School / University ID'}</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              {isHi ? 'आईडी संदर्भ संख्या *' : 'ID Number Reference *'}
+                            </label>
+                            <input
+                              type="text"
+                              value={alternativeIdMasked}
+                              onChange={(e) => setAlternativeIdMasked(e.target.value)}
+                              placeholder={isHi ? 'अंतिम 4 अंक या संदर्भ' : 'Last 4 digits or ref'}
+                              className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 text-xs">
+                          <FileText className="w-4 h-4 text-slate-500 shrink-0" />
+                          {identityDocFileId || existingProfile?.identityVerification?.hasIdentityDoc ? (
+                            <span className="font-semibold text-emerald-700">
+                              {isHi ? 'दस्तावेज़ संलग्न: ' : 'Document Attached: '}
+                              {identityDocName || existingProfile?.identityVerification?.identityDocName || (isHi ? 'सत्यापित अपलोड' : 'Verified Upload')}
+                            </span>
+                          ) : (
+                            <span className="font-semibold text-slate-700">
+                              {isHi
+                                ? 'आगे/पीछे का आधार या सरकारी आईडी अपलोड करें (छवि या PDF) *'
+                                : 'Upload Front/Back Aadhaar or Govt ID (Image or PDF) *'}
+                            </span>
+                          )}
+                        </div>
+
+                        <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {uploadingIdDoc
+                              ? isHi
+                                ? 'अपलोड हो रहा है...'
+                                : 'Uploading...'
+                              : isHi
+                                ? 'आईडी दस्तावेज़ अपलोड करें'
+                                : 'Upload ID Document'}
+                          </span>
+                          <input
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
+                            className="hidden"
+                            disabled={uploadingIdDoc}
+                            onChange={(e) => handleIdentityDocUpload(e.target.files?.[0] || null)}
+                          />
+                        </label>
+                      </div>
+
+                      <label className="flex items-start gap-2.5 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={consentAccepted}
+                          onChange={(e) => setConsentAccepted(e.target.checked)}
+                          className="mt-0.5"
+                        />
+                        <span>
+                          {isHi
+                            ? 'मैं केवल पहचान सत्यापन बैज जारी करने के लिए MaidanLive द्वारा मेरे पहचान दस्तावेज़ को सुरक्षित रूप से एन्क्रिप्ट कर समीक्षा करने की स्पष्ट सहमति देता हूँ।'
+                            : 'I explicitly consent to MaidanLive securely encrypting and reviewing my identity document solely for Verification Badge issuance.'}
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                <hr className="border-slate-200" />
+
+                {/* PART B: ACHIEVEMENTS & CERTIFICATES */}
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <Award className="w-5 h-5 text-[#EA580C] shrink-0 mt-0.5" />
+                      <div>
+                        <h3 className="font-display text-base font-bold text-slate-900">
+                          {isHi ? '2. उपलब्धियां व प्रमाणपत्र' : '2. Achievements & Certificates'}
+                        </h3>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          {isHi
+                            ? 'वेरिफिकेशन बैज के लिए कम से कम एक प्रमाणपत्र, आधिकारिक स्कोरकार्ड या पुरस्कार पत्र अपलोड करें।'
+                            : 'Upload at least one certificate, official scorecard, or award letter to qualify for the verification badge.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addAchievement}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                      {isHi ? 'उपलब्धि जोड़ें' : 'Add Achievement'}
+                    </button>
+                  </div>
+
+                  {achievements.length === 0 ? (
+                    <div className="bg-white border border-dashed border-slate-300 rounded-xl p-5 text-center space-y-2">
+                      <Award className="w-7 h-7 text-slate-400 mx-auto" />
+                      <p className="text-xs sm:text-sm text-slate-600">
+                        {isHi
+                          ? 'अभी कोई उपलब्धि प्रमाणपत्र नहीं जोड़ा गया है। वेरिफिकेशन बैज के लिए ऊपर "+ उपलब्धि जोड़ें" दबाएं और प्रमाणपत्र अपलोड करें।'
+                          : 'No achievement certificates added yet. Click "+ Add Achievement" above and upload your certificate for the verification badge.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {achievements.map((ach, idx) => (
+                        <div
+                          key={ach.id || `ach-${idx}`}
+                          className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-slate-800">
+                                {isHi ? `उपलब्धि #${idx + 1}` : `Achievement #${idx + 1}`}
+                              </span>
+                              {ach.verificationStatus && (
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                                    ach.verificationStatus === 'VERIFIED'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : ach.verificationStatus === 'REJECTED'
+                                        ? 'bg-red-100 text-red-800'
+                                        : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {ach.verificationStatus.replace(/_/g, ' ')}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setAchievements((prev) => prev.filter((_, i) => i !== idx))}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              {isHi ? 'हटाएं' : 'Remove'}
+                            </button>
+                          </div>
+
+                          {ach.verificationRemarks && (
+                            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                              {isHi ? 'समीक्षक नोट:' : 'Reviewer Note:'} {ach.verificationRemarks}
+                            </p>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {isHi ? 'उपलब्धि स्तर *' : 'Achievement Level *'}
+                              </label>
+                              <select
+                                value={ach.level}
+                                onChange={(e) =>
+                                  setAchievements((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, level: e.target.value as AchievementLevel } : item
+                                    )
+                                  )
+                                }
+                                className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                              >
+                                {ACHIEVEMENT_LEVELS.map((lvl) => (
+                                  <option key={lvl} value={lvl}>
+                                    {isHi ? ACHIEVEMENT_LEVEL_HI[lvl] || lvl : lvl}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {isHi ? 'खेल *' : 'Sport *'}
+                              </label>
+                              <input
+                                type="text"
+                                value={ach.sportName}
+                                onChange={(e) =>
+                                  setAchievements((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, sportName: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                placeholder={isHi ? 'जैसे, क्रिकेट' : 'e.g., Cricket'}
+                                className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {isHi ? 'उपलब्धि शीर्षक *' : 'Achievement Title *'}
+                              </label>
+                              <input
+                                type="text"
+                                value={ach.title}
+                                onChange={(e) =>
+                                  setAchievements((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, title: e.target.value } : item))
+                                  )
+                                }
+                                placeholder={
+                                  isHi
+                                    ? 'जैसे, स्वर्ण पदक — राज्य सब-जूनियर कबड्डी चैंपियनशिप'
+                                    : 'e.g., Gold Medal — State Sub-Junior Kabaddi Championship'
+                                }
+                                className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {isHi ? 'टूर्नामेंट / महासंघ' : 'Tournament / Federation'}
+                              </label>
+                              <input
+                                type="text"
+                                value={ach.organizationOrTournament || ''}
+                                onChange={(e) =>
+                                  setAchievements((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, organizationOrTournament: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                placeholder={isHi ? 'जैसे, राज्य खेल महासंघ' : 'e.g., State Sports Federation'}
+                                className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {isHi ? 'वर्ष *' : 'Year *'}
+                              </label>
+                              <input
+                                type="number"
+                                min={1950}
+                                max={new Date().getFullYear() + 1}
+                                value={ach.year === 0 || (ach.year as unknown) === '' ? '' : ach.year}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setAchievements((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...item, year: (raw === '' ? '' : Number(raw)) as number }
+                                        : item
+                                    )
+                                  );
+                                }}
+                                placeholder={`e.g., ${new Date().getFullYear()}`}
+                                className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {isHi ? 'विवरण (वैकल्पिक)' : 'Description (Optional)'}
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={ach.description || ''}
+                                onChange={(e) =>
+                                  setAchievements((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, description: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                placeholder={
+                                  isHi
+                                    ? 'मैच प्रदर्शन, पदक या पुरस्कार विवरण लिखें...'
+                                    : 'Mention match performance, medal, or award details...'
+                                }
+                                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Mandatory Proof Upload */}
+                          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-2 text-xs">
+                              {ach.proofFileId ? (
+                                <>
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  <span className="font-semibold text-emerald-800 truncate max-w-[260px]">
+                                    {isHi ? 'प्रमाण संलग्न: ' : 'Proof Attached: '}
+                                    {ach.proofFileName || (isHi ? 'दस्तावेज़' : 'Document')}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
+                                  <span className="font-semibold text-red-700">
+                                    {isHi
+                                      ? 'सहायक प्रमाण आवश्यक (प्रमाणपत्र / स्कोरकार्ड PDF या छवि) *'
+                                      : 'Supporting Proof Required (Certificate / Scorecard PDF or Image) *'}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+
+                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>
+                                {uploadingAchIdx === idx
+                                  ? isHi
+                                    ? 'अपलोड हो रहा है...'
+                                    : 'Uploading...'
+                                  : ach.proofFileId
+                                    ? isHi
+                                      ? 'प्रमाण बदलें'
+                                      : 'Replace Proof'
+                                    : isHi
+                                      ? 'प्रमाण अपलोड करें'
+                                      : 'Upload Proof'}
+                              </span>
+                              <input
+                                type="file"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
+                                className="hidden"
+                                disabled={uploadingAchIdx === idx}
+                                onChange={(e) => handleAchievementProofUpload(idx, e.target.files?.[0] || null)}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="px-4 py-2.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold"
+                >
+                  {isHi ? '← पीछे' : '← Back'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="min-h-[44px] px-6 py-2.5 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold shadow-sm transition-colors disabled:opacity-50"
+                >
+                  {submitting
                     ? isHi
-                      ? 'खिलाड़ी प्रोफ़ाइल सहेजें व अपडेट करें'
-                      : 'Save & Update Player Profile'
-                    : registrationPolicy.requirePlayerAdminApproval
+                      ? 'सबमिट हो रहा है...'
+                      : 'Submitting...'
+                    : existingProfile
                       ? isHi
-                        ? 'सत्यापन के लिए सबमिट करें'
-                        : 'Submit for Player ID Review'
-                      : isHi
-                        ? 'तुरंत प्लेयर आईडी बनाएं'
-                        : 'Create My Player ID Now'}
-              </button>
+                        ? 'खिलाड़ी प्रोफ़ाइल सहेजें व अपडेट करें'
+                        : 'Save & Update Player Profile'
+                      : registrationPolicy.requirePlayerAdminApproval
+                        ? isHi
+                          ? 'सत्यापन के लिए सबमिट करें'
+                          : 'Submit for Player ID Review'
+                        : isHi
+                          ? 'तुरंत प्लेयर आईडी बनाएं'
+                          : 'Create My Player ID Now'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </form>
     </div>
   );

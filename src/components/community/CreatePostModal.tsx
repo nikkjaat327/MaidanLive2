@@ -802,7 +802,7 @@ export function CreatePostModal({
                     {mediaItems.map((item, idx) => (
                       <div
                         key={`${item.url}_${idx}`}
-                        className="relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200"
+                        className="relative aspect-[4/5] rounded-xl overflow-hidden bg-slate-100 border border-slate-200"
                       >
                         {item.type === 'video' ? (
                           <VideoThumbnail
@@ -840,7 +840,7 @@ export function CreatePostModal({
                     {pendingMedia.map((item, idx) => (
                       <div
                         key={item.id}
-                        className="relative aspect-square rounded-xl overflow-hidden bg-slate-900 border border-slate-200"
+                        className="relative aspect-[4/5] rounded-xl overflow-hidden bg-slate-100 border border-slate-200"
                       >
                         {item.type === 'video' ? (
                           item.posterUrl ? (
@@ -1016,13 +1016,11 @@ export function CreatePostModal({
             ? `Crop & Edit Photo (${cropQueue.length} remaining)`
             : 'Crop & Edit Post Photo'
         }
-        defaultAspect="original"
+        defaultAspect="4:5"
+        allowedAspects={['3:4', '4:5', '1:1', '1.91:1']}
+        autoSelectClosestAspect
         allowAspectSwitch
         onCancel={() => setCropQueue((prev) => prev.slice(1))}
-        onSkipOriginal={(orig) => {
-          setCropQueue((prev) => prev.slice(1));
-          stagePostImage(orig);
-        }}
         onApply={(edited) => {
           setCropQueue((prev) => prev.slice(1));
           stagePostImage(edited);

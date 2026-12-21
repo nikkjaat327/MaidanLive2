@@ -799,6 +799,7 @@ export function UpdatesPage() {
         ),
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
+      void queryClient.invalidateQueries({ queryKey: ['savedHub'] });
       if (res.bookmarked) {
         setLastSavedPostId(postId);
         window.setTimeout(() => {
@@ -913,7 +914,7 @@ export function UpdatesPage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3.5">
+    <div className="max-w-2xl mx-auto px-0 sm:px-4 pt-1 pb-4 space-y-0 sm:space-y-3">
       {pendingNewPosts.length > 0 && (
         <div className="fixed top-16 md:top-20 left-1/2 -translate-x-1/2 z-30">
           <button
@@ -931,61 +932,7 @@ export function UpdatesPage() {
         </div>
       )}
 
-      {/* Header Row: Updates title on left + All / Posts / Videos / Photos + Filter on right */}
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 shrink-0">
-          {t("nav.updates", "Updates")}
-        </h1>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          {(
-            [
-              { id: "all", label: t("updates.all", "All") },
-              { id: "posts", label: "Posts" },
-              { id: "videos", label: "Videos" },
-              { id: "photos", label: "Photos" },
-            ] as const
-          ).map((item) => {
-            const active = mediaFilter === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setMediaFilter(item.id)}
-                className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
-                  active
-                    ? "bg-[#EA580C] text-white border-[#EA580C]"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            aria-label={t("updates.filter", "Filter updates")}
-            aria-pressed={activeFilterCount > 0}
-            onClick={() => setFilterOpen(true)}
-            className={`relative min-h-[32px] min-w-[32px] px-2 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-              activeFilterCount > 0
-                ? "bg-slate-900 text-white border-slate-900"
-                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            {activeFilterCount > 0 && (
-              <span className="ml-1 text-[10px] font-bold leading-none">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* 24h Huddles Strip */}
+      {/* 24h Huddles Strip — Clean Instagram-style Stories right below header */}
       <HuddleStrip
         groups={huddleGroups}
         loading={loadingHuddles}
@@ -999,6 +946,44 @@ export function UpdatesPage() {
           setCreateHuddleOpen(true);
         }}
       />
+
+      {/* Show compact active filter strip only when user has filters applied */}
+      {(activeFilterCount > 0 || mediaFilter !== "all") && (
+        <div className="flex items-center justify-between gap-2 px-3.5 sm:px-1 py-2 border-b border-slate-100 sm:border-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setFilterOpen(true)}
+              className="min-h-[30px] px-2.5 py-1 rounded-full bg-slate-900 text-white text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+              <span>{t("updates.filter", "Filters")} ({activeFilterCount + (mediaFilter !== "all" ? 1 : 0)})</span>
+            </button>
+            {mediaFilter !== "all" && (
+              <span className="px-2.5 py-1 rounded-full bg-orange-50 text-[#EA580C] text-[11px] font-bold capitalize shrink-0">
+                {mediaFilter}
+              </span>
+            )}
+            {sportFilter && (
+              <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold shrink-0">
+                {sportFilter}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setMediaFilter("all");
+              setTab("all");
+              setSportFilter("");
+              setSort("recent");
+            }}
+            className="text-[11px] font-bold text-[#EA580C] hover:underline shrink-0 cursor-pointer"
+          >
+            {t("updates.reset", "Reset")}
+          </button>
+        </div>
+      )}
 
       {/* Saved Collections Organizer Strip (visible when viewing Saved tab) */}
       {tab === "saved" && (
@@ -1100,7 +1085,7 @@ export function UpdatesPage() {
             }
           />
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-0 sm:space-y-4">
             {filteredPosts.map((post) => (
               <PostCard
                 key={post.id}

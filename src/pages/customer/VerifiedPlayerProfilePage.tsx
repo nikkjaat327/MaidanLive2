@@ -606,7 +606,7 @@ export function VerifiedPlayerProfilePage() {
                 </div>
 
                 <div className="absolute -bottom-0 left-1/2 -translate-x-1/2 whitespace-nowrap">
-                  {player.isIdentityVerified ? (
+                  {player.hasVerificationBadge ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow-md border border-emerald-400/60">
                       <span>{isHi ? "सत्यापित" : "Verified"}</span>
                       <Check className="w-3 h-3 stroke-[3]" />

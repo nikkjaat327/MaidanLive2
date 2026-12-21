@@ -195,16 +195,16 @@ export function SharePlayerProfileModal({
 
       // Verified / Active Pill Top-Right
       drawRoundedRect(ctx, W - 360, 52, 296, 56, 28);
-      ctx.fillStyle = player.isIdentityVerified ? theme.badgeBg : 'rgba(255,255,255,0.12)';
+      ctx.fillStyle = player.hasVerificationBadge ? theme.badgeBg : 'rgba(255,255,255,0.12)';
       ctx.fill();
-      ctx.strokeStyle = player.isIdentityVerified ? theme.accent : 'rgba(255,255,255,0.35)';
+      ctx.strokeStyle = player.hasVerificationBadge ? theme.accent : 'rgba(255,255,255,0.35)';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '700 22px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(
-        player.isIdentityVerified ? '✓ VERIFIED PLAYER' : 'OFFICIAL PLAYER ID',
+        player.hasVerificationBadge ? '✓ VERIFIED PLAYER' : 'OFFICIAL PLAYER ID',
         W - 212,
         88
       );
@@ -425,7 +425,7 @@ export function SharePlayerProfileModal({
       ctx.fillStyle = '#059669';
       ctx.font = '700 18px Inter, system-ui, sans-serif';
       ctx.fillText(
-        player.isIdentityVerified
+        player.hasVerificationBadge
           ? 'Identity Verified by MaidanLive · Protected Privacy'
           : 'Official MaidanLive Player ID · Protected Privacy',
         262,

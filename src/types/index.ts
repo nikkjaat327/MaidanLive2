@@ -1278,6 +1278,9 @@ export interface PlayerProfileSummary {
   uniquePlayerId: string | null;
   fullName?: string;
   profilePhotoUrl?: string;
+  hasIdentityDoc?: boolean;
+  hasAchievementCertificate?: boolean;
+  hasVerificationBadge?: boolean;
 }
 
 export interface PlayerProfileData {
@@ -1453,6 +1456,7 @@ export interface PublicPlayerProfileData {
   };
   isVerifiedPlayer: boolean;
   isIdentityVerified?: boolean;
+  hasVerificationBadge?: boolean;
   identityStatus?: 'NOT_SUBMITTED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'INFO_REQUIRED';
   availabilityStatus?: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
   availabilityNote?: string;

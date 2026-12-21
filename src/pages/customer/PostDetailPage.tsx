@@ -164,6 +164,7 @@ export function PostDetailPage() {
         p ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount } : p
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
+      void queryClient.invalidateQueries({ queryKey: ['savedHub'] });
       if (res.bookmarked) {
         showToast('Saved to bookmarks.');
       } else {

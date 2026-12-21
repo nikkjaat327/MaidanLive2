@@ -311,6 +311,7 @@ export function AcademyDirectoryPage() {
             ? Array.from(new Set([...prev, academyId]))
             : prev.filter((id) => id !== academyId),
       );
+      void qc.invalidateQueries({ queryKey: ['savedHub'] });
       if (!res.bookmarked) {
         showUndoToast({
           message: isHi

@@ -175,7 +175,7 @@ export function SavedItemsModal({
     setBusyId(`post:${postId}`);
     try {
       await communityService.toggleBookmark(postId);
-      await queryClient.invalidateQueries({ queryKey: ['savedHub', 'posts'] });
+      await queryClient.invalidateQueries({ queryKey: ['savedHub'] });
       await queryClient.invalidateQueries({ queryKey: ['community'] });
     } finally {
       setBusyId(null);
@@ -186,8 +186,7 @@ export function SavedItemsModal({
     setBusyId(`academy:${academyId}`);
     try {
       await academyService.toggleBookmark(academyId);
-      await queryClient.invalidateQueries({ queryKey: ['savedHub', 'academyIds'] });
-      await queryClient.invalidateQueries({ queryKey: ['savedHub', 'academies'] });
+      await queryClient.invalidateQueries({ queryKey: ['savedHub'] });
       await queryClient.invalidateQueries({ queryKey: ['academyBookmarks'] });
     } finally {
       setBusyId(null);
@@ -393,7 +392,7 @@ export function SavedItemsModal({
                           }`}
                         >
                           <Link
-                            to={`/posts/${encodeURIComponent(post.id)}`}
+                            to={`/updates/${encodeURIComponent(post.id)}`}
                             onClick={onClose}
                             className="block w-full h-full"
                           >

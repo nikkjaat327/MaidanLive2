@@ -429,6 +429,7 @@ export function AcademyDetailPage() {
           ? Array.from(new Set([...prev, academy.id]))
           : prev.filter((item) => item !== academy.id)
       );
+      void qc.invalidateQueries({ queryKey: ['savedHub'] });
       if (!res.bookmarked) {
         showUndoToast({
           message: isHi ? 'सहेजी गई अकादमियों से हटाया गया।' : 'Removed from saved academies.',

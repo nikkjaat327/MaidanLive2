@@ -612,6 +612,7 @@ export function UserProfilePage() {
             : p
         )
       );
+      void queryClient.invalidateQueries({ queryKey: ['savedHub'] });
       if (!res.bookmarked) {
         showUndoToast({
           message: 'Removed from bookmarks.',
