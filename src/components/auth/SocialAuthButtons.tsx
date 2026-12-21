@@ -59,42 +59,44 @@ export function SocialAuthButtons({
       <div className="flex items-center gap-3">
         <div className={`h-px flex-1 ${isDarkArena ? 'bg-white/10' : 'bg-slate-200'}`} />
         <span
-          className={`text-[11px] font-semibold uppercase tracking-wider ${
+          className={`text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap ${
             isDarkArena ? 'text-slate-400' : 'text-slate-500'
           }`}
         >
-          OR
+          OR continue with
         </span>
         <div className={`h-px flex-1 ${isDarkArena ? 'bg-white/10' : 'bg-slate-200'}`} />
       </div>
 
-      <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={() => onSelect('google')}
           disabled={isBusy}
-          className={`w-full min-h-[46px] px-3 py-2.5 rounded-xl border text-[12.5px] font-semibold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 whitespace-nowrap cursor-pointer ${buttonBase}`}
+          aria-label="Continue with Google"
+          className={`w-full min-w-0 min-h-[46px] px-3 py-2.5 rounded-xl border text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 overflow-hidden transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${buttonBase}`}
         >
           {loadingProvider === 'google' ? (
             <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00] shrink-0" />
           ) : (
             <GoogleGlyph />
           )}
-          <span>Continue with Google</span>
+          <span className="truncate">Google</span>
         </button>
 
         <button
           type="button"
           onClick={() => onSelect('apple')}
           disabled={isBusy}
-          className={`w-full min-h-[46px] px-3 py-2.5 rounded-xl border text-[12.5px] font-semibold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 whitespace-nowrap cursor-pointer ${buttonBase}`}
+          aria-label="Continue with Apple"
+          className={`w-full min-w-0 min-h-[46px] px-3 py-2.5 rounded-xl border text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 overflow-hidden transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${buttonBase}`}
         >
           {loadingProvider === 'apple' ? (
             <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00] shrink-0" />
           ) : (
             <AppleGlyph isDarkArena={isDarkArena} />
           )}
-          <span>Continue with Apple</span>
+          <span className="truncate">Apple</span>
         </button>
       </div>
     </div>
