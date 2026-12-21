@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Heart, Lock, Radio, Search } from "lucide-react";
+import { Heart, Lock, Radio, Search, SlidersHorizontal, X } from "lucide-react";
 import { SPORT_OPTIONS } from "../../constants/sports.ts";
 import { LiveStreamData } from "../../types/index.ts";
 import { extractApiError } from "../../services/api/httpClient.ts";
@@ -17,9 +17,9 @@ import { ErrorState } from "../../components/common/ErrorState.tsx";
 import { OfflineState } from "../../components/common/OfflineState.tsx";
 import { FeedbackBanner } from "../../components/common/FeedbackBanner.tsx";
 import { MatchStatusBadge } from "../../components/common/MatchStatusBadge.tsx";
-import { NearMeControl } from "../../components/common/NearMeControl.tsx";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus.ts";
 import { useLanguage } from "../../context/LanguageContext.tsx";
+import { useCustomerTheme } from "../../context/CustomerThemeContext.tsx";
 import {
   getCachedViewerData,
   setCachedViewerData,
@@ -40,6 +40,7 @@ import {
 export function LiveStreamsPage() {
   const isOnline = useOnlineStatus();
   const { t } = useLanguage();
+  const { isDarkArena } = useCustomerTheme();
   const { customerUser, adminUser, customerLoading, adminLoading } = useAuth();
   const isAuthenticated = Boolean(customerUser || adminUser);
   const authLoading = customerLoading || adminLoading;
@@ -50,12 +51,10 @@ export function LiveStreamsPage() {
   );
   const { preferredSport, setPreferredSport } = usePreferredSport();
   const { spoilerFree } = useSpoilerFreeMode();
-  const [statusFilter, setStatusFilter] = useState<
-    "ALL" | "LIVE" | "UPCOMING" | "ENDED"
-  >("ALL");
   const sportFilter = preferredSport || "ALL";
   const setSportFilter = (next: string) => setPreferredSport(next);
   const [search, setSearch] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
   const nearMePref = useNearMePreference();
   const isNearMeActive = isNearMeActivePref(nearMePref);
 
@@ -67,10 +66,7 @@ export function LiveStreamsPage() {
   const streams = streamsQuery.data || cachedStreams || [];
   const followedMatches = useMemo(() => {
     if (!customerUser || !followingQuery.data) return [];
-    return [
-      ...(followingQuery.data.liveMatches || []),
-      ...(followingQuery.data.upcomingMatches || []).slice(0, 4),
-    ];
+    return followingQuery.data.liveMatches || [];
   }, [customerUser, followingQuery.data]);
 
   const loading = streamsQuery.isPending && streams.length === 0;
@@ -94,9 +90,18 @@ export function LiveStreamsPage() {
   }, [streamsQuery, followingQuery, customerUser]);
 
   usePullToRefresh(fetchStreams);
-  useScrollRestoration(`live_streams:${statusFilter}:${sportFilter}`, {
+  useScrollRestoration(`live_streams:LIVE:${sportFilter}`, {
     ready: !loading,
   });
+
+  useEffect(() => {
+    if (!filterOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFilterOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [filterOpen]);
 
   useEffect(() => {
     const socket = getSocketClient();
@@ -120,7 +125,7 @@ export function LiveStreamsPage() {
   const filteredBase = useMemo(
     () =>
       streams.filter((s) => {
-        if (statusFilter !== "ALL" && s.status !== statusFilter) return false;
+        if (s.status !== "LIVE") return false;
         if (sportFilter !== "ALL" && s.gameName !== sportFilter) return false;
         if (search.trim()) {
           const q = search.toLowerCase();
@@ -138,7 +143,7 @@ export function LiveStreamsPage() {
         }
         return true;
       }),
-    [streams, statusFilter, sportFilter, search],
+    [streams, sportFilter, search],
   );
 
   const getStreamGeoTarget = useCallback((s: LiveStreamData) => {
@@ -182,15 +187,56 @@ export function LiveStreamsPage() {
             </p>
           </div>
 
-          <div className="relative w-full sm:w-80 shrink-0">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("live.searchPlaceholder")}
-              className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-2xl shadow-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
-            />
+          <div className="flex flex-col gap-2 w-full sm:w-auto sm:min-w-[360px] shrink-0">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t("live.searchPlaceholder")}
+                  className={`w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm border rounded-2xl shadow-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition ${
+                    isDarkArena
+                      ? "bg-[#121927] border-white/15 text-white placeholder:text-slate-400"
+                      : "bg-white border-slate-200 text-slate-900 placeholder:text-slate-400"
+                  }`}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setFilterOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={filterOpen}
+                aria-label={
+                  sportFilter !== "ALL"
+                    ? `${t("updates.filter", "Filter")}: ${sportFilter}`
+                    : t("updates.filter", "Filter")
+                }
+                title={
+                  sportFilter !== "ALL"
+                    ? `${t("updates.filter", "Filter")}: ${sportFilter}`
+                    : t("updates.filter", "Filter")
+                }
+                className={`min-h-[44px] min-w-[44px] h-[44px] w-[44px] rounded-2xl border inline-flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all active:scale-[.97] ${
+                  sportFilter !== "ALL"
+                    ? "bg-[#FF6B00] border-[#FF6B00] text-white"
+                    : isDarkArena
+                    ? "bg-[#121927] border-white/15 text-slate-100 hover:bg-white/10"
+                    : "bg-white border-slate-200 text-slate-800 hover:bg-slate-50"
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4 shrink-0" />
+              </button>
+            </div>
+
+            {isNearMeActive && (
+              <span className="self-start text-[11px] font-medium text-[#EA580C] bg-orange-50 border border-orange-200/70 rounded-md px-2 py-0.5 whitespace-nowrap">
+                Near to far
+                {nearMePref.radiusKm ? ` · ${nearMePref.radiusKm} km` : ""}
+              </span>
+            )}
           </div>
         </div>
       </header>
@@ -249,92 +295,6 @@ export function LiveStreamsPage() {
         </section>
       )}
 
-      {/* Filters */}
-      <section
-        aria-label="Filters"
-        className="space-y-3 bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-sm"
-      >
-        <div className="flex flex-col gap-3">
-          {/* Status segmented control + Near Me */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 max-w-full">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto max-w-full no-scrollbar">
-                {(["ALL", "LIVE", "UPCOMING", "ENDED"] as const).map((st) => {
-                  const active = statusFilter === st;
-                  return (
-                    <button
-                      key={st}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setStatusFilter(st)}
-                      className={`min-h-[40px] px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 active:scale-[.97] ${
-                        active
-                          ? "bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/20"
-                          : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
-                      }`}
-                    >
-                      {st === "ALL"
-                        ? t("live.allStreams")
-                        : st === "LIVE"
-                        ? t("live.liveNow")
-                        : st === "UPCOMING"
-                        ? t("live.upcoming")
-                        : t("live.ended")}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* <NearMeControl
-                compact
-                defaultCityHint={customerUser?.city || ""}
-              /> */}
-
-              {isNearMeActive && (
-                <span className="text-[11px] font-medium text-[#EA580C] bg-orange-50 border border-orange-200/70 rounded-md px-2 py-1 whitespace-nowrap">
-                  Near to far
-                  {nearMePref.radiusKm ? ` · ${nearMePref.radiusKm} km` : ""}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Sport filter chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <button
-              type="button"
-              aria-pressed={sportFilter === "ALL"}
-              onClick={() => setSportFilter("ALL")}
-              className={`min-h-[38px] px-3.5 py-1.5 text-xs font-bold rounded-xl border whitespace-nowrap shrink-0 transition-all active:scale-[.97] ${
-                sportFilter === "ALL"
-                  ? "bg-slate-900 text-white border-slate-900 shadow-md shadow-slate-950/20"
-                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-              }`}
-            >
-              {t("common.allSports", "All Sports")}
-            </button>
-            {SPORT_OPTIONS.map((sp) => {
-              const active = sportFilter === sp;
-              return (
-                <button
-                  key={sp}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSportFilter(sp)}
-                  className={`min-h-[38px] px-3.5 py-1.5 text-xs font-bold rounded-xl border whitespace-nowrap shrink-0 transition-all active:scale-[.97] ${
-                    active
-                      ? "bg-slate-900 text-white border-slate-900 shadow-md shadow-slate-950/20"
-                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                  }`}
-                >
-                  {sp}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
       {/* Auth gate */}
       {!authLoading && !isAuthenticated && (
         <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-slate-800 text-white rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-slate-800 shadow-lg shadow-slate-950/20">
@@ -380,8 +340,43 @@ export function LiveStreamsPage() {
         <EmptyState
           variant="matches"
           icon={<Radio className="w-6 h-6" />}
-          title="No streams match your filters"
-          description="Try clearing your search query, Near Me radius, or switching to All Streams."
+          title={t("home.noLiveTitle", "No live matches right now")}
+          description={
+            sportFilter !== "ALL" || search.trim()
+              ? t(
+                  "home.noLiveSportDesc",
+                  "No live matches for this filter right now. Clear the filter to see all live action.",
+                )
+              : t(
+                  "home.noLiveDesc",
+                  "Catch recent highlights or check back when the next match goes live.",
+                )
+          }
+          action={
+            sportFilter !== "ALL" || search.trim() ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSportFilter("ALL");
+                  setSearch("");
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-bold cursor-pointer"
+              >
+                {t("common.allSports", "All Sports")}
+              </button>
+            ) : (
+              <Link
+                to="/replays"
+                className={`min-h-[42px] inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold ${
+                  isDarkArena
+                    ? "bg-white/10 hover:bg-white/15 text-white"
+                    : "bg-slate-900 hover:bg-slate-800 text-white"
+                }`}
+              >
+                {t("home.browseReplays", "Browse Replays")}
+              </Link>
+            )
+          }
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
@@ -393,6 +388,115 @@ export function LiveStreamsPage() {
               distanceKm={distanceKm}
             />
           ))}
+        </div>
+      )}
+
+      {/* Sports Filter Sheet Modal */}
+      {filterOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("updates.sport", "Sport")}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setFilterOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto ${
+              isDarkArena
+                ? "bg-[#121927] border-white/10 text-white"
+                : "bg-white border-slate-200 text-slate-900"
+            }`}
+          >
+            <div
+              className={`flex items-center justify-between gap-2 pb-3 border-b ${
+                isDarkArena ? "border-white/10" : "border-slate-100"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#FF6B00]" />
+                <h3 className="font-display font-bold text-base">
+                  {t("updates.sport", "Sport")} · {t("updates.filter", "Filter")}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFilterOpen(false)}
+                aria-label="Close filter modal"
+                className={`min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center cursor-pointer ${
+                  isDarkArena
+                    ? "text-slate-300 hover:bg-white/10"
+                    : "text-slate-500 hover:bg-slate-100"
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={sportFilter === "ALL"}
+                onClick={() => {
+                  setSportFilter("ALL");
+                  setFilterOpen(false);
+                }}
+                className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                  sportFilter === "ALL"
+                    ? "bg-[#FF6B00] border-[#FF6B00] text-white"
+                    : isDarkArena
+                    ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10"
+                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                {t("common.allSports", "All Sports")}
+              </button>
+
+              {SPORT_OPTIONS.map((sp) => {
+                const active = sportFilter === sp;
+                return (
+                  <button
+                    key={sp}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setSportFilter(sp);
+                      setFilterOpen(false);
+                    }}
+                    className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                      active
+                        ? "bg-[#FF6B00] border-[#FF6B00] text-white"
+                        : isDarkArena
+                        ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10"
+                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    {sp}
+                  </button>
+                );
+              })}
+            </div>
+
+            {sportFilter !== "ALL" && (
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSportFilter("ALL");
+                    setFilterOpen(false);
+                  }}
+                  className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                    isDarkArena
+                      ? "bg-white/10 text-slate-100 hover:bg-white/15"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {t("updates.reset", "Reset")}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

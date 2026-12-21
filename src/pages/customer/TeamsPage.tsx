@@ -46,7 +46,6 @@ export function TeamsPage() {
   const [activeTab, setActiveTab] = useState<'all' | 'my-teams'>(initialTab);
   const [search, setSearch] = useState('');
   const [sportFilter, setSportFilter] = useState('');
-  const [recruitingOnly, setRecruitingOnly] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -63,7 +62,6 @@ export function TeamsPage() {
   const teamParams = {
     ...(sportFilter ? { sportType: sportFilter } : {}),
     ...(search.trim() ? { search: search.trim() } : {}),
-    ...(recruitingOnly ? { recruiting: true } : {}),
   };
 
   const teamsQuery = useTeamsListQuery(teamParams);
@@ -310,20 +308,6 @@ export function TeamsPage() {
               </option>
             ))}
           </select>
-
-          <button
-            type="button"
-            aria-pressed={recruitingOnly}
-            onClick={() => setRecruitingOnly((prev) => !prev)}
-            className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all active:scale-[.97] ${
-              recruitingOnly
-                ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 border-transparent text-white shadow-md shadow-emerald-600/20'
-                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" aria-hidden="true" />
-            <span>Open Trials Only</span>
-          </button>
         </section>
       )}
 
