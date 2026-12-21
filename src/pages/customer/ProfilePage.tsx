@@ -20,7 +20,6 @@ import {
   Moon,
   Pencil,
   RefreshCw,
-  Settings,
   Share2,
   ShieldCheck,
   SlidersHorizontal,
@@ -512,7 +511,7 @@ export function ProfilePage() {
               : "bg-white border-slate-100/90 shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <span
               className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
                 isDarkArena
@@ -530,7 +529,7 @@ export function ProfilePage() {
               >
                 {isHi ? "टूर्नामेंट आवेदन" : "Tournament Applications"}
               </p>
-              <p className={`text-[12px] leading-snug truncate mt-0.5 ${muted}`}>
+              <p className={`text-[12px] leading-snug mt-0.5 line-clamp-2 ${muted}`}>
                 {hasCreatedTournament
                   ? isHi
                     ? `${myTournamentAppsQuery.data?.length} आवेदन · सत्यापन और रिफंड अपडेट।`
@@ -543,14 +542,15 @@ export function ProfilePage() {
           </div>
           <Link
             to="/tournaments?tab=my-applications"
-            className={`min-h-[38px] inline-flex items-center justify-center gap-1 px-3 sm:px-3.5 py-2 rounded-[12px] transition-all active:scale-[.97] text-[12px] font-bold whitespace-nowrap shrink-0 ${
+            aria-label={isHi ? "टूर्नामेंट आवेदन देखें" : "Applications"}
+            title={isHi ? "टूर्नामेंट आवेदन देखें" : "Applications"}
+            className={`w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-[12px] transition-all active:scale-[.95] shrink-0 ${
               isDarkArena
                 ? "bg-white/10 text-white hover:bg-white/15"
                 : "bg-[#EFF3F8] text-[#0B162B] hover:bg-[#E2E8F0]"
             }`}
           >
-            <span>{isHi ? "आवेदन" : "Applications"}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
 
@@ -562,7 +562,7 @@ export function ProfilePage() {
               : "bg-white border-slate-100/90 shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <span
               className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
                 isDarkArena
@@ -580,7 +580,7 @@ export function ProfilePage() {
               >
                 {isHi ? "मेरी टीम्स और आमंत्रण" : "My Teams & Squad Invites"}
               </p>
-              <p className={`text-[12px] leading-snug truncate mt-0.5 ${muted}`}>
+              <p className={`text-[12px] leading-snug mt-0.5 line-clamp-2 ${muted}`}>
                 {hasCreatedTeam
                   ? isHi
                     ? `${myTeamsQuery.data?.teams?.length || 1} टीमों और आमंत्रणों को प्रबंधित करें।`
@@ -593,10 +593,11 @@ export function ProfilePage() {
           </div>
           <Link
             to="/teams?tab=my-teams"
-            className="min-h-[38px] inline-flex items-center justify-center gap-1 px-3 sm:px-4 py-2 rounded-[12px] shadow-sm shadow-orange-500/20 transition-all active:scale-[.97] bg-gradient-to-r from-[#FF7A1A] to-[#FF5E00] hover:brightness-105 text-white text-[12px] font-bold whitespace-nowrap shrink-0"
+            aria-label={isHi ? "मेरी टीम्स" : "My Teams"}
+            title={isHi ? "मेरी टीम्स" : "My Teams"}
+            className="w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-[12px] shadow-sm shadow-orange-500/20 transition-all active:scale-[.95] bg-gradient-to-r from-[#FF7A1A] to-[#FF5E00] hover:brightness-105 text-white shrink-0"
           >
-            <span>{isHi ? "मेरी टीम्स" : "My Teams"}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
 
@@ -608,7 +609,7 @@ export function ProfilePage() {
               : "bg-white border-slate-100/90 shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <span
               className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
                 isDarkArena
@@ -644,11 +645,11 @@ export function ProfilePage() {
                       : "bg-[#F1F5F9] text-[#334155]"
                   }`}
                 >
-                  <span className="truncate">{playerSummary.uniquePlayerId}</span>
+                  <span className="whitespace-nowrap">{playerSummary.uniquePlayerId}</span>
                   <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
                 </div>
               ) : (
-                <p className={`text-[12px] leading-snug truncate mt-0.5 ${muted}`}>
+                <p className={`text-[12px] leading-snug mt-0.5 line-clamp-2 ${muted}`}>
                   {playerSummary?.hasProfile
                     ? `Status: ${playerSummary.approvalStatus?.replace(/_/g, " ")}`
                     : isHi
@@ -660,50 +661,60 @@ export function ProfilePage() {
           </div>
 
           {playerSummary?.isApproved ? (
-            <div className="flex flex-col gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <Link
                 to="/my-player-id"
-                className={`min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-[10px] transition-all active:scale-[.97] text-[11.5px] sm:text-[12px] font-bold whitespace-nowrap ${
+                aria-label={isHi ? "मेरी प्लेयर आईडी" : "My Player ID"}
+                title={isHi ? "मेरी प्लेयर आईडी" : "My Player ID"}
+                className={`w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-[12px] transition-all active:scale-[.95] ${
                   isDarkArena
                     ? "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
                     : "bg-[#E7FBEF] text-[#15803D] hover:bg-[#D1FAE5]"
                 }`}
               >
-                <IdCard className="w-3.5 h-3.5 shrink-0" />
-                <span>{isHi ? "मेरी आईडी" : "My Player ID"}</span>
+                <IdCard className="w-4 h-4" />
               </Link>
               <Link
                 to="/players/register"
-                className={`min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1 rounded-[10px] border transition-all active:scale-[.97] text-[11.5px] sm:text-[12px] font-bold whitespace-nowrap ${
+                aria-label={isHi ? "प्रोफ़ाइल प्रबंधित करें" : "Manage Profile"}
+                title={isHi ? "प्रोफ़ाइल प्रबंधित करें" : "Manage Profile"}
+                className={`w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-[12px] border transition-all active:scale-[.95] ${
                   isDarkArena
                     ? "bg-white/5 border-white/15 text-slate-100 hover:bg-white/10"
                     : "bg-white border-slate-200 text-[#0B162B] hover:bg-slate-50"
                 }`}
               >
-                <Settings className="w-3.5 h-3.5 shrink-0" />
-                <span>{isHi ? "प्रबंधित करें" : "Manage Profile"}</span>
-                <ArrowRight className="w-3 h-3 shrink-0" />
+                <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
           ) : (
             <Link
               to="/players/register"
-              className={`min-h-[38px] inline-flex items-center justify-center gap-1 px-3 sm:px-3.5 py-2 rounded-[12px] transition-all active:scale-[.97] text-[12px] font-bold whitespace-nowrap shrink-0 ${
+              aria-label={
+                playerSummary?.hasProfile
+                  ? isHi
+                    ? "प्रोफ़ाइल प्रबंधित करें"
+                    : "Manage Profile"
+                  : isHi
+                    ? "रजिस्टर करें"
+                    : "Register"
+              }
+              title={
+                playerSummary?.hasProfile
+                  ? isHi
+                    ? "प्रोफ़ाइल प्रबंधित करें"
+                    : "Manage Profile"
+                  : isHi
+                    ? "रजिस्टर करें"
+                    : "Register"
+              }
+              className={`w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-[12px] transition-all active:scale-[.95] shrink-0 ${
                 isDarkArena
                   ? "bg-white/10 text-white hover:bg-white/15"
                   : "bg-[#EFF3F8] text-[#0B162B] hover:bg-[#E2E8F0]"
               }`}
             >
-              <span>
-                {playerSummary?.hasProfile
-                  ? isHi
-                    ? "प्रबंधित करें"
-                    : "Manage Profile"
-                  : isHi
-                    ? "रजिस्टर करें"
-                    : "Register"}
-              </span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-4 h-4" />
             </Link>
           )}
         </div>
@@ -716,7 +727,7 @@ export function ProfilePage() {
               : "bg-white border-slate-100/90 shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <span
               className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
                 isDarkArena
@@ -752,22 +763,24 @@ export function ProfilePage() {
           {hasCreatedAcademy ? (
             <Link
               to="/my-academy"
-              className="min-h-[38px] inline-flex items-center justify-center gap-1 px-3 sm:px-4 py-2 rounded-[12px] shadow-sm shadow-orange-500/20 transition-all active:scale-[.97] bg-gradient-to-r from-[#FF7A1A] to-[#FF5E00] text-white text-[12px] font-bold whitespace-nowrap shrink-0"
+              aria-label={isHi ? "मेरी अकादमी" : "My Academy"}
+              title={isHi ? "मेरी अकादमी" : "My Academy"}
+              className="w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-[12px] shadow-sm shadow-orange-500/20 transition-all active:scale-[.95] bg-gradient-to-r from-[#FF7A1A] to-[#FF5E00] text-white shrink-0"
             >
-              <span>{isHi ? "मेरी अकादमी" : "My Academy"}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-4 h-4" />
             </Link>
           ) : (
             <Link
               to="/academies"
-              className={`min-h-[38px] inline-flex items-center justify-center gap-1 px-3 sm:px-3.5 py-2 rounded-[12px] transition-all active:scale-[.97] text-[12px] font-bold whitespace-nowrap shrink-0 ${
+              aria-label={isHi ? "अकादमी देखें" : "Explore Academies"}
+              title={isHi ? "अकादमी देखें" : "Explore Academies"}
+              className={`w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-[12px] transition-all active:scale-[.95] shrink-0 ${
                 isDarkArena
                   ? "bg-white/15 text-white hover:bg-white/20"
                   : "bg-[#0B162B] text-white hover:bg-[#162642]"
               }`}
             >
-              <span>{isHi ? "अकादमी देखें" : "Explore Academies"}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-4 h-4" />
             </Link>
           )}
         </div>
@@ -803,15 +816,15 @@ export function ProfilePage() {
 
         {/* Row 1: Theme */}
         <div
-          className={`rounded-[18px] p-3.5 flex items-center justify-between gap-3 ${
+          className={`rounded-[18px] p-3 flex items-center justify-between gap-2.5 ${
             isDarkArena
               ? "bg-white/[0.04] border border-white/[0.07]"
               : "bg-[#F7F9FC]"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div
-              className={`h-11 w-11 rounded-[14px] flex items-center justify-center shrink-0 ${
+              className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 ${
                 isDarkArena
                   ? "bg-[#FF6B00]/15 text-[#FF8A3D]"
                   : "bg-[#FFF0E3] text-[#FF6B00]"
@@ -836,7 +849,7 @@ export function ProfilePage() {
           <div
             role="group"
             aria-label={isHi ? "थीम चुनें" : "Select theme"}
-            className={`inline-flex items-center gap-1 p-1 rounded-[14px] shrink-0 ${
+            className={`inline-flex items-center gap-0.5 p-1 rounded-[12px] shrink-0 ${
               isDarkArena
                 ? "bg-[#080C16] border border-white/10"
                 : "bg-white border border-slate-100/90 shadow-[0_1px_4px_rgba(15,23,42,0.06)]"
@@ -845,43 +858,45 @@ export function ProfilePage() {
             <button
               type="button"
               aria-pressed={!isDarkArena}
+              aria-label={isHi ? "लाइट थीम" : "Light theme"}
+              title={isHi ? "लाइट" : "Light"}
               onClick={() => setTheme("light")}
-              className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-bold transition-all active:scale-[.97] cursor-pointer ${
+              className={`w-8 h-8 inline-flex items-center justify-center rounded-[9px] transition-all active:scale-[.95] cursor-pointer ${
                 !isDarkArena
                   ? "bg-[#FF6B00] text-white shadow-sm shadow-orange-500/25"
                   : "text-slate-300 hover:text-white hover:bg-white/10"
               }`}
             >
-              <Sun className="w-3.5 h-3.5" />
-              <span>{isHi ? "लाइट" : "Light"}</span>
+              <Sun className="w-4 h-4" />
             </button>
             <button
               type="button"
               aria-pressed={isDarkArena}
+              aria-label={isHi ? "डार्क थीम" : "Dark theme"}
+              title={isHi ? "डार्क" : "Dark"}
               onClick={() => setTheme("dark")}
-              className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-bold transition-all active:scale-[.97] cursor-pointer ${
+              className={`w-8 h-8 inline-flex items-center justify-center rounded-[9px] transition-all active:scale-[.95] cursor-pointer ${
                 isDarkArena
                   ? "bg-[#FF6B00] text-white shadow-sm shadow-orange-500/25"
                   : "text-[#0B162B] hover:bg-slate-50"
               }`}
             >
-              <Moon className="w-3.5 h-3.5" />
-              <span>{isHi ? "डार्क" : "Dark"}</span>
+              <Moon className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {/* Row 2: Language */}
         <div
-          className={`rounded-[18px] p-3.5 flex items-center justify-between gap-3 ${
+          className={`rounded-[18px] p-3 flex items-center justify-between gap-2.5 ${
             isDarkArena
               ? "bg-white/[0.04] border border-white/[0.07]"
               : "bg-[#F7F9FC]"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div
-              className={`h-11 w-11 rounded-[14px] flex items-center justify-center shrink-0 ${
+              className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 ${
                 isDarkArena
                   ? "bg-sky-500/15 text-sky-300"
                   : "bg-[#E8F4FF] text-[#0284C7]"
@@ -902,7 +917,7 @@ export function ProfilePage() {
           <div
             role="group"
             aria-label={isHi ? "भाषा चुनें" : "Select language"}
-            className={`inline-flex items-center gap-1 p-1 rounded-[14px] shrink-0 ${
+            className={`inline-flex items-center gap-0.5 p-1 rounded-[12px] shrink-0 ${
               isDarkArena
                 ? "bg-[#080C16] border border-white/10"
                 : "bg-white border border-slate-100/90 shadow-[0_1px_4px_rgba(15,23,42,0.06)]"
@@ -912,7 +927,7 @@ export function ProfilePage() {
               type="button"
               aria-pressed={language === "en"}
               onClick={() => setLanguage("en")}
-              className={`min-h-[36px] min-w-[44px] inline-flex items-center justify-center px-3 py-1.5 rounded-[10px] text-xs font-bold transition-all active:scale-[.97] cursor-pointer ${
+              className={`h-8 min-w-[34px] inline-flex items-center justify-center px-2 rounded-[9px] text-[11.5px] font-bold transition-all active:scale-[.95] cursor-pointer ${
                 language === "en"
                   ? "bg-[#FF6B00] text-white shadow-sm shadow-orange-500/25"
                   : isDarkArena
@@ -926,7 +941,7 @@ export function ProfilePage() {
               type="button"
               aria-pressed={language === "hi"}
               onClick={() => setLanguage("hi")}
-              className={`min-h-[36px] min-w-[44px] inline-flex items-center justify-center px-3 py-1.5 rounded-[10px] text-xs font-bold transition-all active:scale-[.97] cursor-pointer ${
+              className={`h-8 min-w-[34px] inline-flex items-center justify-center px-2 rounded-[9px] text-[11.5px] font-bold transition-all active:scale-[.95] cursor-pointer ${
                 language === "hi"
                   ? "bg-[#FF6B00] text-white shadow-sm shadow-orange-500/25"
                   : isDarkArena
@@ -941,15 +956,15 @@ export function ProfilePage() {
 
         {/* Row 3: Spoiler-Free */}
         <div
-          className={`rounded-[18px] p-3.5 flex items-center justify-between gap-3 ${
+          className={`rounded-[18px] p-3 flex items-center justify-between gap-2.5 ${
             isDarkArena
               ? "bg-white/[0.04] border border-white/[0.07]"
               : "bg-[#F7F9FC]"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div
-              className={`h-11 w-11 rounded-[14px] flex items-center justify-center shrink-0 transition-colors ${
+              className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 transition-colors ${
                 spoilerFree
                   ? isDarkArena
                     ? "bg-violet-500/25 text-violet-300"
@@ -984,7 +999,7 @@ export function ProfilePage() {
             aria-checked={spoilerFree}
             aria-label={t("replays.spoilerFree", "Spoiler-Free")}
             onClick={toggleSpoilerFree}
-            className={`relative inline-flex h-[34px] w-[60px] shrink-0 cursor-pointer items-center rounded-full p-[3px] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 ${
+            className={`relative inline-flex h-[28px] w-[48px] shrink-0 cursor-pointer items-center rounded-full p-[3px] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 ${
               spoilerFree
                 ? "bg-[#1CA32D]"
                 : isDarkArena
@@ -993,8 +1008,8 @@ export function ProfilePage() {
             }`}
           >
             <span
-              className={`pointer-events-none inline-block h-[28px] w-[28px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                spoilerFree ? "translate-x-[26px]" : "translate-x-0"
+              className={`pointer-events-none inline-block h-[22px] w-[22px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                spoilerFree ? "translate-x-[20px]" : "translate-x-0"
               }`}
             />
           </button>
