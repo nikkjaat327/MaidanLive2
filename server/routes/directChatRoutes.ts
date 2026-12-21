@@ -311,11 +311,25 @@ function serializeMessage(m: any, userMap?: Map<string, any>) {
     sharedPayload: m.sharedPayload || null,
     replyTo: m.replyToSnapshot || null,
     reactions: Array.isArray(m.reactions)
-      ? m.reactions.map((r: any) => ({
-          userId: String(r.userId),
-          emoji: String(r.emoji || ''),
-        }))
+      ? m.reactions.map((r: any) => {
+          const rid = String(r.userId);
+          const u = userMap?.get(rid);
+          return {
+            userId: rid,
+            emoji: String(r.emoji || ''),
+            user: u
+              ? {
+                  id: rid,
+                  name: u.name || 'MaidanLive User',
+                  username: u.username || '',
+                  avatarUrl: u.avatarUrl || '',
+                }
+              : null,
+          };
+        })
       : [],
+    deliveredByUser: m.deliveredByUser && typeof m.deliveredByUser === 'object' ? m.deliveredByUser : {},
+    seenByUser: m.seenByUser && typeof m.seenByUser === 'object' ? m.seenByUser : {},
     deliveredAt: m.deliveredAt || null,
     seenAt: m.seenAt || null,
     createdAt: m.createdAt,
@@ -2107,11 +2121,20 @@ router.get('/messages/conversations/:id/messages', authenticate, async (req: Aut
       return true;
     });
 
-    const msgSenderIds = Array.from(
-      new Set(messages.map((m) => String(m.senderUserId)).filter((id) => !convUserMap.has(id)))
-    );
-    if (msgSenderIds.length > 0) {
-      const extraUsers = await User.find({ _id: { $in: msgSenderIds } })
+    const extraUserIdSet = new Set<string>();
+    for (const m of messages) {
+      const sid = String(m.senderUserId);
+      if (!convUserMap.has(sid)) extraUserIdSet.add(sid);
+      if (Array.isArray(m.reactions)) {
+        for (const r of m.reactions) {
+          const rid = String(r?.userId || '');
+          if (rid && !convUserMap.has(rid)) extraUserIdSet.add(rid);
+        }
+      }
+    }
+    const extraUserIds = Array.from(extraUserIdSet).filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (extraUserIds.length > 0) {
+      const extraUsers = await User.find({ _id: { $in: extraUserIds } })
         .select('name username avatarUrl')
         .lean();
       for (const u of extraUsers as any[]) {
@@ -2120,24 +2143,46 @@ router.get('/messages/conversations/:id/messages', authenticate, async (req: Aut
     }
 
     const now = new Date();
-    const undeliveredIds = messages
-      .filter((m) => String(m.senderUserId) !== meId && !m.deliveredAt)
-      .map((m) => m._id);
-    if (undeliveredIds.length > 0) {
-      await DirectMessage.updateMany(
-        { _id: { $in: undeliveredIds } },
-        { $set: { deliveredAt: now } }
+    const nowIso = now.toISOString();
+    const undeliveredMsgs = messages.filter(
+      (m) =>
+        String(m.senderUserId) !== meId &&
+        (!m.deliveredAt || !m.deliveredByUser?.[meId])
+    );
+    if (undeliveredMsgs.length > 0) {
+      const undeliveredIds = undeliveredMsgs.map((m) => m._id);
+      const docsToMark: any[] = await DirectMessage.find({ _id: { $in: undeliveredIds } }).limit(250);
+      await Promise.all(
+        docsToMark.map(async (doc) => {
+          const nextDelivered = { ...(doc.deliveredByUser || {}) };
+          if (!nextDelivered[meId]) {
+            nextDelivered[meId] = nowIso;
+          }
+          doc.deliveredByUser = nextDelivered;
+          doc.markModified?.('deliveredByUser');
+          if (!doc.deliveredAt) {
+            doc.deliveredAt = now;
+          }
+          await doc.save();
+        })
       );
     }
 
     res.json({
       conversation: serializeConversation(conv, meId, convUserMap, true),
-      messages: messages.map((m) =>
-        serializeMessage(
-          String(m.senderUserId) !== meId && !m.deliveredAt ? { ...m, deliveredAt: now } : m,
-          convUserMap
-        )
-      ),
+      messages: messages.map((m) => {
+        if (String(m.senderUserId) !== meId && (!m.deliveredAt || !m.deliveredByUser?.[meId])) {
+          return serializeMessage(
+            {
+              ...m,
+              deliveredAt: m.deliveredAt || now,
+              deliveredByUser: { ...(m.deliveredByUser || {}), [meId]: m.deliveredByUser?.[meId] || nowIso },
+            },
+            convUserMap
+          );
+        }
+        return serializeMessage(m, convUserMap);
+      }),
     });
   } catch (err) {
     console.error('[DirectChat] Messages list error:', err);
@@ -3014,20 +3059,164 @@ router.post(
       msg.markModified?.('reactions');
       await msg.save();
 
+      const reactorIds = Array.from(
+        new Set(nextReactions.map((r) => r.userId).filter((id) => mongoose.Types.ObjectId.isValid(id)))
+      );
+      const reactorUsers = reactorIds.length
+        ? await User.find({ _id: { $in: reactorIds } })
+            .select('name username avatarUrl')
+            .lean()
+        : [];
+      const reactorMap = new Map<string, any>(reactorUsers.map((u: any) => [String(u._id), u]));
+      const enrichedReactions = nextReactions.map((r) => {
+        const u = reactorMap.get(r.userId);
+        return {
+          userId: r.userId,
+          emoji: r.emoji,
+          user: u
+            ? {
+                id: r.userId,
+                name: u.name || 'MaidanLive User',
+                username: u.username || '',
+                avatarUrl: u.avatarUrl || '',
+              }
+            : null,
+        };
+      });
+
       emitDirectChatEvent(
         { userIds: idStrings(conv.participantIds), conversationId: convId },
         'dm:message-reacted',
         {
           conversationId: convId,
           messageId,
-          reactions: nextReactions,
+          reactions: enrichedReactions,
         }
       );
 
-      res.json({ ok: true, reactions: nextReactions });
+      res.json({ ok: true, reactions: enrichedReactions });
     } catch (err) {
       console.error('[DirectChat] React message error:', err);
       res.status(500).json({ message: 'Failed to update reaction.' });
+    }
+  }
+);
+
+// Per-message receipt & reaction info (Seen / Delivered / Pending lists + reactors)
+router.get(
+  '/messages/conversations/:id/messages/:messageId/info',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const convId = String(req.params.id || '').trim();
+      const messageId = String(req.params.messageId || '').trim();
+      const meId = String(req.user!._id);
+
+      if (!mongoose.Types.ObjectId.isValid(convId) || !mongoose.Types.ObjectId.isValid(messageId)) {
+        res.status(400).json({ message: 'Invalid conversation or message ID.' });
+        return;
+      }
+
+      const conv: any = await DirectConversation.findById(convId).lean();
+      if (!conv || !isParticipant(conv, meId)) {
+        res.status(404).json({ message: 'Conversation not found.' });
+        return;
+      }
+
+      const msg: any = await DirectMessage.findOne({ _id: messageId, conversationId: convId }).lean();
+      if (!msg) {
+        res.status(404).json({ message: 'Message not found.' });
+        return;
+      }
+
+      const participantIds = idStrings(conv.participantIds);
+      const senderId = String(msg.senderUserId);
+      const reactorIds = Array.isArray(msg.reactions)
+        ? msg.reactions.map((r: any) => String(r?.userId || '')).filter(Boolean)
+        : [];
+      const userIdSet = new Set<string>([...participantIds, senderId, ...reactorIds]);
+      const validIds = Array.from(userIdSet).filter((id) => mongoose.Types.ObjectId.isValid(id));
+      const users = validIds.length
+        ? await User.find({ _id: { $in: validIds } })
+            .select('name username avatarUrl')
+            .lean()
+        : [];
+      const userMap = new Map<string, any>(users.map((u: any) => [String(u._id), u]));
+
+      const toMini = (uid: string) => {
+        const u = userMap.get(uid);
+        return {
+          id: uid,
+          name: u?.name || 'MaidanLive User',
+          username: u?.username || '',
+          avatarUrl: u?.avatarUrl || '',
+        };
+      };
+
+      const msgCreatedMs = msg.createdAt ? new Date(msg.createdAt).getTime() : 0;
+      const seenMap: Record<string, string> =
+        msg.seenByUser && typeof msg.seenByUser === 'object' ? msg.seenByUser : {};
+      const deliveredMap: Record<string, string> =
+        msg.deliveredByUser && typeof msg.deliveredByUser === 'object' ? msg.deliveredByUser : {};
+      const isGroup = isGroupConv(conv);
+
+      const seenBy: Array<{ id: string; name: string; username: string; avatarUrl: string; at: string }> = [];
+      const deliveredBy: Array<{ id: string; name: string; username: string; avatarUrl: string; at: string }> = [];
+      const pending: Array<{ id: string; name: string; username: string; avatarUrl: string }> = [];
+
+      for (const uid of participantIds) {
+        if (uid === senderId) continue;
+
+        const readAtRaw = seenMap[uid] || conv.lastReadAtByUser?.[uid] || (!isGroup ? msg.seenAt : null);
+        const readAtMs = readAtRaw ? new Date(readAtRaw).getTime() : 0;
+        const hasSeen = Boolean(readAtRaw && Number.isFinite(readAtMs) && readAtMs >= msgCreatedMs);
+
+        if (hasSeen) {
+          seenBy.push({ ...toMini(uid), at: new Date(readAtMs).toISOString() });
+          continue;
+        }
+
+        const delivRaw = deliveredMap[uid] || (!isGroup ? msg.deliveredAt : null);
+        const delivMs = delivRaw ? new Date(delivRaw).getTime() : 0;
+        const hasDelivered = Boolean(delivRaw && Number.isFinite(delivMs) && delivMs >= msgCreatedMs);
+
+        if (hasDelivered) {
+          deliveredBy.push({ ...toMini(uid), at: new Date(delivMs).toISOString() });
+        } else if (isUserOnline(uid)) {
+          deliveredBy.push({ ...toMini(uid), at: msg.createdAt ? new Date(msg.createdAt).toISOString() : new Date().toISOString() });
+        } else {
+          pending.push(toMini(uid));
+        }
+      }
+
+      seenBy.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+      deliveredBy.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+      pending.sort((a, b) => a.name.localeCompare(b.name));
+
+      const reactions = Array.isArray(msg.reactions)
+        ? msg.reactions.map((r: any) => {
+            const rid = String(r.userId);
+            return {
+              userId: rid,
+              emoji: String(r.emoji || ''),
+              user: toMini(rid),
+            };
+          })
+        : [];
+
+      res.json({
+        messageId,
+        conversationType: isGroup ? 'group' : 'direct',
+        senderUserId: senderId,
+        createdAt: msg.createdAt,
+        seenBy,
+        deliveredBy,
+        pending,
+        reactions,
+      });
+    } catch (err) {
+      console.error('[DirectChat] Message info error:', err);
+      res.status(500).json({ message: 'Failed to load message info.' });
     }
   }
 );
@@ -3238,13 +3427,43 @@ router.post('/messages/conversations/:id/seen', authenticate, async (req: Authen
     const otherIds = idStrings(conv.participantIds).filter((id) => id !== meId);
     const now = new Date();
 
-    await DirectMessage.updateMany(
-      {
-        conversationId: convId,
-        senderUserId: { $ne: req.user!._id },
-        seenAt: null,
-      },
-      { $set: { seenAt: now, deliveredAt: now } }
+    const nowIso = now.toISOString();
+    const unseenMsgs: any[] = await DirectMessage.find({
+      conversationId: convId,
+      senderUserId: { $ne: req.user!._id },
+    })
+      .sort({ createdAt: -1 })
+      .limit(250);
+
+    await Promise.all(
+      unseenMsgs.map(async (m) => {
+        const nextSeen = { ...(m.seenByUser || {}) };
+        const nextDelivered = { ...(m.deliveredByUser || {}) };
+        let dirty = false;
+        if (!nextSeen[meId]) {
+          nextSeen[meId] = nowIso;
+          dirty = true;
+        }
+        if (!nextDelivered[meId]) {
+          nextDelivered[meId] = nowIso;
+          dirty = true;
+        }
+        if (!m.seenAt) {
+          m.seenAt = now;
+          dirty = true;
+        }
+        if (!m.deliveredAt) {
+          m.deliveredAt = now;
+          dirty = true;
+        }
+        if (dirty) {
+          m.seenByUser = nextSeen;
+          m.deliveredByUser = nextDelivered;
+          m.markModified?.('seenByUser');
+          m.markModified?.('deliveredByUser');
+          await m.save();
+        }
+      })
     );
 
     const prevUnread = { ...(conv.unreadByUser || {}), [meId]: 0 };

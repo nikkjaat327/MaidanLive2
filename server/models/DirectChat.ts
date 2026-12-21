@@ -193,6 +193,8 @@ export interface IDirectMessage extends Document {
   replyToSnapshot?: DirectMessageReplySnapshot | null;
   reactions: DirectMessageReaction[];
   deletedForUserIds: string[];
+  deliveredByUser?: Record<string, string>;
+  seenByUser?: Record<string, string>;
   deliveredAt?: Date | null;
   seenAt?: Date | null;
   isDeleted: boolean;
@@ -262,6 +264,8 @@ const directMessageSchema = new Schema<IDirectMessage>(
     replyToSnapshot: { type: Schema.Types.Mixed, default: null },
     reactions: { type: [directMessageReactionSchema], default: [] },
     deletedForUserIds: { type: [String], default: [] },
+    deliveredByUser: { type: Schema.Types.Mixed, default: {} },
+    seenByUser: { type: Schema.Types.Mixed, default: {} },
     deliveredAt: { type: Date, default: null },
     seenAt: { type: Date, default: null },
     isDeleted: { type: Boolean, default: false },

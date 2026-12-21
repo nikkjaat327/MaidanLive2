@@ -768,13 +768,23 @@ export const communityService = {
     conversationId: string,
     messageId: string,
     emoji: string
-  ): Promise<{ ok: boolean; reactions: Array<{ userId: string; emoji: string }> }> {
+  ): Promise<{ ok: boolean; reactions: DirectMessageReactionItem[] }> {
     const { data } = await customerApi.post<{
       ok: boolean;
-      reactions: Array<{ userId: string; emoji: string }>;
+      reactions: DirectMessageReactionItem[];
     }>(
       `/messages/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/react`,
       { emoji }
+    );
+    return data;
+  },
+
+  async getDirectMessageInfo(
+    conversationId: string,
+    messageId: string
+  ): Promise<DirectMessageInfoResponse> {
+    const { data } = await customerApi.get<DirectMessageInfoResponse>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/info`
     );
     return data;
   },
@@ -1485,7 +1495,9 @@ export interface DirectMessageItem {
     messageType: DirectMessageType;
     text: string;
   } | null;
-  reactions?: Array<{ userId: string; emoji: string }>;
+  reactions?: DirectMessageReactionItem[];
+  deliveredByUser?: Record<string, string>;
+  seenByUser?: Record<string, string>;
   deliveredAt: string | null;
   seenAt: string | null;
   createdAt: string;
@@ -1493,6 +1505,34 @@ export interface DirectMessageItem {
   _optimisticStatus?: 'sending' | 'failed';
   _optimisticError?: string;
   _uploadProgress?: number;
+}
+
+export interface DirectMessageUserMini {
+  id: string;
+  name: string;
+  username: string;
+  avatarUrl: string;
+}
+
+export interface DirectMessageReactionItem {
+  userId: string;
+  emoji: string;
+  user?: DirectMessageUserMini | null;
+}
+
+export interface DirectMessageReceiptEntry extends DirectMessageUserMini {
+  at: string;
+}
+
+export interface DirectMessageInfoResponse {
+  messageId: string;
+  conversationType: 'direct' | 'group';
+  senderUserId: string;
+  createdAt: string;
+  seenBy: DirectMessageReceiptEntry[];
+  deliveredBy: DirectMessageReceiptEntry[];
+  pending: DirectMessageUserMini[];
+  reactions: DirectMessageReactionItem[];
 }
 
 export interface PublicUserProfile {

@@ -74,7 +74,24 @@ export function ChatQuickStrip({
     });
   }
 
-  // 2. Append remaining Huddle authors not yet in recent DMs
+  // 2. Include active group chats so teams & tournaments appear in the top strip like the reference
+  const groupConvs = [...conversations]
+    .filter((c) => c.conversationType === 'group' && c.group?.name)
+    .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime());
+
+  for (const conv of groupConvs) {
+    const key = `group:${conv.id}`;
+    if (peersMap.has(key)) continue;
+    peersMap.set(key, {
+      userId: key,
+      name: conv.group!.name,
+      avatarUrl: conv.group?.avatarUrl || '',
+      isOnline: false,
+      conversationId: conv.id,
+    });
+  }
+
+  // 3. Append remaining Huddle authors not yet in recent DMs
   for (const g of huddleGroups) {
     if (g.isOwn || !g.author?.id || g.author.id === currentUser.id) continue;
     if (peersMap.has(g.author.id)) continue;
@@ -88,15 +105,15 @@ export function ChatQuickStrip({
   }
 
   const quickPeers = Array.from(peersMap.values()).slice(0, 8);
-  const borderBgClass = isDarkArena ? 'border-[#090B0F]' : 'border-white';
+  const borderBgClass = isDarkArena ? 'border-[#0B1018]' : 'border-white';
 
   return (
     <div
       aria-label={isHi ? 'स्टोरीज़ और ऑनलाइन खिलाड़ी' : 'Active athletes and stories'}
-      className="flex items-start gap-2 md:gap-1 overflow-x-auto no-scrollbar px-3.5 md:px-3 py-2"
+      className="flex items-start gap-3 overflow-x-auto no-scrollbar px-4 pt-2 pb-3"
     >
-      {/* Your Story */}
-      <div className="flex flex-col items-center shrink-0 w-[56px]">
+      {/* My Story */}
+      <div className="flex flex-col items-center shrink-0 w-[64px]">
         <div className="relative">
           <button
             type="button"
@@ -105,33 +122,28 @@ export function ChatQuickStrip({
               ownHuddle
                 ? isHi
                   ? 'अपनी स्टोरी देखें'
-                  : 'View your story'
+                  : 'View my story'
                 : isHi
                   ? 'अपनी स्टोरी जोड़ें'
-                  : 'Add your story'
+                  : 'Add to My Story'
             }
-            className={`w-[48px] h-[48px] md:w-[46px] md:h-[46px] rounded-full p-[2px] transition active:scale-95 cursor-pointer ${
-              ownHuddle
-                ? 'bg-gradient-to-tr from-amber-400 via-[#FF6B00] to-fuchsia-500'
-                : isDarkArena
-                  ? 'border border-white/20'
-                  : 'border border-slate-300'
-            }`}
+            className="w-[58px] h-[58px] rounded-full p-[2.5px] bg-[#FF6B00] transition active:scale-95 cursor-pointer"
           >
             <div
-              className={`w-full h-full rounded-full p-[1.5px] ${
-                isDarkArena ? 'bg-[#090B0F]' : 'bg-white'
+              className={`w-full h-full rounded-full p-[2px] ${
+                isDarkArena ? 'bg-[#0B1018]' : 'bg-white'
               }`}
             >
               <AppImage
                 src={currentUser.avatarUrl}
                 name={currentUser.name || 'You'}
-                alt={currentUser.name || 'Your Story'}
+                alt={currentUser.name || 'My Story'}
                 variant="avatar"
                 maxWidth={128}
+                loading="eager"
                 showSkeleton={false}
-                className="w-full h-full rounded-full text-xs font-bold"
-                fallbackClassName={isDarkArena ? 'bg-[#18202F] text-white' : 'bg-slate-900 text-white'}
+                className="w-full h-full rounded-full text-sm font-extrabold"
+                fallbackClassName="bg-[#FF6B00] text-white"
               />
             </div>
           </button>
@@ -141,25 +153,25 @@ export function ChatQuickStrip({
               e.stopPropagation();
               onAddNote();
             }}
-            aria-label={isHi ? 'नई स्टोरी जोड़ें' : 'Add to Your Story'}
-            className={`absolute -bottom-0.5 -right-0.5 w-[18px] h-[18px] rounded-full bg-[#FF6B00] text-white border-2 ${borderBgClass} flex items-center justify-center shadow-sm hover:bg-[#EA580C] cursor-pointer`}
+            aria-label={isHi ? 'नई स्टोरी जोड़ें' : 'Add to My Story'}
+            className={`absolute -bottom-0.5 -right-0.5 w-[21px] h-[21px] rounded-full bg-[#FF6B00] text-white border-2 ${borderBgClass} flex items-center justify-center shadow-sm hover:bg-[#EA580C] cursor-pointer`}
           >
-            <Plus className="w-2.5 h-2.5 stroke-[3]" />
+            <Plus className="w-3 h-3 stroke-[3]" />
           </button>
         </div>
         <span
-          className={`mt-1.5 text-[10.5px] tracking-tight font-medium whitespace-nowrap text-center ${
-            isDarkArena ? 'text-slate-300' : 'text-slate-600'
+          className={`mt-1.5 text-[11px] leading-tight tracking-tight font-semibold whitespace-nowrap text-center ${
+            isDarkArena ? 'text-slate-200' : 'text-slate-900'
           }`}
         >
-          {isHi ? 'आपकी स्टोरी' : 'Your Story'}
+          {isHi ? 'मेरी स्टोरी' : 'My Story'}
         </span>
       </div>
 
-      {/* Online / Recent Peers & Huddles */}
+      {/* Online / Recent Peers, Groups & Huddles */}
       {quickPeers.map((item) => {
-        const shortName = item.name.trim().split(/\s+/)[0] || item.name;
         const hasUnseenHuddle = Boolean(item.huddleGroup?.hasUnseen);
+        const isGroupQuick = item.userId.startsWith('group:');
         const handleClick = () => {
           if (item.huddleGroup && (hasUnseenHuddle || !item.conversationId)) {
             onOpenHuddle(item.huddleGroup);
@@ -176,29 +188,32 @@ export function ChatQuickStrip({
             type="button"
             onClick={handleClick}
             aria-label={item.name}
-            className="flex flex-col items-center shrink-0 w-[52px] md:w-[50px] group focus:outline-none cursor-pointer"
+            className="flex flex-col items-center shrink-0 w-[64px] group focus:outline-none cursor-pointer"
           >
             <div className="relative">
               <div
-                className={`w-[48px] h-[48px] md:w-[46px] md:h-[46px] rounded-full p-[2px] transition group-active:scale-95 ${
-                  hasUnseenHuddle
-                    ? 'bg-gradient-to-tr from-amber-400 via-[#FF6B00] to-fuchsia-500'
-                    : isDarkArena
-                      ? 'bg-white/30'
-                      : 'bg-slate-300'
+                className={`w-[58px] h-[58px] rounded-full p-[2.5px] transition group-active:scale-95 ${
+                  hasUnseenHuddle || isGroupQuick
+                    ? 'bg-gradient-to-tr from-[#FF6B00] via-[#EC4899] to-[#8B5CF6]'
+                    : item.isOnline
+                      ? 'bg-gradient-to-tr from-[#22C55E] via-[#FF6B00] to-[#EC4899]'
+                      : isDarkArena
+                        ? 'bg-white/25'
+                        : 'bg-slate-200'
                 }`}
               >
                 <div
-                  className={`w-full h-full rounded-full p-[1.5px] ${
-                    isDarkArena ? 'bg-[#090B0F]' : 'bg-white'
+                  className={`w-full h-full rounded-full p-[2px] ${
+                    isDarkArena ? 'bg-[#0B1018]' : 'bg-white'
                   }`}
                 >
                   <AppImage
                     src={item.avatarUrl}
                     name={item.name}
                     alt={item.name}
-                    variant="avatar"
+                    variant={isGroupQuick ? 'team' : 'avatar'}
                     maxWidth={128}
+                    loading="eager"
                     showSkeleton={false}
                     className="w-full h-full rounded-full text-xs font-bold"
                     fallbackClassName={
@@ -210,22 +225,16 @@ export function ChatQuickStrip({
               {item.isOnline && (
                 <span
                   aria-label="Online"
-                  className={`absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22C55E] border-2 ${borderBgClass}`}
+                  className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-[#22C55E] border-2 ${borderBgClass}`}
                 />
               )}
             </div>
             <span
-              className={`mt-1.5 text-[11px] truncate w-full text-center ${
-                hasUnseenHuddle || item.isOnline
-                  ? isDarkArena
-                    ? 'font-semibold text-white'
-                    : 'font-semibold text-slate-900'
-                  : isDarkArena
-                    ? 'font-medium text-slate-300'
-                    : 'font-medium text-slate-600'
+              className={`mt-1.5 text-[11px] leading-tight line-clamp-2 w-full text-center font-semibold ${
+                isDarkArena ? 'text-slate-200' : 'text-slate-800'
               }`}
             >
-              {shortName}
+              {item.name}
             </span>
           </button>
         );
@@ -236,20 +245,20 @@ export function ChatQuickStrip({
         type="button"
         onClick={onOpenMore}
         aria-label={isHi ? 'और खिलाड़ी या नई चैट' : 'More contacts or start chat'}
-        className="flex flex-col items-center shrink-0 w-[52px] md:w-[50px] group focus:outline-none cursor-pointer"
+        className="flex flex-col items-center shrink-0 w-[64px] group focus:outline-none cursor-pointer"
       >
         <div
-          className={`w-[48px] h-[48px] md:w-[46px] md:h-[46px] rounded-full border-2 border-[#FF6B00] flex items-center justify-center transition group-active:scale-95 ${
+          className={`w-[58px] h-[58px] rounded-full border flex items-center justify-center transition group-active:scale-95 ${
             isDarkArena
-              ? 'bg-[#12161F] text-white hover:bg-[#191F2C]'
-              : 'bg-orange-50/70 text-[#EA580C] hover:bg-orange-100/70'
+              ? 'bg-[#FF6B00]/15 border-[#FF6B00]/30 text-[#FF8A3D] hover:bg-[#FF6B00]/20'
+              : 'bg-[#FFF5EC] border-[#FFE4CE] text-[#FF6B00] hover:bg-[#FFE9D6]'
           }`}
         >
-          <Users className="w-[18px] h-[18px]" />
+          <Users className="w-[22px] h-[22px]" />
         </div>
         <span
-          className={`mt-1.5 text-[11px] font-medium truncate w-full text-center ${
-            isDarkArena ? 'text-slate-300' : 'text-slate-600'
+          className={`mt-1.5 text-[11px] leading-tight font-semibold truncate w-full text-center ${
+            isDarkArena ? 'text-slate-300' : 'text-slate-800'
           }`}
         >
           {isHi ? 'और' : 'More'}
