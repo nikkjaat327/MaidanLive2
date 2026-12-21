@@ -91,14 +91,24 @@ function computeInitials(raw?: string, singleLetter = false): string {
   const clean = String(raw || '').trim();
   if (!clean) return '';
   if (singleLetter) {
-    return clean.charAt(0).toUpperCase();
+    const chars = Array.from(clean);
+    return (chars[0] || '').toUpperCase();
   }
-  return clean
+  const letterParts = clean
     .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || '')
-    .join('');
+    .map((part) => part.replace(/^[^\p{L}\p{N}]+/gu, ''))
+    .filter(Boolean);
+  if (letterParts.length > 0) {
+    return letterParts
+      .slice(0, 2)
+      .map((part) => (Array.from(part)[0] || '').toUpperCase())
+      .join('');
+  }
+  return Array.from(clean)
+    .filter((ch) => ch.trim().length > 0)
+    .slice(0, 1)
+    .join('')
+    .toUpperCase();
 }
 
 export function AppImage({

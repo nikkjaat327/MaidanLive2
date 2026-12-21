@@ -282,6 +282,7 @@ function serializeUserMini(u: any) {
     favoriteSport: u.favoriteSport || '',
     city: u.city || '',
     isOnline: isUserOnline(uid),
+    isVerifiedPlayer: Boolean(u.isVerifiedPlayer),
     lastSeenAt: u.lastSeenAt || u.lastLoginAt || u.updatedAt || null,
   };
 }
@@ -393,9 +394,11 @@ function serializeConversation(
       : null;
 
     groupPayload = {
-      name: conv.groupName || 'Sports Group',
+      name: conv.groupName || 'Sports Team',
       description: conv.groupDescription || '',
       avatarUrl: conv.groupAvatarUrl || '',
+      isVerified: Boolean(conv.isVerified),
+      verifiedType: conv.verifiedType || null,
       creatorUserId: creatorId,
       adminIds: Array.from(adminSet),
       memberCount: participantIdList.length,
@@ -511,12 +514,25 @@ async function loadConversationUserMap(convs: any[]): Promise<Map<string, any>> 
     }
   }
   const ids = Array.from(userIds).filter((id) => mongoose.Types.ObjectId.isValid(id));
-  const users = ids.length
-    ? await User.find({ _id: { $in: ids }, isActive: true })
-        .select('name username avatarUrl favoriteSport city lastSeenAt lastLoginAt updatedAt')
-        .lean()
-    : [];
-  return new Map<string, any>(users.map((u: any) => [String(u._id), u]));
+  const [users, verifiedProfiles] = ids.length
+    ? await Promise.all([
+        User.find({ _id: { $in: ids }, isActive: true })
+          .select('name username avatarUrl favoriteSport city lastSeenAt lastLoginAt updatedAt')
+          .lean(),
+        PlayerProfile.find({ userId: { $in: ids }, approvalStatus: 'APPROVED' })
+          .select('userId')
+          .lean(),
+      ])
+    : [[], []];
+  const verifiedPlayerIds = new Set<string>(
+    (verifiedProfiles as any[]).map((p) => String(p.userId))
+  );
+  return new Map<string, any>(
+    (users as any[]).map((u) => [
+      String(u._id),
+      { ...u, isVerifiedPlayer: verifiedPlayerIds.has(String(u._id)) },
+    ])
+  );
 }
 
 async function emitUnreadUpdates(userIds: string[]) {
@@ -625,7 +641,13 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
       const isArchived = Boolean(c.archivedByUser?.[meId]);
       if (isArchived) return false;
       if (isGroupConv(c)) {
-        return !isParticipant(c, meId) && isInvited(c, meId);
+        if (!isParticipant(c, meId) && isInvited(c, meId)) return true;
+        const isCreator = c.creatorUserId && String(c.creatorUserId) === meId;
+        const isAdmin = isCreator || idStrings(c.groupAdminIds).includes(meId);
+        if (isAdmin && Array.isArray(c.groupJoinRequests) && c.groupJoinRequests.length > 0) {
+          return true;
+        }
+        return false;
       }
       return c.status === 'REQUEST' && String(c.requestedByUserId || '') !== meId;
     }).length;
@@ -656,7 +678,7 @@ router.post('/messages/conversations/direct', authenticate, async (req: Authenti
     }
 
     const [me, target]: any[] = await Promise.all([
-      User.findById(meId).select('isActive blockedUserIds').lean(),
+      User.findById(meId).select('isActive name username avatarUrl blockedUserIds').lean(),
       User.findById(targetUserId)
         .select('isActive name username avatarUrl favoriteSport city blockedUserIds chatPrivacy suspendedUntil lastSeenAt lastLoginAt updatedAt')
         .lean(),
@@ -690,7 +712,12 @@ router.post('/messages/conversations/direct', authenticate, async (req: Authenti
         await existing.save();
       }
       const plain = existing.toObject ? existing.toObject() : existing;
-      const userMap = new Map<string, any>([[targetUserId, target]]);
+      const isTargetVerified = Boolean(
+        await PlayerProfile.exists({ userId: targetUserId, approvalStatus: 'APPROVED' })
+      );
+      const userMap = new Map<string, any>([
+        [targetUserId, { ...target, isVerifiedPlayer: isTargetVerified }],
+      ]);
       res.json({ conversation: serializeConversation(plain, meId, userMap, false) });
       return;
     }
@@ -733,7 +760,33 @@ router.post('/messages/conversations/direct', authenticate, async (req: Authenti
       deletedForUser: {},
     });
 
-    const userMap = new Map<string, any>([[targetUserId, target]]);
+    const createdId = String(created._id);
+    if (isRequest) {
+      notifyUser({
+        userId: targetUserId,
+        type: 'DIRECT_MESSAGE',
+        title: `Message request: ${me?.name || 'MaidanLive User'}`,
+        message: `${me?.name || 'Someone'} sent you a message request.`,
+        entityType: 'DirectConversation',
+        entityId: createdId,
+        link: `/messages/${createdId}`,
+        dedupeKey: `dm-request-${createdId}-${targetUserId}`,
+        metadata: { conversationId: createdId, kind: 'dm_request' },
+      }).catch(() => {});
+      emitDirectChatEvent({ userIds: [targetUserId] }, 'dm:request', {
+        conversationId: createdId,
+        fromName: me?.name || 'MaidanLive User',
+        kind: 'dm_request',
+      });
+      await emitUnreadUpdates([targetUserId]);
+    }
+
+    const isTargetVerified = Boolean(
+      await PlayerProfile.exists({ userId: targetUserId, approvalStatus: 'APPROVED' })
+    );
+    const userMap = new Map<string, any>([
+      [targetUserId, { ...target, isVerifiedPlayer: isTargetVerified }],
+    ]);
     res.status(201).json({
       conversation: serializeConversation(created.toObject ? created.toObject() : created, meId, userMap, false),
     });
@@ -846,7 +899,7 @@ router.post('/messages/conversations/group', authenticate, async (req: Authentic
       notifyUser({
         userId: uid,
         type: 'GROUP_INVITE',
-        title: `Group invite: ${groupName}`,
+        title: `Team invite: ${groupName}`,
         message: `${me?.name || 'Someone'} invited you to join "${groupName}". Tap to accept or decline.`,
         entityType: 'DirectConversation',
         entityId: convIdStr,
@@ -981,7 +1034,7 @@ router.post('/messages/group-invites/:token/join', authenticate, async (req: Aut
           notifyUser({
             userId: aid,
             type: 'GROUP_JOIN_REQUEST',
-            title: `Join request: ${conv.groupName}`,
+            title: `Team join request: ${conv.groupName}`,
             message: `${me?.name || 'A user'} requested to join "${conv.groupName}" via invite link.`,
             entityType: 'DirectConversation',
             entityId: convIdStr,
@@ -989,6 +1042,12 @@ router.post('/messages/group-invites/:token/join', authenticate, async (req: Aut
             dedupeKey: `group-join-req-${convIdStr}-${meId}-${aid}`,
           }).catch(() => {});
         }
+        emitDirectChatEvent({ userIds: adminIds }, 'dm:request', {
+          conversationId: convIdStr,
+          groupName: conv.groupName || '',
+          fromName: me?.name || 'MaidanLive User',
+          kind: 'team_join_request',
+        });
         emitDirectChatEvent(
           { userIds: idStrings(conv.participantIds), conversationId: convIdStr },
           'dm:group-updated',
@@ -1479,7 +1538,7 @@ router.post('/messages/conversations/:id/group/invites', authenticate, async (re
       notifyUser({
         userId: uid,
         type: 'GROUP_INVITE',
-        title: `Group invite: ${conv.groupName}`,
+        title: `Team invite: ${conv.groupName}`,
         message: `${me?.name || 'Someone'} invited you to join "${conv.groupName}". Tap to respond.`,
         entityType: 'DirectConversation',
         entityId: convId,
@@ -2834,6 +2893,13 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
 
     for (const rid of recipientIds) {
       if (isUserInDmConversation(rid, convId)) continue;
+      if (conv.status === 'REQUEST' && !isGroup) {
+        emitDirectChatEvent({ userIds: [rid] }, 'dm:request', {
+          conversationId: convId,
+          fromName: me?.name || 'MaidanLive User',
+          kind: 'dm_request',
+        });
+      }
       if (mutedUserIds.includes(rid) || archivedUserIds.includes(rid)) continue;
       void (async () => {
         try {
@@ -2850,7 +2916,7 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
           }
           await sendWebPushToUser(rid, {
             title: isGroup
-              ? `${me?.name || 'Member'} in ${conv.groupName || 'Sports Group'}`
+              ? `${me?.name || 'Member'} in ${conv.groupName || 'Sports Team'}`
               : me?.name || 'New Message',
             body: conv.lastMessageText || 'Sent a new message',
             icon: (!isGroup && me?.avatarUrl) || (isGroup && conv.groupAvatarUrl) || undefined,

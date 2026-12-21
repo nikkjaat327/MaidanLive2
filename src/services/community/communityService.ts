@@ -1416,12 +1416,15 @@ export interface DirectConversationItem {
     favoriteSport: string;
     city: string;
     isOnline: boolean;
+    isVerifiedPlayer?: boolean;
     lastSeenAt?: string | null;
   } | null;
   group?: {
     name: string;
     description: string;
     avatarUrl: string;
+    isVerified?: boolean;
+    verifiedType?: 'team' | 'tournament' | null;
     creatorUserId: string | null;
     adminIds: string[];
     memberCount: number;

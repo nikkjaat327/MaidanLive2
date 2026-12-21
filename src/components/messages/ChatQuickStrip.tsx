@@ -1,4 +1,4 @@
-import { Plus, Users } from 'lucide-react';
+import { Plus, Trophy, Users } from 'lucide-react';
 import type {
   DirectConversationItem,
   HuddleGroup,
@@ -26,6 +26,8 @@ interface QuickPeerItem {
   name: string;
   avatarUrl?: string;
   isOnline: boolean;
+  isGroup?: boolean;
+  isTournament?: boolean;
   conversationId?: string;
   huddleGroup?: HuddleGroup;
 }
@@ -82,11 +84,16 @@ export function ChatQuickStrip({
   for (const conv of groupConvs) {
     const key = `group:${conv.id}`;
     if (peersMap.has(key)) continue;
+    const isTournament = /tournament|cup|league|championship|trophy/i.test(
+      `${conv.group?.name || ''} ${conv.group?.description || ''}`
+    );
     peersMap.set(key, {
       userId: key,
       name: conv.group!.name,
       avatarUrl: conv.group?.avatarUrl || '',
       isOnline: false,
+      isGroup: true,
+      isTournament,
       conversationId: conv.id,
     });
   }
@@ -207,19 +214,33 @@ export function ChatQuickStrip({
                     isDarkArena ? 'bg-[#0B1018]' : 'bg-white'
                   }`}
                 >
-                  <AppImage
-                    src={item.avatarUrl}
-                    name={item.name}
-                    alt={item.name}
-                    variant={isGroupQuick ? 'team' : 'avatar'}
-                    maxWidth={128}
-                    loading="eager"
-                    showSkeleton={false}
-                    className="w-full h-full rounded-full text-xs font-bold"
-                    fallbackClassName={
-                      isDarkArena ? 'bg-[#18202F] text-white' : 'bg-slate-900 text-white'
-                    }
-                  />
+                  {isGroupQuick && !item.avatarUrl ? (
+                    <div
+                      className={`w-full h-full rounded-full flex items-center justify-center ${
+                        isDarkArena ? 'bg-[#141923] text-white' : 'bg-slate-900 text-white'
+                      }`}
+                    >
+                      {item.isTournament ? (
+                        <Trophy className="w-5 h-5 text-amber-400" />
+                      ) : (
+                        <Users className="w-5 h-5 text-orange-300" />
+                      )}
+                    </div>
+                  ) : (
+                    <AppImage
+                      src={item.avatarUrl}
+                      name={item.name}
+                      alt={item.name}
+                      variant={isGroupQuick ? 'team' : 'avatar'}
+                      maxWidth={128}
+                      loading="eager"
+                      showSkeleton={false}
+                      className="w-full h-full rounded-full text-xs font-bold"
+                      fallbackClassName={
+                        isDarkArena ? 'bg-[#18202F] text-white' : 'bg-slate-900 text-white'
+                      }
+                    />
+                  )}
                 </div>
               </div>
               {item.isOnline && (

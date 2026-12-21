@@ -1003,6 +1003,9 @@ export function MessagesPage() {
     const onDmMessage = (payload: {
       conversationId?: string;
       message?: DirectMessageItem;
+      conversationStatus?: string;
+      conversationType?: string;
+      senderName?: string;
     }) => {
       if (!payload?.message || !payload.conversationId) return;
       const msg = payload.message;
@@ -1013,6 +1016,26 @@ export function MessagesPage() {
         setMessages((prev) => reconcileIncomingMessage(prev, msg));
         if (msg.senderUserId !== customerUser.id) {
           communityService.markConversationSeen(conversationId).catch(() => {});
+        }
+      } else if (
+        payload.conversationStatus === 'REQUEST' &&
+        msg.senderUserId !== customerUser.id
+      ) {
+        const who = payload.senderName || msg.sender?.name || 'Someone';
+        showToast(`New message request from ${who}`);
+        if (
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted' &&
+          document.hidden
+        ) {
+          try {
+            new Notification(`Message request from ${who}`, {
+              body: msg.text || 'Sent you a message request.',
+              tag: `dm-req-${payload.conversationId}`,
+            });
+          } catch {
+            // Ignore notification errors in restricted contexts
+          }
         }
       }
       loadConversations();
@@ -1119,14 +1142,67 @@ export function MessagesPage() {
       loadConversations();
     };
 
-    const onGroupInvite = () => {
+    const onGroupInvite = (payload?: {
+      conversationId?: string;
+      groupName?: string;
+      invitedByName?: string;
+    }) => {
+      const teamLabel = payload?.groupName || 'a team';
+      const inviter = payload?.invitedByName || 'Someone';
+      showToast(`${inviter} invited you to join ${teamLabel}`);
+      if (
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted' &&
+        document.hidden
+      ) {
+        try {
+          new Notification(`Team invite: ${teamLabel}`, {
+            body: `${inviter} invited you to join "${teamLabel}".`,
+            tag: `team-inv-${payload?.conversationId || Date.now()}`,
+          });
+        } catch {
+          // Ignore notification errors
+        }
+      }
+      loadConversations();
+    };
+
+    const onDmRequest = (payload?: {
+      conversationId?: string;
+      groupName?: string;
+      fromName?: string;
+      kind?: string;
+    }) => {
+      const from = payload?.fromName || 'Someone';
+      const isTeamJoin = payload?.kind === 'team_join_request';
+      const title = isTeamJoin
+        ? `Team join request: ${payload?.groupName || 'Team'}`
+        : `Message request from ${from}`;
+      const body = isTeamJoin
+        ? `${from} requested to join "${payload?.groupName || 'your team'}".`
+        : `${from} sent you a message request.`;
+      showToast(title);
+      if (
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted' &&
+        document.hidden
+      ) {
+        try {
+          new Notification(title, {
+            body,
+            tag: `dm-req-${payload?.conversationId || Date.now()}`,
+          });
+        } catch {
+          // Ignore notification errors
+        }
+      }
       loadConversations();
     };
 
     const onGroupRemoved = (payload: { conversationId?: string }) => {
       if (payload?.conversationId && payload.conversationId === conversationId) {
         setGroupInfoOpen(false);
-        showToast('You are no longer a member of this group.');
+        showToast('You are no longer a member of this team.');
         navigate('/messages', { replace: true });
       }
       loadConversations();
@@ -1140,6 +1216,7 @@ export function MessagesPage() {
     socket.on('dm:presence', onPresence);
     socket.on('dm:group-updated', onGroupUpdated);
     socket.on('dm:group-invite', onGroupInvite);
+    socket.on('dm:request', onDmRequest);
     socket.on('dm:group-removed', onGroupRemoved);
 
     return () => {
@@ -1159,6 +1236,7 @@ export function MessagesPage() {
       socket.off('dm:presence', onPresence);
       socket.off('dm:group-updated', onGroupUpdated);
       socket.off('dm:group-invite', onGroupInvite);
+      socket.off('dm:request', onDmRequest);
       socket.off('dm:group-removed', onGroupRemoved);
     };
   }, [customerUser?.id, conversationId, loadConversations, refreshActiveConversation, navigate]);
@@ -2060,9 +2138,9 @@ export function MessagesPage() {
       await refreshActiveConversation();
       loadConversations();
       window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-      showToast(`Joined "${updated.group?.name || 'group'}"!`);
+      showToast(`Joined "${updated.group?.name || 'team'}"!`);
     } catch (err) {
-      showToast(extractApiError(err, 'Could not accept group invite.'));
+      showToast(extractApiError(err, 'Could not accept team invite.'));
     } finally {
       setGroupActionBusy((p) => ({ ...p, acceptInvite: false }));
     }
@@ -2075,9 +2153,9 @@ export function MessagesPage() {
       navigate('/messages', { replace: true });
       loadConversations();
       window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-      showToast('Group invite declined.');
+      showToast('Team invite declined.');
     } catch (err) {
-      showToast(extractApiError(err, 'Could not decline group invite.'));
+      showToast(extractApiError(err, 'Could not decline team invite.'));
     } finally {
       setGroupActionBusy((p) => ({ ...p, declineInvite: false }));
     }
@@ -2093,7 +2171,7 @@ export function MessagesPage() {
           ? { ...prev, group: { ...prev.group, pinnedMessage: res.pinnedMessage } }
           : prev
       );
-      showToast(res.pinnedMessage ? 'Message pinned to group.' : 'Message unpinned.');
+      showToast(res.pinnedMessage ? 'Message pinned to team.' : 'Message unpinned.');
     } catch (err) {
       showToast(extractApiError(err, 'Failed to update pinned message.'));
     }
@@ -2103,9 +2181,9 @@ export function MessagesPage() {
     setConvActionTarget(null);
     setHeaderMenuOpen(false);
     setConfirmDialog({
-      title: `Leave "${conv.group?.name || 'Group'}"?`,
-      description: 'You will stop receiving messages from this group unless invited again.',
-      confirmLabel: 'Leave Group',
+      title: `Leave "${conv.group?.name || 'Team'}"?`,
+      description: 'You will stop receiving messages from this team unless invited again.',
+      confirmLabel: 'Leave Team',
       onConfirm: async () => {
         await communityService.leaveGroup(conv.id);
         setGroupInfoOpen(false);
@@ -2114,7 +2192,7 @@ export function MessagesPage() {
         }
         loadConversations();
         window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-        showToast('You left the group.');
+        showToast('You left the team.');
       },
     });
   }
@@ -2123,9 +2201,9 @@ export function MessagesPage() {
     setConvActionTarget(null);
     setHeaderMenuOpen(false);
     setConfirmDialog({
-      title: `Disband "${conv.group?.name || 'Group'}"?`,
-      description: 'This permanently deletes the group and all messages for every member.',
-      confirmLabel: 'Disband Group',
+      title: `Disband "${conv.group?.name || 'Team'}"?`,
+      description: 'This permanently deletes the team and all messages for every member.',
+      confirmLabel: 'Disband Team',
       onConfirm: async () => {
         await communityService.disbandGroup(conv.id);
         setGroupInfoOpen(false);
@@ -2134,7 +2212,7 @@ export function MessagesPage() {
         }
         loadConversations();
         window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-        showToast('Group disbanded.');
+        showToast('Team disbanded.');
       },
     });
   }
@@ -2166,11 +2244,11 @@ export function MessagesPage() {
       navigate(`/messages/${encodeURIComponent(created.id)}`);
       showToast(
         selectedInvitees.length > 0
-          ? 'Group created & invites sent!'
-          : 'Group created!'
+          ? 'Team created & invites sent!'
+          : 'Team created!'
       );
     } catch (err) {
-      showToast(extractApiError(err, 'Failed to create group.'));
+      showToast(extractApiError(err, 'Failed to create team.'));
     } finally {
       setCreatingGroup(false);
     }
@@ -2212,7 +2290,7 @@ export function MessagesPage() {
   if (pendingGroupInv && pendingGroupInv.group) {
     activeInviteBanner = {
       id: `group-invite:${pendingGroupInv.id}`,
-      title: isHi ? `ग्रुप आमंत्रण: ${pendingGroupInv.group.name}` : `Group Invite: ${pendingGroupInv.group.name}`,
+      title: isHi ? `टीम आमंत्रण: ${pendingGroupInv.group.name}` : `Team Invite: ${pendingGroupInv.group.name}`,
       subtitle: `${pendingGroupInv.group.invitedBy?.name || 'A member'} invited you (${pendingGroupInv.group.memberCount} members)`,
       ctaLabel: isHi ? 'जुड़ें' : 'Join',
       busy: Boolean(groupActionBusy.acceptInvite),
@@ -2240,7 +2318,7 @@ export function MessagesPage() {
         const tid = String(openTournament.id || openTournament._id);
         activeInviteBanner = {
           id: `tournament:${tid}`,
-          title: isHi ? 'टूर्नामेंट ग्रुप आमंत्रण' : 'Tournament Group Invite',
+          title: isHi ? 'टूर्नामेंट टीम आमंत्रण' : 'Tournament Team Invite',
           subtitle: `${openTournament.name} ${
             isHi ? 'टीम रजिस्ट्रेशन के लिए खुला है!' : 'is open for team registration!'
           }`,
@@ -2302,8 +2380,8 @@ export function MessagesPage() {
                   }`}
                 >
                   {isHi
-                    ? 'खिलाड़ियों, टीमों और टूर्नामेंट ग्रुप से जुड़ें।'
-                    : 'Connect with players, teams & tournament groups.'}
+                    ? 'खिलाड़ियों, टीमों और टूर्नामेंट से जुड़ें।'
+                    : 'Connect with players, teams & tournaments.'}
                 </p>
               </div>
               <div className="flex items-center gap-0.5 pt-0.5 shrink-0">
@@ -2359,8 +2437,10 @@ export function MessagesPage() {
                     <MoreVertical className="w-[19px] h-[19px]" />
                     {requestCount > 0 && (
                       <span
-                        aria-hidden="true"
-                        className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#FF6B00]"
+                        aria-label={`${requestCount} pending requests`}
+                        className={`absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ${
+                          isDarkArena ? 'ring-[#0B1018]' : 'ring-white'
+                        }`}
                       />
                     )}
                   </button>
@@ -2398,7 +2478,7 @@ export function MessagesPage() {
                       >
                         <Users className="w-4 h-4 text-[#FF6B00]" />
                         <span>
-                          {isHi ? 'ग्रुप / टीम चैट बनाएं' : 'Create Group Chat'}
+                          {isHi ? 'टीम चैट बनाएं' : 'Create Team Chat'}
                           {groupCount > 0 ? ` (${groupCount})` : ''}
                         </span>
                       </button>
@@ -2419,10 +2499,10 @@ export function MessagesPage() {
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <Mail className="w-4 h-4 text-slate-400" />
-                          <span>{isHi ? 'संदेश अनुरोध' : 'Message Requests'}</span>
+                          <span>{isHi ? 'संदेश व टीम अनुरोध' : 'Message & Team Requests'}</span>
                         </span>
                         {requestCount > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-[#FF6B00] text-white text-[10px] font-bold tabular-nums">
+                          <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold tabular-nums">
                             {requestCount}
                           </span>
                         )}
@@ -2469,7 +2549,7 @@ export function MessagesPage() {
                     type="text"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder={isHi ? 'खिलाड़ी या ग्रुप खोजें...' : 'Search players or groups...'}
+                    placeholder={isHi ? 'खिलाड़ी या टीम खोजें...' : 'Search players or teams...'}
                     className={`w-full min-h-[38px] pl-9 pr-8 text-xs rounded-xl border focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/40 ${
                       isDarkArena
                         ? 'bg-[#141821] border-white/10 text-white placeholder:text-slate-500'
@@ -2526,8 +2606,8 @@ export function MessagesPage() {
                 <span className="font-semibold">
                   {filterPill === 'requests'
                     ? isHi
-                      ? `अनुरोध (${requestCount})`
-                      : `Message & Group Requests (${requestCount})`
+                      ? `संदेश व टीम अनुरोध (${requestCount})`
+                      : `Message & Team Requests (${requestCount})`
                     : isHi
                       ? `आर्काइव चैट्स (${archivedCount})`
                       : `Archived Chats (${archivedCount})`}
@@ -2597,8 +2677,8 @@ export function MessagesPage() {
                   >
                     {filterPill === 'teams'
                       ? isHi
-                        ? 'अभी कोई टीम या ग्रुप चैट नहीं है'
-                        : 'No team or group chats yet'
+                        ? 'अभी कोई टीम चैट नहीं है'
+                        : 'No team chats yet'
                       : filterPill === 'tournaments'
                         ? isHi
                           ? 'अभी कोई टूर्नामेंट चैट नहीं है'
@@ -2609,8 +2689,8 @@ export function MessagesPage() {
                             : 'No direct chats yet'
                           : filterPill === 'requests'
                             ? isHi
-                              ? 'कोई लंबित अनुरोध नहीं'
-                              : 'No pending message or group requests'
+                              ? 'कोई लंबित संदेश या टीम अनुरोध नहीं'
+                              : 'No pending message or team requests'
                             : filterPill === 'archived'
                               ? isHi
                                 ? 'कोई आर्काइव चैट नहीं'
@@ -2634,7 +2714,7 @@ export function MessagesPage() {
                       onClick={openCreateGroupModal}
                       className="text-xs font-bold text-[#FF6B00] hover:underline cursor-pointer"
                     >
-                      {isHi ? 'टीम / ग्रुप चैट बनाएं' : 'Create a Group'}
+                      {isHi ? 'टीम चैट बनाएं' : 'Create a Team'}
                     </button>
                   )}
                   {filterPill === 'tournaments' && (
@@ -2652,7 +2732,7 @@ export function MessagesPage() {
                   const isGroup = conv.conversationType === 'group';
                   const isTournamentGroup = isGroup && isTournamentConversation(conv);
                   const displayName = isGroup
-                    ? conv.group?.name || 'Sports Group'
+                    ? conv.group?.name || 'Sports Team'
                     : conv.peer?.name || 'Athlete';
                   const avatarSrc = isGroup ? conv.group?.avatarUrl : conv.peer?.avatarUrl;
                   const hasUnread =
@@ -2691,12 +2771,18 @@ export function MessagesPage() {
                   const metaLabel = isTournamentGroup
                     ? `Tournament • ${conv.group?.memberCount || 0} members`
                     : isGroup
-                      ? `${
-                          /group/i.test(conv.group?.name || '') ? 'Team' : 'Team Group'
-                        } • ${conv.group?.memberCount || 0} members`
+                      ? `Team • ${conv.group?.memberCount || 0} members`
                       : 'Direct Message';
 
-                  const showVerifiedBadge = isGroup;
+                  const verifiedKind: 'team' | 'tournament' | 'player' | null = isGroup
+                    ? conv.group?.isVerified
+                      ? conv.group?.verifiedType === 'tournament' || isTournamentGroup
+                        ? 'tournament'
+                        : 'team'
+                      : null
+                    : conv.peer?.isVerifiedPlayer
+                      ? 'player'
+                      : null;
                   const isPinnedHighlight = Boolean(conv.isPinned) && !isSelected;
 
                   return (
@@ -2810,10 +2896,22 @@ export function MessagesPage() {
                             >
                               {displayName}
                             </p>
-                            {showVerifiedBadge && (
+                            {verifiedKind && (
                               <BadgeCheck
-                                aria-label="Verified"
-                                className="w-[17px] h-[17px] text-[#7C3AED] fill-[#7C3AED] stroke-white shrink-0"
+                                aria-label={
+                                  verifiedKind === 'tournament'
+                                    ? 'Verified Tournament'
+                                    : verifiedKind === 'player'
+                                      ? 'Verified Player'
+                                      : 'Verified Team'
+                                }
+                                className={`w-[17px] h-[17px] stroke-white shrink-0 ${
+                                  verifiedKind === 'tournament'
+                                    ? 'text-[#2563EB] fill-[#2563EB]'
+                                    : verifiedKind === 'player'
+                                      ? 'text-[#16A34A] fill-[#16A34A]'
+                                      : 'text-[#7C3AED] fill-[#7C3AED]'
+                                }`}
                               />
                             )}
                             {conv.isGroupInvitePending && (
@@ -3035,6 +3133,22 @@ export function MessagesPage() {
                           }`}
                         >
                           <span className="truncate">{activeConv.group.name}</span>
+                          {activeConv.group.isVerified && (
+                            <BadgeCheck
+                              aria-label={
+                                activeConv.group.verifiedType === 'tournament' ||
+                                isTournamentConversation(activeConv)
+                                  ? 'Verified Tournament'
+                                  : 'Verified Team'
+                              }
+                              className={`w-4 h-4 stroke-white shrink-0 ${
+                                activeConv.group.verifiedType === 'tournament' ||
+                                isTournamentConversation(activeConv)
+                                  ? 'text-[#2563EB] fill-[#2563EB]'
+                                  : 'text-[#7C3AED] fill-[#7C3AED]'
+                              }`}
+                            />
+                          )}
                           {activeConv.isMuted && (
                             <BellOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           )}
@@ -3110,6 +3224,12 @@ export function MessagesPage() {
                             }`}
                           >
                             <span className="truncate">{activeConv.peer.name}</span>
+                            {activeConv.peer.isVerifiedPlayer && (
+                              <BadgeCheck
+                                aria-label="Verified Player"
+                                className="w-4 h-4 text-[#16A34A] fill-[#16A34A] stroke-white shrink-0"
+                              />
+                            )}
                             {activeConv.isMuted && (
                               <BellOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                             )}
@@ -3155,7 +3275,7 @@ export function MessagesPage() {
                               className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
                             >
                               <Users className="w-4 h-4 text-[#EA580C] shrink-0" />
-                              <span>Group Info &amp; Settings</span>
+                              <span>Team Info &amp; Settings</span>
                             </button>
                             {!activeConv.isGroupInvitePending &&
                               activeConv.group.inviteToken &&
@@ -3170,7 +3290,7 @@ export function MessagesPage() {
                                   className="w-full px-3.5 py-2.5 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
                                 >
                                   <Share2 className="w-4 h-4 text-slate-500 shrink-0" />
-                                  <span>Share Group Link</span>
+                                  <span>Share Team Link</span>
                                 </button>
                               )}
                           </>
@@ -3287,7 +3407,7 @@ export function MessagesPage() {
                               className="w-full px-3.5 py-2.5 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5"
                             >
                               <LogOut className="w-4 h-4" />
-                              <span>Leave Group</span>
+                              <span>Leave Team</span>
                             </button>
                             {activeConv.group?.myRole === 'ADMIN' && (
                               <button
@@ -3296,7 +3416,7 @@ export function MessagesPage() {
                                 className="w-full px-3.5 py-2.5 text-left text-red-600 font-bold hover:bg-red-50 flex items-center gap-2.5"
                               >
                                 <Trash2 className="w-4 h-4" />
-                                <span>Disband Group</span>
+                                <span>Disband Team</span>
                               </button>
                             )}
                           </>
@@ -3346,10 +3466,10 @@ export function MessagesPage() {
                 <div className="px-4 py-3 bg-orange-50 border-b border-orange-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div className="text-xs text-slate-800">
                     <p className="font-bold">
-                      {activeConv.group.invitedBy?.name || 'A group member'} invited you to join "{activeConv.group.name}"
+                      {activeConv.group.invitedBy?.name || 'A team member'} invited you to join "{activeConv.group.name}"
                     </p>
                     <p className="text-[11px] text-slate-600">
-                      Accept the request to view messages and participate in this group.
+                      Accept the request to view messages and participate in this team.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -4067,7 +4187,7 @@ export function MessagesPage() {
                                       isMine ? 'text-slate-300' : 'text-slate-500'
                                     }`}
                                   >
-                                    {groupInvitePayload.memberCount} members · Group Invite
+                                    {groupInvitePayload.memberCount} members · Team Invite
                                   </p>
                                 </div>
                               </div>
@@ -4629,7 +4749,7 @@ export function MessagesPage() {
                       : 'bg-white border-slate-200 text-slate-500'
                   }`}
                 >
-                  Accept the group invitation above to reply in this group.
+                  Accept the team invitation above to reply in this team.
                 </div>
               ) : activeConv?.conversationType === 'group' &&
                 activeConv.group?.settings?.sendMessagePermission === 'admins' &&
@@ -4641,7 +4761,7 @@ export function MessagesPage() {
                       : 'bg-white border-slate-200 text-slate-500'
                   }`}
                 >
-                  Only group admins can send messages in this group.
+                  Only team admins can send messages in this team.
                 </div>
               ) : (
                 <div
@@ -4677,7 +4797,7 @@ export function MessagesPage() {
                                       : replyingTo.messageType === 'shared_player'
                                         ? 'Shared Player ID'
                                         : replyingTo.messageType === 'group_invite'
-                                          ? 'Group Invite'
+                                          ? 'Team Invite'
                                           : replyingTo.messageType === 'image'
                                             ? 'Photo'
                                             : replyingTo.messageType === 'audio'
@@ -5025,7 +5145,7 @@ export function MessagesPage() {
                     <span>
                       {activeConv.group?.pinnedMessage?.id === msgActionTarget.id
                         ? 'Unpin Message'
-                        : 'Pin Message to Group'}
+                        : 'Pin Message to Team'}
                     </span>
                   </button>
                 )}
@@ -5121,12 +5241,12 @@ export function MessagesPage() {
               <div className="min-w-0">
                 <p className="font-bold text-slate-900 truncate">
                   {convActionTarget.conversationType === 'group'
-                    ? convActionTarget.group?.name || 'Sports Group'
+                    ? convActionTarget.group?.name || 'Sports Team'
                     : convActionTarget.peer?.name || 'Athlete'}
                 </p>
                 {convActionTarget.conversationType === 'group' ? (
                   <p className="text-xs text-slate-500 truncate">
-                    {convActionTarget.group?.memberCount || 0} members · Group
+                    {convActionTarget.group?.memberCount || 0} members · Team
                   </p>
                 ) : convActionTarget.peer?.username ? (
                   <p className="text-xs font-mono text-slate-500 truncate">
@@ -5148,7 +5268,7 @@ export function MessagesPage() {
                 className="w-full min-h-[46px] px-4 text-left text-slate-800 hover:bg-slate-50 border-b border-slate-100 flex items-center gap-3"
               >
                 <Users className="w-4 h-4 text-[#EA580C]" />
-                <span>Group Info &amp; Members</span>
+                <span>Team Info &amp; Members</span>
               </button>
             )}
 
@@ -5264,7 +5384,7 @@ export function MessagesPage() {
                 className="w-full min-h-[46px] px-4 text-left text-red-600 font-bold hover:bg-red-50 border-b border-slate-100 flex items-center gap-3"
               >
                 <LogOut className="w-4 h-4" />
-                <span>Leave Group</span>
+                <span>Leave Team</span>
               </button>
             ) : (
               <button
@@ -5515,7 +5635,7 @@ export function MessagesPage() {
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
               <h3 className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
                 <Users className="w-4 h-4 text-[#EA580C]" />
-                <span>Create Group Chat</span>
+                <span>Create Team Chat</span>
               </h3>
               <button
                 type="button"
@@ -5560,7 +5680,7 @@ export function MessagesPage() {
                           const up = await communityService.uploadMedia(norm, 'avatar');
                           setGroupAvatarUrl(up.url);
                         } catch (err) {
-                          showToast(extractApiError(err, 'Failed to upload group photo.'));
+                          showToast(extractApiError(err, 'Failed to upload team photo.'));
                         } finally {
                           setGroupAvatarUploading(false);
                         }
@@ -5585,7 +5705,7 @@ export function MessagesPage() {
                           const up = await communityService.uploadMedia(norm, 'avatar');
                           setGroupAvatarUrl(up.url);
                         } catch (err) {
-                          showToast(extractApiError(err, 'Failed to upload group photo.'));
+                          showToast(extractApiError(err, 'Failed to upload team photo.'));
                         } finally {
                           setGroupAvatarUploading(false);
                         }
@@ -5601,7 +5721,7 @@ export function MessagesPage() {
                     maxLength={80}
                     value={groupNameInput}
                     onChange={(e) => setGroupNameInput(e.target.value)}
-                    placeholder="Group name (e.g. Sunday Turf XI)"
+                    placeholder="Team name (e.g. Sunday Turf XI)"
                     className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-300 rounded-xl"
                   />
                   <input
@@ -5641,7 +5761,7 @@ export function MessagesPage() {
                   Invite Members ({selectedInvitees.length} selected)
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Invited users receive a group request and join after accepting.
+                  Invited users receive a team request and join after accepting.
                 </p>
                 {selectedInvitees.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
@@ -5740,7 +5860,7 @@ export function MessagesPage() {
                 className="min-h-[40px] px-4 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-1.5"
               >
                 {creatingGroup && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Create Group</span>
+                <span>Create Team</span>
               </button>
             </div>
           </form>
@@ -5770,7 +5890,7 @@ export function MessagesPage() {
               <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
                 <h3 className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
                   <Users className="w-4 h-4 text-[#EA580C]" />
-                  <span>Group Info &amp; Settings</span>
+                  <span>Team Info &amp; Settings</span>
                 </h3>
                 <button
                   type="button"
@@ -5826,9 +5946,9 @@ export function MessagesPage() {
                                 );
                                 setActiveConv(updated);
                                 loadConversations();
-                                showToast('Group photo updated.');
+                                showToast('Team photo updated.');
                               } catch (err) {
-                                showToast(extractApiError(err, 'Failed to update group photo.'));
+                                showToast(extractApiError(err, 'Failed to update team photo.'));
                               } finally {
                                 setEditingGroupAvatarUploading(false);
                               }
@@ -5862,7 +5982,7 @@ export function MessagesPage() {
                                 );
                                 setActiveConv(updated);
                                 loadConversations();
-                                showToast('Group photo updated.');
+                                showToast('Team photo updated.');
                               } catch (err) {
                               showToast(extractApiError(err, 'Failed to update photo.'));
                             } finally {
@@ -5884,7 +6004,7 @@ export function MessagesPage() {
                           maxLength={80}
                           value={editGroupName}
                           onChange={(e) => setEditGroupName(e.target.value)}
-                          placeholder="Group name"
+                          placeholder="Team name"
                           className="w-full min-h-[38px] px-3 py-1.5 text-sm font-bold border border-slate-300 rounded-xl"
                         />
                         <textarea
@@ -5892,7 +6012,7 @@ export function MessagesPage() {
                           maxLength={240}
                           value={editGroupDesc}
                           onChange={(e) => setEditGroupDesc(e.target.value)}
-                          placeholder="Group description..."
+                          placeholder="Team description..."
                           className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl resize-none"
                         />
                         {(editGroupName.trim() !== grp.name ||
@@ -5912,7 +6032,7 @@ export function MessagesPage() {
                                 );
                                 setActiveConv(updated);
                                 loadConversations();
-                                showToast('Group details saved.');
+                                showToast('Team details saved.');
                               } catch (err) {
                                 showToast(extractApiError(err, 'Could not save changes.'));
                               } finally {
@@ -5944,7 +6064,7 @@ export function MessagesPage() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                         <Link2 className="w-3.5 h-3.5 text-[#EA580C]" />
-                        <span>Group Invite Link</span>
+                        <span>Team Invite Link</span>
                       </span>
                       {isAdmin && (
                         <button
@@ -6051,7 +6171,7 @@ export function MessagesPage() {
                                   );
                                   setActiveConv(updated);
                                   loadConversations();
-                                  showToast(`${reqUser.name} added to group.`);
+                                  showToast(`${reqUser.name} added to team.`);
                                 } catch (err) {
                                   showToast(extractApiError(err, 'Failed to approve.'));
                                 }
@@ -6294,7 +6414,7 @@ export function MessagesPage() {
                         },
                         {
                           key: 'addMemberPermission' as const,
-                          label: 'Only admins can invite & share group link',
+                          label: 'Only admins can invite & share team link',
                           checked: grp.settings?.addMemberPermission === 'admins',
                           onToggle: () => ({
                             addMemberPermission:
@@ -6346,7 +6466,7 @@ export function MessagesPage() {
                   className="min-h-[38px] px-3.5 rounded-xl border border-red-200 bg-white text-xs font-bold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>Leave Group</span>
+                  <span>Leave Team</span>
                 </button>
                 {isAdmin && (
                   <button
@@ -6355,7 +6475,7 @@ export function MessagesPage() {
                     className="min-h-[38px] px-3.5 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 inline-flex items-center gap-1.5"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Disband Group</span>
+                    <span>Disband Team</span>
                   </button>
                 )}
               </div>
@@ -6486,9 +6606,9 @@ export function MessagesPage() {
                     setActiveConv(res.conversation);
                     setAddGroupMembersOpen(false);
                     setSelectedAddUsers([]);
-                    showToast(`Sent ${res.invitedCount} group invite(s)!`);
+                    showToast(`Sent ${res.invitedCount} team invite(s)!`);
                   } catch (err) {
-                    showToast(extractApiError(err, 'Failed to send group invites.'));
+                    showToast(extractApiError(err, 'Failed to send team invites.'));
                   } finally {
                     setAddingMembersBusy(false);
                   }

@@ -55,6 +55,8 @@ export interface IDirectConversation extends Document {
   groupJoinRequests: GroupJoinRequestEntry[];
   groupInviteToken: string;
   groupSettings: GroupSettings;
+  isVerified?: boolean;
+  verifiedType?: 'team' | 'tournament' | null;
   pinnedMessageId?: mongoose.Types.ObjectId | null;
   pinnedMessageSnapshot?: Record<string, any> | null;
   lastMessageText: string;
@@ -124,6 +126,8 @@ const directConversationSchema = new Schema<IDirectConversation>(
         requireAdminApproval: false,
       },
     },
+    isVerified: { type: Boolean, default: false },
+    verifiedType: { type: String, enum: ['team', 'tournament', null], default: null },
     pinnedMessageId: { type: Schema.Types.ObjectId, ref: 'DirectMessage', default: null },
     pinnedMessageSnapshot: { type: Schema.Types.Mixed, default: null },
     lastMessageText: { type: String, trim: true, default: '', maxlength: 300 },
