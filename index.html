@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="ml-booting">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#F47719" />
+    <meta name="theme-color" content="#070D1A" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="MaidanLive" />
@@ -12,6 +12,8 @@
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="/splash-players.jpg" fetchpriority="high" />
+    <link rel="preload" as="image" href="/brand-logo-white.png" fetchpriority="high" />
     <title>MaidanLive — Live Sports Streaming &amp; Real-Time Scoreboards</title>
     <meta name="description" content="Watch live grassroots and tournament sports on MaidanLive with real-time Cricket, Kabaddi, Football, and Volleyball scoreboards." />
     <meta property="og:title" content="MaidanLive — Live Sports Streaming &amp; Real-Time Scoreboards" />
@@ -22,8 +24,249 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Antonio:wght@600;700&family=Archivo:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Oswald:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      html.ml-booting,
+      html.ml-booting body {
+        background-color: #070d1a !important;
+      }
+      #ml-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background: radial-gradient(circle at 50% 42%, #13223d 0%, #070d1a 72%);
+        opacity: 1;
+        transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      #ml-boot-splash.ml-boot-splash--exit {
+        opacity: 0;
+        transform: scale(1.03);
+        pointer-events: none;
+      }
+      .ml-boot-bg-blur {
+        position: absolute;
+        inset: -24px;
+        width: calc(100% + 48px);
+        height: calc(100% + 48px);
+        object-fit: cover;
+        object-position: center 26%;
+        filter: blur(26px) brightness(0.45) saturate(1.15);
+        transform: scale(1.05);
+        pointer-events: none;
+      }
+      .ml-boot-stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        transform-origin: center center;
+        animation: mlSplashZoomIn 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        will-change: transform, opacity;
+      }
+      .ml-boot-hero-img {
+        width: 100%;
+        height: 100%;
+        max-width: 620px;
+        object-fit: cover;
+        object-position: center 28%;
+        display: block;
+      }
+      @media (min-width: 701px) {
+        .ml-boot-hero-img {
+          -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+        }
+      }
+      .ml-boot-vignette {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: linear-gradient(180deg, rgba(7, 13, 26, 0.5) 0%, rgba(7, 13, 26, 0.06) 28%, rgba(7, 13, 26, 0.04) 68%, rgba(7, 13, 26, 0.88) 100%);
+      }
+      .ml-boot-brand {
+        position: absolute;
+        top: max(env(safe-area-inset-top, 0px), 10%);
+        left: 50%;
+        transform: translate(-50%, 10px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        z-index: 3;
+        pointer-events: none;
+        opacity: 0;
+        animation: mlSplashBrandIn 640ms cubic-bezier(0.16, 1, 0.3, 1) 240ms forwards;
+      }
+      .ml-boot-logo-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .ml-boot-logo-glow {
+        position: absolute;
+        width: 112px;
+        height: 54px;
+        border-radius: 999px;
+        background: radial-gradient(circle, rgba(249, 115, 22, 0.42) 0%, rgba(249, 115, 22, 0) 72%);
+        filter: blur(12px);
+      }
+      .ml-boot-logo {
+        position: relative;
+        height: 54px;
+        width: auto;
+        object-fit: contain;
+        filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.55));
+      }
+      .ml-boot-wordmark {
+        font-family: "Outfit", ui-sans-serif, system-ui, sans-serif;
+        font-weight: 800;
+        font-size: 24px;
+        letter-spacing: 0.08em;
+        line-height: 1;
+        color: #ffffff;
+        text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+        white-space: nowrap;
+      }
+      .ml-boot-wordmark span {
+        color: #f97316;
+      }
+      .ml-boot-accent-bar {
+        margin-top: 2px;
+        width: 56px;
+        height: 3px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, rgba(249, 115, 22, 0), #f97316, rgba(249, 115, 22, 0));
+      }
+      .ml-boot-tagline {
+        position: absolute;
+        bottom: max(env(safe-area-inset-bottom, 0px), 6%);
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 3;
+        pointer-events: none;
+        font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.78);
+        white-space: nowrap;
+        opacity: 0;
+        animation: mlSplashTagIn 560ms ease 420ms forwards;
+      }
+      @media (max-width: 700px) {
+        .ml-boot-bg-blur {
+          display: none;
+        }
+        .ml-boot-hero-img {
+          max-width: none;
+          width: 100vw;
+          height: 100dvh;
+        }
+        .ml-boot-vignette {
+          background: linear-gradient(180deg, rgba(7, 13, 26, 0.45) 0%, rgba(7, 13, 26, 0.05) 26%, rgba(7, 13, 26, 0.04) 70%, rgba(7, 13, 26, 0.85) 100%);
+        }
+      }
+      @keyframes mlSplashZoomIn {
+        0% {
+          opacity: 0.15;
+          transform: scale(0.56);
+        }
+        68% {
+          opacity: 1;
+          transform: scale(1.015);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes mlSplashBrandIn {
+        from {
+          opacity: 0;
+          transform: translate(-50%, 14px) scale(0.92);
+        }
+        to {
+          opacity: 1;
+          transform: translate(-50%, 0) scale(1);
+        }
+      }
+      @keyframes mlSplashTagIn {
+        from {
+          opacity: 0;
+          transform: translate(-50%, 6px);
+        }
+        to {
+          opacity: 1;
+          transform: translate(-50%, 0);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ml-boot-stage {
+          animation: none;
+          opacity: 1;
+          transform: scale(1);
+        }
+        .ml-boot-brand,
+        .ml-boot-tagline {
+          animation: none;
+          opacity: 1;
+          transform: translate(-50%, 0);
+        }
+      }
+    </style>
+    <script>
+      if (window.location.pathname.indexOf("/broadcast/overlay/view/") === 0) {
+        document.documentElement.classList.remove("ml-booting");
+      }
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-[#EA580C] selection:text-white">
+    <div id="ml-boot-splash" aria-hidden="true">
+      <img class="ml-boot-bg-blur" src="/splash-players.jpg" alt="" />
+      <div class="ml-boot-stage">
+        <img class="ml-boot-hero-img" src="/splash-players.jpg" alt="MaidanLive Players" decoding="sync" fetchpriority="high" />
+        <div class="ml-boot-vignette"></div>
+        <div class="ml-boot-brand">
+          <div class="ml-boot-logo-wrap">
+            <span class="ml-boot-logo-glow"></span>
+            <img class="ml-boot-logo" src="/brand-logo-white.png" alt="MaidanLive Logo" />
+          </div>
+          <div class="ml-boot-wordmark">MAIDAN<span>LIVE</span></div>
+          <div class="ml-boot-accent-bar"></div>
+        </div>
+        <div class="ml-boot-tagline">Live Sports &bull; Scoreboards</div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var el = document.getElementById("ml-boot-splash");
+        if (!el) return;
+        if (window.location.pathname.indexOf("/broadcast/overlay/view/") === 0) {
+          el.remove();
+          document.documentElement.classList.remove("ml-booting");
+          return;
+        }
+        // Fallback safety cleanup if app bootstrap ever stalls
+        window.setTimeout(function () {
+          var stale = document.getElementById("ml-boot-splash");
+          if (stale && !stale.classList.contains("ml-boot-splash--exit")) {
+            stale.classList.add("ml-boot-splash--exit");
+            window.setTimeout(function () {
+              stale.remove();
+              document.documentElement.classList.remove("ml-booting");
+            }, 440);
+          }
+        }, 5500);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

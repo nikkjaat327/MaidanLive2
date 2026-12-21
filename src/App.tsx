@@ -25,6 +25,7 @@ import { PullToRefreshProvider } from "./context/PullToRefreshContext.tsx";
 import { UndoToastProvider } from "./context/UndoToastContext.tsx";
 
 import { RouteErrorBoundary } from "./components/common/RouteErrorBoundary.tsx";
+import { AppBootSplash } from "./components/common/AppBootSplash.tsx";
 import { ApprovalCelebrationOverlay } from "./components/common/ApprovalCelebrationOverlay.tsx";
 import { GlobalLiveMonitor } from "./components/streaming/GlobalLiveMonitor.tsx";
 import { FloatingYouTubePreviewWindow } from "./components/streaming/FloatingYouTubePreviewWindow.tsx";
@@ -880,6 +881,7 @@ export default function App() {
                   </Suspense>
                 </RouterAwareErrorBoundary>
 
+                  <AppBootSplash />
                   <ApprovalCelebrationOverlay />
                   <GlobalLiveMonitor />
                   <FloatingScoreboardLogoPreview />

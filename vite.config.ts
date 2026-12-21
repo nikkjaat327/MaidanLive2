@@ -63,6 +63,8 @@ export default defineConfig(async ({ command, mode }) => {
                 'pwa-192x192.png',
                 'pwa-512x512.png',
                 'pwa-maskable-512x512.png',
+                'splash-players.jpg',
+                'brand-logo-white.png',
                 'push-sw.js',
               ],
               manifest: {
@@ -71,8 +73,8 @@ export default defineConfig(async ({ command, mode }) => {
                 short_name: 'MaidanLive',
                 description:
                   'Grassroots Indian sports tournament management, real-time multi-sport scoreboards, and dual-provider live streaming.',
-                theme_color: '#F47719',
-                background_color: '#111827',
+                theme_color: '#070D1A',
+                background_color: '#070D1A',
                 display: 'standalone',
                 orientation: 'any',
                 scope: '/',
