@@ -92,6 +92,7 @@ export function EditAccountProfileModal({
   const [stagedAvatarFile, setStagedAvatarFile] = useState<File | null>(null);
   const stagedBlobUrlRef = useRef<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarUploadProgress, setAvatarUploadProgress] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
@@ -375,11 +376,18 @@ export function EditAccountProfileModal({
       let nextAvatarUrl = avatarUrl;
       if (stagedAvatarFile) {
         setUploadingAvatar(true);
+        setAvatarUploadProgress(0);
         try {
-          const uploaded = await communityService.uploadMedia(stagedAvatarFile, 'avatar');
+          const uploaded = await communityService.uploadMedia(
+            stagedAvatarFile,
+            'avatar',
+            undefined,
+            (pct) => setAvatarUploadProgress(pct),
+          );
           nextAvatarUrl = uploaded.url;
         } finally {
           setUploadingAvatar(false);
+          setAvatarUploadProgress(null);
         }
       }
       const updatedUser = await authService.updateCustomerProfile({
@@ -478,77 +486,117 @@ export function EditAccountProfileModal({
           >
             <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
-            <div className="flex flex-wrap items-center gap-3.5">
-              <AppImage
-                src={avatarUrl}
-                name={name || customerUser.name || 'M'}
-                alt={name || customerUser.name}
-                variant="avatar"
-                maxWidth={160}
-                allowTransientBlob={avatarUrl.startsWith('blob:')}
-                showSkeleton={false}
-                className="w-16 h-16 rounded-full border border-slate-200 font-bold text-lg shrink-0"
-                fallbackClassName="bg-slate-900 text-white"
-              />
-              <div className="flex flex-wrap items-center gap-2">
-                {Capacitor.isNativePlatform() ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={uploadingAvatar || saving}
-                      onClick={() => void handleNativeAvatarPick('CAMERA')}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 disabled:opacity-50"
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-3.5">
+                <div className="relative shrink-0">
+                  <AppImage
+                    src={avatarUrl}
+                    name={name || customerUser.name || 'M'}
+                    alt={name || customerUser.name}
+                    variant="avatar"
+                    maxWidth={160}
+                    allowTransientBlob={avatarUrl.startsWith('blob:')}
+                    showSkeleton={false}
+                    className="w-16 h-16 rounded-full border border-slate-200 font-bold text-xl shrink-0"
+                    fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
+                  />
+                  {uploadingAvatar && avatarUploadProgress !== null && (
+                    <div
+                      aria-live="polite"
+                      className="absolute inset-0 rounded-full bg-slate-950/65 flex flex-col items-center justify-center text-white"
                     >
+                      <span className="text-xs font-extrabold tabular-nums">
+                        {avatarUploadProgress}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {Capacitor.isNativePlatform() ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar || saving}
+                        onClick={() => void handleNativeAvatarPick('CAMERA')}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 disabled:opacity-50"
+                      >
+                        {uploadingAvatar ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                        ) : (
+                          <Camera className="w-4 h-4 text-[#EA580C]" />
+                        )}
+                        <span>
+                          {uploadingAvatar
+                            ? avatarUploadProgress !== null
+                              ? `Uploading ${avatarUploadProgress}%`
+                              : 'Uploading...'
+                            : 'Camera'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar || saving}
+                        onClick={() => void handleNativeAvatarPick('PHOTOS')}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                        <span>Gallery</span>
+                      </button>
+                    </>
+                  ) : (
+                    <label className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 cursor-pointer">
                       {uploadingAvatar ? (
                         <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
                       ) : (
                         <Camera className="w-4 h-4 text-[#EA580C]" />
                       )}
-                      <span>{uploadingAvatar ? 'Uploading...' : 'Camera'}</span>
-                    </button>
+                      <span>
+                        {uploadingAvatar
+                          ? avatarUploadProgress !== null
+                            ? `Uploading ${avatarUploadProgress}%`
+                            : 'Uploading...'
+                          : 'Change Profile Photo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingAvatar || saving}
+                        onChange={handleAvatarPick}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                  {avatarUrl && (
                     <button
                       type="button"
                       disabled={uploadingAvatar || saving}
-                      onClick={() => void handleNativeAvatarPick('PHOTOS')}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 disabled:opacity-50"
+                      onClick={() => {
+                        revokeStagedBlobUrl();
+                        setStagedAvatarFile(null);
+                        setAvatarUrl('');
+                      }}
+                      className="min-h-[40px] px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 disabled:opacity-50"
                     >
-                      <ImagePlus className="w-4 h-4 text-[#EA580C]" />
-                      <span>Gallery</span>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove</span>
                     </button>
-                  </>
-                ) : (
-                  <label className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 cursor-pointer">
-                    {uploadingAvatar ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
-                    ) : (
-                      <Camera className="w-4 h-4 text-[#EA580C]" />
-                    )}
-                    <span>{uploadingAvatar ? 'Uploading...' : 'Change Profile Photo'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingAvatar || saving}
-                      onChange={handleAvatarPick}
-                      className="hidden"
-                    />
-                  </label>
-                )}
-                {avatarUrl && (
-                  <button
-                    type="button"
-                    disabled={uploadingAvatar || saving}
-                    onClick={() => {
-                      revokeStagedBlobUrl();
-                      setStagedAvatarFile(null);
-                      setAvatarUrl('');
-                    }}
-                    className="min-h-[40px] px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Remove</span>
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
+              {uploadingAvatar && avatarUploadProgress !== null && (
+                <div className="space-y-1 max-w-xs" role="progressbar" aria-valuenow={avatarUploadProgress} aria-valuemin={0} aria-valuemax={100}>
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                    <span>Uploading profile photo…</span>
+                    <span className="tabular-nums text-[#EA580C] font-bold">{avatarUploadProgress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#FF8A1F] to-[#EA580C] transition-[width] duration-150"
+                      style={{ width: `${avatarUploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

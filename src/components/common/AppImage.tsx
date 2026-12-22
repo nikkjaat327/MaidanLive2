@@ -228,7 +228,7 @@ export function AppImage({
     return 'icon';
   }, [fallbackMode, variant, placeholderKey]);
 
-  const initials = computeInitials(name || alt, variant === 'player');
+  const initials = computeInitials(name || alt, variant === 'player' || variant === 'avatar');
 
   function handleImgLoad(e: React.SyntheticEvent<HTMLImageElement>) {
     const img = e.currentTarget;
@@ -330,7 +330,7 @@ export function AppImage({
     if (effectiveFallbackMode === 'initials') {
       const isAvatarStyle = variant === 'avatar';
       const defaultTone = isAvatarStyle
-        ? 'bg-gradient-to-br from-[#F47719] to-[#D95B00] text-white'
+        ? 'bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white'
         : 'bg-[#111827] text-white';
       return (
         <div

@@ -1,96 +1,241 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, CheckCheck, ExternalLink, Settings, Trash2 } from 'lucide-react';
-import { NotificationData, NotificationPreferences } from '../../types/index.ts';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  Calendar,
+  Check,
+  CheckCheck,
+  ExternalLink,
+  Heart,
+  Layers,
+  MessageCircle,
+  MoreHorizontal,
+  Radio,
+  ShieldCheck,
+  Trash2,
+  Trophy,
+  Users,
+} from 'lucide-react';
+import { NotificationData } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 import { resolveNotificationTarget } from '../../utils/notificationNav.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useNotificationsQuery } from '../../hooks/queries/useUserQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
-import {
-  subscribeToWebPush,
-  unsubscribeFromWebPush,
-} from '../../services/push/pushService.ts';
 
-const DEFAULT_PREFS: NotificationPreferences = {
-  matchStart: true,
-  matchLive: true,
-  matchDelayed: true,
-  matchResumed: true,
-  followedTeams: true,
-  favoritePlayers: true,
-  scoreUpdates: false,
-  matchResults: true,
-  tournamentUpdates: true,
-  browserPushEnabled: true,
-  socialFollows: true,
-  socialLikes: true,
-  socialComments: true,
-  socialMentions: true,
-  followedUserPosts: true,
-  teamInvites: true,
-  directMessages: true,
+type NotificationCategory = 'all' | 'matches' | 'teams' | 'social' | 'tournament';
+
+type NotificationsCacheShape = {
+  notifications: NotificationData[];
+  unreadCount?: number;
 };
 
-type FilterTab = 'all' | 'unread' | 'read';
+function classifyNotificationCategory(n: NotificationData): Exclude<NotificationCategory, 'all'> {
+  const type = String(n.type || '').toUpperCase();
+  const entity = String(n.entityType || '').toUpperCase();
+  const text = `${n.title || ''} ${n.message || ''}`.toLowerCase();
 
-function groupNotificationsByTime(list: NotificationData[]): Array<{
-  label: 'Today' | 'This Week' | 'Earlier';
-  items: NotificationData[];
-}> {
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startOfWeek = startOfToday - 6 * 24 * 60 * 60 * 1000;
-
-  const today: NotificationData[] = [];
-  const thisWeek: NotificationData[] = [];
-  const earlier: NotificationData[] = [];
-
-  for (const n of list) {
-    const ts = new Date(n.createdAt).getTime();
-    if (!Number.isFinite(ts) || ts >= startOfToday) {
-      today.push(n);
-    } else if (ts >= startOfWeek) {
-      thisWeek.push(n);
-    } else {
-      earlier.push(n);
-    }
+  if (
+    type.includes('TOURNAMENT') ||
+    type.includes('ROSTER_') ||
+    type.includes('BRACKET') ||
+    type.includes('FIXTURE') ||
+    entity === 'TOURNAMENT'
+  ) {
+    return 'tournament';
   }
 
-  const groups: Array<{ label: 'Today' | 'This Week' | 'Earlier'; items: NotificationData[] }> = [];
-  if (today.length > 0) groups.push({ label: 'Today', items: today });
-  if (thisWeek.length > 0) groups.push({ label: 'This Week', items: thisWeek });
-  if (earlier.length > 0) groups.push({ label: 'Earlier', items: earlier });
-  return groups;
+  if (
+    type.includes('TEAM') ||
+    type.includes('SQUAD') ||
+    type.includes('GROUP_INVITE') ||
+    type.includes('GROUP_JOIN') ||
+    type.includes('PLAYER_ID') ||
+    type.includes('PLAYER_VERIF') ||
+    type.includes('ACADEMY') ||
+    type.includes('APPROVAL_CELEBRATION') ||
+    entity === 'TEAM' ||
+    entity === 'PLAYER' ||
+    entity === 'ACADEMY'
+  ) {
+    return 'teams';
+  }
+
+  if (
+    type.includes('MATCH') ||
+    type.includes('LIVE') ||
+    type.includes('SCORE') ||
+    type.includes('STREAM') ||
+    entity === 'MATCH' ||
+    entity === 'STREAM' ||
+    text.includes('match is live') ||
+    text.includes('upcoming match')
+  ) {
+    return 'matches';
+  }
+
+  if (
+    type.includes('LIKE') ||
+    type.includes('COMMENT') ||
+    type.includes('REPLY') ||
+    type.includes('FOLLOW') ||
+    type.includes('MENTION') ||
+    type.includes('POST') ||
+    type.includes('REEL') ||
+    type.includes('SKILL') ||
+    entity === 'POST' ||
+    entity === 'REEL' ||
+    entity === 'USER'
+  ) {
+    return 'social';
+  }
+
+  return 'social';
+}
+
+function getNotificationVisual(n: NotificationData): {
+  icon: typeof Bell;
+  bgLight: string;
+  textLight: string;
+  bgDark: string;
+  textDark: string;
+} {
+  const type = String(n.type || '').toUpperCase();
+  const title = String(n.title || '').toLowerCase();
+
+  if (type.includes('LIKE') || title.includes('liked')) {
+    return {
+      icon: Heart,
+      bgLight: 'bg-[#FFE8EC]',
+      textLight: 'text-[#E11D48]',
+      bgDark: 'bg-rose-500/20',
+      textDark: 'text-rose-300',
+    };
+  }
+  if (type.includes('LIVE') || title.includes('live now') || title.includes('is live')) {
+    return {
+      icon: Radio,
+      bgLight: 'bg-[#E3FBE8]',
+      textLight: 'text-[#15803D]',
+      bgDark: 'bg-emerald-500/20',
+      textDark: 'text-emerald-300',
+    };
+  }
+  const cat = classifyNotificationCategory(n);
+  if (cat === 'tournament') {
+    return {
+      icon: Calendar,
+      bgLight: 'bg-[#EEF2FF]',
+      textLight: 'text-[#4F46E5]',
+      bgDark: 'bg-indigo-500/20',
+      textDark: 'text-indigo-300',
+    };
+  }
+  if (cat === 'matches') {
+    return {
+      icon: Trophy,
+      bgLight: 'bg-[#FFF0E3]',
+      textLight: 'text-[#EA580C]',
+      bgDark: 'bg-orange-500/20',
+      textDark: 'text-orange-300',
+    };
+  }
+  if (cat === 'teams') {
+    if (type.includes('PLAYER') || type.includes('APPROV') || type.includes('ID')) {
+      return {
+        icon: ShieldCheck,
+        bgLight: 'bg-[#E7FBEF]',
+        textLight: 'text-[#059669]',
+        bgDark: 'bg-emerald-500/20',
+        textDark: 'text-emerald-300',
+      };
+    }
+    return {
+      icon: Users,
+      bgLight: 'bg-[#E8F4FF]',
+      textLight: 'text-[#0284C7]',
+      bgDark: 'bg-sky-500/20',
+      textDark: 'text-sky-300',
+    };
+  }
+  if (type.includes('COMMENT') || type.includes('REPLY') || type.includes('MENTION')) {
+    return {
+      icon: MessageCircle,
+      bgLight: 'bg-[#F2ECFF]',
+      textLight: 'text-[#6D28D9]',
+      bgDark: 'bg-violet-500/20',
+      textDark: 'text-violet-300',
+    };
+  }
+  return {
+    icon: Bell,
+    bgLight: 'bg-[#FFF0E3]',
+    textLight: 'text-[#FF6B00]',
+    bgDark: 'bg-[#FF6B00]/20',
+    textDark: 'text-[#FF8A3D]',
+  };
+}
+
+function formatNotifTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const datePart = date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const timePart = date.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return `${datePart} · ${timePart}`;
 }
 
 export function NotificationsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { customerScope } = useViewerScope();
-  const { t } = useLanguage();
-  const { customerUser, customerLoading, refreshNotifications, updateCustomerUser } = useAuth();
+  const { language, t } = useLanguage();
+  const { isDarkArena } = useCustomerTheme();
+  const isHi = language === 'hi';
+  const {
+    customerUser,
+    customerLoading,
+    refreshNotifications,
+    adjustUnreadNotifications,
+    setUnreadNotificationsCount,
+  } = useAuth();
+
   const notifQuery = useNotificationsQuery('customer', Boolean(customerUser));
   const notifications = useMemo(
     () => (notifQuery.data?.notifications || []).filter((n) => n.type !== 'DIRECT_MESSAGE'),
     [notifQuery.data?.notifications]
   );
   const loading = Boolean(customerUser) && notifQuery.isLoading && !notifQuery.data;
-  const [filterTab, setFilterTab] = useState<FilterTab>('all');
-  const [prefs, setPrefs] = useState<NotificationPreferences>({
-    ...DEFAULT_PREFS,
-    ...(customerUser?.notificationPreferences || {}),
-  });
-  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  const [category, setCategory] = useState<NotificationCategory>('all');
+  const [showAll, setShowAll] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  const inFlightReadIdsRef = useRef<Set<string>>(new Set());
+  const inFlightDeleteIdsRef = useRef<Set<string>>(new Set());
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const notifKey = queryKeys.notifications('customer', customerScope);
 
   const queryError =
     error ||
@@ -100,158 +245,255 @@ export function NotificationsPage() {
 
   useScrollRestoration('notifications', { ready: !customerLoading && !loading });
 
+  // Sync authoritative unread count from query data when it changes
   useEffect(() => {
-    if (customerUser?.notificationPreferences) {
-      setPrefs({ ...DEFAULT_PREFS, ...customerUser.notificationPreferences });
+    if (notifQuery.data && typeof notifQuery.data.unreadCount === 'number') {
+      setUnreadNotificationsCount(notifQuery.data.unreadCount);
     }
-  }, [customerUser?.notificationPreferences]);
+  }, [notifQuery.data?.unreadCount, setUnreadNotificationsCount]);
 
-  const notifKey = queryKeys.notifications('customer', customerScope);
+  // Close row options menu on outside click or Escape
+  useEffect(() => {
+    if (!openMenuId) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setOpenMenuId(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuId(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [openMenuId]);
 
-  async function handleMarkRead(id: string) {
-    try {
-      await platformOpsService.markNotificationRead(id, 'customer');
-      queryClient.setQueryData<{ notifications: NotificationData[]; unreadCount?: number }>(
-        notifKey,
-        (prev) =>
-          prev
-            ? {
-                ...prev,
-                notifications: (prev.notifications || []).map((n) =>
-                  n.id === id ? { ...n, isRead: true } : n
-                ),
-              }
-            : prev
+  const showTransientError = (msg: string) => {
+    setError(msg);
+  };
+
+  function handleMarkRead(id: string) {
+    const target = notifications.find((item) => item.id === id);
+    if (!target || target.isRead || inFlightReadIdsRef.current.has(id)) return;
+
+    inFlightReadIdsRef.current.add(id);
+    setOpenMenuId(null);
+    setError(null);
+
+    // 1. Instant optimistic UI & header badge update
+    queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
+      if (!prev) return prev;
+      const nextList = (prev.notifications || []).map((n) =>
+        n.id === id ? { ...n, isRead: true } : n
       );
-      refreshNotifications();
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to mark notification as read.'));
-    }
+      const nextUnread = Math.max(
+        0,
+        typeof prev.unreadCount === 'number'
+          ? prev.unreadCount - 1
+          : nextList.filter((n) => !n.isRead && n.type !== 'DIRECT_MESSAGE').length
+      );
+      return { ...prev, notifications: nextList, unreadCount: nextUnread };
+    });
+    adjustUnreadNotifications(-1);
+
+    // 2. Background API sync with rollback on failure
+    platformOpsService
+      .markNotificationRead(id, 'customer')
+      .then(() => {
+        void refreshNotifications();
+      })
+      .catch((err) => {
+        queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
+          if (!prev) return prev;
+          const restored = (prev.notifications || []).map((n) =>
+            n.id === id ? { ...n, isRead: false } : n
+          );
+          const nextUnread =
+            typeof prev.unreadCount === 'number'
+              ? prev.unreadCount + 1
+              : restored.filter((n) => !n.isRead && n.type !== 'DIRECT_MESSAGE').length;
+          return { ...prev, notifications: restored, unreadCount: nextUnread };
+        });
+        adjustUnreadNotifications(1);
+        showTransientError(extractApiError(err, 'Unable to mark notification as read.'));
+      })
+      .finally(() => {
+        inFlightReadIdsRef.current.delete(id);
+      });
   }
 
-  async function handleNotificationClick(n: NotificationData) {
-    if (!n.isRead) {
-      queryClient.setQueryData<{ notifications: NotificationData[]; unreadCount?: number }>(
-        notifKey,
-        (prev) =>
-          prev
-            ? {
-                ...prev,
-                notifications: (prev.notifications || []).map((item) =>
-                  item.id === n.id ? { ...item, isRead: true } : item
-                ),
-              }
-            : prev
-      );
-      platformOpsService
-        .markNotificationRead(n.id, 'customer')
-        .then(() => refreshNotifications())
-        .catch(() => {});
+  function handleNotificationClick(n: NotificationData) {
+    setOpenMenuId(null);
+    // Mark ONLY this opened notification as read instantly (never mark unopened ones)
+    if (!n.isRead && !inFlightReadIdsRef.current.has(n.id)) {
+      handleMarkRead(n.id);
     }
     const target = resolveNotificationTarget(n, 'customer');
     navigate(target);
   }
 
   async function handleMarkAllRead() {
-    const previousData = queryClient.getQueryData<{
-      notifications: NotificationData[];
-      unreadCount?: number;
-    }>(notifKey);
+    const unreadItems = notifications.filter((n) => !n.isRead);
+    if (unreadItems.length === 0) return;
 
-    queryClient.setQueryData<{ notifications: NotificationData[]; unreadCount?: number }>(
-      notifKey,
-      (prev) =>
-        prev
-          ? {
-              ...prev,
-              unreadCount: 0,
-              notifications: (prev.notifications || []).map((n) => ({ ...n, isRead: true })),
-            }
-          : prev
+    const previousData = queryClient.getQueryData<NotificationsCacheShape>(notifKey);
+    const prevUnreadDelta = unreadItems.length;
+    setError(null);
+
+    queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) =>
+      prev
+        ? {
+            ...prev,
+            unreadCount: 0,
+            notifications: (prev.notifications || []).map((n) => ({ ...n, isRead: true })),
+          }
+        : prev
     );
+    adjustUnreadNotifications(-prevUnreadDelta);
 
     try {
       await platformOpsService.markAllNotificationsRead('customer');
-      refreshNotifications();
+      void refreshNotifications();
+      setSuccess(isHi ? 'सभी सूचनाएं पढ़ी हुई मार्क की गईं।' : 'All notifications marked as read.');
+      window.setTimeout(() => setSuccess(null), 2000);
     } catch (err) {
       if (previousData) {
         queryClient.setQueryData(notifKey, previousData);
       }
-      setError(extractApiError(err, 'Unable to mark notifications as read.'));
+      adjustUnreadNotifications(prevUnreadDelta);
+      showTransientError(extractApiError(err, 'Unable to mark notifications as read.'));
     }
   }
 
-  async function handleDeleteNotification(id: string) {
-    try {
-      await platformOpsService.deleteNotification(id, 'customer');
-      queryClient.setQueryData<{ notifications: NotificationData[]; unreadCount?: number }>(
-        notifKey,
-        (prev) =>
-          prev
-            ? {
-                ...prev,
-                notifications: (prev.notifications || []).filter((n) => n.id !== id),
-              }
-            : prev
-      );
-      refreshNotifications();
-    } catch (err) {
-      setError(extractApiError(err, 'Unable to remove notification.'));
+  function handleDeleteNotification(id: string) {
+    if (inFlightDeleteIdsRef.current.has(id)) return;
+    const cached = queryClient.getQueryData<NotificationsCacheShape>(notifKey);
+    const list = cached?.notifications || [];
+    const index = list.findIndex((n) => n.id === id);
+    if (index === -1) return;
+
+    const removedItem = list[index];
+    inFlightDeleteIdsRef.current.add(id);
+    setOpenMenuId(null);
+    setError(null);
+
+    // 1. Optimistic immediate removal + unread decrement if unread
+    queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
+      if (!prev) return prev;
+      const nextList = (prev.notifications || []).filter((n) => n.id !== id);
+      const nextUnread = removedItem.isRead
+        ? prev.unreadCount
+        : Math.max(0, (prev.unreadCount ?? 1) - 1);
+      return { ...prev, notifications: nextList, unreadCount: nextUnread };
+    });
+    if (!removedItem.isRead) {
+      adjustUnreadNotifications(-1);
     }
-  }
 
-  async function handleTogglePreference(key: keyof NotificationPreferences) {
-    if (!customerUser) return;
-    const nextVal = !prefs[key];
-
-    if (key === 'browserPushEnabled') {
-      try {
-        setSavingPrefs(true);
-        setError(null);
-        if (nextVal) {
-          const pushRes = await subscribeToWebPush();
-          if (!pushRes.ok) {
-            setError(pushRes.reason || 'Push notifications could not be enabled.');
-            setSavingPrefs(false);
-            return;
+    // 2. Background API delete with exact-position rollback on failure
+    platformOpsService
+      .deleteNotification(id, 'customer')
+      .then(() => {
+        void refreshNotifications();
+      })
+      .catch((err) => {
+        queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
+          if (!prev) {
+            return {
+              notifications: [removedItem],
+              unreadCount: removedItem.isRead ? 0 : 1,
+            };
           }
-        } else {
-          await unsubscribeFromWebPush().catch(() => {});
+          const exists = (prev.notifications || []).some((n) => n.id === id);
+          if (exists) return prev;
+          const nextList = [...(prev.notifications || [])];
+          const insertAt = Math.min(index, nextList.length);
+          nextList.splice(insertAt, 0, removedItem);
+          const nextUnread = removedItem.isRead
+            ? prev.unreadCount
+            : (prev.unreadCount ?? 0) + 1;
+          return { ...prev, notifications: nextList, unreadCount: nextUnread };
+        });
+        if (!removedItem.isRead) {
+          adjustUnreadNotifications(1);
         }
-      } catch (err) {
-        setError(extractApiError(err, 'Unable to update push notification subscription.'));
-        setSavingPrefs(false);
-        return;
-      }
-    }
+        showTransientError(
+          extractApiError(err, 'Could not delete notification. It has been restored.')
+        );
+      })
+      .finally(() => {
+        inFlightDeleteIdsRef.current.delete(id);
+      });
+  }
 
-    const updatedPrefs = { ...prefs, [key]: nextVal };
-    try {
-      setSavingPrefs(true);
-      setError(null);
-      const saved = await platformOpsService.updateNotificationPreferences(updatedPrefs);
-      setPrefs({ ...DEFAULT_PREFS, ...saved });
-      updateCustomerUser({ ...customerUser, notificationPreferences: saved });
-      setSuccess(
-        key === 'browserPushEnabled'
-          ? nextVal
-            ? 'Push notifications enabled for live alerts & messages.'
-            : 'Push notifications disabled.'
-          : 'Notification preferences updated.'
-      );
-      window.setTimeout(() => setSuccess(null), 2200);
-    } catch (err) {
-      setError(extractApiError(err, 'Failed to save preferences.'));
-    } finally {
-      setSavingPrefs(false);
+  function handleBack() {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/');
     }
   }
+
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+
+  const filteredNotifications = useMemo(() => {
+    if (category === 'all') return notifications;
+    return notifications.filter((n) => classifyNotificationCategory(n) === category);
+  }, [notifications, category]);
+
+  const visibleNotifications = useMemo(() => {
+    if (showAll) return filteredNotifications;
+    return filteredNotifications.slice(0, 10);
+  }, [filteredNotifications, showAll]);
+
+  const categoryTabs: Array<{
+    id: NotificationCategory;
+    label: string;
+    icon: typeof Layers;
+  }> = [
+    { id: 'all', label: isHi ? 'सभी' : 'All', icon: Layers },
+    { id: 'matches', label: isHi ? 'मैच' : 'Matches', icon: Trophy },
+    { id: 'teams', label: isHi ? 'टीम और ID' : 'Teams & IDs', icon: Users },
+    { id: 'social', label: isHi ? 'सोशल' : 'Social', icon: MessageCircle },
+    { id: 'tournament', label: isHi ? 'टूर्नामेंट' : 'Tournament', icon: Calendar },
+  ];
+
+  const surface = isDarkArena
+    ? 'bg-[#121927] border-white/10 text-slate-100'
+    : 'bg-white border-slate-100 text-[#0B162B] shadow-[0_4px_20px_rgba(15,23,42,0.05)]';
+  const muted = isDarkArena ? 'text-slate-400' : 'text-slate-500';
 
   if (customerLoading || loading) {
     return (
-      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
-        <div className="p-8 bg-white border border-slate-200 rounded-xl text-sm text-slate-500">
-          {t('notifications.loading')}
+      <div className="w-full max-w-3xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-[14px] bg-orange-100/70 dark:bg-white/10 animate-pulse" />
+          <div className="space-y-2 flex-1">
+            <div className="h-5 w-40 rounded bg-slate-200 dark:bg-white/10 animate-pulse" />
+            <div className="h-3.5 w-60 rounded bg-slate-100 dark:bg-white/5 animate-pulse" />
+          </div>
+        </div>
+        <div className="flex gap-2 overflow-hidden">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div
+              key={i}
+              className="h-[64px] w-[76px] shrink-0 rounded-[16px] bg-slate-100 dark:bg-white/5 animate-pulse"
+            />
+          ))}
+        </div>
+        <div className={`rounded-[22px] border p-4 space-y-3 ${surface}`}>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-[14px] bg-slate-100 dark:bg-white/10 animate-pulse" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-3/4 rounded bg-slate-100 dark:bg-white/10 animate-pulse" />
+                <div className="h-3 w-1/2 rounded bg-slate-100 dark:bg-white/5 animate-pulse" />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -266,8 +508,8 @@ export function NotificationsPage() {
           description="Receive live kickoff alerts, match delay notices, and updates from teams, players, and tournaments you follow."
           action={
             <Link
-              to="/login"
-              className="min-h-[42px] inline-flex items-center px-5 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold"
+              to="/login?next=/notifications"
+              className="min-h-[42px] inline-flex items-center px-5 py-2 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-sm font-bold transition-colors"
             >
               Sign In
             </Link>
@@ -277,186 +519,361 @@ export function NotificationsPage() {
     );
   }
 
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
-  const visibleNotifications = notifications.filter((n) => {
-    if (filterTab === 'unread') return !n.isRead;
-    if (filterTab === 'read') return n.isRead;
-    return true;
-  });
-  const groupedNotifications = groupNotificationsByTime(visibleNotifications);
-
   return (
-    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-            {t('notifications.title')}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Real-time match start, weather delay, followed team, and result alerts.
-          </p>
+    <div className="w-full max-w-3xl lg:max-w-4xl mx-auto px-3.5 sm:px-6 py-3.5 sm:py-5 space-y-4">
+      {/* Header matching attached reference */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={handleBack}
+            aria-label={isHi ? 'वापस जाएं' : 'Go back'}
+            className={`w-9 h-9 rounded-xl inline-flex items-center justify-center shrink-0 transition-colors active:scale-95 cursor-pointer ${
+              isDarkArena
+                ? 'hover:bg-white/10 text-slate-200'
+                : 'hover:bg-slate-100 text-[#0B162B]'
+            }`}
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <span
+            className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
+              isDarkArena
+                ? 'bg-[#FF6B00]/15 text-[#FF8A3D]'
+                : 'bg-[#FFF0E3] text-[#FF6B00]'
+            }`}
+          >
+            <Bell className="w-5 h-5" />
+          </span>
+          <div className="min-w-0">
+            <h1
+              className={`font-sans text-[20px] sm:text-[22px] font-extrabold tracking-tight leading-tight truncate ${
+                isDarkArena ? 'text-white' : 'text-[#0B162B]'
+              }`}
+            >
+              {t('notifications.title', 'Notifications')}
+            </h1>
+            <p className={`text-[12px] sm:text-[13px] truncate mt-0.5 ${muted}`}>
+              {isHi
+                ? 'रीयल-टाइम मैच, टीम और गतिविधि अलर्ट।'
+                : 'Real-time match, team, and activity alerts.'}
+            </p>
+          </div>
         </div>
 
         {unreadCount > 0 && (
           <button
             type="button"
-            onClick={handleMarkAllRead}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors"
+            onClick={() => void handleMarkAllRead()}
+            title={isHi ? 'सभी पढ़ें' : 'Mark all as read'}
+            className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11.5px] font-bold shrink-0 transition-all active:scale-[.96] cursor-pointer ${
+              isDarkArena
+                ? 'bg-white/10 text-white hover:bg-white/15'
+                : 'bg-[#FFF0E3] text-[#EA580C] hover:bg-[#FFE3C7]'
+            }`}
           >
             <CheckCheck className="w-3.5 h-3.5" />
-            <span>{t('notifications.markAllRead')} ({unreadCount})</span>
+            <span className="hidden sm:inline">{isHi ? 'सभी पढ़ें' : 'Mark all read'}</span>
+            <span className="tabular-nums">{unreadCount}</span>
           </button>
         )}
       </div>
 
       <FeedbackBanner type="error" message={queryError} onDismiss={() => setError(null)} />
-      {success && <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
+      {success && (
+        <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8 space-y-3">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {[
-              { id: 'all' as const, label: `${t('updates.all')} (${notifications.length})` },
-              { id: 'unread' as const, label: `Unread (${unreadCount})` },
-              { id: 'read' as const, label: `Read (${notifications.length - unreadCount})` },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilterTab(tab.id)}
-                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                  filterTab === tab.id
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
+      {/* Horizontal Category Filter Cards — exact match to reference (No All/Unread/Read tabs) */}
+      <div
+        role="tablist"
+        aria-label="Notification categories"
+        className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-0.5"
+      >
+        {categoryTabs.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = category === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => {
+                setCategory(tab.id);
+                setOpenMenuId(null);
+              }}
+              className={`flex-1 min-w-[68px] sm:min-w-[84px] rounded-[16px] px-2.5 py-2.5 border flex flex-col items-center justify-center gap-1 transition-all duration-150 active:scale-[.97] cursor-pointer whitespace-nowrap ${
+                isActive
+                  ? isDarkArena
+                    ? 'bg-[#FF6B00]/15 border-[#FF6B00]/55 text-[#FF8A3D]'
+                    : 'bg-[#FFF4EA] border-[#FFB87A] text-[#EA580C] shadow-[0_2px_10px_rgba(255,107,0,0.08)]'
+                  : isDarkArena
+                    ? 'bg-[#121927] border-white/10 text-slate-300 hover:bg-white/5'
+                    : 'bg-white border-slate-200/80 text-[#334155] hover:bg-slate-50 shadow-[0_1px_4px_rgba(15,23,42,0.03)]'
+              }`}
+            >
+              <Icon className="w-[18px] h-[18px] shrink-0" />
+              <span className="text-[11px] sm:text-[11.5px] font-semibold leading-none">
                 {tab.label}
-              </button>
-            ))}
-          </div>
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            {visibleNotifications.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">
-                {filterTab === 'unread'
-                  ? 'You are all caught up — zero unread notifications.'
-                  : 'No notifications yet. Follow teams, players, or tournaments for live alerts.'}
-              </div>
-            ) : (
-              <div>
-                {groupedNotifications.map((group) => (
-                  <div key={group.label}>
-                    <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                      {group.label}
-                    </div>
-                    <div className="divide-y divide-slate-100">
-                      {group.items.map((n) => (
-                        <div
-                          key={n.id}
-                          onClick={() => handleNotificationClick(n)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              handleNotificationClick(n);
-                            }
-                          }}
-                          className={`p-4 flex items-start justify-between gap-3 cursor-pointer transition-colors hover:bg-slate-50 ${
-                            !n.isRead ? 'bg-emerald-50/45' : 'bg-white'
+      {/* Recent Notifications Card */}
+      <section
+        aria-label="Recent Notifications"
+        className={`rounded-[22px] border overflow-visible ${surface}`}
+      >
+        <div
+          className={`px-4 py-3.5 flex items-center justify-between gap-2 border-b ${
+            isDarkArena ? 'border-white/10' : 'border-slate-100'
+          }`}
+        >
+          <p
+            className={`text-[15px] font-bold tracking-tight ${
+              isDarkArena ? 'text-white' : 'text-[#0B162B]'
+            }`}
+          >
+            {isHi ? 'हाल की सूचनाएं' : 'Recent Notifications'}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              if (category !== 'all') {
+                setCategory('all');
+                setShowAll(true);
+              } else {
+                setShowAll((v) => !v);
+              }
+            }}
+            className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#FF6B00] hover:text-[#EA580C] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <span>
+              {showAll && category === 'all'
+                ? isHi
+                  ? 'कम देखें'
+                  : 'Show Less'
+                : isHi
+                  ? 'सभी देखें'
+                  : 'View All'}
+            </span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {visibleNotifications.length === 0 ? (
+          <div className="p-8 sm:p-10 text-center space-y-2">
+            <div
+              className={`w-12 h-12 rounded-2xl mx-auto flex items-center justify-center ${
+                isDarkArena ? 'bg-white/5 text-slate-400' : 'bg-slate-100 text-slate-400'
+              }`}
+            >
+              <Bell className="w-5 h-5" />
+            </div>
+            <p className={`text-sm font-semibold ${isDarkArena ? 'text-slate-200' : 'text-slate-700'}`}>
+              {isHi ? 'कोई सूचना नहीं है' : 'No notifications here'}
+            </p>
+            <p className={`text-xs ${muted}`}>
+              {category === 'all'
+                ? isHi
+                  ? 'लाइव अलर्ट पाने के लिए टीम, खिलाड़ी या टूर्नामेंट फॉलो करें।'
+                  : 'Follow teams, players, or tournaments to get live alerts.'
+                : isHi
+                  ? 'इस श्रेणी में अभी कोई सूचना नहीं है।'
+                  : 'No alerts in this category yet.'}
+            </p>
+          </div>
+        ) : (
+          <div
+            ref={menuContainerRef}
+            className={`divide-y ${isDarkArena ? 'divide-white/[0.07]' : 'divide-slate-100'}`}
+          >
+            {visibleNotifications.map((n, idx) => {
+              const visual = getNotificationVisual(n);
+              const Icon = visual.icon;
+              const actorAvatar =
+                n.metadata?.actorAvatarUrl ||
+                n.metadata?.avatarUrl ||
+                n.metadata?.senderAvatarUrl ||
+                '';
+              const actorName = n.metadata?.actorName || n.metadata?.senderName || n.title;
+              const isMenuOpen = openMenuId === n.id;
+              const isFirst = idx === 0;
+              const isLast = idx === visibleNotifications.length - 1;
+
+              return (
+                <div
+                  key={n.id}
+                  onClick={() => handleNotificationClick(n)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleNotificationClick(n);
+                    }
+                  }}
+                  className={`relative px-3.5 sm:px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer transition-colors duration-200 ${
+                    isLast ? 'rounded-b-[22px]' : ''
+                  } ${
+                    !n.isRead
+                      ? isDarkArena
+                        ? 'bg-[#FF6B00]/[0.09] hover:bg-[#FF6B00]/[0.14]'
+                        : 'bg-[#FFF8F2] hover:bg-[#FFF2E5]'
+                      : isDarkArena
+                        ? 'bg-transparent hover:bg-white/[0.04]'
+                        : 'bg-white hover:bg-slate-50/70'
+                  } ${isFirst ? '' : ''}`}
+                >
+                  {/* Left Avatar / Category Icon */}
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    {actorAvatar ? (
+                      <AppImage
+                        src={actorAvatar}
+                        name={actorName}
+                        alt={actorName}
+                        variant="avatar"
+                        maxWidth={96}
+                        showSkeleton={false}
+                        className="w-11 h-11 rounded-full shrink-0 text-sm font-bold"
+                        fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
+                      />
+                    ) : (
+                      <span
+                        className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
+                          isDarkArena
+                            ? `${visual.bgDark} ${visual.textDark}`
+                            : `${visual.bgLight} ${visual.textLight}`
+                        }`}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </span>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {!n.isRead && (
+                          <span
+                            aria-label="Unread"
+                            className="w-2 h-2 rounded-full bg-[#FF6B00] shrink-0 transition-opacity duration-200"
+                          />
+                        )}
+                        <p
+                          className={`text-[13.5px] sm:text-[14px] font-bold tracking-tight truncate ${
+                            isDarkArena ? 'text-white' : 'text-[#0B162B]'
                           }`}
                         >
-                          <div className="min-w-0 space-y-1 flex-1">
-                            <div className="flex items-center gap-2">
-                              {!n.isRead && <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />}
-                              <p className="text-sm font-bold text-slate-900">{n.title}</p>
-                            </div>
-                            <p className="text-xs text-slate-600">{n.message}</p>
-                            <div className="flex items-center gap-3 text-[11px] text-slate-400">
-                              <span>{new Date(n.createdAt).toLocaleString()}</span>
-                              <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
-                                <span>Open</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </span>
-                            </div>
-                          </div>
-
-                          <div
-                            className="flex items-center gap-1.5 shrink-0"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {!n.isRead && (
-                              <button
-                                type="button"
-                                onClick={() => handleMarkRead(n.id)}
-                                title="Mark as read"
-                                className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                              >
-                                <Check className="w-3 h-3" />
-                                <span>Read</span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteNotification(n.id)}
-                              title="Delete notification"
-                              aria-label="Delete notification"
-                              className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                          {n.title}
+                        </p>
+                      </div>
+                      <p
+                        className={`text-[12px] leading-snug line-clamp-2 mt-0.5 ${
+                          isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                        }`}
+                      >
+                        {n.message}
+                      </p>
+                      <div
+                        className={`mt-1 inline-flex items-center gap-1.5 text-[11px] tabular-nums ${muted}`}
+                      >
+                        <Calendar className="w-3 h-3 shrink-0" />
+                        <span>{formatNotifTimestamp(n.createdAt)}</span>
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
 
-        {/* Preferences Card */}
-        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-          <h2 className="font-sans text-[14.5px] sm:text-[15px] font-bold tracking-tight text-slate-900 inline-flex items-center gap-2">
-            <Settings className="w-4 h-4 text-emerald-600" />
-            <span>Alert Preferences</span>
-          </h2>
-          <div className="space-y-2.5 text-xs">
-            {[
-              { key: 'matchLive' as const, label: 'Followed match goes LIVE' },
-              { key: 'matchStart' as const, label: 'Upcoming match scheduled' },
-              { key: 'matchDelayed' as const, label: 'Match delayed / weather alerts' },
-              { key: 'matchResumed' as const, label: 'Match resumed alerts' },
-              { key: 'matchResults' as const, label: 'Official match results' },
-              { key: 'followedTeams' as const, label: 'Followed team updates' },
-              { key: 'favoritePlayers' as const, label: 'Followed player updates' },
-              { key: 'tournamentUpdates' as const, label: 'Tournament announcements' },
-              { key: 'teamInvites' as const, label: 'Team squad invites & requests' },
-              { key: 'socialFollows' as const, label: 'New followers & follow-backs' },
-              { key: 'followedUserPosts' as const, label: 'New updates from people you follow' },
-              { key: 'socialComments' as const, label: 'Comments & replies on your posts' },
-              { key: 'socialMentions' as const, label: '@username mentions' },
-              { key: 'socialLikes' as const, label: 'Likes on your updates' },
-              { key: 'browserPushEnabled' as const, label: 'Background push alerts (match start & DMs)' },
-            ].map((item) => (
-              <label
-                key={item.key}
-                className="flex items-center justify-between gap-3 py-1 cursor-pointer"
-              >
-                <span className="text-slate-700 font-medium">{item.label}</span>
-                <input
-                  type="checkbox"
-                  disabled={savingPrefs}
-                  checked={Boolean(prefs[item.key])}
-                  onChange={() => handleTogglePreference(item.key)}
-                  className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
-                />
-              </label>
-            ))}
+                  {/* Right Actions: Soft Orange Open button + More Options (...) */}
+                  <div
+                    className="flex items-center gap-1 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleNotificationClick(n)}
+                      aria-label={isHi ? 'सूचना खोलें' : 'Open notification'}
+                      title={isHi ? 'खोलें' : 'Open'}
+                      className={`w-9 h-9 rounded-[12px] inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                        isDarkArena
+                          ? 'bg-[#FF6B00]/15 text-[#FF8A3D] hover:bg-[#FF6B00]/25'
+                          : 'bg-[#FFF0E3] text-[#FF6B00] hover:bg-[#FFE3C7]'
+                      }`}
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </button>
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setOpenMenuId((prev) => (prev === n.id ? null : n.id))}
+                        aria-label={isHi ? 'और विकल्प' : 'More options'}
+                        aria-expanded={isMenuOpen}
+                        title={isHi ? 'विकल्प' : 'More options'}
+                        className={`w-8 h-9 rounded-[10px] inline-flex items-center justify-center transition-colors cursor-pointer ${
+                          isDarkArena
+                            ? 'text-slate-400 hover:bg-white/10 hover:text-white'
+                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                        }`}
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
+
+                      {isMenuOpen && (
+                        <div
+                          role="menu"
+                          className={`absolute right-0 top-full mt-1 w-40 rounded-xl border shadow-lg py-1 z-30 ${
+                            isDarkArena
+                              ? 'bg-[#161F31] border-white/15 text-slate-100'
+                              : 'bg-white border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          {!n.isRead && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => handleMarkRead(n.id)}
+                              className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                                isDarkArena ? 'hover:bg-white/10' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5 text-emerald-500" />
+                              <span>{isHi ? 'पढ़ा मार्क करें' : 'Mark as read'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => handleNotificationClick(n)}
+                            className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                              isDarkArena ? 'hover:bg-white/10' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 text-[#FF6B00]" />
+                            <span>{isHi ? 'खोलें' : 'Open'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => handleDeleteNotification(n.id)}
+                            className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center gap-2 text-red-600 transition-colors cursor-pointer ${
+                              isDarkArena ? 'text-red-400 hover:bg-red-500/15' : 'hover:bg-red-50'
+                            }`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{isHi ? 'हटाएं' : 'Delete'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </div>
-      </div>
+        )}
+      </section>
     </div>
   );
 }

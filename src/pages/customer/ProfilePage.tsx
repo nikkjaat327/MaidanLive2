@@ -20,6 +20,7 @@ import {
   Moon,
   Pencil,
   RefreshCw,
+  Settings,
   Share2,
   ShieldCheck,
   SlidersHorizontal,
@@ -47,6 +48,7 @@ import {
 } from "../../services/community/communityService.ts";
 import { MediaLightboxModal } from "../../components/community/MediaLightboxModal.tsx";
 import { EditAccountProfileModal } from "../../components/profile/EditAccountProfileModal.tsx";
+import { AlertPreferencesPanel } from "../../components/profile/AlertPreferencesPanel.tsx";
 import { SavedItemsModal } from "../../components/profile/SavedItemsModal.tsx";
 import { academyService } from "../../services/academies/academyService.ts";
 import { CACHE_POLICIES, queryKeys } from "../../cache/queryKeys.ts";
@@ -80,6 +82,8 @@ export function ProfilePage() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [savedModalOpen, setSavedModalOpen] = useState(false);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
+  const [alertPrefsOpen, setAlertPrefsOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [teamActionBusyId, setTeamActionBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -193,29 +197,42 @@ export function ProfilePage() {
     followerUserId: string,
     action: "ACCEPT" | "REJECT",
   ) {
+    const queryKey = queryKeys.followRequests(customerScope);
+    const previous = queryClient.getQueryData<FollowRequestItem[]>(queryKey);
+    queryClient.setQueryData<FollowRequestItem[]>(queryKey, (prev) =>
+      prev ? prev.filter((r) => r.userId !== followerUserId) : prev,
+    );
+    setError(null);
     try {
       await communityService.respondFollowRequest(followerUserId, action);
-      queryClient.setQueryData<FollowRequestItem[]>(
-        queryKeys.followRequests(customerScope),
-        (prev) =>
-          prev ? prev.filter((r) => r.userId !== followerUserId) : prev,
-      );
       void queryClient.invalidateQueries({ queryKey: ["userProfile"] });
       refreshCustomer();
     } catch (err) {
+      if (previous !== undefined) {
+        queryClient.setQueryData<FollowRequestItem[]>(queryKey, previous);
+      } else {
+        void queryClient.invalidateQueries({ queryKey });
+      }
       setError(extractApiError(err, "Unable to update follow request."));
     }
   }
 
   async function handleUnblock(userId: string) {
+    const queryKey = queryKeys.blockedUsers(customerScope);
+    const previous = queryClient.getQueryData<FollowUserItem[]>(queryKey);
+    queryClient.setQueryData<FollowUserItem[]>(queryKey, (prev) =>
+      prev ? prev.filter((u) => u.id !== userId) : prev,
+    );
+    setError(null);
     try {
       await communityService.toggleBlockUser(userId);
-      queryClient.setQueryData<FollowUserItem[]>(
-        queryKeys.blockedUsers(customerScope),
-        (prev) => (prev ? prev.filter((u) => u.id !== userId) : prev),
-      );
       void queryClient.invalidateQueries({ queryKey: ["userProfile"] });
     } catch (err) {
+      if (previous !== undefined) {
+        queryClient.setQueryData<FollowUserItem[]>(queryKey, previous);
+      } else {
+        void queryClient.invalidateQueries({ queryKey });
+      }
       setError(extractApiError(err, "Unable to unblock user."));
     }
   }
@@ -291,14 +308,14 @@ export function ProfilePage() {
         </span>
 
         <div className="relative z-10 p-4 sm:p-5 flex items-center gap-3.5 sm:gap-4">
-          {/* Rounded-square orange avatar */}
+          {/* Circular orange avatar */}
           {customerUser.avatarUrl ? (
             <button
               type="button"
               onClick={() => setAvatarLightboxOpen(true)}
               aria-label="View profile photo"
               title="View profile photo"
-              className="group relative w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-[18px] overflow-hidden border-2 border-white/25 shadow-[0_6px_20px_rgba(0,0,0,0.3)] shrink-0 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#FF6B00] transition cursor-pointer"
+              className="group relative w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-full overflow-hidden border-2 border-white/25 shadow-[0_6px_20px_rgba(0,0,0,0.3)] shrink-0 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#FF6B00] transition cursor-pointer"
             >
               <AppImage
                 src={customerUser.avatarUrl}
@@ -307,8 +324,8 @@ export function ProfilePage() {
                 variant="avatar"
                 maxWidth={180}
                 showSkeleton={false}
-                className="w-full h-full rounded-[16px] font-extrabold text-xl"
-                fallbackClassName="bg-gradient-to-br from-[#FF8C1A] to-[#FF5500] text-white"
+                className="w-full h-full rounded-full font-extrabold text-xl"
+                fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
               />
             </button>
           ) : (
@@ -318,8 +335,8 @@ export function ProfilePage() {
               alt={customerUser.name}
               variant="avatar"
               showSkeleton={false}
-              className="w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-[18px] shadow-[0_6px_22px_rgba(255,107,0,0.38)] shrink-0 font-extrabold text-[26px] tracking-tight"
-              fallbackClassName="bg-gradient-to-br from-[#FF8F1F] via-[#FF6B00] to-[#F05100] text-white"
+              className="w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-full shadow-[0_6px_22px_rgba(255,107,0,0.38)] shrink-0 font-extrabold text-[28px] tracking-tight"
+              fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
             />
           )}
 
@@ -429,8 +446,8 @@ export function ProfilePage() {
                     variant="avatar"
                     maxWidth={96}
                     showSkeleton={false}
-                    className="w-9 h-9 rounded-lg shrink-0 text-xs font-bold"
-                    fallbackClassName="bg-slate-900 text-white"
+                    className="w-9 h-9 rounded-full shrink-0 text-xs font-bold"
+                    fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
                   />
                   <div className="min-w-0">
                     <p className="text-xs font-bold truncate">{req.name}</p>
@@ -813,249 +830,376 @@ export function ProfilePage() {
         </div>
       </div>
 
-      {/* Appearance & Language — exact stacked rows matching reference */}
+      {/* Alert Preferences — collapsible section (placed directly above Appearance & Language) */}
       <section
-        aria-label={isHi ? "थीम और भाषा" : "Appearance and Language"}
-        className={`rounded-[24px] p-4 sm:p-5 space-y-3 border ${
+        aria-label={isHi ? "अलर्ट प्राथमिकताएँ" : "Alert Preferences"}
+        className={`rounded-[20px] border overflow-hidden ${
           isDarkArena
             ? "bg-[#121927] border-white/10 shadow-sm"
-            : "bg-white border-slate-100 shadow-[0_6px_24px_rgba(15,23,42,0.06)]"
+            : "bg-white border-slate-100/90 shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
         }`}
       >
-        <div className="flex items-center gap-2.5 pb-0.5">
-          <span
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-              isDarkArena
-                ? "bg-[#FF6B00]/15 text-[#FF8A3D]"
-                : "bg-[#FFF2E6] text-[#FF6B00]"
-            }`}
-          >
-            <SlidersHorizontal className="w-[18px] h-[18px]" />
-          </span>
-          <p
-            className={`text-[14.5px] sm:text-[15px] font-bold tracking-tight ${
-              isDarkArena ? "text-white" : "text-[#0B162B]"
-            }`}
-          >
-            {isHi ? "थीम और भाषा" : "Appearance & Language"}
-          </p>
-        </div>
-
-        {/* Row 1: Theme */}
-        <div
-          className={`rounded-[18px] p-3 flex items-center justify-between gap-2.5 ${
-            isDarkArena
-              ? "bg-white/[0.04] border border-white/[0.07]"
-              : "bg-[#F7F9FC]"
+        <button
+          type="button"
+          onClick={() => setAlertPrefsOpen((v) => !v)}
+          aria-expanded={alertPrefsOpen}
+          aria-controls="alert-preferences-panel"
+          className={`w-full flex items-center justify-between gap-3 px-3.5 sm:px-4 py-3 sm:py-3.5 text-left transition-colors cursor-pointer ${
+            isDarkArena ? "hover:bg-white/[0.04]" : "hover:bg-slate-50/70"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div
-              className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 ${
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
                 isDarkArena
                   ? "bg-[#FF6B00]/15 text-[#FF8A3D]"
                   : "bg-[#FFF0E3] text-[#FF6B00]"
               }`}
             >
-              {isDarkArena ? (
-                <Moon className="w-5 h-5" />
-              ) : (
-                <Sun className="w-5 h-5" />
-              )}
-            </div>
+              <Settings className="w-5 h-5" />
+            </span>
             <div className="min-w-0">
-              <p className="text-[14.5px] font-bold tracking-tight truncate">
-                {isHi ? "थीम" : "Theme"}
+              <p
+                className={`text-[14.5px] sm:text-[15px] font-bold tracking-tight truncate ${
+                  isDarkArena ? "text-white" : "text-[#0B162B]"
+                }`}
+              >
+                {isHi ? "अलर्ट प्राथमिकताएँ" : "Alert Preferences"}
               </p>
-              <p className={`text-[11.5px] leading-snug ${muted}`}>
-                {isHi ? "अपना ऐप लुक चुनें" : "Choose your app appearance"}
+              <p className={`text-[12px] leading-snug truncate mt-0.5 ${muted}`}>
+                {isHi
+                  ? "चुनें कि आप कौन-से अपडेट प्राप्त करना चाहते हैं।"
+                  : "Choose what updates you want to receive."}
               </p>
             </div>
           </div>
+          <ChevronDown
+            className={`w-5 h-5 shrink-0 transition-transform duration-300 motion-reduce:transition-none ${
+              alertPrefsOpen ? "rotate-180" : "rotate-0"
+            } ${muted}`}
+          />
+        </button>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isDarkArena}
-            aria-label={
-              isDarkArena
-                ? isHi
-                  ? "लाइट थीम चालू करें"
-                  : "Switch to light theme"
-                : isHi
-                  ? "डार्क थीम चालू करें"
-                  : "Switch to dark theme"
-            }
-            title={
-              isDarkArena
-                ? isHi
-                  ? "लाइट थीम"
-                  : "Switch to Light"
-                : isHi
-                  ? "डार्क थीम"
-                  : "Switch to Dark"
-            }
-            onClick={() => setTheme(isDarkArena ? "light" : "dark")}
-            className={`relative inline-flex h-[36px] w-[68px] shrink-0 cursor-pointer items-center rounded-[12px] p-1 transition-colors active:scale-[.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] focus-visible:ring-offset-2 ${
-              isDarkArena
-                ? "bg-[#080C16] border border-white/10"
-                : "bg-white border border-slate-100/90 shadow-[0_1px_4px_rgba(15,23,42,0.06)]"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`pointer-events-none absolute top-1 left-1 h-[26px] w-[28px] rounded-[8px] bg-[#FF6B00] shadow-sm shadow-orange-500/25 transition-transform duration-200 ease-out ${
-                isDarkArena ? "translate-x-[30px]" : "translate-x-0"
-              }`}
-            />
-            <span
-              className={`relative z-10 flex h-full w-1/2 items-center justify-center transition-colors ${
-                !isDarkArena ? "text-white" : "text-slate-400"
-              }`}
-            >
-              <Sun className="w-3.5 h-3.5" />
-            </span>
-            <span
-              className={`relative z-10 flex h-full w-1/2 items-center justify-center transition-colors ${
-                isDarkArena ? "text-white" : "text-[#0B162B]/65"
-              }`}
-            >
-              <Moon className="w-3.5 h-3.5" />
-            </span>
-          </button>
-        </div>
-
-        {/* Row 2: Language */}
         <div
-          className={`rounded-[18px] p-3 flex items-center justify-between gap-2.5 ${
-            isDarkArena
-              ? "bg-white/[0.04] border border-white/[0.07]"
-              : "bg-[#F7F9FC]"
+          id="alert-preferences-panel"
+          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
+            alertPrefsOpen
+              ? "grid-rows-[1fr] opacity-100"
+              : "grid-rows-[0fr] opacity-0"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="overflow-hidden">
             <div
-              className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 ${
+              className={`px-3 sm:px-4 pb-3.5 pt-2.5 border-t ${
+                isDarkArena ? "border-white/10" : "border-slate-100"
+              }`}
+            >
+              <AlertPreferencesPanel
+                isDarkArena={isDarkArena}
+                isHi={isHi}
+                onError={(msg) => setError(msg)}
+                onSuccess={(msg) => {
+                  setSuccess(msg);
+                  window.setTimeout(() => setSuccess(null), 2000);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Appearance & Language — collapsible section matching Alert Preferences */}
+      <section
+        aria-label={isHi ? "थीम और भाषा" : "Appearance and Language"}
+        className={`rounded-[20px] border overflow-hidden ${
+          isDarkArena
+            ? "bg-[#121927] border-white/10 shadow-sm"
+            : "bg-white border-slate-100/90 shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setAppearanceOpen((v) => !v)}
+          aria-expanded={appearanceOpen}
+          aria-controls="appearance-language-panel"
+          className={`w-full flex items-center justify-between gap-3 px-3.5 sm:px-4 py-3 sm:py-3.5 text-left transition-colors cursor-pointer ${
+            isDarkArena ? "hover:bg-white/[0.04]" : "hover:bg-slate-50/70"
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
                 isDarkArena
-                  ? "bg-sky-500/15 text-sky-300"
-                  : "bg-[#E8F4FF] text-[#0284C7]"
+                  ? "bg-[#FF6B00]/15 text-[#FF8A3D]"
+                  : "bg-[#FFF0E3] text-[#FF6B00]"
               }`}
             >
-              <Languages className="w-5 h-5" />
-            </div>
+              <SlidersHorizontal className="w-5 h-5" />
+            </span>
             <div className="min-w-0">
-              <p className="text-[14.5px] font-bold tracking-tight truncate">
-                {isHi ? "भाषा" : "Language"}
+              <p
+                className={`text-[14.5px] sm:text-[15px] font-bold tracking-tight truncate ${
+                  isDarkArena ? "text-white" : "text-[#0B162B]"
+                }`}
+              >
+                {isHi ? "थीम और भाषा" : "Appearance & Language"}
               </p>
-              <p className={`text-[11.5px] leading-snug ${muted}`}>
-                {isHi ? "अपनी पसंदीदा भाषा चुनें" : "Select your preferred language"}
+              <p className={`text-[12px] leading-snug truncate mt-0.5 ${muted}`}>
+                {isHi
+                  ? "थीम, भाषा और स्पॉइलर-फ़्री मोड।"
+                  : "Theme, language and spoiler-free mode."}
               </p>
             </div>
           </div>
+          <ChevronDown
+            className={`w-5 h-5 shrink-0 transition-transform duration-300 motion-reduce:transition-none ${
+              appearanceOpen ? "rotate-180" : "rotate-0"
+            } ${muted}`}
+          />
+        </button>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={language === "hi"}
-            aria-label={
-              language === "en"
-                ? "हिंदी भाषा चुनें"
-                : "Switch language to English"
-            }
-            title={
-              language === "en"
-                ? "Switch to Hindi (हि)"
-                : "Switch to English (EN)"
-            }
-            onClick={() => setLanguage(language === "en" ? "hi" : "en")}
-            className={`relative inline-flex h-[36px] w-[72px] shrink-0 cursor-pointer items-center rounded-[12px] p-1 transition-colors active:scale-[.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] focus-visible:ring-offset-2 ${
-              isDarkArena
-                ? "bg-[#080C16] border border-white/10"
-                : "bg-white border border-slate-100/90 shadow-[0_1px_4px_rgba(15,23,42,0.06)]"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`pointer-events-none absolute top-1 left-1 h-[26px] w-[30px] rounded-[8px] bg-[#FF6B00] shadow-sm shadow-orange-500/25 transition-transform duration-200 ease-out ${
-                language === "hi" ? "translate-x-[32px]" : "translate-x-0"
-              }`}
-            />
-            <span
-              className={`relative z-10 flex h-full w-1/2 items-center justify-center text-[11px] font-bold transition-colors ${
-                language === "en" ? "text-white" : isDarkArena ? "text-slate-400" : "text-[#0B162B]/65"
-              }`}
-            >
-              EN
-            </span>
-            <span
-              className={`relative z-10 flex h-full w-1/2 items-center justify-center text-[11.5px] font-bold transition-colors ${
-                language === "hi" ? "text-white" : isDarkArena ? "text-slate-400" : "text-[#0B162B]/65"
-              }`}
-            >
-              हि
-            </span>
-          </button>
-        </div>
-
-        {/* Row 3: Spoiler-Free */}
         <div
-          className={`rounded-[18px] p-3 flex items-center justify-between gap-2.5 ${
-            isDarkArena
-              ? "bg-white/[0.04] border border-white/[0.07]"
-              : "bg-[#F7F9FC]"
+          id="appearance-language-panel"
+          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
+            appearanceOpen
+              ? "grid-rows-[1fr] opacity-100"
+              : "grid-rows-[0fr] opacity-0"
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="overflow-hidden">
             <div
-              className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 transition-colors ${
-                spoilerFree
-                  ? isDarkArena
-                    ? "bg-violet-500/25 text-violet-300"
-                    : "bg-[#EDE9FE] text-[#6D28D9]"
-                  : isDarkArena
-                    ? "bg-violet-500/15 text-violet-300"
-                    : "bg-[#F2ECFF] text-[#6D28D9]"
+              className={`px-3 sm:px-4 pb-3.5 pt-2.5 space-y-2.5 border-t ${
+                isDarkArena ? "border-white/10" : "border-slate-100"
               }`}
             >
-              {spoilerFree ? (
-                <EyeOff className="w-5 h-5" />
-              ) : (
-                <Eye className="w-5 h-5" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <p className="text-[14.5px] font-bold tracking-tight truncate">
-                {t("replays.spoilerFree", "Spoiler-Free")}
-              </p>
-              <p className={`text-[11.5px] leading-snug ${muted}`}>
-                {t(
-                  "replays.spoilerFreeDesc",
-                  "Hide scores on completed matches & replays",
-                )}
-              </p>
+              {/* Row 1: Theme */}
+              <div
+                className={`rounded-[16px] p-3 flex items-center justify-between gap-2.5 ${
+                  isDarkArena
+                    ? "bg-white/[0.04] border border-white/[0.07]"
+                    : "bg-[#F7F9FC]"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 ${
+                      isDarkArena
+                        ? "bg-[#FF6B00]/15 text-[#FF8A3D]"
+                        : "bg-[#FFF0E3] text-[#FF6B00]"
+                    }`}
+                  >
+                    {isDarkArena ? (
+                      <Moon className="w-5 h-5" />
+                    ) : (
+                      <Sun className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-bold tracking-tight truncate">
+                      {isHi ? "थीम" : "Theme"}
+                    </p>
+                    <p className={`text-[11.5px] leading-snug ${muted}`}>
+                      {isHi ? "अपना ऐप लुक चुनें" : "Choose your app appearance"}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isDarkArena}
+                  aria-label={
+                    isDarkArena
+                      ? isHi
+                        ? "लाइट थीम चालू करें"
+                        : "Switch to light theme"
+                      : isHi
+                        ? "डार्क थीम चालू करें"
+                        : "Switch to dark theme"
+                  }
+                  title={
+                    isDarkArena
+                      ? isHi
+                        ? "लाइट थीम"
+                        : "Switch to Light"
+                      : isHi
+                        ? "डार्क थीम"
+                        : "Switch to Dark"
+                  }
+                  onClick={() => setTheme(isDarkArena ? "light" : "dark")}
+                  className={`relative inline-flex h-[36px] w-[68px] shrink-0 cursor-pointer items-center rounded-[12px] p-1 transition-colors active:scale-[.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] focus-visible:ring-offset-2 ${
+                    isDarkArena
+                      ? "bg-[#080C16] border border-white/10"
+                      : "bg-white border border-slate-100/90 shadow-[0_1px_4px_rgba(15,23,42,0.06)]"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute top-1 left-1 h-[26px] w-[28px] rounded-[8px] bg-[#FF6B00] shadow-sm shadow-orange-500/25 transition-transform duration-200 motion-reduce:transition-none ease-out ${
+                      isDarkArena ? "translate-x-[30px]" : "translate-x-0"
+                    }`}
+                  />
+                  <span
+                    className={`relative z-10 flex h-full w-1/2 items-center justify-center transition-colors ${
+                      !isDarkArena ? "text-white" : "text-slate-400"
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5" />
+                  </span>
+                  <span
+                    className={`relative z-10 flex h-full w-1/2 items-center justify-center transition-colors ${
+                      isDarkArena ? "text-white" : "text-[#0B162B]/65"
+                    }`}
+                  >
+                    <Moon className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              </div>
+
+              {/* Row 2: Language */}
+              <div
+                className={`rounded-[16px] p-3 flex items-center justify-between gap-2.5 ${
+                  isDarkArena
+                    ? "bg-white/[0.04] border border-white/[0.07]"
+                    : "bg-[#F7F9FC]"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 ${
+                      isDarkArena
+                        ? "bg-sky-500/15 text-sky-300"
+                        : "bg-[#E8F4FF] text-[#0284C7]"
+                    }`}
+                  >
+                    <Languages className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-bold tracking-tight truncate">
+                      {isHi ? "भाषा" : "Language"}
+                    </p>
+                    <p className={`text-[11.5px] leading-snug ${muted}`}>
+                      {isHi
+                        ? "अपनी पसंदीदा भाषा चुनें"
+                        : "Select your preferred language"}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={language === "hi"}
+                  aria-label={
+                    language === "en"
+                      ? "हिंदी भाषा चुनें"
+                      : "Switch language to English"
+                  }
+                  title={
+                    language === "en"
+                      ? "Switch to Hindi (हि)"
+                      : "Switch to English (EN)"
+                  }
+                  onClick={() => setLanguage(language === "en" ? "hi" : "en")}
+                  className={`relative inline-flex h-[36px] w-[72px] shrink-0 cursor-pointer items-center rounded-[12px] p-1 transition-colors active:scale-[.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] focus-visible:ring-offset-2 ${
+                    isDarkArena
+                      ? "bg-[#080C16] border border-white/10"
+                      : "bg-white border border-slate-100/90 shadow-[0_1px_4px_rgba(15,23,42,0.06)]"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute top-1 left-1 h-[26px] w-[30px] rounded-[8px] bg-[#FF6B00] shadow-sm shadow-orange-500/25 transition-transform duration-200 motion-reduce:transition-none ease-out ${
+                      language === "hi" ? "translate-x-[32px]" : "translate-x-0"
+                    }`}
+                  />
+                  <span
+                    className={`relative z-10 flex h-full w-1/2 items-center justify-center text-[11px] font-bold transition-colors ${
+                      language === "en"
+                        ? "text-white"
+                        : isDarkArena
+                          ? "text-slate-400"
+                          : "text-[#0B162B]/65"
+                    }`}
+                  >
+                    EN
+                  </span>
+                  <span
+                    className={`relative z-10 flex h-full w-1/2 items-center justify-center text-[11.5px] font-bold transition-colors ${
+                      language === "hi"
+                        ? "text-white"
+                        : isDarkArena
+                          ? "text-slate-400"
+                          : "text-[#0B162B]/65"
+                    }`}
+                  >
+                    हि
+                  </span>
+                </button>
+              </div>
+
+              {/* Row 3: Spoiler-Free */}
+              <div
+                className={`rounded-[16px] p-3 flex items-center justify-between gap-2.5 ${
+                  isDarkArena
+                    ? "bg-white/[0.04] border border-white/[0.07]"
+                    : "bg-[#F7F9FC]"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 transition-colors ${
+                      spoilerFree
+                        ? isDarkArena
+                          ? "bg-violet-500/25 text-violet-300"
+                          : "bg-[#EDE9FE] text-[#6D28D9]"
+                        : isDarkArena
+                          ? "bg-violet-500/15 text-violet-300"
+                          : "bg-[#F2ECFF] text-[#6D28D9]"
+                    }`}
+                  >
+                    {spoilerFree ? (
+                      <EyeOff className="w-5 h-5" />
+                    ) : (
+                      <Eye className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-bold tracking-tight truncate">
+                      {t("replays.spoilerFree", "Spoiler-Free")}
+                    </p>
+                    <p className={`text-[11.5px] leading-snug ${muted}`}>
+                      {t(
+                        "replays.spoilerFreeDesc",
+                        "Hide scores on completed matches & replays",
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={spoilerFree}
+                  aria-label={t("replays.spoilerFree", "Spoiler-Free")}
+                  onClick={toggleSpoilerFree}
+                  className={`relative inline-flex h-[28px] w-[48px] shrink-0 cursor-pointer items-center rounded-full p-[3px] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 ${
+                    spoilerFree
+                      ? "bg-[#1CA32D]"
+                      : isDarkArena
+                        ? "bg-slate-600"
+                        : "bg-[#CBD5E1]"
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-[22px] w-[22px] rounded-full bg-white shadow-sm transition-transform duration-200 motion-reduce:transition-none ${
+                      spoilerFree ? "translate-x-[20px]" : "translate-x-0"
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
           </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={spoilerFree}
-            aria-label={t("replays.spoilerFree", "Spoiler-Free")}
-            onClick={toggleSpoilerFree}
-            className={`relative inline-flex h-[28px] w-[48px] shrink-0 cursor-pointer items-center rounded-full p-[3px] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 ${
-              spoilerFree
-                ? "bg-[#1CA32D]"
-                : isDarkArena
-                  ? "bg-slate-600"
-                  : "bg-[#CBD5E1]"
-            }`}
-          >
-            <span
-              className={`pointer-events-none inline-block h-[22px] w-[22px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                spoilerFree ? "translate-x-[20px]" : "translate-x-0"
-              }`}
-            />
-          </button>
         </div>
       </section>
 
@@ -1239,10 +1383,10 @@ export function ProfilePage() {
 
       {/* App & Device Permissions — collapsible row */}
       <div
-        className={`rounded-[22px] border overflow-hidden ${
+        className={`rounded-[20px] border overflow-hidden ${
           isDarkArena
             ? "bg-[#121927] border-white/10 shadow-sm"
-            : "bg-white border-slate-100 shadow-[0_4px_18px_rgba(15,23,42,0.05)]"
+            : "bg-white border-slate-100/90 shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
         }`}
       >
         <button
@@ -1250,11 +1394,11 @@ export function ProfilePage() {
           onClick={() => setPermissionsOpen((v) => !v)}
           aria-expanded={permissionsOpen}
           aria-controls="app-permissions-panel"
-          className={`w-full flex items-center justify-between gap-3 px-4 sm:px-5 py-4 text-left transition-colors cursor-pointer ${
-            isDarkArena ? "hover:bg-white/5" : "hover:bg-slate-50/70"
+          className={`w-full flex items-center justify-between gap-3 px-3.5 sm:px-4 py-3 sm:py-3.5 text-left transition-colors cursor-pointer ${
+            isDarkArena ? "hover:bg-white/[0.04]" : "hover:bg-slate-50/70"
           }`}
         >
-          <div className="flex items-center gap-3.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             <span
               className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
                 isDarkArena
@@ -1265,10 +1409,14 @@ export function ProfilePage() {
               <ShieldCheck className="w-5 h-5" />
             </span>
             <div className="min-w-0">
-              <p className="text-[15px] font-bold tracking-tight truncate">
+              <p
+                className={`text-[14.5px] sm:text-[15px] font-bold tracking-tight truncate ${
+                  isDarkArena ? "text-white" : "text-[#0B162B]"
+                }`}
+              >
                 {isHi ? "ऐप और डिवाइस अनुमतियाँ" : "App & Device Permissions"}
               </p>
-              <p className={`text-[12px] truncate ${muted}`}>
+              <p className={`text-[12px] leading-snug truncate mt-0.5 ${muted}`}>
                 {isHi
                   ? "नोटिफिकेशन, लोकेशन, कैमरा और माइक्रोफ़ोन"
                   : "Notifications, location, camera & microphone"}
@@ -1276,7 +1424,7 @@ export function ProfilePage() {
             </div>
           </div>
           <ChevronDown
-            className={`w-5 h-5 shrink-0 transition-transform duration-300 ${
+            className={`w-5 h-5 shrink-0 transition-transform duration-300 motion-reduce:transition-none ${
               permissionsOpen ? "rotate-180" : "rotate-0"
             } ${muted}`}
           />
@@ -1284,7 +1432,7 @@ export function ProfilePage() {
 
         <div
           id="app-permissions-panel"
-          className={`grid transition-all duration-300 ease-out ${
+          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
             permissionsOpen
               ? "grid-rows-[1fr] opacity-100"
               : "grid-rows-[0fr] opacity-0"
@@ -1292,7 +1440,7 @@ export function ProfilePage() {
         >
           <div className="overflow-hidden">
             <div
-              className={`px-3 sm:px-5 pb-4 pt-1 border-t ${
+              className={`px-3 sm:px-4 pb-3.5 pt-2 border-t ${
                 isDarkArena ? "border-white/10" : "border-slate-100"
               }`}
             >

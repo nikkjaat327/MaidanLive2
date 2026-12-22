@@ -46,6 +46,8 @@ interface AuthContextValue {
   hasUnseenUpdates: boolean;
   clearUnseenUpdates: () => void;
   refreshNotifications: () => Promise<void>;
+  adjustUnreadNotifications: (delta: number) => void;
+  setUnreadNotificationsCount: (count: number) => void;
   refreshAdminNotifications: () => Promise<void>;
   updateCustomerUser: (user: AuthUser) => void;
   loginCustomer: (identifier: string, password: string, totpCode?: string) => Promise<LoginResult>;
@@ -106,6 +108,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
   const clearUnseenUpdates = useCallback(() => setHasUnseenUpdates(false), []);
+  const adjustUnreadNotifications = useCallback((delta: number) => {
+    setUnreadNotifications((prev) => Math.max(0, prev + delta));
+  }, []);
+  const setUnreadNotificationsCount = useCallback((count: number) => {
+    setUnreadNotifications(Math.max(0, Math.floor(count)));
+  }, []);
 
   const refreshNotifications = useCallback(async () => {
     if (notifRefreshInFlightRef.current) return notifRefreshInFlightRef.current;
@@ -947,6 +955,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         hasUnseenUpdates,
         clearUnseenUpdates,
         refreshNotifications,
+        adjustUnreadNotifications,
+        setUnreadNotificationsCount,
         refreshAdminNotifications,
         updateCustomerUser,
         loginCustomer,

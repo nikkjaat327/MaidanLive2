@@ -62,7 +62,8 @@ export const playerProfileService = {
   async uploadPublicImage(
     file: File,
     purpose: 'PLAYER_AVATAR' | 'ACADEMY_IMAGE' | 'TOURNAMENT_IMAGE' = 'PLAYER_AVATAR',
-    portal: 'customer' | 'admin' = 'customer'
+    portal: 'customer' | 'admin' = 'customer',
+    onUploadProgress?: (percent: number) => void
   ) {
     const fd = new FormData();
     fd.append('file', file);
@@ -76,7 +77,17 @@ export const playerProfileService = {
       sizeBytes: number;
     }>('/media/public-image', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: onUploadProgress
+        ? (evt) => {
+            const total = evt.total || file.size || 0;
+            if (total > 0) {
+              const pct = Math.min(99, Math.max(1, Math.round((evt.loaded / total) * 100)));
+              onUploadProgress(pct);
+            }
+          }
+        : undefined,
     });
+    onUploadProgress?.(100);
     return data;
   },
 

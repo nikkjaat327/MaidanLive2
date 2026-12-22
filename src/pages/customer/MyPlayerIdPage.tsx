@@ -659,7 +659,13 @@ export function MyPlayerIdPage() {
               <div className="flex items-start gap-3 sm:gap-5">
                 {/* Left Column: Glowing Avatar + Compact Public ID Card Button */}
                 <div className="flex flex-col items-start gap-2 shrink-0">
-                  <div className="w-[82px] h-[82px] sm:w-24 sm:h-24 rounded-2xl border-2 border-emerald-400/80 shadow-[0_0_20px_rgba(16,185,129,0.4)] bg-emerald-950/60 overflow-hidden flex items-center justify-center">
+                  <div
+                    className={`w-[82px] h-[82px] sm:w-24 sm:h-24 overflow-hidden flex items-center justify-center ${
+                      avatarUrl
+                        ? 'rounded-full border-2 border-emerald-400/80 shadow-[0_0_20px_rgba(16,185,129,0.4)] bg-emerald-950/60'
+                        : 'rounded-full border-2 border-white/80 shadow-[0_6px_20px_rgba(234,88,12,0.4)] bg-gradient-to-br from-[#FF8A1F] to-[#EA580C]'
+                    }`}
+                  >
                     {avatarUrl ? (
                       <img
                         src={avatarUrl}
@@ -667,7 +673,9 @@ export function MyPlayerIdPage() {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <User className="w-10 h-10 text-emerald-100" />
+                      <span className="text-white text-3xl sm:text-4xl font-extrabold select-none leading-none">
+                        {(Array.from((profile.fullName || 'P').trim())[0] || 'P').toUpperCase()}
+                      </span>
                     )}
                   </div>
 

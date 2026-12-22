@@ -37,7 +37,7 @@ import {
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
-import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
 import { useFormDraft } from '../../hooks/useFormDraft.ts';
@@ -124,6 +124,7 @@ export function PlayerRegistrationPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
   const [uploadingIdDoc, setUploadingIdDoc] = useState(false);
   const [deletingIdDoc, setDeletingIdDoc] = useState(false);
@@ -418,16 +419,31 @@ export function PlayerRegistrationPage() {
 
   const handlePhotoUpload = async (file: File | null) => {
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError(isHi ? 'कृपया केवल JPG, PNG या WebP फ़ोटो चुनें।' : 'Please select a valid JPG, PNG, or WebP image.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError(isHi ? 'फ़ोटो का आकार 5 MB से कम होना चाहिए।' : 'Profile photo must be smaller than 5 MB.');
+      return;
+    }
     setUploadingPhoto(true);
+    setUploadProgress(0);
     setError(null);
     try {
-      const res = await playerProfileService.uploadPublicImage(file, 'PLAYER_AVATAR');
+      const res = await playerProfileService.uploadPublicImage(
+        file,
+        'PLAYER_AVATAR',
+        'customer',
+        (pct) => setUploadProgress(pct),
+      );
       setProfilePhotoUrl(res.url);
       setProfilePhotoFileId(res.fileId);
     } catch (err) {
       setError(extractApiError(err, isHi ? 'प्रोफ़ाइल फ़ोटो अपलोड करने में असमर्थ।' : 'Unable to upload profile photo.'));
     } finally {
       setUploadingPhoto(false);
+      setUploadProgress(null);
     }
   };
 
@@ -1071,11 +1087,26 @@ export function PlayerRegistrationPage() {
               }`}
             >
               <div className="relative shrink-0">
-                <TeamAvatar
-                  name={fullName || 'Player'}
-                  logoUrl={resolveApiMediaUrl(profilePhotoUrl)}
-                  size="lg"
+                <AppImage
+                  src={resolveApiMediaUrl(profilePhotoUrl)}
+                  name={fullName || customerUser?.name || 'P'}
+                  alt={fullName || 'Player'}
+                  variant="avatar"
+                  maxWidth={160}
+                  showSkeleton={false}
+                  className="w-16 h-16 rounded-full border-2 border-white shadow-sm text-xl font-bold"
+                  fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
                 />
+                {uploadingPhoto && uploadProgress !== null && (
+                  <div
+                    aria-live="polite"
+                    className="absolute inset-0 rounded-full bg-slate-950/65 flex items-center justify-center text-white"
+                  >
+                    <span className="text-xs font-extrabold tabular-nums">
+                      {uploadProgress}%
+                    </span>
+                  </div>
+                )}
               </div>
               <div className="space-y-2 flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1173,6 +1204,26 @@ export function PlayerRegistrationPage() {
                     </button>
                   )}
                 </div>
+                {uploadingPhoto && uploadProgress !== null && (
+                  <div
+                    className="space-y-1 max-w-xs"
+                    role="progressbar"
+                    aria-valuenow={uploadProgress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div className={`flex items-center justify-between text-[11px] font-semibold ${mutedCls}`}>
+                      <span>{isHi ? 'फ़ोटो अपलोड हो रही है…' : 'Uploading profile photo…'}</span>
+                      <span className="tabular-nums text-[#EA580C] font-bold">{uploadProgress}%</span>
+                    </div>
+                    <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkArena ? 'bg-white/10' : 'bg-slate-200'}`}>
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#FF8A1F] to-[#EA580C] transition-[width] duration-150"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
                 <p className={`text-xs ${mutedCls}`}>
                   {isHi
                     ? 'JPG, PNG या WebP अधिकतम 5 MB तक। अपलोड के बाद आप अपने हिसाब से फ़ोटो क्रॉप कर सकते हैं।'

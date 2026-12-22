@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
@@ -100,6 +100,15 @@ export function CustomerLayout() {
   const uploadToastTimerRef = useRef<number | null>(null);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
   const [messagesViewportHeight, setMessagesViewportHeight] = useState<number | null>(null);
+  const [showDesktopNav, setShowDesktopNav] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const showDesktopNavRef = useRef<boolean>(showDesktopNav);
+  showDesktopNavRef.current = showDesktopNav;
+  const headerRowRef = useRef<HTMLDivElement | null>(null);
+  const brandZoneRef = useRef<HTMLDivElement | null>(null);
+  const actionsZoneRef = useRef<HTMLDivElement | null>(null);
+  const navMeasureRef = useRef<HTMLDivElement | null>(null);
   const queryClient = useQueryClient();
   const { customerScope, scope, isCustomer } = useViewerScope();
   const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
@@ -459,6 +468,85 @@ export function CustomerLayout() {
     },
   ];
 
+  const navUpdatesLabel = t('nav.updates');
+  const navSkillsLabel = t('nav.skills', 'Skills');
+  const navMessagesLabel = t('nav.messages');
+  const navFollowingLabel = t('nav.following');
+
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined') return;
+    let rafId: number | null = null;
+
+    const measure = () => {
+      rafId = null;
+      const row = headerRowRef.current;
+      const brand = brandZoneRef.current;
+      const actions = actionsZoneRef.current;
+      const navMeasure = navMeasureRef.current;
+      if (!row || !brand || !actions || !navMeasure) return;
+
+      const rowStyle = window.getComputedStyle(row);
+      const padLeft = parseFloat(rowStyle.paddingLeft || '0') || 0;
+      const padRight = parseFloat(rowStyle.paddingRight || '0') || 0;
+      const gapRaw = parseFloat(rowStyle.columnGap || rowStyle.gap || '16');
+      const gapPx = Number.isFinite(gapRaw) ? gapRaw : 16;
+
+      const innerWidth = row.clientWidth - padLeft - padRight;
+      const brandWidth = brand.getBoundingClientRect().width;
+      const actionsWidth = actions.getBoundingClientRect().width;
+      const navWidth = navMeasure.getBoundingClientRect().width;
+
+      const createReserve = showDesktopNavRef.current ? 0 : 40;
+      const freeMargin = innerWidth - brandWidth - (actionsWidth + createReserve) - navWidth - gapPx * 2;
+      const nextShow = freeMargin >= 10;
+      if (showDesktopNavRef.current !== nextShow) {
+        showDesktopNavRef.current = nextShow;
+        setShowDesktopNav(nextShow);
+      }
+    };
+
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(measure);
+    };
+
+    measure();
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null;
+    if (ro) {
+      if (headerRowRef.current) ro.observe(headerRowRef.current);
+      if (brandZoneRef.current) ro.observe(brandZoneRef.current);
+      if (actionsZoneRef.current) ro.observe(actionsZoneRef.current);
+      if (navMeasureRef.current) ro.observe(navMeasureRef.current);
+    }
+
+    window.addEventListener('resize', scheduleMeasure);
+    window.addEventListener('orientationchange', scheduleMeasure);
+    const fontsReady = document.fonts?.ready;
+    if (fontsReady) {
+      void fontsReady.then(scheduleMeasure);
+    }
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', scheduleMeasure);
+      window.removeEventListener('orientationchange', scheduleMeasure);
+    };
+  }, [
+    navUpdatesLabel,
+    navSkillsLabel,
+    navMessagesLabel,
+    navFollowingLabel,
+    customerUser?.id,
+    customerUser?.name,
+    isReelsRoute,
+    unreadNotifications,
+    unreadDmCount,
+    hasUnseenUpdates,
+    lowDataMode,
+  ]);
+
   return (
     <div
       style={
@@ -469,14 +557,14 @@ export function CustomerLayout() {
       className={`${
         isFullscreenCanvasRoute
           ? `h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col ${
-              isMessageThreadRoute
+              isMessageThreadRoute || showDesktopNav
                 ? 'pb-0'
-                : 'pb-[calc(54px+env(safe-area-inset-bottom,0px))] md:pb-0'
+                : 'pb-[calc(54px+env(safe-area-inset-bottom,0px))]'
             }`
           : `min-h-screen flex flex-col ${
-              isMessageThreadRoute
+              isMessageThreadRoute || showDesktopNav
                 ? 'pb-0'
-                : 'pb-[calc(54px+env(safe-area-inset-bottom,0px))] md:pb-0'
+                : 'pb-[calc(54px+env(safe-area-inset-bottom,0px))]'
             }`
       } transition-colors ${
         isDarkArena
@@ -515,14 +603,31 @@ export function CustomerLayout() {
         }`}
       >
         <div
-          className={`w-full mx-auto h-full flex items-center justify-between overflow-hidden ${
+          ref={headerRowRef}
+          className={`relative w-full mx-auto h-full flex items-center justify-between overflow-hidden ${
             isReelsRoute
               ? 'px-2.5 sm:px-5 lg:px-[2em] gap-1.5 sm:gap-4'
               : 'px-3 sm:px-6 lg:px-[2em] gap-2 lg:gap-4'
           }`}
         >
+          {/* Off-screen measurement clone for exact 4-link desktop nav width */}
+          <div
+            ref={navMeasureRef}
+            aria-hidden="true"
+            className="pointer-events-none invisible fixed -top-[9999px] left-0 flex items-center gap-3.5 xl:gap-5 text-xs xl:text-[13px] font-semibold whitespace-nowrap"
+          >
+            {desktopLinks.slice(1).map((item) => (
+              <span key={item.route} className="inline-flex items-center shrink-0 py-1">
+                {item.label}
+                {(item.route === '/updates' || item.route === '/messages') && (
+                  <span className="ml-1 inline-block w-1.5 h-1.5" />
+                )}
+              </span>
+            ))}
+          </div>
+
           {/* Left Zone: Brand Wordmark */}
-          <div className="flex items-center shrink-0">
+          <div ref={brandZoneRef} className="flex items-center shrink-0">
             <Link
               to="/"
               aria-label="MaidanLive Home"
@@ -539,64 +644,66 @@ export function CustomerLayout() {
             </Link>
           </div>
 
-          {/* Center Zone: PC Navigation Links */}
-          <nav
-            aria-label="Primary Navigation"
-            className={`hidden lg:flex items-center gap-3.5 xl:gap-5 text-xs xl:text-[13px] font-medium overflow-x-auto no-scrollbar min-w-0 ${
-              isDarkArena ? 'text-slate-300' : 'text-slate-600'
-            }`}
-          >
-            {desktopLinks.slice(1).map((item) => {
-              const isItemActive =
-                item.route === '/updates'
-                  ? isUpdatesRoute
-                  : item.route === '/skills'
-                    ? isReelsRoute
-                    : item.route === '/messages'
-                      ? Boolean(customerUser) && isMessagesRoute
-                      : Boolean(customerUser) &&
-                        (location.pathname === '/following' ||
-                          location.pathname.startsWith('/following/'));
-              const canPrefetch =
-                item.route === '/updates' || item.route === '/skills' || Boolean(customerUser);
+          {/* Center Zone: Desktop Navigation Links (hidden automatically when free margin < 10px) */}
+          {showDesktopNav && (
+            <nav
+              aria-label="Primary Navigation"
+              className={`flex items-center gap-3.5 xl:gap-5 text-xs xl:text-[13px] font-medium whitespace-nowrap shrink-0 transition-opacity duration-150 ${
+                isDarkArena ? 'text-slate-300' : 'text-slate-600'
+              }`}
+            >
+              {desktopLinks.slice(1).map((item) => {
+                const isItemActive =
+                  item.route === '/updates'
+                    ? isUpdatesRoute
+                    : item.route === '/skills'
+                      ? isReelsRoute
+                      : item.route === '/messages'
+                        ? Boolean(customerUser) && isMessagesRoute
+                        : Boolean(customerUser) &&
+                          (location.pathname === '/following' ||
+                            location.pathname.startsWith('/following/'));
+                const canPrefetch =
+                  item.route === '/updates' || item.route === '/skills' || Boolean(customerUser);
 
-              return (
-                <NavLink
-                  key={item.route}
-                  to={item.to}
-                  onClick={() => markInitialDefaultTabHandled()}
-                  onPointerEnter={() => canPrefetch && prefetchRoute(item.route)}
-                  onTouchStart={() => canPrefetch && prefetchRoute(item.route)}
-                  className={() =>
-                    `relative whitespace-nowrap shrink-0 py-1 transition-colors ${
-                      isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'
-                    } ${
-                      isItemActive
-                        ? `${isDarkArena ? 'text-white' : 'text-slate-900'} font-semibold border-b-2 border-[#FF6B00]`
-                        : ''
-                    }`
-                  }
-                >
-                  {item.label}
-                  {item.route === '/updates' && hasUnseenUpdates && !isUpdatesRoute && (
-                    <span
-                      aria-label="New updates available"
-                      className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#FF6B00] align-middle"
-                    />
-                  )}
-                  {item.route === '/messages' && unreadDmCount > 0 && !isMessagesRoute && (
-                    <span
-                      aria-label="Unread messages"
-                      className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#FF6B00] align-middle"
-                    />
-                  )}
-                </NavLink>
-              );
-            })}
-          </nav>
+                return (
+                  <NavLink
+                    key={item.route}
+                    to={item.to}
+                    onClick={() => markInitialDefaultTabHandled()}
+                    onPointerEnter={() => canPrefetch && prefetchRoute(item.route)}
+                    onTouchStart={() => canPrefetch && prefetchRoute(item.route)}
+                    className={() =>
+                      `relative whitespace-nowrap shrink-0 py-1 transition-colors ${
+                        isDarkArena ? 'hover:text-white' : 'hover:text-slate-900'
+                      } ${
+                        isItemActive
+                          ? `${isDarkArena ? 'text-white' : 'text-slate-900'} font-semibold border-b-2 border-[#FF6B00]`
+                          : ''
+                      }`
+                    }
+                  >
+                    {item.label}
+                    {item.route === '/updates' && hasUnseenUpdates && !isUpdatesRoute && (
+                      <span
+                        aria-label="New updates available"
+                        className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#FF6B00] align-middle"
+                      />
+                    )}
+                    {item.route === '/messages' && unreadDmCount > 0 && !isMessagesRoute && (
+                      <span
+                        aria-label="Unread messages"
+                        className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#FF6B00] align-middle"
+                      />
+                    )}
+                  </NavLink>
+                );
+              })}
+            </nav>
+          )}
 
           {/* Right Zone: Location, Search, Live/Data Saver on Skills, Create +, PWA Install, Notifications & Account */}
-          <div className="flex items-center shrink-0 gap-1 sm:gap-1.5">
+          <div ref={actionsZoneRef} className="flex items-center shrink-0 gap-1 sm:gap-1.5">
             <NearMeControl
               iconOnly
               defaultCityHint={customerUser?.city || ''}
@@ -682,7 +789,9 @@ export function CustomerLayout() {
               onClick={() => setComposerChooserOpen(true)}
               aria-label="Create"
               title="Create"
-              className="hidden md:inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs cursor-pointer"
+              className={`${
+                showDesktopNav ? 'inline-flex' : 'hidden'
+              } min-h-[34px] min-w-[34px] items-center justify-center rounded-lg bg-[#EA580C] text-white hover:bg-orange-700 transition-colors shadow-xs cursor-pointer`}
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             </button>
@@ -737,7 +846,7 @@ export function CustomerLayout() {
                   maxWidth={96}
                   showSkeleton={false}
                   className="w-6 h-6 sm:w-5.5 sm:h-5.5 rounded-full shrink-0 text-[10px] font-bold"
-                  fallbackClassName="bg-slate-800 text-white"
+                  fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
                 />
                 <span className="hidden sm:inline max-w-[110px] truncate">{customerUser.name}</span>
               </Link>
@@ -831,12 +940,12 @@ export function CustomerLayout() {
         </div>
       </footer>
 
-      {/* Mobile Fixed Bottom Navigation: Home · Updates · + · Chat · Skills */}
-      {!isMessageThreadRoute && (
+      {/* Mobile Fixed Bottom Navigation: shown immediately whenever desktop nav hides */}
+      {!isMessageThreadRoute && !showDesktopNav && (
         <nav
           data-app-nav="true"
           aria-label="Mobile Navigation"
-          className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-[calc(3.4rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md border-t grid grid-cols-5 items-center safe-pb transition-colors ${
+          className={`fixed bottom-0 left-0 right-0 z-40 h-[calc(3.4rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md border-t grid grid-cols-5 items-center safe-pb transition-colors ${
             isDarkArena
               ? 'bg-[#0B101B]/95 border-white/10'
               : 'bg-white/95 border-slate-200'
