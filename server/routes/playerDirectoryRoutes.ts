@@ -1968,6 +1968,73 @@ router.patch(
   }
 );
 
+router.patch(
+  '/player-profiles/me/photo',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing: any = await PlayerProfile.findOne({ userId: req.user!._id });
+      if (!existing) {
+        res.status(404).json({ message: 'Player profile not found.' });
+        return;
+      }
+
+      const prevPhotoUrl = String(existing.profilePhotoUrl || '').trim();
+      const prevPhotoFileId = existing.profilePhotoFileId ? String(existing.profilePhotoFileId) : '';
+
+      const nextPhotoUrl = sanitizeImageUrl(req.body?.profilePhotoUrl || '');
+      const rawFileId = String(req.body?.profilePhotoFileId || '').trim();
+      const nextPhotoFileId =
+        rawFileId && mongoose.Types.ObjectId.isValid(rawFileId)
+          ? new mongoose.Types.ObjectId(rawFileId)
+          : null;
+
+      existing.profilePhotoUrl = nextPhotoUrl;
+      existing.profilePhotoFileId = nextPhotoFileId;
+      existing.lastUpdatedAt = new Date();
+      await existing.save();
+
+      if (prevPhotoUrl && prevPhotoUrl !== nextPhotoUrl) {
+        void cleanupReplacedMediaUrl({
+          prevUrl: prevPhotoUrl,
+          nextUrl: nextPhotoUrl,
+          resourceType: 'image',
+        });
+      }
+      const nextFileIdStr = nextPhotoFileId ? nextPhotoFileId.toString() : '';
+      if (prevPhotoFileId && prevPhotoFileId !== nextFileIdStr && mongoose.Types.ObjectId.isValid(prevPhotoFileId)) {
+        void StoredFile.findById(prevPhotoFileId)
+          .select('cloudinaryPublicId cloudinaryUrl')
+          .lean()
+          .then(async (oldStored: any) => {
+            if (!oldStored) return;
+            if (oldStored.cloudinaryPublicId || oldStored.cloudinaryUrl) {
+              await deleteStoredCommunityMedia({
+                url: oldStored.cloudinaryUrl || '',
+                publicId: oldStored.cloudinaryPublicId || '',
+                resourceType: 'image',
+              }).catch(() => false);
+            }
+            await StoredFile.deleteOne({ _id: prevPhotoFileId }).catch(() => {});
+          })
+          .catch(() => {});
+      }
+
+      const outObj: any = existing.toObject ? existing.toObject() : { ...existing };
+      delete outObj.identityVerification?.aadhaarEncrypted;
+      delete outObj.identityVerification?.aadhaarHash;
+      delete outObj.identityVerification?.identityDocFileId;
+
+      res.json({
+        profile: { ...outObj, id: existing._id.toString() },
+      });
+    } catch (err) {
+      console.error('[UpdatePlayerPhoto] Error:', err);
+      res.status(500).json({ message: 'Failed to save player photo.' });
+    }
+  }
+);
+
 router.post(
   '/player-profiles/me/identity-retention',
   authenticate,

@@ -123,6 +123,7 @@ export function PlayerRegistrationPage() {
   const [step, setStep] = useState<1 | 2 | 3>(initialStep);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [savingStep, setSavingStep] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
@@ -306,6 +307,13 @@ export function PlayerRegistrationPage() {
     guardianConsentAccepted,
     sports,
     achievements,
+    includeIdentityDocs,
+    verificationMethod,
+    alternativeIdType,
+    alternativeIdMasked,
+    identityDocFileId,
+    identityDocName,
+    consentAccepted,
   };
 
   const {
@@ -345,6 +353,15 @@ export function PlayerRegistrationPage() {
       }
       if (Array.isArray(d.sports) && d.sports.length > 0) setSports(d.sports);
       if (Array.isArray(d.achievements)) setAchievements(d.achievements);
+      if (typeof d.includeIdentityDocs === 'boolean') setIncludeIdentityDocs(d.includeIdentityDocs);
+      if (d.verificationMethod === 'AADHAAR' || d.verificationMethod === 'ALTERNATIVE_GOV_ID') {
+        setVerificationMethod(d.verificationMethod);
+      }
+      if (d.alternativeIdType) setAlternativeIdType(d.alternativeIdType);
+      if (d.alternativeIdMasked) setAlternativeIdMasked(d.alternativeIdMasked);
+      if (d.identityDocFileId) setIdentityDocFileId(d.identityDocFileId);
+      if (d.identityDocName) setIdentityDocName(d.identityDocName);
+      if (typeof d.consentAccepted === 'boolean') setConsentAccepted(d.consentAccepted);
     },
   });
 
@@ -417,6 +434,18 @@ export function PlayerRegistrationPage() {
     );
   }
 
+  const syncPlayerCaches = async (nextProfile?: PlayerProfileData | null) => {
+    if (nextProfile) {
+      setExistingProfile(nextProfile);
+    }
+    window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerSummary(customerScope) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerProfile(customerScope) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.playersRoot }),
+    ]);
+  };
+
   const handlePhotoUpload = async (file: File | null) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
@@ -430,6 +459,7 @@ export function PlayerRegistrationPage() {
     setUploadingPhoto(true);
     setUploadProgress(0);
     setError(null);
+    setSuccess(null);
     try {
       const res = await playerProfileService.uploadPublicImage(
         file,
@@ -439,6 +469,36 @@ export function PlayerRegistrationPage() {
       );
       setProfilePhotoUrl(res.url);
       setProfilePhotoFileId(res.fileId);
+
+      if (existingProfile) {
+        try {
+          const saved = await playerProfileService.updateMyPhoto({
+            profilePhotoUrl: res.url,
+            profilePhotoFileId: res.fileId,
+          });
+          await syncPlayerCaches(saved.profile);
+          setSuccess(
+            isHi
+              ? 'प्रोफ़ाइल फ़ोटो अपने-आप सेव हो गई।'
+              : 'Profile photo uploaded and saved automatically.'
+          );
+        } catch (saveErr) {
+          setError(
+            extractApiError(
+              saveErr,
+              isHi
+                ? 'फ़ोटो अपलोड हुई, पर सेव नहीं हो सकी। कृपया Save & Next दबाएं।'
+                : 'Photo uploaded, but auto-save failed. Tap Save & Next to save.'
+            )
+          );
+        }
+      } else {
+        setSuccess(
+          isHi
+            ? 'प्रोफ़ाइल फ़ोटो अपलोड हो गई और ड्राफ़्ट में सेव है।'
+            : 'Profile photo uploaded and saved to draft.'
+        );
+      }
     } catch (err) {
       setError(extractApiError(err, isHi ? 'प्रोफ़ाइल फ़ोटो अपलोड करने में असमर्थ।' : 'Unable to upload profile photo.'));
     } finally {
@@ -447,10 +507,36 @@ export function PlayerRegistrationPage() {
     }
   };
 
-  const handleDeletePhoto = () => {
+  const handleDeletePhoto = async () => {
     setProfilePhotoUrl('');
     setProfilePhotoFileId(null);
-    setSuccess(isHi ? 'प्रोफ़ाइल फ़ोटो हटा दी गई। बदलाव सहेजने के लिए सेव दबाएं।' : 'Profile photo removed. Save your profile to apply.');
+    if (existingProfile) {
+      setUploadingPhoto(true);
+      setError(null);
+      try {
+        const saved = await playerProfileService.updateMyPhoto({
+          profilePhotoUrl: '',
+          profilePhotoFileId: null,
+        });
+        await syncPlayerCaches(saved.profile);
+        setSuccess(
+          isHi ? 'प्रोफ़ाइल फ़ोटो हटाकर सेव कर दी गई।' : 'Profile photo removed and saved.'
+        );
+      } catch (err) {
+        setError(
+          extractApiError(
+            err,
+            isHi ? 'फ़ोटो हटाने में समस्या आई। कृपया पुनः प्रयास करें।' : 'Unable to save photo removal.'
+          )
+        );
+      } finally {
+        setUploadingPhoto(false);
+      }
+      return;
+    }
+    setSuccess(
+      isHi ? 'प्रोफ़ाइल फ़ोटो हटा दी गई।' : 'Profile photo removed from draft.'
+    );
   };
 
   const handleOpenDocPreview = async (
@@ -523,15 +609,168 @@ export function PlayerRegistrationPage() {
     setIdentityDocName('');
   };
 
+  const buildUpdatePayload = (options?: {
+    intermediateStep?: boolean;
+    achievementsOverride?: PlayerAchievementEntry[];
+    identityOverride?: {
+      docFileId?: string;
+      includeDocs?: boolean;
+    };
+  }) => {
+    const intermediate = Boolean(options?.intermediateStep);
+    const sourceAchievements = options?.achievementsOverride ?? achievements;
+    const isValidAch = (ach: PlayerAchievementEntry) => {
+      const parsedYear = Number(ach.year);
+      return (
+        Boolean(ach.title?.trim()) &&
+        Boolean(ach.sportName?.trim()) &&
+        Boolean(String(ach.year ?? '').trim()) &&
+        Number.isInteger(parsedYear) &&
+        parsedYear >= 1950 &&
+        parsedYear <= new Date().getFullYear() + 1 &&
+        Boolean(ach.proofFileId)
+      );
+    };
+    const finalAchievements = intermediate
+      ? sourceAchievements.filter((a) => Boolean(a.id && a.proofFileId) || isValidAch(a))
+      : sourceAchievements;
+
+    const existingIdMethod = existingProfile?.identityVerification?.verificationMethod;
+    const hasExistingIdDoc = Boolean(existingProfile?.identityVerification?.hasIdentityDoc);
+    const useDocFileId = options?.identityOverride?.docFileId ?? identityDocFileId;
+    const useIncludeDocs = options?.identityOverride?.includeDocs ?? includeIdentityDocs;
+
+    const submittingIdentity = intermediate
+      ? Boolean(hasExistingIdDoc)
+      : Boolean(useIncludeDocs || aadhaarNumber.trim() || useDocFileId || alternativeIdMasked.trim());
+
+    const identityPayload = intermediate
+      ? hasExistingIdDoc
+        ? {
+            verificationMethod:
+              existingIdMethod === 'ALTERNATIVE_GOV_ID'
+                ? ('ALTERNATIVE_GOV_ID' as const)
+                : ('AADHAAR' as const),
+            ...(existingIdMethod === 'ALTERNATIVE_GOV_ID'
+              ? {
+                  alternativeIdType:
+                    existingProfile?.identityVerification?.alternativeIdType || alternativeIdType,
+                  alternativeIdMasked:
+                    existingProfile?.identityVerification?.alternativeIdMasked || alternativeIdMasked,
+                }
+              : {}),
+            identityDocFileId: 'KEEP_EXISTING',
+            consentAccepted: Boolean(
+              existingProfile?.identityVerification?.consentAccepted ?? consentAccepted
+            ),
+          }
+        : {
+            verificationMethod: 'NONE' as const,
+            consentAccepted: false,
+          }
+      : submittingIdentity
+        ? {
+            verificationMethod,
+            ...(verificationMethod === 'AADHAAR' && aadhaarNumber.trim()
+              ? { aadhaarNumber: aadhaarNumber.replace(/[\s-]/g, '') }
+              : {}),
+            ...(verificationMethod === 'ALTERNATIVE_GOV_ID'
+              ? {
+                  alternativeIdType: alternativeIdType.trim(),
+                  alternativeIdMasked: alternativeIdMasked.trim(),
+                }
+              : {}),
+            identityDocFileId: useDocFileId || (existingProfile ? 'KEEP_EXISTING' : ''),
+            consentAccepted,
+          }
+        : {
+            verificationMethod: 'NONE' as const,
+            consentAccepted: false,
+          };
+
+    return {
+      fullName: fullName.trim(),
+      profilePhotoUrl,
+      profilePhotoFileId,
+      dateOfBirth,
+      gender,
+      mobileNumber: mobileNumber.trim(),
+      email: email.trim(),
+      city: city.trim(),
+      state: stateName.trim(),
+      country: country.trim(),
+      fullAddress: fullAddress.trim(),
+      emergencyContact: emergencyContact.trim(),
+      ...(isMinor
+        ? {
+            minorProtection: {
+              guardianName: guardianName.trim(),
+              guardianMobile: guardianMobile.trim(),
+              guardianRelation: guardianRelation.trim() || 'Parent',
+              guardianConsentAccepted,
+            },
+          }
+        : {}),
+      sports,
+      achievements: finalAchievements.map((a) => ({
+        ...a,
+        year: Number(a.year),
+      })),
+      linkedAcademyIds: [],
+      identityVerification: identityPayload,
+    };
+  };
+
+  const canAutoSaveIdentity = (hasUploadedFile: boolean): boolean => {
+    if (!existingProfile || !consentAccepted || !hasUploadedFile) return false;
+    if (verificationMethod === 'AADHAAR') {
+      const digits = aadhaarNumber.replace(/[\s-]/g, '');
+      return /^\d{12}$/.test(digits) || Boolean(existingProfile.identityVerification?.aadhaarMasked);
+    }
+    return Boolean(
+      alternativeIdType.trim() &&
+        (alternativeIdMasked.trim() || existingProfile.identityVerification?.alternativeIdMasked)
+    );
+  };
+
   const handleIdentityDocUpload = async (file: File | null) => {
     if (!file) return;
     setUploadingIdDoc(true);
     setError(null);
+    setSuccess(null);
     try {
       const res = await playerProfileService.uploadRestrictedDoc(file, 'PLAYER_IDENTITY_DOC');
       setIdentityDocFileId(res.fileId);
       setIdentityDocName(res.fileName);
       setIncludeIdentityDocs(true);
+
+      if (canAutoSaveIdentity(true)) {
+        try {
+          const payload = buildUpdatePayload({
+            identityOverride: { docFileId: res.fileId, includeDocs: true },
+          });
+          const updatedRes = await playerProfileService.updateMyProfile(payload);
+          await syncPlayerCaches(updatedRes?.profile);
+          setAadhaarNumber('');
+          setSuccess(
+            isHi
+              ? 'पहचान दस्तावेज़ अपलोड और अपने-आप सेव हो गया।'
+              : 'Identity document uploaded and saved automatically.'
+          );
+        } catch {
+          setSuccess(
+            isHi
+              ? 'दस्तावेज़ अपलोड हो गया। कृपया सहमति जांचें और नीचे सेव दबाएं।'
+              : 'Document uploaded! Confirm details & consent, then tap Save.'
+          );
+        }
+      } else {
+        setSuccess(
+          isHi
+            ? 'दस्तावेज़ अपलोड हो गया। कृपया आईडी विवरण और सहमति भरकर सेव दबाएं।'
+            : 'Document uploaded! Fill ID details & consent, then tap Save.'
+        );
+      }
     } catch (err) {
       setError(extractApiError(err, isHi ? 'पहचान सत्यापन दस्तावेज़ अपलोड करने में असमर्थ।' : 'Unable to upload identity verification document.'));
     } finally {
@@ -543,20 +782,73 @@ export function PlayerRegistrationPage() {
     if (!file) return;
     setUploadingAchIdx(index);
     setError(null);
+    setSuccess(null);
     try {
       const res = await playerProfileService.uploadRestrictedDoc(file, 'ACHIEVEMENT_PROOF');
-      setAchievements((prev) =>
-        prev.map((item, idx) =>
-          idx === index
-            ? {
-                ...item,
-                proofFileId: res.fileId,
-                proofFileName: res.fileName,
-                proofMimeType: res.mimeType,
-              }
-            : item
-        )
+      const nextAchievements = achievements.map((item, idx) =>
+        idx === index
+          ? {
+              ...item,
+              proofFileId: res.fileId,
+              proofFileName: res.fileName,
+              proofMimeType: res.mimeType,
+            }
+          : item
       );
+      setAchievements(nextAchievements);
+
+      const target = nextAchievements[index];
+      const parsedYear = Number(target?.year);
+      const targetReady =
+        Boolean(target?.title?.trim()) &&
+        Boolean(target?.sportName?.trim()) &&
+        Number.isInteger(parsedYear) &&
+        parsedYear >= 1950 &&
+        parsedYear <= new Date().getFullYear() + 1;
+
+      if (existingProfile && targetReady) {
+        try {
+          const payload = buildUpdatePayload({
+            intermediateStep: true,
+            achievementsOverride: nextAchievements,
+          });
+          const updatedRes = await playerProfileService.updateMyProfile(payload);
+          if (updatedRes?.achievements?.length) {
+            setAchievements((prev) =>
+              prev.map((row) => {
+                if (row.id) {
+                  return updatedRes.achievements.find((s: PlayerAchievementEntry) => s.id === row.id) || row;
+                }
+                if (row.proofFileId) {
+                  const matched = updatedRes.achievements.find(
+                    (s: PlayerAchievementEntry) => s.proofFileId === row.proofFileId
+                  );
+                  return matched || row;
+                }
+                return row;
+              })
+            );
+          }
+          await syncPlayerCaches(updatedRes?.profile);
+          setSuccess(
+            isHi
+              ? 'प्रमाणपत्र अपलोड और अपने-आप सेव हो गया।'
+              : 'Certificate uploaded and saved automatically.'
+          );
+        } catch {
+          setSuccess(
+            isHi
+              ? 'प्रमाणपत्र अपलोड हो गया। बदलाव सहेजने के लिए सेव दबाएं।'
+              : 'Certificate uploaded! Tap Save to update your profile.'
+          );
+        }
+      } else {
+        setSuccess(
+          isHi
+            ? 'प्रमाणपत्र अपलोड हो गया। शीर्षक व वर्ष भरकर सेव दबाएं।'
+            : 'Certificate uploaded! Complete title & year, then tap Save.'
+        );
+      }
     } catch (err) {
       setError(extractApiError(err, isHi ? 'उपलब्धि प्रमाण दस्तावेज़ अपलोड करने में असमर्थ।' : 'Unable to upload achievement proof document.'));
     } finally {
@@ -695,6 +987,84 @@ export function PlayerRegistrationPage() {
     return null;
   };
 
+  const validateStep1 = (): string | null => {
+    if (!fullName.trim()) return isHi ? 'पूरा नाम आवश्यक है।' : 'Full Name is required.';
+    if (!dateOfBirth) return isHi ? 'जन्म तिथि आवश्यक है।' : 'Date of Birth is required.';
+    if (!mobileNumber.trim() || mobileNumber.trim().length < 8) {
+      return isHi ? 'वैध मोबाइल नंबर आवश्यक है।' : 'Valid Mobile Number is required.';
+    }
+    if (!city.trim() || !stateName.trim() || !country.trim()) {
+      return isHi ? 'शहर, राज्य और देश आवश्यक हैं।' : 'City, State, and Country are required.';
+    }
+    if (isMinor) {
+      if (!guardianName.trim() || !guardianMobile.trim() || !guardianConsentAccepted) {
+        return isHi
+          ? '18 वर्ष से कम आयु के खिलाड़ियों के लिए अभिभावक का नाम, मोबाइल और सहमति अनिवार्य है।'
+          : 'Players under 18 require Guardian Name, Guardian Mobile, and Guardian Consent.';
+      }
+    }
+    return null;
+  };
+
+  const handleSaveAndNext = async () => {
+    setError(null);
+    setSuccess(null);
+
+    if (step === 1) {
+      const err1 = validateStep1();
+      if (err1) {
+        setError(err1);
+        return;
+      }
+    } else if (step === 2) {
+      if (sports.length === 0) {
+        setError(isHi ? 'कम से कम एक खेल चुनें।' : 'Select at least one sport.');
+        return;
+      }
+      if (existingProfile) {
+        const err1 = validateStep1();
+        if (err1) {
+          setError(err1);
+          setStep(1);
+          return;
+        }
+      }
+    }
+
+    const nextStep: 1 | 2 | 3 = step === 1 ? 2 : 3;
+
+    if (existingProfile) {
+      setSavingStep(true);
+      try {
+        const payload = buildUpdatePayload({ intermediateStep: true });
+        const updatedRes = await playerProfileService.updateMyProfile(payload);
+        await syncPlayerCaches(updatedRes?.profile);
+        setSuccess(
+          isHi
+            ? 'विवरण सफलतापूर्वक सेव हो गया।'
+            : 'Details saved successfully.'
+        );
+        setStep(nextStep);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) {
+        setError(
+          extractApiError(
+            err,
+            isHi ? 'विवरण सेव करने में विफल। कृपया पुनः प्रयास करें।' : 'Failed to save details. Please try again.'
+          )
+        );
+      } finally {
+        setSavingStep(false);
+      }
+      return;
+    }
+
+    // New user: useFormDraft automatically persists state & uploaded photo URL/fileId to localStorage
+    setSuccess(isHi ? 'विवरण ड्राफ़्ट में सेव हो गया।' : 'Details saved to draft.');
+    setStep(nextStep);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -706,61 +1076,9 @@ export function PlayerRegistrationPage() {
       return;
     }
 
-    const submittingIdentity = Boolean(
-      includeIdentityDocs || aadhaarNumber.trim() || identityDocFileId || alternativeIdMasked.trim()
-    );
-
     setSubmitting(true);
     try {
-      const payload = {
-        fullName: fullName.trim(),
-        profilePhotoUrl,
-        profilePhotoFileId,
-        dateOfBirth,
-        gender,
-        mobileNumber: mobileNumber.trim(),
-        email: email.trim(),
-        city: city.trim(),
-        state: stateName.trim(),
-        country: country.trim(),
-        fullAddress: fullAddress.trim(),
-        emergencyContact: emergencyContact.trim(),
-        ...(isMinor
-          ? {
-              minorProtection: {
-                guardianName: guardianName.trim(),
-                guardianMobile: guardianMobile.trim(),
-                guardianRelation: guardianRelation.trim() || 'Parent',
-                guardianConsentAccepted,
-              },
-            }
-          : {}),
-        sports,
-        achievements: achievements.map((a) => ({
-          ...a,
-          year: Number(a.year),
-        })),
-        linkedAcademyIds: [],
-        identityVerification: submittingIdentity
-          ? {
-              verificationMethod,
-              ...(verificationMethod === 'AADHAAR' && aadhaarNumber.trim()
-                ? { aadhaarNumber: aadhaarNumber.replace(/[\s-]/g, '') }
-                : {}),
-              ...(verificationMethod === 'ALTERNATIVE_GOV_ID'
-                ? {
-                    alternativeIdType: alternativeIdType.trim(),
-                    alternativeIdMasked: alternativeIdMasked.trim(),
-                  }
-                : {}),
-              identityDocFileId: identityDocFileId || (existingProfile ? 'KEEP_EXISTING' : ''),
-              consentAccepted,
-            }
-          : {
-              verificationMethod: 'NONE' as const,
-              consentAccepted: false,
-            },
-      };
+      const payload = buildUpdatePayload();
 
       let issuedPlayerIdNow = false;
       if (existingProfile) {
@@ -768,6 +1086,9 @@ export function PlayerRegistrationPage() {
         issuedPlayerIdNow = Boolean(
           updatedRes?.profile?.approvalStatus === 'APPROVED' && updatedRes?.profile?.uniquePlayerId
         );
+        if (updatedRes?.achievements) {
+          setAchievements(updatedRes.achievements);
+        }
         setSuccess(
           existingProfile.approvalStatus === 'APPROVED'
             ? isHi
@@ -795,12 +1116,7 @@ export function PlayerRegistrationPage() {
           );
         }
       }
-      window.dispatchEvent(new CustomEvent('maidanlive:profile-summary-changed'));
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerSummary(customerScope) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerProfile(customerScope) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.playersRoot }),
-      ]);
+      await syncPlayerCaches();
       const refreshed = await playerProfileService.getMyProfile();
       if (refreshed.profile) setExistingProfile(refreshed.profile);
       setAadhaarNumber('');
@@ -1456,15 +1772,6 @@ export function PlayerRegistrationPage() {
               </div>
             )}
 
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold cursor-pointer"
-              >
-                {isHi ? 'आगे: बहु-खेल विवरण →' : 'Next: Multi-Sport Details →'}
-              </button>
-            </div>
           </div>
         )}
 
@@ -1716,22 +2023,6 @@ export function PlayerRegistrationPage() {
               })}
             </div>
 
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className={`px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer ${secondaryBtnCls}`}
-              >
-                {isHi ? '← पीछे' : '← Back'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep(3)}
-                className="px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold cursor-pointer"
-              >
-                {isHi ? 'आगे: सत्यापन व सबमिट →' : 'Next: Verification & Submit →'}
-              </button>
-            </div>
           </div>
         )}
 
@@ -2467,43 +2758,93 @@ export function PlayerRegistrationPage() {
                 </div>
               </div>
 
-              {/* Compact Bottom Action Bar */}
-              <div className={`${cardCls} rounded-2xl p-3 flex items-center justify-between gap-2.5`}>
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  className={`min-h-[42px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 cursor-pointer ${secondaryBtnCls}`}
-                >
-                  {isHi ? '← पीछे' : '← Back'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex-1 min-h-[42px] px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  <Save className="w-4 h-4 shrink-0" />
-                  <span>
-                    {submitting
-                      ? isHi
-                        ? 'सबमिट हो रहा है...'
-                        : 'Submitting...'
-                      : existingProfile
-                        ? isHi
-                          ? 'प्रोफ़ाइल सहेजें व अपडेट करें'
-                          : 'Save & Update Player Profile'
-                        : registrationPolicy.requirePlayerAdminApproval
-                          ? isHi
-                            ? 'सत्यापन के लिए सबमिट करें'
-                            : 'Submit for Player ID Review'
-                          : isHi
-                            ? 'तुरंत प्लेयर आईडी बनाएं'
-                            : 'Create My Player ID Now'}
-                  </span>
-                </button>
-              </div>
             </div>
           );
         })()}
+
+        {/* Always-Visible Sticky Save & Next / Submit Action Bar */}
+        <div
+          style={{ bottom: 'var(--ml-bottom-nav-offset, 0px)' }}
+          className={`sticky z-30 backdrop-blur-md border-t shadow-[0_-6px_22px_rgba(15,23,42,0.12)] px-3.5 sm:px-5 py-2.5 ${
+            step === 3
+              ? '-mx-3 sm:mx-0 sm:border sm:rounded-2xl'
+              : '-mx-3.5 sm:-mx-5 -mb-3.5 sm:-mb-5 rounded-b-2xl'
+          } ${
+            isDarkArena
+              ? 'bg-[#0B101B]/95 border-white/10'
+              : 'bg-white/95 border-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2.5">
+            {step > 1 && (
+              <button
+                type="button"
+                disabled={savingStep || submitting}
+                onClick={() => setStep(step === 3 ? 2 : 1)}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 cursor-pointer disabled:opacity-50 ${secondaryBtnCls}`}
+              >
+                {isHi ? '← पीछे' : '← Back'}
+              </button>
+            )}
+
+            {step < 3 ? (
+              <button
+                type="button"
+                disabled={savingStep || uploadingPhoto}
+                onClick={() => void handleSaveAndNext()}
+                className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {savingStep ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Save className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {savingStep
+                    ? isHi
+                      ? 'सेव हो रहा है...'
+                      : 'Saving...'
+                    : uploadingPhoto
+                      ? isHi
+                        ? 'फ़ोटो सेव हो रही है...'
+                        : 'Saving Photo...'
+                      : isHi
+                        ? 'सेव करें और आगे बढ़ें →'
+                        : 'Save & Next →'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting || uploadingIdDoc || uploadingAchIdx !== null}
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Save className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {submitting
+                    ? isHi
+                      ? 'सबमिट हो रहा है...'
+                      : 'Submitting...'
+                    : existingProfile
+                      ? isHi
+                        ? 'प्रोफ़ाइल सहेजें व अपडेट करें'
+                        : 'Save & Update Player Profile'
+                      : registrationPolicy.requirePlayerAdminApproval
+                        ? isHi
+                          ? 'सत्यापन के लिए सबमिट करें'
+                          : 'Submit for Player ID Review'
+                        : isHi
+                          ? 'तुरंत प्लेयर आईडी बनाएं'
+                          : 'Create My Player ID Now'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
       </form>
 
       {/* Player ID Photo Crop Modal */}

@@ -712,7 +712,7 @@ export function MessagesPage() {
 
   const openMessageInfo = useCallback(
     (msg: DirectMessageItem) => {
-      if (!activeConv || msg._optimisticStatus) return;
+      if (!activeConv || msg._optimisticStatus || msg.senderUserId !== customerUser?.id) return;
       setMsgActionTarget(null);
       setMessageInfoTarget(msg);
       setMessageInfoData(null);
@@ -730,7 +730,7 @@ export function MessagesPage() {
           setMessageInfoLoading(false);
         });
     },
-    [activeConv]
+    [activeConv, customerUser?.id]
   );
 
   // WhatsApp-style background preloading: warm avatars and recent thread images immediately
@@ -5143,8 +5143,7 @@ export function MessagesPage() {
 
               {!msgActionTarget._optimisticStatus &&
                 msgActionTarget.messageType !== 'system' &&
-                (msgActionTarget.senderUserId === customerUser.id ||
-                  activeConv?.conversationType === 'group') && (
+                msgActionTarget.senderUserId === customerUser.id && (
                   <button
                     type="button"
                     onClick={() => openMessageInfo(msgActionTarget)}

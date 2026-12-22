@@ -3197,6 +3197,10 @@ router.get(
 
       const participantIds = idStrings(conv.participantIds);
       const senderId = String(msg.senderUserId);
+      if (senderId !== meId) {
+        res.status(403).json({ message: 'You can only view message info for messages you sent.' });
+        return;
+      }
       const reactorIds = Array.isArray(msg.reactions)
         ? msg.reactions.map((r: any) => String(r?.userId || '')).filter(Boolean)
         : [];

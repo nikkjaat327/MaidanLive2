@@ -549,11 +549,15 @@ export function CustomerLayout() {
 
   return (
     <div
-      style={
-        isMessagesRoute && messagesViewportHeight
+      style={{
+        ...(isMessagesRoute && messagesViewportHeight
           ? { height: `${messagesViewportHeight}px`, maxHeight: `${messagesViewportHeight}px` }
-          : undefined
-      }
+          : {}),
+        ['--ml-bottom-nav-offset' as string]:
+          !isMessageThreadRoute && !showDesktopNav
+            ? 'calc(3.4rem + env(safe-area-inset-bottom, 0px))'
+            : '0px',
+      }}
       className={`${
         isFullscreenCanvasRoute
           ? `h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col ${

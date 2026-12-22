@@ -155,6 +155,14 @@ export const playerProfileService = {
     return data;
   },
 
+  async updateMyPhoto(payload: {
+    profilePhotoUrl: string;
+    profilePhotoFileId: string | null;
+  }): Promise<{ profile: PlayerProfileData }> {
+    const { data } = await customerApi.patch('/player-profiles/me/photo', payload);
+    return data;
+  },
+
   async requestIdentityDeletion() {
     const { data } = await customerApi.post('/player-profiles/me/identity-retention');
     return data;
