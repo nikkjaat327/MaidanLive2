@@ -832,13 +832,13 @@ export function ProfilePage() {
           >
             <SlidersHorizontal className="w-[18px] h-[18px]" />
           </span>
-          <h2
-            className={`font-display font-extrabold text-[17px] tracking-tight ${
+          <p
+            className={`text-[14.5px] sm:text-[15px] font-bold tracking-tight ${
               isDarkArena ? "text-white" : "text-[#0B162B]"
             }`}
           >
             {isHi ? "थीम और भाषा" : "Appearance & Language"}
-          </h2>
+          </p>
         </div>
 
         {/* Row 1: Theme */}

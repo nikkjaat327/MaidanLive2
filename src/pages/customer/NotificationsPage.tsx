@@ -418,7 +418,7 @@ export function NotificationsPage() {
 
         {/* Preferences Card */}
         <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-          <h2 className="text-sm font-bold text-slate-900 inline-flex items-center gap-2">
+          <h2 className="font-sans text-[14.5px] sm:text-[15px] font-bold tracking-tight text-slate-900 inline-flex items-center gap-2">
             <Settings className="w-4 h-4 text-emerald-600" />
             <span>Alert Preferences</span>
           </h2>
