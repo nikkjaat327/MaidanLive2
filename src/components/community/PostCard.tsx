@@ -159,7 +159,7 @@ export function PostCard({
       }bg-white border-b border-slate-100 sm:border sm:border-slate-200/80 rounded-none sm:rounded-2xl overflow-hidden`}
     >
       {/* Header */}
-      <div className="px-[3px] sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+      <div className="px-[8px] sm:px-[21px] py-2.5 sm:py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             to={isPreview ? '#' : profileHref}
@@ -630,7 +630,7 @@ export function PostCard({
       )}
 
       {/* Clean Instagram-Style Engagement Actions */}
-      <div className="px-[3px] sm:px-4 pt-2 pb-2 flex items-center justify-between">
+      <div className="px-[8px] sm:px-[21px] pt-2 pb-2 flex items-center justify-between">
         <div className="flex items-center gap-5">
           <button
             type="button"
