@@ -12,9 +12,12 @@ import { Team } from '../models/Team.ts';
 import {
   authenticate,
   canManageStream,
+  optionalAuthenticate,
   requireAdminPortal,
 } from '../middleware/auth.ts';
 import type { AuthenticatedRequest } from '../middleware/auth.ts';
+import { ADMIN_PORTAL_ROLES } from '../models/User.ts';
+import { isStreamVisibleToPublic } from '../utils/streamVisibility.ts';
 import { getInitialSportDetails } from '../../src/utils/scoringEngine.ts';
 import { applyKabaddiAction, applyKabaddiEngineAction, hasKabaddiScoringStarted } from '../../src/utils/kabaddiScoring.ts';
 import type { KabaddiDetails } from '../../src/utils/kabaddiScoring.ts';
@@ -318,11 +321,24 @@ async function applyStatUpdateForStructuredEvent(params: {
 }
 
 // GET /api/live/:id/score
-router.get('/:id/score', async (req: Request, res: Response) => {
+router.get('/:id/score', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       res.status(400).json({ message: 'Invalid stream ID.' });
+      return;
+    }
+
+    const stream = await LiveStream.findById(id).lean();
+    if (!stream) {
+      res.status(404).json({ message: 'Stream not found.' });
+      return;
+    }
+    const isAdminViewer = Boolean(
+      req.user && req.authPortal === 'admin' && ADMIN_PORTAL_ROLES.includes(req.user.role)
+    );
+    if (!isAdminViewer && !isStreamVisibleToPublic(stream)) {
+      res.status(404).json({ message: 'Broadcast has not been published yet.' });
       return;
     }
 

@@ -832,10 +832,11 @@ router.get('/replays', authenticate, async (req: AuthenticatedRequest, res: Resp
       query.gameName = req.query.gameName;
     }
 
-    const streams = await LiveStream.find(query)
+    const rawStreams = await LiveStream.find(query)
       .sort({ endedAt: -1, updatedAt: -1 })
       .limit(100)
       .lean();
+    const streams = isAdminViewer ? rawStreams : rawStreams.filter(isStreamVisibleToPublic);
     const viewerUid = req.user?._id ? String(req.user._id) : '';
     const enriched = await attachScoresToStreams(streams, isAdminViewer, true, viewerUid);
     res.json({ replays: enriched });

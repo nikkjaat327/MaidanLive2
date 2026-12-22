@@ -38,7 +38,7 @@ import { initializeNativePushListeners } from "./services/push/pushService.ts";
 import { openExternalUrl } from "./services/native/fileAndShareService.ts";
 import { useAuth } from "./hooks/useAuth.ts";
 import { useEnvAssets } from "./hooks/useEnvAssets.ts";
-import { preloadAuthHeroImage } from "./utils/authHeroPreload.ts";
+import { preloadAuthHeroImage, preloadLiveHeroImage } from "./utils/authHeroPreload.ts";
 import { clearScrollRestorationCache } from "./hooks/useScrollRestoration.ts";
 
 import { CustomerLayout } from "./components/layout/CustomerLayout.tsx";
@@ -610,7 +610,10 @@ export default function App() {
     const isAuthRoute =
       typeof window !== "undefined" &&
       (window.location.pathname === "/login" || window.location.pathname === "/register");
+    const isLiveRoute =
+      typeof window !== "undefined" && window.location.pathname.startsWith("/live");
     let authPreloadTimer: number | null = null;
+    let livePreloadTimer: number | null = null;
     if (isAuthRoute) {
       preloadAuthHeroImage();
     } else if (typeof window !== "undefined") {
@@ -618,8 +621,16 @@ export default function App() {
         preloadAuthHeroImage();
       }, 300);
     }
+    if (isLiveRoute) {
+      preloadLiveHeroImage();
+    } else if (typeof window !== "undefined") {
+      livePreloadTimer = window.setTimeout(() => {
+        preloadLiveHeroImage();
+      }, 750);
+    }
     return () => {
       if (authPreloadTimer !== null) window.clearTimeout(authPreloadTimer);
+      if (livePreloadTimer !== null) window.clearTimeout(livePreloadTimer);
       stopPersistence();
       stopSocketSync();
     };

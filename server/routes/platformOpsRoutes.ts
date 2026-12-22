@@ -26,7 +26,8 @@ import {
   requireRole,
 } from '../middleware/auth.ts';
 import type { AuthenticatedRequest } from '../middleware/auth.ts';
-import { User } from '../models/User.ts';
+import { ADMIN_PORTAL_ROLES, User } from '../models/User.ts';
+import { isStreamVisibleToPublic } from '../utils/streamVisibility.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
 import {
@@ -883,9 +884,16 @@ router.post(
         return;
       }
 
-      const stream = await LiveStream.findById(id);
+      const stream = await LiveStream.findById(id).lean();
       if (!stream) {
         res.status(404).json({ message: 'Match stream not found.' });
+        return;
+      }
+      const isAdminViewer = Boolean(
+        req.user && req.authPortal === 'admin' && ADMIN_PORTAL_ROLES.includes(req.user.role)
+      );
+      if (!isAdminViewer && !isStreamVisibleToPublic(stream)) {
+        res.status(404).json({ message: 'Broadcast has not been published yet.' });
         return;
       }
 
@@ -903,18 +911,30 @@ router.post(
         return;
       }
 
+      const rawEmail = sanitizeText(req.body.reporterEmail, 160);
+      if (!req.user && rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+        res.status(400).json({ message: 'Please enter a valid email address.' });
+        return;
+      }
+
       const report = await MatchReport.create({
         liveStreamId: stream._id,
         reportedByUserId: req.user ? req.user._id : null,
         reporterName: req.user?.name || sanitizeText(req.body.reporterName, 120) || 'Viewer',
-        reporterEmail: req.user?.email || sanitizeText(req.body.reporterEmail, 160) || '',
+        reporterEmail: req.user?.email || rawEmail || '',
         category,
         description,
         status: 'OPEN',
       });
 
       res.status(201).json({
-        report: { ...report.toObject(), id: report._id.toString() },
+        report: {
+          id: report._id.toString(),
+          liveStreamId: stream._id.toString(),
+          category: report.category,
+          status: report.status,
+          createdAt: report.createdAt,
+        },
         message: 'Issue report submitted. Thank you for helping keep MaidanLive accurate.',
       });
     } catch (err) {

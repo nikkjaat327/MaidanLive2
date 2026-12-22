@@ -49,6 +49,40 @@ export function preloadAuthHeroImage(): void {
   });
 }
 
+export const LIVE_HERO_WEBP_URL = '/live-broadcasts-hero.webp';
+export const LIVE_HERO_JPG_URL = '/live-broadcasts-hero.jpg';
+
+let retainedLiveHeroImage: HTMLImageElement | null = null;
+let liveHeroPreloadStarted = false;
+
+export function preloadLiveHeroImage(): void {
+  if (typeof window === 'undefined' || liveHeroPreloadStarted) return;
+  liveHeroPreloadStarted = true;
+
+  void checkWebpSupport().then((supportsWebp) => {
+    const src = supportsWebp ? LIVE_HERO_WEBP_URL : LIVE_HERO_JPG_URL;
+    const img = new Image();
+    img.decoding = 'async';
+    try {
+      (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'low';
+    } catch {
+      // ignore unsupported fetchPriority property
+    }
+    img.src = src;
+    retainedLiveHeroImage = img;
+
+    if (typeof img.decode === 'function') {
+      img.decode().catch(() => {
+        // Fallback silently if decode rejects
+      });
+    }
+  });
+}
+
 export function isAuthHeroPreloaded(): boolean {
   return Boolean(retainedAuthHeroImage && retainedAuthHeroImage.complete && retainedAuthHeroImage.naturalWidth > 0);
+}
+
+export function isLiveHeroPreloaded(): boolean {
+  return Boolean(retainedLiveHeroImage && retainedLiveHeroImage.complete && retainedLiveHeroImage.naturalWidth > 0);
 }

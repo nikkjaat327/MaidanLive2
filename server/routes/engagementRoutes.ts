@@ -9,7 +9,7 @@ import { Team } from '../models/Team.ts';
 import { Player } from '../models/Player.ts';
 import { Tournament } from '../models/Tournament.ts';
 import { LiveScore } from '../models/LiveScore.ts';
-import { User } from '../models/User.ts';
+import { ADMIN_PORTAL_ROLES, User } from '../models/User.ts';
 import { SocialPost } from '../models/SocialPost.ts';
 import {
   authenticate,
@@ -30,12 +30,27 @@ const router = Router();
 // Simple in-memory rate limiter for chat spam prevention (max 5 msgs per 15 seconds per user)
 const chatRateMap = new Map<string, number[]>();
 
+function isAdminPortalUser(req: AuthenticatedRequest): boolean {
+  return Boolean(
+    req.user && req.authPortal === 'admin' && ADMIN_PORTAL_ROLES.includes(req.user.role)
+  );
+}
+
 // ==================== MATCH HIGHLIGHTS (MODULE 1 & 11) ====================
 router.get('/live/:id/highlights', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       res.status(400).json({ message: 'Invalid stream ID.' });
+      return;
+    }
+    const stream = await LiveStream.findById(id).lean();
+    if (!stream) {
+      res.status(404).json({ message: 'Match stream not found.' });
+      return;
+    }
+    if (!isAdminPortalUser(req) && !isStreamVisibleToPublic(stream)) {
+      res.status(404).json({ message: 'Broadcast has not been published yet.' });
       return;
     }
     const highlights = await MatchHighlight.find({ liveStreamId: id })
@@ -407,11 +422,20 @@ router.post(
 );
 
 // ==================== LIVE MATCH CHAT & MODERATION (MODULE 6) ====================
-router.get('/live/:id/chat', async (req: Request, res: Response) => {
+router.get('/live/:id/chat', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       res.status(400).json({ message: 'Invalid stream ID.' });
+      return;
+    }
+    const stream = await LiveStream.findById(id).lean();
+    if (!stream) {
+      res.status(404).json({ message: 'Match stream not found.' });
+      return;
+    }
+    if (!isAdminPortalUser(req) && !isStreamVisibleToPublic(stream)) {
+      res.status(404).json({ message: 'Broadcast has not been published yet.' });
       return;
     }
     const messages = await ChatMessage.find({ liveStreamId: id, isDeleted: false })
@@ -443,6 +467,10 @@ router.post(
         res.status(404).json({ message: 'Match stream not found.' });
         return;
       }
+      if (!isAdminPortalUser(req) && !isStreamVisibleToPublic(stream)) {
+        res.status(403).json({ message: 'Broadcast has not been published yet.' });
+        return;
+      }
       if (!stream.chatEnabled) {
         res.status(403).json({ message: 'Live chat is disabled for this match.' });
         return;
@@ -458,9 +486,16 @@ router.post(
         return;
       }
 
-      // Rate-limit spam protection: 5 messages per 15s
+      // Rate-limit spam protection: 5 messages per 15s (bounded map cleanup)
       const uid = user._id.toString();
       const now = Date.now();
+      if (chatRateMap.size > 2000) {
+        for (const [k, list] of chatRateMap.entries()) {
+          const fresh = list.filter((t) => now - t < 15000);
+          if (fresh.length === 0) chatRateMap.delete(k);
+          else chatRateMap.set(k, fresh);
+        }
+      }
       const timestamps = (chatRateMap.get(uid) || []).filter((t) => now - t < 15000);
       if (timestamps.length >= 5) {
         res.status(429).json({
@@ -506,7 +541,7 @@ router.post(
         return;
       }
       const msg = await ChatMessage.findById(messageId);
-      if (!msg) {
+      if (!msg || msg.isDeleted) {
         res.status(404).json({ message: 'Message not found.' });
         return;
       }
@@ -670,26 +705,27 @@ router.get(
 );
 
 // ==================== LIVE POLLS (MODULE 6) ====================
-router.get('/live/:id/polls', async (req: Request, res: Response) => {
+router.get('/live/:id/polls', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       res.status(400).json({ message: 'Invalid stream ID.' });
       return;
     }
+    const stream = await LiveStream.findById(id).lean();
+    if (!stream) {
+      res.status(404).json({ message: 'Match stream not found.' });
+      return;
+    }
+    const isAdmin = isAdminPortalUser(req);
+    if (!isAdmin && !isStreamVisibleToPublic(stream)) {
+      res.status(404).json({ message: 'Broadcast has not been published yet.' });
+      return;
+    }
+    const viewerUid = req.user?._id ? String(req.user._id) : '';
     const polls = await Poll.find({ liveStreamId: id }).sort({ createdAt: -1 }).lean();
     res.json({
-      polls: polls.map((p) => ({
-        id: p._id.toString(),
-        liveStreamId: p.liveStreamId.toString(),
-        question: p.question,
-        options: p.options,
-        status: p.status,
-        totalVotes: (p.options || []).reduce((acc, o) => acc + (o.votes || 0), 0),
-        voterUserIds: (p.voters || []).map((v) => v.userId.toString()),
-        voters: p.voters || [],
-        createdAt: p.createdAt,
-      })),
+      polls: polls.map((p) => serializePollPayload(p, viewerUid, isAdmin)),
     });
   } catch (err) {
     console.error('[Polls] List error:', err);
@@ -813,18 +849,10 @@ router.post(
       }
 
       const streamId = updated.liveStreamId.toString();
-      const payload = {
-        id: updated._id.toString(),
-        liveStreamId: streamId,
-        question: updated.question,
-        options: updated.options,
-        status: updated.status,
-        totalVotes: updated.options.reduce((acc, o) => acc + (o.votes || 0), 0),
-        voters: updated.voters,
-        createdAt: updated.createdAt,
-      };
-      emitStreamEvent(streamId, 'poll:updated', { streamId, poll: payload });
-      res.json({ poll: payload });
+      const broadcastPayload = serializePollPayload(updated, '', false);
+      const responsePayload = serializePollPayload(updated, req.user!._id.toString(), false);
+      emitStreamEvent(streamId, 'poll:updated', { streamId, poll: broadcastPayload });
+      res.json({ poll: responsePayload });
     } catch (err) {
       console.error('[Polls] Vote error:', err);
       res.status(500).json({ message: 'Failed to submit vote.' });
@@ -868,7 +896,7 @@ router.patch(
   }
 );
 
-export function serializePollPayload(p: any, viewerUserId = '') {
+export function serializePollPayload(p: any, viewerUserId = '', includeVoters = false) {
   if (!p) return null;
   const voters = Array.isArray(p.voters) ? p.voters : [];
   const viewerVote = viewerUserId
@@ -885,8 +913,12 @@ export function serializePollPayload(p: any, viewerUserId = '') {
       (acc: number, o: any) => acc + Number(o?.votes || 0),
       0
     ),
-    voterUserIds: voters.map((v: any) => String(v.userId)),
-    voters,
+    ...(includeVoters
+      ? {
+          voterUserIds: voters.map((v: any) => String(v.userId)),
+          voters,
+        }
+      : {}),
     userVotedOptionId: viewerVote ? String(viewerVote.optionId) : null,
     createdAt: p.createdAt,
   };
@@ -958,9 +990,13 @@ router.get(
         res.status(404).json({ message: 'Match stream not found.' });
         return;
       }
+      if (!isAdminPortalUser(req) && !isStreamVisibleToPublic(stream)) {
+        res.status(404).json({ message: 'Broadcast has not been published yet.' });
+        return;
+      }
       const pollDoc = await ensurePredictionPollForStream(stream, req.user?._id);
       res.json({
-        poll: serializePollPayload(pollDoc, req.user?._id ? String(req.user._id) : ''),
+        poll: serializePollPayload(pollDoc, req.user?._id ? String(req.user._id) : '', false),
       });
     } catch (err) {
       console.error('[PredictionPoll] Get error:', err);
@@ -982,6 +1018,10 @@ router.post(
       const stream: any = await LiveStream.findById(id).lean();
       if (!stream) {
         res.status(404).json({ message: 'Match stream not found.' });
+        return;
+      }
+      if (!isAdminPortalUser(req) && !isStreamVisibleToPublic(stream)) {
+        res.status(403).json({ message: 'Broadcast has not been published yet.' });
         return;
       }
 

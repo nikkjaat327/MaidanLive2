@@ -71,6 +71,8 @@ export default defineConfig(async ({ command, mode }) => {
                 'brand-logo-white.png',
                 'auth-athletes.webp',
                 'auth-athletes.jpg',
+                'live-broadcasts-hero.webp',
+                'live-broadcasts-hero.jpg',
                 'push-sw.js',
               ],
               manifest: {

@@ -40,6 +40,7 @@ import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useMatchDetailQuery } from '../../hooks/queries/useMatchesQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 
 export function LiveMatchDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -48,6 +49,7 @@ export function LiveMatchDetailPage() {
   const urlStartParam = Number(searchParams.get('start'));
 
   const isOnline = useOnlineStatus();
+  const { isDarkArena } = useCustomerTheme();
   const { t } = useLanguage();
   const queryClient = useQueryClient();
   const { scope } = useViewerScope();
@@ -350,7 +352,7 @@ export function LiveMatchDetailPage() {
 
   if (detailLoading) {
     return (
-      <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
+      <div className="w-full mx-auto px-3 sm:px-6 lg:px-[2em] py-4 sm:py-8">
         <DetailPageSkeleton />
       </div>
     );
@@ -358,7 +360,7 @@ export function LiveMatchDetailPage() {
 
   if (detailError || !stream) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-4">
         {!isOnline ? (
           <OfflineState onRetry={refreshMatchDetail} />
         ) : (
@@ -370,7 +372,11 @@ export function LiveMatchDetailPage() {
         )}
         <Link
           to="/live"
-          className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-900"
+          className={`inline-flex items-center gap-2 text-sm font-medium transition-colors ${
+            isDarkArena
+              ? 'text-slate-300 hover:text-white'
+              : 'text-slate-700 hover:text-slate-900'
+          }`}
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Live Streams</span>
@@ -386,11 +392,15 @@ export function LiveMatchDetailPage() {
       : stream.teamAName || stream.teamBName || 'MaidanLive Match Broadcast');
 
   return (
-    <div className="w-full mx-auto px-0 lg:px-[2em] py-0 lg:py-6 space-y-4">
-      <div className="px-4 lg:px-0 pt-3 lg:pt-0 flex items-center justify-between gap-3">
+    <div className="w-full mx-auto px-0 lg:px-[2em] py-0 lg:py-6 space-y-3 sm:space-y-4">
+      <div className="px-3 sm:px-4 lg:px-0 pt-2.5 lg:pt-0 flex items-center justify-between gap-3">
         <Link
           to="/live"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
+          className={`inline-flex items-center gap-1.5 text-sm font-medium transition-colors ${
+            isDarkArena
+              ? 'text-slate-300 hover:text-white'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
         >
           <ArrowLeft className="w-4 h-4" />
           <span>All Broadcasts</span>

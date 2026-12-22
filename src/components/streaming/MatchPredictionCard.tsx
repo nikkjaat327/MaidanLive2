@@ -6,6 +6,7 @@ import { engagementService } from '../../services/engagement/engagementService.t
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 
 interface MatchPredictionCardProps {
   stream: LiveStreamData;
@@ -19,6 +20,7 @@ export function MatchPredictionCard({
   compact = false,
 }: MatchPredictionCardProps) {
   const { customerUser } = useAuth();
+  const { isDarkArena } = useCustomerTheme();
   const [poll, setPoll] = useState<PollData | null>(
     () => initialPoll ?? stream.predictionPoll ?? null
   );
@@ -112,17 +114,33 @@ export function MatchPredictionCard({
     <div
       className={
         compact
-          ? 'border-t border-slate-100 bg-slate-50/70 px-4 py-3 space-y-2'
-          : 'bg-white border border-slate-200 rounded-xl p-4 space-y-3'
+          ? `border-t px-3.5 sm:px-4 py-2.5 sm:py-3 space-y-2 ${
+              isDarkArena
+                ? 'border-white/10 bg-[#0D1420]'
+                : 'border-slate-100 bg-slate-50/70'
+            }`
+          : `border rounded-xl p-4 space-y-3 ${
+              isDarkArena
+                ? 'bg-[#121927] border-white/10'
+                : 'bg-white border-slate-200'
+            }`
       }
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#C2410C]">
-          <Flame className="w-3.5 h-3.5 text-[#EA580C]" />
+        <span
+          className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider ${
+            isDarkArena ? 'text-[#FF8A33]' : 'text-[#C2410C]'
+          }`}
+        >
+          <Flame className="w-3.5 h-3.5 text-[#FF6B00]" />
           <span>Who Will Win?</span>
         </span>
-        <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+        <span
+          className={`text-[11px] font-mono tabular-nums ${
+            isDarkArena ? 'text-slate-400' : 'text-slate-500'
+          }`}
+        >
           {totalVotes} vote{totalVotes === 1 ? '' : 's'}
           {isClosed ? ' · Closed' : ''}
         </span>
@@ -148,28 +166,44 @@ export function MatchPredictionCard({
               aria-pressed={isPicked}
               className={`relative overflow-hidden min-h-[40px] px-2.5 py-2 rounded-lg border text-left transition-colors ${
                 isPicked
-                  ? 'border-[#EA580C] bg-orange-50 text-slate-900'
+                  ? isDarkArena
+                    ? 'border-[#FF6B00] bg-[#FF6B00]/15 text-white'
+                    : 'border-[#EA580C] bg-orange-50 text-slate-900'
                   : disabled
-                    ? 'border-slate-200 bg-white text-slate-700'
-                    : 'border-slate-200 bg-white hover:border-[#EA580C] hover:bg-orange-50/40 text-slate-900 cursor-pointer'
+                    ? isDarkArena
+                      ? 'border-white/10 bg-white/5 text-slate-200'
+                      : 'border-slate-200 bg-white text-slate-700'
+                    : isDarkArena
+                      ? 'border-white/15 bg-white/5 hover:border-[#FF6B00] hover:bg-[#FF6B00]/10 text-white cursor-pointer'
+                      : 'border-slate-200 bg-white hover:border-[#EA580C] hover:bg-orange-50/40 text-slate-900 cursor-pointer'
               }`}
             >
               {showResults && (
                 <div
                   className={`absolute inset-y-0 left-0 transition-all duration-300 ${
-                    isPicked ? 'bg-orange-200/60' : 'bg-slate-200/55'
+                    isPicked
+                      ? isDarkArena
+                        ? 'bg-[#FF6B00]/25'
+                        : 'bg-orange-200/60'
+                      : isDarkArena
+                        ? 'bg-white/10'
+                        : 'bg-slate-200/55'
                   }`}
                   style={{ width: `${pct}%` }}
                 />
               )}
               <div className="relative z-10 flex items-center justify-between gap-1.5 text-xs">
                 <span className="font-semibold truncate inline-flex items-center gap-1 min-w-0">
-                  {isVoting && <Loader2 className="w-3 h-3 animate-spin text-[#EA580C] shrink-0" />}
-                  {isPicked && <CheckCircle2 className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />}
+                  {isVoting && <Loader2 className="w-3 h-3 animate-spin text-[#FF6B00] shrink-0" />}
+                  {isPicked && <CheckCircle2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />}
                   <span className="truncate">{opt.label}</span>
                 </span>
                 {showResults && (
-                  <span className="font-mono text-[11px] font-bold tabular-nums text-slate-700 shrink-0">
+                  <span
+                    className={`font-mono text-[11px] font-bold tabular-nums shrink-0 ${
+                      isDarkArena ? 'text-slate-100' : 'text-slate-700'
+                    }`}
+                  >
                     {pct}%
                   </span>
                 )}
@@ -180,19 +214,27 @@ export function MatchPredictionCard({
       </div>
 
       {authRequiredPrompt && (
-        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 pt-0.5">
+        <div
+          className={`flex items-center justify-between gap-2 text-[11px] pt-0.5 ${
+            isDarkArena ? 'text-slate-300' : 'text-slate-600'
+          }`}
+        >
           <span>Sign in to lock in your prediction</span>
           <Link
             to={`/login?next=${encodeURIComponent(`/live/${stream.id}`)}`}
             onClick={(e) => e.stopPropagation()}
-            className="font-bold text-[#EA580C] hover:underline shrink-0"
+            className="font-bold text-[#FF6B00] hover:underline shrink-0"
           >
             Sign In →
           </Link>
         </div>
       )}
 
-      {errorMsg && <p className="text-[11px] text-red-600">{errorMsg}</p>}
+      {errorMsg && (
+        <p className={`text-[11px] ${isDarkArena ? 'text-red-300' : 'text-red-600'}`}>
+          {errorMsg}
+        </p>
+      )}
     </div>
   );
 }

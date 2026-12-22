@@ -13,6 +13,7 @@ import { buildMatchUrl } from '../../utils/shareUrl.ts';
 import { formatDistanceKm } from '../../utils/geoDistance.ts';
 import { useMatchReminders, useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 import { resolveStreamThumbnailUrl } from '../../utils/youtube.ts';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 
 interface StreamCardProps {
   stream: LiveStreamData;
@@ -36,6 +37,7 @@ export const StreamCard = memo(function StreamCard({
   const prevScoreSigRef = useRef<string>('');
   const { spoilerFree } = useSpoilerFreeMode();
   const { isReminded, toggleReminder } = useMatchReminders();
+  const { isDarkArena } = useCustomerTheme();
 
   const isReplay = useReplayThumbnail || Boolean(stream.replayPublished && stream.status === 'ENDED');
   const spoilerProtected =
@@ -296,10 +298,14 @@ export const StreamCard = memo(function StreamCard({
         )}
       </div>
 
-      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+      <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-2.5 sm:gap-3">
         <div>
           {(metaParts.length > 0 || distanceKm !== null) && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 mb-1.5">
+            <div
+              className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-xs mb-1.5 ${
+                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+              }`}
+            >
               {metaParts.map((part, idx) => (
                 <span key={idx} className="inline-flex items-center gap-2">
                   {idx > 0 && <span aria-hidden="true">·</span>}
@@ -307,34 +313,64 @@ export const StreamCard = memo(function StreamCard({
                 </span>
               ))}
               {distanceKm !== null && (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold font-mono tabular-nums shrink-0">
+                <span
+                  className={`px-1.5 py-0.5 rounded border text-[10px] font-bold font-mono tabular-nums shrink-0 ${
+                    isDarkArena
+                      ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}
+                >
                   {formatDistanceKm(distanceKm)} away
                 </span>
               )}
             </div>
           )}
 
-          <h3 className="text-base font-semibold text-slate-900 leading-snug line-clamp-2 group-hover:text-[#EA580C] transition-colors">
+          <h3
+            className={`text-[15px] sm:text-base font-semibold leading-snug line-clamp-2 group-hover:text-[#FF6B00] transition-colors ${
+              isDarkArena ? 'text-white' : 'text-slate-900'
+            }`}
+          >
             {displayTitle}
           </h3>
 
           {spoilerProtected ? (
-            <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-600">
+            <div
+              className={`mt-2 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                isDarkArena
+                  ? 'bg-white/5 border-white/10 text-slate-300'
+                  : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}
+            >
               <span>Result &amp; final score masked</span>
-              <span className="font-semibold text-[#EA580C]">Tap Reveal</span>
+              <span className="font-semibold text-[#FF6B00]">Tap Reveal</span>
             </div>
           ) : (
             <>
               {score?.resultStatus && score.resultStatus !== 'NOT_DECLARED' && (
-                <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800">
-                  <Trophy className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <div
+                  className={`mt-2 inline-flex items-center gap-1.5 text-xs font-semibold ${
+                    isDarkArena ? 'text-amber-300' : 'text-amber-800'
+                  }`}
+                >
+                  <Trophy
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      isDarkArena ? 'text-amber-400' : 'text-amber-600'
+                    }`}
+                  />
                   <span className="truncate">
                     {score.resultDescription || score.winnerTeamName}
                   </span>
                 </div>
               )}
               {matchContextPill && (
-                <div className="mt-2 px-2.5 py-1 rounded-md bg-orange-50/90 border border-orange-200/80 text-[11px] font-semibold text-[#C2410C] truncate">
+                <div
+                  className={`mt-2 px-2.5 py-1 rounded-md border text-[11px] font-semibold truncate ${
+                    isDarkArena
+                      ? 'bg-[#FF6B00]/15 border-[#FF6B00]/30 text-[#FF9B54]'
+                      : 'bg-orange-50/90 border-orange-200/80 text-[#C2410C]'
+                  }`}
+                >
                   {matchContextPill}
                 </div>
               )}
@@ -342,22 +378,44 @@ export const StreamCard = memo(function StreamCard({
           )}
 
           {!spoilerProtected && hasCricketCrease && cricketCrease && (
-            <div className="mt-2.5 rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 text-[11px] space-y-1">
+            <div
+              className={`mt-2.5 rounded-lg border px-2.5 py-1.5 text-[11px] space-y-1 ${
+                isDarkArena
+                  ? 'bg-white/5 border-white/10'
+                  : 'bg-slate-50 border-slate-200/80'
+              }`}
+            >
               {(cricketCrease.batsman1 || cricketCrease.batsman2) && (
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-slate-800">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <div
+                  className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 ${
+                    isDarkArena ? 'text-slate-200' : 'text-slate-800'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-wider ${
+                      isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
                     Bat
                   </span>
                   {cricketCrease.batsman1 && (
-                    <span className="font-mono tabular-nums font-semibold text-slate-900">
-                      <span className="font-sans text-[#EA580C]">
+                    <span
+                      className={`font-mono tabular-nums font-semibold ${
+                        isDarkArena ? 'text-white' : 'text-slate-900'
+                      }`}
+                    >
+                      <span className="font-sans text-[#FF6B00]">
                         {cricketCrease.batsman1.name}*
                       </span>{' '}
                       {cricketCrease.batsman1.runs} ({cricketCrease.batsman1.balls})
                     </span>
                   )}
                   {cricketCrease.batsman2 && (
-                    <span className="font-mono tabular-nums text-slate-700">
+                    <span
+                      className={`font-mono tabular-nums ${
+                        isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                      }`}
+                    >
                       <span className="font-sans font-medium">
                         {cricketCrease.batsman2.name}
                       </span>{' '}
@@ -367,16 +425,32 @@ export const StreamCard = memo(function StreamCard({
                 </div>
               )}
               {cricketCrease.bowler && (
-                <div className="flex items-center justify-between gap-2 text-slate-700">
+                <div
+                  className={`flex items-center justify-between gap-2 ${
+                    isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                  }`}
+                >
                   <span className="inline-flex items-center gap-1.5 min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 shrink-0">
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                        isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
                       Bowl
                     </span>
-                    <span className="font-medium text-slate-800 truncate">
+                    <span
+                      className={`font-medium truncate ${
+                        isDarkArena ? 'text-slate-100' : 'text-slate-800'
+                      }`}
+                    >
                       {cricketCrease.bowler.name}
                     </span>
                   </span>
-                  <span className="font-mono tabular-nums text-slate-700 shrink-0">
+                  <span
+                    className={`font-mono tabular-nums shrink-0 ${
+                      isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                    }`}
+                  >
                     {cricketCrease.bowler.overs}-{cricketCrease.bowler.maidens}-
                     {cricketCrease.bowler.runsConceded}-{cricketCrease.bowler.wickets}
                   </span>
@@ -387,24 +461,42 @@ export const StreamCard = memo(function StreamCard({
         </div>
 
         {hasTeams && (
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div
+            className={`flex items-center justify-between gap-2 pt-2 border-t ${
+              isDarkArena ? 'border-white/10' : 'border-slate-100'
+            }`}
+          >
             <div className="flex items-center gap-2 min-w-0">
               {stream.teamAName && (
                 <>
                   <TeamAvatar name={stream.teamAName} logoUrl={stream.teamALogo} size="sm" />
-                  <span className="text-xs font-medium text-slate-700 truncate">
+                  <span
+                    className={`text-xs font-medium truncate ${
+                      isDarkArena ? 'text-slate-200' : 'text-slate-700'
+                    }`}
+                  >
                     {stream.teamAName}
                   </span>
                 </>
               )}
             </div>
             {stream.teamAName && stream.teamBName && (
-              <span className="text-xs text-slate-400 font-medium shrink-0">vs</span>
+              <span
+                className={`text-xs font-medium shrink-0 ${
+                  isDarkArena ? 'text-slate-500' : 'text-slate-400'
+                }`}
+              >
+                vs
+              </span>
             )}
             <div className="flex items-center gap-2 min-w-0 justify-end">
               {stream.teamBName && (
                 <>
-                  <span className="text-xs font-medium text-slate-700 truncate">
+                  <span
+                    className={`text-xs font-medium truncate ${
+                      isDarkArena ? 'text-slate-200' : 'text-slate-700'
+                    }`}
+                  >
                     {stream.teamBName}
                   </span>
                   <TeamAvatar name={stream.teamBName} logoUrl={stream.teamBLogo} size="sm" />
@@ -435,7 +527,7 @@ export const StreamCard = memo(function StreamCard({
             }}
             aria-label="Reveal hidden score"
             title="Reveal final score for this match"
-            className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-white/20 text-white text-[11px] font-semibold backdrop-blur-sm"
+            className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/92 hover:bg-slate-900 border border-white/20 text-white text-[11px] font-semibold"
           >
             <Eye className="w-3.5 h-3.5 text-orange-400" />
             <span>Reveal</span>
@@ -452,10 +544,10 @@ export const StreamCard = memo(function StreamCard({
             aria-pressed={reminded}
             aria-label={reminded ? 'Remove match start reminder' : 'Set match start reminder'}
             title={reminded ? 'Match alert active' : 'Notify me when match starts'}
-            className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold backdrop-blur-sm transition-colors ${
+            className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
               reminded
                 ? 'bg-[#EA580C] border-orange-400 text-white'
-                : 'bg-slate-950/85 hover:bg-slate-900 border-white/20 text-white'
+                : 'bg-slate-950/90 hover:bg-slate-900 border-white/20 text-white'
             }`}
           >
             {reminded ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
@@ -474,7 +566,11 @@ export const StreamCard = memo(function StreamCard({
       </div>
     ) : null;
 
-  const cardShellClass = `relative h-full bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-slate-300 transition-colors flex flex-col ${statusBorderClass}`;
+  const cardShellClass = `relative h-full border rounded-xl overflow-hidden transition-colors flex flex-col ${
+    isDarkArena
+      ? 'bg-[#121927] border-white/10 hover:border-white/20'
+      : 'bg-white border-slate-200 hover:border-slate-300'
+  } ${statusBorderClass}`;
 
   if (to) {
     return (

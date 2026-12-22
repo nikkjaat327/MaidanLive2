@@ -16,8 +16,11 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import liveBroadcastsHero from "../../assets/images/live_broadcasts_hero_1797835428626.jpg";
 import { SPORT_OPTIONS } from "../../constants/sports.ts";
+import {
+  LIVE_HERO_JPG_URL,
+  LIVE_HERO_WEBP_URL,
+} from "../../utils/authHeroPreload.ts";
 import { LiveStreamData } from "../../types/index.ts";
 import { extractApiError } from "../../services/api/httpClient.ts";
 import { useAuth } from "../../hooks/useAuth.ts";
@@ -275,11 +278,16 @@ export function LiveStreamsPage() {
     <div className="relative w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2 sm:pt-3 pb-24 space-y-4 sm:space-y-5">
       {/* Dark Broadcast Hero Banner */}
       <section className="relative -mx-3 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#0B1020] text-white shadow-lg shadow-slate-950/15 min-h-[196px] sm:min-h-[224px] flex items-center">
-        <img
-          src={liveBroadcastsHero}
-          alt="Broadcast camera operator filming a stadium match under floodlights"
-          className="absolute inset-0 w-full h-full object-cover object-right sm:object-[80%_center]"
-        />
+        <picture>
+          <source srcSet={LIVE_HERO_WEBP_URL} type="image/webp" />
+          <img
+            src={LIVE_HERO_JPG_URL}
+            alt="Broadcast camera operator filming a stadium match under floodlights"
+            decoding="async"
+            fetchPriority="high"
+            className="absolute inset-0 w-full h-full object-cover object-right sm:object-[80%_center]"
+          />
+        </picture>
         {/* Smooth scrim blends the dark left side seamlessly with the cameraman image */}
         <div
           className="absolute inset-0"
@@ -310,7 +318,7 @@ export function LiveStreamsPage() {
             </p>
           </div>
 
-          {/* 3 Functional Glassmorphic Action Pills */}
+          {/* 3 Functional Action Pills (compositor-friendly without live blur) */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -319,10 +327,10 @@ export function LiveStreamsPage() {
                 scrollToSection("live-now-section");
               }}
               aria-pressed={heroView === "LIVE"}
-              className={`min-h-[36px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-full backdrop-blur-sm border px-3 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold cursor-pointer transition-all active:scale-[.97] ${
+              className={`min-h-[36px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-full border px-3 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold cursor-pointer transition-all active:scale-[.97] ${
                 heroView === "LIVE"
-                  ? "bg-red-600/25 border-red-400 text-white"
-                  : "bg-[#0F172A]/70 border-white/15 text-white hover:bg-white/15"
+                  ? "bg-red-600/35 border-red-400 text-white"
+                  : "bg-[#0F172A]/85 border-white/15 text-white hover:bg-white/15"
               }`}
             >
               <span className="w-4 h-3 rounded-[4px] bg-[#EF4444] inline-flex items-center justify-center shrink-0">
@@ -339,10 +347,10 @@ export function LiveStreamsPage() {
                 scrollToSection("upcoming-section");
               }}
               aria-pressed={heroView === "UPCOMING"}
-              className={`min-h-[36px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-full backdrop-blur-sm border px-3 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold cursor-pointer transition-all active:scale-[.97] ${
+              className={`min-h-[36px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-full border px-3 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold cursor-pointer transition-all active:scale-[.97] ${
                 heroView === "UPCOMING"
-                  ? "bg-[#FF6B00]/25 border-[#FF6B00] text-white"
-                  : "bg-[#0F172A]/70 border-white/15 text-white hover:bg-white/15"
+                  ? "bg-[#FF6B00]/35 border-[#FF6B00] text-white"
+                  : "bg-[#0F172A]/85 border-white/15 text-white hover:bg-white/15"
               }`}
             >
               <Calendar className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -351,7 +359,7 @@ export function LiveStreamsPage() {
 
             <Link
               to="/replays"
-              className="min-h-[36px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#0F172A]/70 border border-white/15 backdrop-blur-sm px-3 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-white hover:bg-white/15 transition-all active:scale-[.97]"
+              className="min-h-[36px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#0F172A]/85 border border-white/15 px-3 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-white hover:bg-white/15 transition-all active:scale-[.97]"
             >
               <History className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
               <span>Replays</span>
@@ -436,7 +444,13 @@ export function LiveStreamsPage() {
               </button>
             )}
             {isNearMeActive && (
-              <span className="text-[11px] font-medium text-[#EA580C] bg-orange-50 border border-orange-200/70 rounded-full px-2.5 py-1 whitespace-nowrap">
+              <span
+                className={`text-[11px] font-semibold rounded-full px-2.5 py-1 whitespace-nowrap border ${
+                  isDarkArena
+                    ? "text-[#FF8A33] bg-[#FF6B00]/15 border-[#FF6B00]/30"
+                    : "text-[#C2410C] bg-orange-50 border-orange-200/80"
+                }`}
+              >
                 Near to far
                 {nearMePref.radiusKm ? ` · ${nearMePref.radiusKm} km` : ""}
               </span>
@@ -898,17 +912,17 @@ export function LiveStreamsPage() {
           onClick={(e) => {
             if (e.target === e.currentTarget) setFilterOpen(false);
           }}
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-950/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
-            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto ${
+            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border shadow-2xl flex flex-col max-h-[85vh] overflow-hidden ${
               isDarkArena
                 ? "bg-[#121927] border-white/10 text-white"
                 : "bg-white border-slate-200 text-slate-900"
             }`}
           >
             <div
-              className={`flex items-center justify-between gap-2 pb-3 border-b ${
+              className={`shrink-0 flex items-center justify-between gap-2 px-5 py-4 border-b ${
                 isDarkArena ? "border-white/10" : "border-slate-100"
               }`}
             >
@@ -932,68 +946,81 @@ export function LiveStreamsPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                aria-pressed={sportFilter === "ALL"}
-                onClick={() => {
-                  setSportFilter("ALL");
-                  setFilterOpen(false);
-                }}
-                className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                  sportFilter === "ALL"
-                    ? "bg-[#FF6B00] border-[#FF6B00] text-white"
-                    : isDarkArena
-                    ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10"
-                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
-                }`}
-              >
-                {t("common.allSports", "All Sports")}
-              </button>
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={sportFilter === "ALL"}
+                  onClick={() => {
+                    setSportFilter("ALL");
+                    setFilterOpen(false);
+                  }}
+                  className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    sportFilter === "ALL"
+                      ? "bg-[#FF6B00] border-[#FF6B00] text-white"
+                      : isDarkArena
+                      ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10"
+                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {t("common.allSports", "All Sports")}
+                </button>
 
-              {SPORT_OPTIONS.map((sp) => {
-                const active = sportFilter === sp;
-                return (
-                  <button
-                    key={sp}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setSportFilter(sp);
-                      setFilterOpen(false);
-                    }}
-                    className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                      active
-                        ? "bg-[#FF6B00] border-[#FF6B00] text-white"
-                        : isDarkArena
-                        ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10"
-                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    {sp}
-                  </button>
-                );
-              })}
+                {SPORT_OPTIONS.map((sp) => {
+                  const active = sportFilter === sp;
+                  return (
+                    <button
+                      key={sp}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setSportFilter(sp);
+                        setFilterOpen(false);
+                      }}
+                      className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                        active
+                          ? "bg-[#FF6B00] border-[#FF6B00] text-white"
+                          : isDarkArena
+                          ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10"
+                          : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      {sp}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {sportFilter !== "ALL" && (
-              <div className="pt-1 flex justify-end">
+            <div
+              className={`shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t flex items-center justify-end gap-2 ${
+                isDarkArena ? "border-white/10 bg-[#0E1522]" : "border-slate-100 bg-slate-50/70"
+              }`}
+            >
+              {sportFilter !== "ALL" && (
                 <button
                   type="button"
                   onClick={() => {
                     setSportFilter("ALL");
                     setFilterOpen(false);
                   }}
-                  className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                  className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
                     isDarkArena
                       ? "bg-white/10 text-slate-100 hover:bg-white/15"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      : "bg-slate-200/80 text-slate-800 hover:bg-slate-300/80"
                   }`}
                 >
                   {t("updates.reset", "Reset")}
                 </button>
-              </div>
-            )}
+              )}
+              <button
+                type="button"
+                onClick={() => setFilterOpen(false)}
+                className="min-h-[42px] px-5 py-2 rounded-xl text-xs font-bold bg-[#FF6B00] text-white hover:bg-[#EA580C] cursor-pointer"
+              >
+                {t("common.done", "Done")}
+              </button>
+            </div>
           </div>
         </div>
       )}
