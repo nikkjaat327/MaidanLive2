@@ -11,12 +11,12 @@ import {
   ExternalLink,
   Heart,
   Layers,
+  Megaphone,
   MessageCircle,
   MoreHorizontal,
-  Radio,
-  ShieldCheck,
   Trash2,
   Trophy,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { NotificationData } from '../../types/index.ts';
@@ -27,7 +27,6 @@ import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
-import { AppImage } from '../../components/common/AppImage.tsx';
 import { resolveNotificationTarget } from '../../utils/notificationNav.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
@@ -114,70 +113,104 @@ function getNotificationVisual(n: NotificationData): {
   const type = String(n.type || '').toUpperCase();
   const title = String(n.title || '').toLowerCase();
 
+  const text = `${n.title || ''} ${n.message || ''}`.toLowerCase();
+
+  // Weather, Delay, Rain, Resumed & Official Announcements -> Green Megaphone
+  if (
+    type.includes('DELAY') ||
+    type.includes('WEATHER') ||
+    type.includes('RAIN') ||
+    type.includes('RESUM') ||
+    type.includes('ANNOUNCEMENT') ||
+    type.includes('BROADCAST') ||
+    type.includes('ADMIN_ALERT') ||
+    text.includes('weather') ||
+    text.includes('delay') ||
+    text.includes('heavy rain') ||
+    text.includes('match resumed')
+  ) {
+    return {
+      icon: Megaphone,
+      bgLight: 'bg-[#DCFCE7]',
+      textLight: 'text-[#16A34A]',
+      bgDark: 'bg-emerald-500/20',
+      textDark: 'text-emerald-300',
+    };
+  }
+
+  // Social Likes -> Pink/Rose Heart
   if (type.includes('LIKE') || title.includes('liked')) {
     return {
       icon: Heart,
-      bgLight: 'bg-[#FFE8EC]',
+      bgLight: 'bg-[#FFE8EE]',
       textLight: 'text-[#E11D48]',
       bgDark: 'bg-rose-500/20',
       textDark: 'text-rose-300',
     };
   }
-  if (type.includes('LIVE') || title.includes('live now') || title.includes('is live')) {
-    return {
-      icon: Radio,
-      bgLight: 'bg-[#E3FBE8]',
-      textLight: 'text-[#15803D]',
-      bgDark: 'bg-emerald-500/20',
-      textDark: 'text-emerald-300',
-    };
-  }
+
   const cat = classifyNotificationCategory(n);
+
+  // Tournament -> Sky Blue Calendar
   if (cat === 'tournament') {
     return {
       icon: Calendar,
+      bgLight: 'bg-[#E0F2FE]',
+      textLight: 'text-[#0284C7]',
+      bgDark: 'bg-sky-500/20',
+      textDark: 'text-sky-300',
+    };
+  }
+
+  // Teams & IDs (Team approved, squad invites, Player ID, academy) -> Purple Users
+  if (cat === 'teams') {
+    return {
+      icon: Users,
+      bgLight: 'bg-[#F3E8FF]',
+      textLight: 'text-[#7C3AED]',
+      bgDark: 'bg-purple-500/20',
+      textDark: 'text-purple-300',
+    };
+  }
+
+  // Matches (Live, kickoff, results, scores, stream) -> Orange Trophy
+  if (cat === 'matches') {
+    return {
+      icon: Trophy,
+      bgLight: 'bg-[#FFF0E3]',
+      textLight: 'text-[#FF6B00]',
+      bgDark: 'bg-[#FF6B00]/20',
+      textDark: 'text-[#FF8A3D]',
+    };
+  }
+
+  // Social Follows -> Soft Indigo UserPlus
+  if (type.includes('FOLLOW')) {
+    return {
+      icon: UserPlus,
       bgLight: 'bg-[#EEF2FF]',
       textLight: 'text-[#4F46E5]',
       bgDark: 'bg-indigo-500/20',
       textDark: 'text-indigo-300',
     };
   }
-  if (cat === 'matches') {
-    return {
-      icon: Trophy,
-      bgLight: 'bg-[#FFF0E3]',
-      textLight: 'text-[#EA580C]',
-      bgDark: 'bg-orange-500/20',
-      textDark: 'text-orange-300',
-    };
-  }
-  if (cat === 'teams') {
-    if (type.includes('PLAYER') || type.includes('APPROV') || type.includes('ID')) {
-      return {
-        icon: ShieldCheck,
-        bgLight: 'bg-[#E7FBEF]',
-        textLight: 'text-[#059669]',
-        bgDark: 'bg-emerald-500/20',
-        textDark: 'text-emerald-300',
-      };
-    }
-    return {
-      icon: Users,
-      bgLight: 'bg-[#E8F4FF]',
-      textLight: 'text-[#0284C7]',
-      bgDark: 'bg-sky-500/20',
-      textDark: 'text-sky-300',
-    };
-  }
-  if (type.includes('COMMENT') || type.includes('REPLY') || type.includes('MENTION')) {
+
+  // Social Comments / Replies / Mentions / Posts / Skills -> Soft Pink MessageCircle
+  if (
+    cat === 'social' ||
+    type.includes('COMMENT') ||
+    type.includes('REPLY') ||
+    type.includes('MENTION')
+  ) {
     return {
       icon: MessageCircle,
-      bgLight: 'bg-[#F2ECFF]',
-      textLight: 'text-[#6D28D9]',
-      bgDark: 'bg-violet-500/20',
-      textDark: 'text-violet-300',
+      bgLight: 'bg-[#FFE8EE]',
+      textLight: 'text-[#E11D48]',
+      bgDark: 'bg-rose-500/20',
+      textDark: 'text-rose-300',
     };
   }
+
   return {
     icon: Bell,
     bgLight: 'bg-[#FFF0E3]',
@@ -694,12 +727,6 @@ export function NotificationsPage() {
             {visibleNotifications.map((n, idx) => {
               const visual = getNotificationVisual(n);
               const Icon = visual.icon;
-              const actorAvatar =
-                n.metadata?.actorAvatarUrl ||
-                n.metadata?.avatarUrl ||
-                n.metadata?.senderAvatarUrl ||
-                '';
-              const actorName = n.metadata?.actorName || n.metadata?.senderName || n.title;
               const isMenuOpen = openMenuId === n.id;
               const isFirst = idx === 0;
               const isLast = idx === visibleNotifications.length - 1;
@@ -728,30 +755,17 @@ export function NotificationsPage() {
                         : 'bg-white hover:bg-slate-50/70'
                   } ${isFirst ? '' : ''}`}
                 >
-                  {/* Left Avatar / Category Icon */}
+                  {/* Left Category Icon Badge */}
                   <div className="flex items-start gap-3 min-w-0 flex-1">
-                    {actorAvatar ? (
-                      <AppImage
-                        src={actorAvatar}
-                        name={actorName}
-                        alt={actorName}
-                        variant="avatar"
-                        maxWidth={96}
-                        showSkeleton={false}
-                        className="w-11 h-11 rounded-full shrink-0 text-sm font-bold"
-                        fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
-                      />
-                    ) : (
-                      <span
-                        className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
-                          isDarkArena
-                            ? `${visual.bgDark} ${visual.textDark}`
-                            : `${visual.bgLight} ${visual.textLight}`
-                        }`}
-                      >
-                        <Icon className="w-5 h-5" />
-                      </span>
-                    )}
+                    <span
+                      className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
+                        isDarkArena
+                          ? `${visual.bgDark} ${visual.textDark}`
+                          : `${visual.bgLight} ${visual.textLight}`
+                      }`}
+                    >
+                      <Icon className="w-5 h-5" />
+                    </span>
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 min-w-0">
