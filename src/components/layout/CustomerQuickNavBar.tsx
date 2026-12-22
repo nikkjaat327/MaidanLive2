@@ -14,6 +14,88 @@ const QUICK_NAV_PATHS = new Set([
   '/leaderboards',
 ]);
 
+const SCROLL_EPS = 1;
+
+function computeSmartTabScrollLeft(
+  container: HTMLElement,
+  elements: HTMLElement[],
+  activeIndex: number
+): number | null {
+  if (activeIndex < 0 || activeIndex >= elements.length) return null;
+
+  const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+  if (maxScroll <= SCROLL_EPS) return null;
+
+  const currentScroll = container.scrollLeft;
+  const containerRect = container.getBoundingClientRect();
+  const containerWidth = containerRect.width;
+  if (containerWidth <= 0) return null;
+
+  const activeRect = elements[activeIndex].getBoundingClientRect();
+  const prevRect = activeIndex > 0 ? elements[activeIndex - 1].getBoundingClientRect() : null;
+  const nextRect =
+    activeIndex < elements.length - 1
+      ? elements[activeIndex + 1].getBoundingClientRect()
+      : null;
+
+  const activeCenter = (activeRect.left + activeRect.right) / 2;
+  const containerCenter = (containerRect.left + containerRect.right) / 2;
+  const centerDelta = activeCenter - containerCenter;
+
+  // Determine whether the active tab + immediate available neighbours fit together
+  const spanLeft = prevRect ? prevRect.left : activeRect.left;
+  const spanRight = nextRect ? nextRect.right : activeRect.right;
+  const fullSpanFits = spanRight - spanLeft <= containerWidth;
+
+  let chosenDelta: number | null = null;
+
+  if (fullSpanFits) {
+    const reqAlreadyVisible =
+      spanLeft >= containerRect.left - SCROLL_EPS &&
+      spanRight <= containerRect.right + SCROLL_EPS;
+
+    // Rule 5: active button and its neighbouring buttons are already visible — do not scroll
+    if (reqAlreadyVisible) return null;
+
+    // Valid scroll delta range that keeps [spanLeft, spanRight] completely inside the container
+    const validDeltaMin = spanRight - containerRect.right;
+    const validDeltaMax = spanLeft - containerRect.left;
+
+    // Rules 3, 4 & 6: keep neighbours visible while preferring near-center positioning
+    chosenDelta = Math.max(validDeltaMin, Math.min(centerDelta, validDeltaMax));
+  } else if (activeRect.width <= containerWidth) {
+    // Narrow viewport where prev + active + next exceed width:
+    // Keep active 100% visible and prefer centering so neighbours peek on both sides
+    const activeValidMin = activeRect.right - containerRect.right;
+    const activeValidMax = activeRect.left - containerRect.left;
+    const activeVisible =
+      activeRect.left >= containerRect.left - SCROLL_EPS &&
+      activeRect.right <= containerRect.right + SCROLL_EPS;
+    const prevHidden = Boolean(prevRect && prevRect.left < containerRect.left - SCROLL_EPS);
+    const nextHidden = Boolean(nextRect && nextRect.right > containerRect.right + SCROLL_EPS);
+
+    if (activeVisible && !prevHidden && !nextHidden) return null;
+
+    chosenDelta = Math.max(activeValidMin, Math.min(centerDelta, activeValidMax));
+  } else {
+    // Active tab itself is wider than container: align its start edge cleanly
+    if (
+      activeRect.left >= containerRect.left - SCROLL_EPS &&
+      activeRect.left <= containerRect.left + SCROLL_EPS
+    ) {
+      return null;
+    }
+    chosenDelta = activeRect.left - containerRect.left;
+  }
+
+  if (chosenDelta === null) return null;
+
+  const targetScroll = Math.max(0, Math.min(currentScroll + chosenDelta, maxScroll));
+  if (Math.abs(targetScroll - currentScroll) <= SCROLL_EPS) return null;
+
+  return targetScroll;
+}
+
 interface CustomerQuickNavBarProps {
   onPrefetchRoute?: (path: string) => void;
 }
@@ -48,44 +130,59 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
     [t],
   );
 
-  const scrollItemToCenter = useCallback(
+  const scrollItemIntoContext = useCallback(
     (toPath: string, smooth = true) => {
       const container = navRef.current;
-      const targetEl = itemRefs.current[toPath];
-      if (!container || !targetEl) return;
+      if (!container) return;
 
-      const maxScroll = container.scrollWidth - container.clientWidth;
-      if (maxScroll <= 1) return;
+      const renderedElements: HTMLElement[] = [];
+      let activeIndex = -1;
+      for (const item of items) {
+        const el = itemRefs.current[item.to];
+        if (!el) continue;
+        if (item.to === toPath) activeIndex = renderedElements.length;
+        renderedElements.push(el);
+      }
 
-      const lastPath = items[items.length - 1]?.to;
-      const lastEl = lastPath ? itemRefs.current[lastPath] : null;
-      const containerRect = container.getBoundingClientRect();
-      const lastBtnFullyVisible = Boolean(
-        lastEl && lastEl.getBoundingClientRect().right <= containerRect.right + 1
-      );
-
-      const desired = targetEl.offsetLeft - (container.clientWidth - targetEl.offsetWidth) / 2;
-      const clamped = Math.max(0, Math.min(desired, maxScroll));
-
-      // Do not scroll further right once the last button is already visible on screen
-      if (lastBtnFullyVisible && clamped >= container.scrollLeft) return;
-      if (Math.abs(clamped - container.scrollLeft) < 2) return;
+      const targetScroll = computeSmartTabScrollLeft(container, renderedElements, activeIndex);
+      if (targetScroll === null) return;
 
       container.scrollTo({
-        left: clamped,
+        left: targetScroll,
         behavior: smooth ? 'smooth' : 'auto',
       });
     },
     [items],
   );
 
+  // Recalculate after route / active tab style / item changes
   useEffect(() => {
     if (!shouldShow) return;
     const rafId = window.requestAnimationFrame(() => {
-      scrollItemToCenter(location.pathname, true);
+      scrollItemIntoContext(location.pathname, true);
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [location.pathname, shouldShow, scrollItemToCenter]);
+  }, [location.pathname, shouldShow, scrollItemIntoContext]);
+
+  // Recalculate when container dimensions change (resize / orientation change)
+  useEffect(() => {
+    if (!shouldShow) return;
+    const container = navRef.current;
+    if (!container) return;
+
+    const handleResize = () => {
+      scrollItemIntoContext(location.pathname, false);
+    };
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(handleResize);
+      observer.observe(container);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [location.pathname, shouldShow, scrollItemIntoContext]);
 
   if (!shouldShow) return null;
 
@@ -118,7 +215,7 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
                 type="button"
                 aria-current="page"
                 onClick={() => {
-                  scrollItemToCenter(item.to, true);
+                  scrollItemIntoContext(item.to, true);
                   document
                     .getElementById('for-you-section')
                     ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -138,7 +235,12 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
               }}
               to={item.to}
               aria-current={isActive ? 'page' : undefined}
-              onClick={() => scrollItemToCenter(item.to, true)}
+              onClick={() => {
+                // Route change effect measures the updated active pill width and smoothly scrolls
+                if (isActive) {
+                  scrollItemIntoContext(item.to, true);
+                }
+              }}
               onPointerEnter={() => onPrefetchRoute?.(item.to)}
               onTouchStart={() => onPrefetchRoute?.(item.to)}
               className={isActive ? activePillClass : inactivePillClass}
