@@ -152,6 +152,7 @@ export function PlayersPage() {
     return true;
   });
   const removedSelfCount = rawVerifiedPlayers.length - verifiedPlayers.length;
+  const isSelfInRawVerified = removedSelfCount > 0;
 
   const rankedVerifiedEntries = useNearMeRanked(
     verifiedPlayers,
@@ -161,15 +162,90 @@ export function PlayersPage() {
     }),
   ).ranked;
 
-  const verifiedTotal = Math.max(
-    0,
-    (verifiedQuery.data?.total || 0) - removedSelfCount,
+  const hasMyProfile = Boolean(customerUser && mySummary?.hasProfile);
+  const rawVerifiedTotal = verifiedQuery.data?.total || 0;
+  const hasVerifiedFilters = Boolean(
+    verifiedSearch.trim() ||
+      verifiedSport ||
+      verifiedCity.trim() ||
+      verifiedAvailability,
   );
+
+  const myCardMatchesFilters = useMemo(() => {
+    if (!hasMyProfile) return false;
+    const q = verifiedSearch.trim().toLowerCase();
+    if (q) {
+      const haystack = [
+        myDisplayName,
+        myDisplayId || "",
+        myLocationLabel,
+        ...mySports.map((s) => s.sportName || ""),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    if (verifiedSport) {
+      const sportLower = verifiedSport.toLowerCase();
+      const matchesSport = mySports.some(
+        (s) => (s.sportName || "").toLowerCase() === sportLower,
+      );
+      if (!matchesSport) return false;
+    }
+    if (verifiedCity.trim()) {
+      const cityLower = verifiedCity.trim().toLowerCase();
+      if ((myProfile?.city || "").trim().toLowerCase() !== cityLower) {
+        return false;
+      }
+    }
+    if (verifiedAvailability) {
+      const avail = myProfile?.availabilityStatus || "NONE";
+      if (verifiedAvailability === "AVAILABLE") {
+        if (avail === "NONE") return false;
+      } else if (avail !== verifiedAvailability) {
+        return false;
+      }
+    }
+    return true;
+  }, [
+    hasMyProfile,
+    verifiedSearch,
+    verifiedSport,
+    verifiedCity,
+    verifiedAvailability,
+    myDisplayName,
+    myDisplayId,
+    myLocationLabel,
+    mySports,
+    myProfile?.city,
+    myProfile?.availabilityStatus,
+  ]);
+
+  const allVerifiedLoaded =
+    Boolean(verifiedQuery.data) && rawVerifiedTotal <= rawVerifiedPlayers.length;
+  const selfPrivateOrMissingFromVerified =
+    myIsApproved &&
+    !isSelfInRawVerified &&
+    (allVerifiedLoaded ||
+      (!hasVerifiedFilters &&
+        myProfile?.privacySettings?.allowPublicSearch === false));
+
+  const verifiedTotal =
+    rawVerifiedTotal +
+    (selfPrivateOrMissingFromVerified && (!hasVerifiedFilters || myCardMatchesFilters)
+      ? 1
+      : 0);
+
   const verifiedLoading = verifiedQuery.isPending && !verifiedQuery.data;
   const players = rosterQuery.data || [];
   const loading = rosterQuery.isPending && !rosterQuery.data;
 
-  const totalAthletesCount = verifiedTotal + players.length;
+  // Include logged-in user in total Players count if they created an ID (even pending) or are verified
+  const selfUnverifiedBonus =
+    hasMyProfile && !myIsApproved && (!hasVerifiedFilters || myCardMatchesFilters)
+      ? 1
+      : 0;
+  const totalAthletesCount = verifiedTotal + players.length + selfUnverifiedBonus;
 
   const sportsCount = useMemo(() => {
     const unique = new Set<string>(SPORT_OPTIONS);
@@ -212,142 +288,6 @@ export function PlayersPage() {
 
   return (
     <div className="relative w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2 sm:pt-3 pb-24 space-y-3.5 sm:space-y-4">
-      {/* Pinned Logged-in User Player ID Card */}
-      {customerUser && mySummary?.hasProfile && (
-        <Link
-          to="/my-player-id"
-          className={`group block rounded-2xl border p-3 sm:p-3.5 transition-all duration-200 shadow-sm ${
-            isDarkArena
-              ? "bg-gradient-to-r from-[#132033] via-[#121927] to-[#1A1A26] border-[#FF6B00]/45 hover:border-[#FF6B00]/80"
-              : "bg-gradient-to-r from-orange-50/90 via-white to-emerald-50/50 border-[#FF6B00]/40 hover:border-[#FF6B00]/80 hover:shadow-md"
-          }`}
-        >
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] rounded-xl overflow-hidden shrink-0 ring-2 ${
-                myIsApproved ? "ring-emerald-500/50" : "ring-[#FF6B00]/40"
-              } ${isDarkArena ? "bg-slate-800" : "bg-slate-100"}`}
-            >
-              <AppImage
-                src={myDisplayPhoto}
-                name={myDisplayName}
-                alt={myDisplayName}
-                variant="avatar"
-                maxWidth={180}
-                showSkeleton={false}
-                className="w-full h-full rounded-xl object-cover font-bold text-lg"
-                fallbackClassName="bg-gradient-to-br from-[#FF6B00] to-[#EA580C] text-white"
-              />
-            </div>
-
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#FF6B00]">
-                  {t("players.myPlayerId", "My Player ID")}
-                </span>
-                {myIsApproved ? (
-                  <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${
-                      isDarkArena
-                        ? "bg-emerald-500/20 text-emerald-300"
-                        : "bg-emerald-100 text-emerald-800"
-                    }`}
-                  >
-                    <ShieldCheck className="w-2.5 h-2.5" />
-                    <span>{t("players.statusApproved", "Verified")}</span>
-                  </span>
-                ) : myStatus ? (
-                  <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${
-                      myStatus === "REJECTED"
-                        ? isDarkArena
-                          ? "bg-red-500/20 text-red-300"
-                          : "bg-red-100 text-red-700"
-                        : isDarkArena
-                        ? "bg-amber-500/20 text-amber-300"
-                        : "bg-amber-100 text-amber-800"
-                    }`}
-                  >
-                    <Clock className="w-2.5 h-2.5" />
-                    <span>{myStatus.replace(/_/g, " ")}</span>
-                  </span>
-                ) : null}
-              </div>
-
-              <div className="flex items-center gap-1 min-w-0">
-                <h2
-                  className={`font-display text-[15px] sm:text-base font-extrabold truncate leading-tight ${
-                    isDarkArena ? "text-white" : "text-slate-900"
-                  }`}
-                >
-                  {myDisplayName}
-                </h2>
-                {mySummary.hasVerificationBadge && (
-                  <BadgeCheck
-                    className="w-4 h-4 text-white fill-[#FF6B00] shrink-0"
-                    aria-label="Verified Player"
-                  />
-                )}
-              </div>
-
-              {myDisplayId ? (
-                <p
-                  className={`font-mono text-xs font-bold tabular-nums tracking-wide truncate ${
-                    isDarkArena ? "text-emerald-300" : "text-emerald-700"
-                  }`}
-                >
-                  {myDisplayId}
-                </p>
-              ) : (
-                <p
-                  className={`text-[11px] font-medium truncate ${
-                    isDarkArena ? "text-slate-400" : "text-slate-500"
-                  }`}
-                >
-                  {myStatus === "REJECTED"
-                    ? "Tap to review & resubmit your Player ID"
-                    : "ID number will be issued upon approval"}
-                </p>
-              )}
-
-              {(myPrimarySport || myLocationLabel) && (
-                <div
-                  className={`flex items-center gap-2 text-[11px] min-w-0 ${
-                    isDarkArena ? "text-slate-300" : "text-slate-600"
-                  }`}
-                >
-                  {myPrimarySport && (
-                    <span className="inline-flex items-center gap-1 font-semibold shrink-0">
-                      {renderCardSportGlyph(myPrimarySport)}
-                      <span>{myPrimarySport}</span>
-                    </span>
-                  )}
-                  {myPrimarySport && myLocationLabel && (
-                    <span
-                      className={isDarkArena ? "text-white/20" : "text-slate-300"}
-                      aria-hidden="true"
-                    >
-                      |
-                    </span>
-                  )}
-                  {myLocationLabel && (
-                    <span className="inline-flex items-center gap-1 min-w-0 truncate">
-                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span className="truncate">{myLocationLabel}</span>
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <span className="min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-[11.5px] sm:text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 shadow-sm shadow-orange-600/20 group-hover:brightness-110 transition">
-              <span>{myIsApproved ? "View ID" : "Open"}</span>
-              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-            </span>
-          </div>
-        </Link>
-      )}
-
       {/* Dark Dramatic Athlete Directory Hero Banner */}
       <section className="relative -mx-3 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#0B1020] text-white shadow-lg shadow-slate-950/15 min-h-[188px] sm:min-h-[214px] flex items-center">
         <img
@@ -610,14 +550,14 @@ export function PlayersPage() {
       {activeTab === "verified" ? (
         verifiedLoading ? (
           <CardGridSkeleton count={6} />
-        ) : !isOnline && rankedVerifiedEntries.length === 0 ? (
+        ) : !isOnline && rankedVerifiedEntries.length === 0 && !myCardMatchesFilters ? (
           <OfflineState onRetry={() => setVerifiedSearch((s) => s)} />
-        ) : error && rankedVerifiedEntries.length === 0 ? (
+        ) : error && rankedVerifiedEntries.length === 0 && !myCardMatchesFilters ? (
           <ErrorState
             message={error}
             onRetry={() => setVerifiedSearch((s) => s)}
           />
-        ) : rankedVerifiedEntries.length === 0 ? (
+        ) : rankedVerifiedEntries.length === 0 && !myCardMatchesFilters ? (
           <EmptyState
             variant="teams"
             icon={<ShieldCheck className="w-6 h-6" />}
@@ -635,6 +575,140 @@ export function PlayersPage() {
           />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {myCardMatchesFilters && (
+              <Link
+                to="/my-player-id"
+                className={`group rounded-2xl border p-3 flex items-center gap-3 transition-all duration-200 shadow-[0_2px_10px_rgba(15,23,42,0.06)] ${
+                  isDarkArena
+                    ? "bg-gradient-to-r from-[#132033] via-[#121927] to-[#1A1A26] border-[#FF6B00]/50 hover:border-[#FF6B00]/80"
+                    : "bg-gradient-to-r from-orange-50/90 via-white to-emerald-50/40 border-[#FF6B00]/45 hover:border-[#FF6B00]/80 hover:shadow-md"
+                }`}
+              >
+                <div
+                  className={`w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden shrink-0 ring-2 ${
+                    myIsApproved ? "ring-emerald-500/50" : "ring-[#FF6B00]/40"
+                  } ${isDarkArena ? "bg-slate-800" : "bg-slate-100"}`}
+                >
+                  <AppImage
+                    src={myDisplayPhoto}
+                    name={myDisplayName}
+                    alt={myDisplayName}
+                    variant="avatar"
+                    maxWidth={180}
+                    showSkeleton={false}
+                    className="w-full h-full rounded-xl object-cover font-bold text-lg"
+                    fallbackClassName="bg-gradient-to-br from-[#FF6B00] to-[#EA580C] text-white"
+                  />
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#FF6B00]">
+                      {t("players.myPlayerId", "You")}
+                    </span>
+                    {myIsApproved ? (
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${
+                          isDarkArena
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        <ShieldCheck className="w-2.5 h-2.5" />
+                        <span>{t("players.statusApproved", "Verified")}</span>
+                      </span>
+                    ) : myStatus ? (
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${
+                          myStatus === "REJECTED"
+                            ? isDarkArena
+                              ? "bg-red-500/20 text-red-300"
+                              : "bg-red-100 text-red-700"
+                            : isDarkArena
+                            ? "bg-amber-500/20 text-amber-300"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        <Clock className="w-2.5 h-2.5" />
+                        <span>{myStatus.replace(/_/g, " ")}</span>
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center gap-1 min-w-0">
+                    <h2
+                      className={`font-display text-[15px] sm:text-base font-extrabold truncate leading-tight ${
+                        isDarkArena ? "text-white" : "text-slate-900"
+                      }`}
+                    >
+                      {myDisplayName}
+                    </h2>
+                    {mySummary?.hasVerificationBadge && (
+                      <BadgeCheck
+                        className="w-4 h-4 text-white fill-[#FF6B00] shrink-0"
+                        aria-label="Verified Player"
+                      />
+                    )}
+                  </div>
+
+                  {myDisplayId ? (
+                    <p
+                      className={`font-mono text-[11.5px] font-bold tabular-nums truncate ${
+                        isDarkArena ? "text-emerald-300" : "text-emerald-700"
+                      }`}
+                    >
+                      {myDisplayId}
+                    </p>
+                  ) : (
+                    <p
+                      className={`text-[11px] font-medium truncate ${
+                        isDarkArena ? "text-slate-400" : "text-slate-500"
+                      }`}
+                    >
+                      {myStatus === "REJECTED"
+                        ? "Tap to review & resubmit"
+                        : "ID pending approval"}
+                    </p>
+                  )}
+
+                  {(myPrimarySport || myLocationLabel) && (
+                    <div
+                      className={`flex items-center gap-2 text-[11.5px] min-w-0 pt-0.5 ${
+                        isDarkArena ? "text-slate-300" : "text-slate-600"
+                      }`}
+                    >
+                      {myPrimarySport && (
+                        <span className="inline-flex items-center gap-1 font-semibold shrink-0">
+                          {renderCardSportGlyph(myPrimarySport)}
+                          <span className={isDarkArena ? "text-slate-100" : "text-slate-800"}>
+                            {myPrimarySport}
+                          </span>
+                        </span>
+                      )}
+                      {myPrimarySport && myLocationLabel && (
+                        <span
+                          className={isDarkArena ? "text-white/20" : "text-slate-300"}
+                          aria-hidden="true"
+                        >
+                          |
+                        </span>
+                      )}
+                      {myLocationLabel && (
+                        <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                          <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span className="truncate">{myLocationLabel}</span>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <span className="min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 shadow-sm shadow-orange-600/20 group-hover:brightness-110 transition">
+                  <span>{myIsApproved ? "View ID" : "Open"}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </span>
+              </Link>
+            )}
             {rankedVerifiedEntries.map(({ item: vp, distanceKm }) => {
               const playerTargetId = vp.uniquePlayerId || vp.id;
               const locLabel = [vp.city, vp.state].filter(Boolean).join(", ");
