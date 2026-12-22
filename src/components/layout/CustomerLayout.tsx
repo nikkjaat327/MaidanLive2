@@ -330,6 +330,20 @@ export function CustomerLayout() {
   ]);
 
   useEffect(() => {
+    const handleOpenReelComposer = () => {
+      if (!customerUser) {
+        navigate('/login?next=/skills');
+        return;
+      }
+      setReelComposerMode('video');
+      setGlobalCreateReelOpen(true);
+    };
+    window.addEventListener('maidanlive:open-reel-composer', handleOpenReelComposer);
+    return () =>
+      window.removeEventListener('maidanlive:open-reel-composer', handleOpenReelComposer);
+  }, [customerUser, navigate]);
+
+  useEffect(() => {
     return () => {
       if (uploadToastTimerRef.current) {
         window.clearTimeout(uploadToastTimerRef.current);

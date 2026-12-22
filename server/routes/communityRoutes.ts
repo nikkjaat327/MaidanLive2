@@ -1059,7 +1059,7 @@ router.post('/community/posts/:id/share', async (req, res: Response) => {
       return;
     }
     const post: any = await SocialPost.findById(postId);
-    if (!post || post.isDeleted) {
+    if (!post || post.isDeleted || post.isHidden) {
       res.status(404).json({ message: 'Post not found.' });
       return;
     }
@@ -1261,18 +1261,29 @@ router.delete(
     try {
       const postId = String(req.params.postId || '').trim();
       const commentId = String(req.params.commentId || '').trim();
-      const comment: any = mongoose.Types.ObjectId.isValid(commentId)
-        ? await PostComment.findById(commentId)
-        : null;
-      if (!comment || comment.isDeleted) {
+      if (!mongoose.Types.ObjectId.isValid(postId) || !mongoose.Types.ObjectId.isValid(commentId)) {
+        res.status(400).json({ message: 'Invalid ID.' });
+        return;
+      }
+
+      const [post, comment]: [any, any] = await Promise.all([
+        SocialPost.findById(postId),
+        PostComment.findById(commentId),
+      ]);
+      if (
+        !post ||
+        post.isDeleted ||
+        !comment ||
+        String(comment.postId) !== postId ||
+        comment.isDeleted
+      ) {
         res.status(404).json({ message: 'Comment not found.' });
         return;
       }
 
-      const post: any = await SocialPost.findById(postId);
       const actorId = String(req.user!._id);
       const isCommentOwner = String(comment.userId) === actorId;
-      const isPostOwner = post && String(post.authorUserId) === actorId;
+      const isPostOwner = String(post.authorUserId) === actorId;
       const isMod = ['SUPER_ADMIN', 'ADMIN', 'MODERATOR'].includes(req.user!.role);
 
       if (!isCommentOwner && !isPostOwner && !isMod) {
@@ -1288,10 +1299,8 @@ router.delete(
         isDeleted: { $ne: true },
         isHidden: { $ne: true },
       });
-      if (post) {
-        post.commentsCount = commentsCount;
-        await post.save();
-      }
+      post.commentsCount = commentsCount;
+      await post.save();
       emitCommunityEvent('community:post:commented', { postId, commentsCount });
 
       res.json({ ok: true, commentsCount });

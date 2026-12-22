@@ -231,9 +231,11 @@ export function CreateReelModal({
   const [pendingTrimFile, setPendingTrimFile] = useState<File | null>(null);
   const [trimModalOpen, setTrimModalOpen] = useState(false);
 
+  const draftStorageKey = `maidanlive_reel_draft_v1_${isDrillMode ? 'drill' : 'video'}`;
   const [caption, setCaption] = useState('');
   const [sportType, setSportType] = useState('Cricket');
   const [skillTag, setSkillTag] = useState('');
+  const [draftRestored, setDraftRestored] = useState(false);
 
   const [stage, setStage] = useState<'idle' | 'uploading' | 'processing' | 'done' | 'error'>('idle');
   const [uploadPct, setUploadPct] = useState(0);
@@ -269,15 +271,71 @@ export function CreateReelModal({
       setVideoHeight(null);
       setPendingTrimFile(null);
       setTrimModalOpen(false);
-      setCaption('');
-      setSkillTag('');
+      setDraftRestored(false);
       setStage('idle');
       setUploadPct(0);
       setErrorMsg(null);
-    } else if (isDrillMode) {
-      setSkillTag((prev) => prev || availableDrillTags[0] || '');
+      return;
     }
-  }, [open, isDrillMode]);
+
+    try {
+      const raw = window.localStorage.getItem(draftStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          caption?: string;
+          sportType?: string;
+          skillTag?: string;
+        };
+        if (parsed && (parsed.caption?.trim() || parsed.skillTag?.trim())) {
+          if (typeof parsed.caption === 'string') setCaption(parsed.caption);
+          if (typeof parsed.sportType === 'string' && SPORT_OPTIONS.includes(parsed.sportType as any)) {
+            setSportType(parsed.sportType);
+          }
+          if (typeof parsed.skillTag === 'string') setSkillTag(parsed.skillTag);
+          setDraftRestored(true);
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    setCaption('');
+    setDraftRestored(false);
+    if (isDrillMode) {
+      setSkillTag((prev) => prev || availableDrillTags[0] || '');
+    } else {
+      setSkillTag('');
+    }
+  }, [open, isDrillMode, draftStorageKey]);
+
+  useEffect(() => {
+    if (!open || stage === 'done') return;
+    try {
+      if (!caption.trim() && !skillTag.trim()) {
+        window.localStorage.removeItem(draftStorageKey);
+        return;
+      }
+      window.localStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({ caption, sportType, skillTag })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [open, stage, caption, sportType, skillTag, draftStorageKey]);
+
+  function handleDiscardDraft() {
+    setCaption('');
+    setSportType('Cricket');
+    setSkillTag(isDrillMode ? getSkillDrillTags('Cricket')[0] || '' : '');
+    setDraftRestored(false);
+    try {
+      window.localStorage.removeItem(draftStorageKey);
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   useEffect(() => {
     if (!selectedFile) {
@@ -420,6 +478,14 @@ export function CreateReelModal({
       });
 
       setStage('done');
+      try {
+        window.localStorage.removeItem(draftStorageKey);
+      } catch {
+        // ignore storage errors
+      }
+      setCaption('');
+      setSkillTag('');
+      setDraftRestored(false);
       onCreated(created);
     } catch (err: any) {
       if (err?.name === 'AbortError') {
@@ -471,7 +537,21 @@ export function CreateReelModal({
             </button>
           </div>
 
-          <form onSubmit={handlePublish} className="flex-1 overflow-y-auto p-4 space-y-4">
+          <form onSubmit={handlePublish} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {draftRestored && (
+              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-2">
+                <span className="font-semibold">Caption draft restored</span>
+                <button
+                  type="button"
+                  onClick={handleDiscardDraft}
+                  className="font-bold text-[#EA580C] hover:underline cursor-pointer"
+                >
+                  Discard
+                </button>
+              </div>
+            )}
+
             {quotaBlocked && (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -724,33 +804,44 @@ export function CreateReelModal({
               </div>
             </div>
 
-            <div className="pt-2 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (busy) abortRef.current?.abort();
-                  else onClose();
-                }}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                {busy ? 'Cancel Upload' : 'Cancel'}
-              </button>
-              <button
-                type="submit"
-                disabled={!selectedFile || busy || quotaBlocked}
-                className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2"
-              >
-                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>
-                  {stage === 'uploading'
-                    ? `Uploading ${uploadPct}%`
-                    : stage === 'processing'
-                      ? 'Optimizing...'
-                      : isDrillMode
-                        ? 'Publish Skill Drill'
-                        : 'Publish Video'}
-                </span>
-              </button>
+            </div>
+
+            <div className="px-4 pt-3 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] border-t border-slate-200 bg-slate-50 sm:rounded-b-2xl flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <p className="text-[11px] text-slate-500">
+                {busy
+                  ? stage === 'uploading'
+                    ? `Uploading video (${uploadPct}%)...`
+                    : 'Optimizing MP4 & thumbnail...'
+                  : 'Draft saves automatically.'}
+              </p>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (busy) abortRef.current?.abort();
+                    else onClose();
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  {busy ? 'Cancel Upload' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!selectedFile || busy || quotaBlocked}
+                  className="min-h-[42px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2"
+                >
+                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>
+                    {stage === 'uploading'
+                      ? `Uploading ${uploadPct}%`
+                      : stage === 'processing'
+                        ? 'Optimizing...'
+                        : isDrillMode
+                          ? 'Publish Skill Drill'
+                          : 'Publish Video'}
+                  </span>
+                </button>
+              </div>
             </div>
           </form>
         </div>

@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, Play, PlaySquare } from 'lucide-react';
+import { ChevronRight, Play, PlaySquare, RefreshCw } from 'lucide-react';
 import { LiveStreamData } from '../../types/index.ts';
 import type { ReelItem } from '../../services/community/reelService.ts';
 import { resolveStreamThumbnailUrl } from '../../utils/youtube.ts';
@@ -10,6 +10,8 @@ import { formatCompactCount, getSportLabel } from './homeHelpers.tsx';
 
 interface HomeForYouSectionProps {
   reelsLoading: boolean;
+  reelsError?: boolean;
+  onRetryReels?: () => void;
   reelsList: ReelItem[];
   skillReels: ReelItem[];
   highlightStreams: LiveStreamData[];
@@ -21,6 +23,8 @@ interface HomeForYouSectionProps {
 
 export const HomeForYouSection = memo(function HomeForYouSection({
   reelsLoading,
+  reelsError = false,
+  onRetryReels,
   reelsList,
   skillReels,
   highlightStreams,
@@ -203,6 +207,23 @@ export const HomeForYouSection = memo(function HomeForYouSection({
                   />
                 ))}
               </div>
+            );
+          }
+          if (reelsError && items.length === 0) {
+            return renderEmptyCard(
+              t('home.reelsLoadFailedTitle', 'Could not load clips right now'),
+              t(
+                'home.reelsLoadFailedDesc',
+                'Check your connection and retry to fetch the latest sports clips.',
+              ),
+              <button
+                type="button"
+                onClick={onRetryReels}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{t('common.retry', 'Retry')}</span>
+              </button>,
             );
           }
           if (items.length === 0) {

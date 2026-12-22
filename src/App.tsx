@@ -38,6 +38,7 @@ import { initializeNativePushListeners } from "./services/push/pushService.ts";
 import { openExternalUrl } from "./services/native/fileAndShareService.ts";
 import { useAuth } from "./hooks/useAuth.ts";
 import { useEnvAssets } from "./hooks/useEnvAssets.ts";
+import { preloadAuthHeroImage } from "./utils/authHeroPreload.ts";
 import { clearScrollRestorationCache } from "./hooks/useScrollRestoration.ts";
 
 import { CustomerLayout } from "./components/layout/CustomerLayout.tsx";
@@ -606,7 +607,19 @@ export default function App() {
     offlineScoreService.ensureLifecycleListeners();
     const stopPersistence = startQueryPersistence();
     const stopSocketSync = attachSocketQueryCacheSync();
+    const isAuthRoute =
+      typeof window !== "undefined" &&
+      (window.location.pathname === "/login" || window.location.pathname === "/register");
+    let authPreloadTimer: number | null = null;
+    if (isAuthRoute) {
+      preloadAuthHeroImage();
+    } else if (typeof window !== "undefined") {
+      authPreloadTimer = window.setTimeout(() => {
+        preloadAuthHeroImage();
+      }, 300);
+    }
     return () => {
+      if (authPreloadTimer !== null) window.clearTimeout(authPreloadTimer);
       stopPersistence();
       stopSocketSync();
     };

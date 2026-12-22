@@ -1,7 +1,11 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
-import authMaidanliveAthletes from '../../assets/images/auth_maidanlive_athletes_1797842519729.jpg';
+import {
+  AUTH_HERO_JPG_URL,
+  AUTH_HERO_WEBP_URL,
+  preloadAuthHeroImage,
+} from '../../utils/authHeroPreload.ts';
 
 interface AuthHeroShellProps {
   isDarkArena: boolean;
@@ -37,6 +41,10 @@ export function AuthHeroShell({
       document.body.scrollTop = 0;
     }
   }, [location.pathname]);
+
+  useEffect(() => {
+    preloadAuthHeroImage();
+  }, []);
 
   // Choreograph: full-screen centered athletes first, then smoothly lift into top banner as form enters
   useEffect(() => {
@@ -85,17 +93,23 @@ export function AuthHeroShell({
               : 'h-[250px] min-[420px]:h-[275px] sm:h-[340px] md:h-[400px] lg:h-[440px]'
           }`}
         >
-          <img
-            src={authMaidanliveAthletes}
-            alt=""
-            className={`block w-full h-full object-cover transition-[object-position,transform] duration-[870ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              introActive
-                ? 'object-center scale-[1.03]'
-                : 'object-[50%_24%] sm:object-[50%_34%] lg:object-[50%_38%] scale-100'
-            }`}
-            loading="eager"
-            decoding="async"
-          />
+          <picture className="block w-full h-full">
+            <source srcSet={AUTH_HERO_WEBP_URL} type="image/webp" />
+            <img
+              src={AUTH_HERO_JPG_URL}
+              alt=""
+              width={1200}
+              height={670}
+              className={`block w-full h-full object-cover transition-[object-position,transform] duration-[870ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                introActive
+                  ? 'object-center scale-[1.03]'
+                  : 'object-[50%_24%] sm:object-[50%_34%] lg:object-[50%_38%] scale-100'
+              }`}
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+            />
+          </picture>
 
           {/* Subtle top depth vignette right under the sticky header */}
           <div className="absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-[#060B18]/40 to-transparent" />

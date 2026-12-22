@@ -374,6 +374,22 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
         ? String(req.body.teamId)
         : null;
 
+    if (privacy === 'team_only') {
+      if (!teamId) {
+        res.status(400).json({ message: 'Please select a team for a team-only Huddle.' });
+        return;
+      }
+      const userId = String(user._id);
+      const [teamOwn, mem] = await Promise.all([
+        Team.findOne({ _id: teamId, createdBy: userId }).select('_id').lean(),
+        TeamMembership.findOne({ teamId, userId, status: 'APPROVED' }).select('_id').lean(),
+      ]);
+      if (!teamOwn && !mem) {
+        res.status(403).json({ message: 'You can only share team-only Huddles to your own teams.' });
+        return;
+      }
+    }
+
     let mediaUrl = '';
     let mediaPublicId = '';
     let mediaResourceType: 'image' | 'video' | '' = '';

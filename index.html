@@ -12,8 +12,9 @@
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <link rel="preload" as="image" href="/splash-players.jpg" fetchpriority="high" />
-    <link rel="preload" as="image" href="/brand-logo-white.png" fetchpriority="high" />
+    <link rel="preload" as="image" href="/splash-players.webp" type="image/webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/brand-logo-white-sm.webp" type="image/webp" fetchpriority="high" />
+    <link rel="prefetch" as="image" href="/auth-athletes.webp" type="image/webp" />
     <title>MaidanLive — Live Sports Streaming &amp; Real-Time Scoreboards</title>
     <meta name="description" content="Watch live grassroots and tournament sports on MaidanLive with real-time Cricket, Kabaddi, Football, and Volleyball scoreboards." />
     <meta property="og:title" content="MaidanLive — Live Sports Streaming &amp; Real-Time Scoreboards" />
@@ -39,23 +40,28 @@
         overflow: hidden;
         background: radial-gradient(circle at 50% 42%, #13223d 0%, #070d1a 72%);
         opacity: 1;
-        transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+        transition: opacity 360ms ease-out;
+        contain: strict;
       }
       #ml-boot-splash.ml-boot-splash--exit {
         opacity: 0;
-        transform: scale(1.03);
         pointer-events: none;
       }
-      .ml-boot-bg-blur {
-        position: absolute;
-        inset: -24px;
-        width: calc(100% + 48px);
-        height: calc(100% + 48px);
-        object-fit: cover;
-        object-position: center 26%;
-        filter: blur(26px) brightness(0.45) saturate(1.15);
-        transform: scale(1.05);
-        pointer-events: none;
+      .ml-boot-bg-ambient {
+        display: none;
+      }
+      @media (min-width: 701px) {
+        .ml-boot-bg-ambient {
+          display: block;
+          position: absolute;
+          inset: -16px;
+          background-image: url('/splash-players-bg.webp');
+          background-size: cover;
+          background-position: center 26%;
+          opacity: 0.42;
+          pointer-events: none;
+          transform: translateZ(0);
+        }
       }
       .ml-boot-stage {
         position: relative;
@@ -65,17 +71,28 @@
         align-items: center;
         justify-content: center;
         overflow: hidden;
-        transform-origin: center center;
-        animation: mlSplashZoomIn 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        will-change: transform, opacity;
+      }
+      .ml-boot-hero-picture {
+        display: block;
+        width: 100%;
+        height: 100%;
+        max-width: 620px;
       }
       .ml-boot-hero-img {
         width: 100%;
         height: 100%;
-        max-width: 620px;
         object-fit: cover;
         object-position: center 28%;
         display: block;
+        opacity: 0;
+        transform: translate3d(0, 0, 0) scale3d(1.06, 1.06, 1);
+        transition: opacity 420ms ease-out, transform 760ms cubic-bezier(0.22, 1, 0.36, 1);
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+      }
+      #ml-boot-splash.ml-splash-ready .ml-boot-hero-img {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
       }
       @media (min-width: 701px) {
         .ml-boot-hero-img {
@@ -93,7 +110,7 @@
         position: absolute;
         top: max(env(safe-area-inset-top, 0px), 10%);
         left: 50%;
-        transform: translate(-50%, 10px);
+        transform: translate3d(-50%, 10px, 0);
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -101,7 +118,12 @@
         z-index: 3;
         pointer-events: none;
         opacity: 0;
-        animation: mlSplashBrandIn 640ms cubic-bezier(0.16, 1, 0.3, 1) 240ms forwards;
+        transition: opacity 420ms ease-out 120ms, transform 520ms cubic-bezier(0.22, 1, 0.36, 1) 120ms;
+        backface-visibility: hidden;
+      }
+      #ml-boot-splash.ml-splash-ready .ml-boot-brand {
+        opacity: 1;
+        transform: translate3d(-50%, 0, 0);
       }
       .ml-boot-logo-wrap {
         position: relative;
@@ -111,27 +133,27 @@
       }
       .ml-boot-logo-glow {
         position: absolute;
-        width: 112px;
-        height: 54px;
+        width: 136px;
+        height: 68px;
         border-radius: 999px;
-        background: radial-gradient(circle, rgba(249, 115, 22, 0.42) 0%, rgba(249, 115, 22, 0) 72%);
-        filter: blur(12px);
+        background: radial-gradient(circle, rgba(249, 115, 22, 0.36) 0%, rgba(249, 115, 22, 0) 72%);
+        pointer-events: none;
       }
       .ml-boot-logo {
         position: relative;
         height: 54px;
-        width: auto;
+        width: 54px;
         object-fit: contain;
-        filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.55));
+        display: block;
       }
       .ml-boot-wordmark {
-        font-family: "Outfit", ui-sans-serif, system-ui, sans-serif;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Outfit", sans-serif;
         font-weight: 800;
         font-size: 24px;
         letter-spacing: 0.08em;
         line-height: 1;
         color: #ffffff;
-        text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+        text-shadow: 0 3px 12px rgba(0, 0, 0, 0.65);
         white-space: nowrap;
       }
       .ml-boot-wordmark span {
@@ -148,24 +170,25 @@
         position: absolute;
         bottom: max(env(safe-area-inset-bottom, 0px), 6%);
         left: 50%;
-        transform: translateX(-50%);
+        transform: translate3d(-50%, 6px, 0);
         z-index: 3;
         pointer-events: none;
-        font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Plus Jakarta Sans", sans-serif;
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 0.22em;
         text-transform: uppercase;
-        color: rgba(255, 255, 255, 0.78);
+        color: rgba(255, 255, 255, 0.8);
         white-space: nowrap;
         opacity: 0;
-        animation: mlSplashTagIn 560ms ease 420ms forwards;
+        transition: opacity 420ms ease-out 240ms, transform 480ms cubic-bezier(0.22, 1, 0.36, 1) 240ms;
+      }
+      #ml-boot-splash.ml-splash-ready .ml-boot-tagline {
+        opacity: 1;
+        transform: translate3d(-50%, 0, 0);
       }
       @media (max-width: 700px) {
-        .ml-boot-bg-blur {
-          display: none;
-        }
-        .ml-boot-hero-img {
+        .ml-boot-hero-picture {
           max-width: none;
           width: 100vw;
           height: 100dvh;
@@ -174,51 +197,19 @@
           background: linear-gradient(180deg, rgba(7, 13, 26, 0.45) 0%, rgba(7, 13, 26, 0.05) 26%, rgba(7, 13, 26, 0.04) 70%, rgba(7, 13, 26, 0.85) 100%);
         }
       }
-      @keyframes mlSplashZoomIn {
-        0% {
-          opacity: 0.15;
-          transform: scale(0.56);
-        }
-        68% {
-          opacity: 1;
-          transform: scale(1.015);
-        }
-        100% {
-          opacity: 1;
-          transform: scale(1);
-        }
-      }
-      @keyframes mlSplashBrandIn {
-        from {
-          opacity: 0;
-          transform: translate(-50%, 14px) scale(0.92);
-        }
-        to {
-          opacity: 1;
-          transform: translate(-50%, 0) scale(1);
-        }
-      }
-      @keyframes mlSplashTagIn {
-        from {
-          opacity: 0;
-          transform: translate(-50%, 6px);
-        }
-        to {
-          opacity: 1;
-          transform: translate(-50%, 0);
-        }
-      }
       @media (prefers-reduced-motion: reduce) {
-        .ml-boot-stage {
-          animation: none;
-          opacity: 1;
-          transform: scale(1);
+        .ml-boot-hero-img,
+        .ml-boot-brand,
+        .ml-boot-tagline {
+          transition: none !important;
+          opacity: 1 !important;
+        }
+        .ml-boot-hero-img {
+          transform: none !important;
         }
         .ml-boot-brand,
         .ml-boot-tagline {
-          animation: none;
-          opacity: 1;
-          transform: translate(-50%, 0);
+          transform: translate3d(-50%, 0, 0) !important;
         }
       }
     </style>
@@ -230,14 +221,20 @@
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-[#EA580C] selection:text-white">
     <div id="ml-boot-splash" aria-hidden="true">
-      <img class="ml-boot-bg-blur" src="/splash-players.jpg" alt="" />
+      <div class="ml-boot-bg-ambient"></div>
       <div class="ml-boot-stage">
-        <img class="ml-boot-hero-img" src="/splash-players.jpg" alt="MaidanLive Players" decoding="sync" fetchpriority="high" />
+        <picture class="ml-boot-hero-picture">
+          <source srcset="/splash-players.webp" type="image/webp" />
+          <img class="ml-boot-hero-img" src="/splash-players-opt.jpg" alt="MaidanLive Players" width="720" height="1290" decoding="async" fetchpriority="high" />
+        </picture>
         <div class="ml-boot-vignette"></div>
         <div class="ml-boot-brand">
           <div class="ml-boot-logo-wrap">
             <span class="ml-boot-logo-glow"></span>
-            <img class="ml-boot-logo" src="/brand-logo-white.png" alt="MaidanLive Logo" />
+            <picture>
+              <source srcset="/brand-logo-white-sm.webp" type="image/webp" />
+              <img class="ml-boot-logo" src="/brand-logo-white-sm.png" alt="MaidanLive Logo" width="54" height="54" decoding="async" fetchpriority="high" />
+            </picture>
           </div>
           <div class="ml-boot-wordmark">MAIDAN<span>LIVE</span></div>
           <div class="ml-boot-accent-bar"></div>
@@ -254,6 +251,34 @@
           document.documentElement.classList.remove("ml-booting");
           return;
         }
+        var marked = false;
+        function markReady() {
+          if (marked) return;
+          marked = true;
+          window.requestAnimationFrame(function () {
+            el.classList.add("ml-splash-ready");
+          });
+        }
+        var hero = el.querySelector("img.ml-boot-hero-img");
+        if (hero) {
+          var onReady = function () {
+            if (typeof hero.decode === "function") {
+              hero.decode().then(markReady, markReady);
+            } else {
+              markReady();
+            }
+          };
+          if (hero.complete) {
+            onReady();
+          } else {
+            hero.addEventListener("load", onReady, { once: true });
+            hero.addEventListener("error", markReady, { once: true });
+          }
+        } else {
+          markReady();
+        }
+        // Reveal brand smoothly even on very slow connections
+        window.setTimeout(markReady, 650);
         // Fallback safety cleanup if app bootstrap ever stalls
         window.setTimeout(function () {
           var stale = document.getElementById("ml-boot-splash");
@@ -262,7 +287,7 @@
             window.setTimeout(function () {
               stale.remove();
               document.documentElement.classList.remove("ml-booting");
-            }, 440);
+            }, 380);
           }
         }, 5500);
       })();

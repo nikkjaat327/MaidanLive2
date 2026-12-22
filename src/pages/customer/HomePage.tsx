@@ -54,6 +54,7 @@ export function HomePage() {
   const initialStreams = useMemo(() => getCachedViewerData<LiveStreamData[]>('home_streams_v1'), []);
   const initialTournaments = useMemo(() => getCachedViewerData<any[]>('home_tournaments_v1') || [], []);
   const initialSponsors = useMemo(() => getCachedViewerData<any[]>('home_sponsors_v1') || [], []);
+  const initialReels = useMemo(() => getCachedViewerData<ReelItem[]>('home_reels_v1') || [], []);
 
   const { preferredSport, setPreferredSport } = usePreferredSport();
   const selectedSport = preferredSport || 'ALL';
@@ -105,7 +106,8 @@ export function HomePage() {
   const replays = isAuthenticated ? replaysQuery.data || [] : [];
   const tournaments = tournamentsQuery.data || initialTournaments;
   const homeSponsors = sponsorsQuery.data || initialSponsors;
-  const reelsList: ReelItem[] = reelsQuery.data?.reels || [];
+  const reelsList: ReelItem[] =
+    reelsQuery.data?.reels || (selectedSport === 'ALL' ? initialReels : []);
 
   const followedMatches = useMemo(() => {
     if (!customerUser || !followingQuery.data) return [];
@@ -128,6 +130,12 @@ export function HomePage() {
   useEffect(() => {
     if (tournamentsQuery.data) setCachedViewerData('home_tournaments_v1', tournamentsQuery.data);
   }, [tournamentsQuery.data]);
+
+  useEffect(() => {
+    if (selectedSport === 'ALL' && reelsQuery.data?.reels) {
+      setCachedViewerData('home_reels_v1', reelsQuery.data.reels);
+    }
+  }, [selectedSport, reelsQuery.data]);
 
   useEffect(() => {
     if (sponsorsQuery.data) {
@@ -438,7 +446,9 @@ export function HomePage() {
         />
 
         <HomeForYouSection
-          reelsLoading={reelsQuery.isPending}
+          reelsLoading={reelsQuery.isPending && reelsList.length === 0}
+          reelsError={reelsQuery.isError && reelsList.length === 0}
+          onRetryReels={() => void reelsQuery.refetch()}
           reelsList={reelsList}
           skillReels={skillReels}
           highlightStreams={highlightStreams}

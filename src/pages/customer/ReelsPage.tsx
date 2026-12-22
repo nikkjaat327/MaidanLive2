@@ -11,11 +11,12 @@ import {
   ChevronDown,
   ChevronUp,
   Film,
-  Loader2,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Target,
   Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import {
@@ -28,7 +29,8 @@ import {
   type SocialAuthorSummary,
   type SocialPostData,
 } from '../../services/community/communityService.ts';
-import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { getSkillDrillTags } from '../../constants/skillsDrills.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
@@ -80,6 +82,7 @@ export function ReelsPage() {
   const { lowDataMode, toggleLowDataMode } = useLowDataMode();
   const { t } = useLanguage();
   const { isDarkArena } = useCustomerTheme();
+  const isOnline = useOnlineStatus();
 
   const [feedMode, setFeedMode] = useState<ReelsFeedMode>('for-you');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
@@ -104,11 +107,23 @@ export function ReelsPage() {
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
   const [dataSaverNotice, setDataSaverNotice] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const dataSaverNoticeTimerRef = useRef<number | null>(null);
+  const actionNoticeTimerRef = useRef<number | null>(null);
+
+  const showActionNotice = useCallback((msg: string) => {
+    if (actionNoticeTimerRef.current) {
+      window.clearTimeout(actionNoticeTimerRef.current);
+    }
+    setActionNotice(msg);
+    actionNoticeTimerRef.current = window.setTimeout(() => {
+      setActionNotice(null);
+    }, 3500);
+  }, []);
 
   const isFullscreen = nativeFullscreen || cssFullscreen;
   const drillOptions = useMemo(
@@ -349,6 +364,9 @@ export function ReelsPage() {
       if (dataSaverNoticeTimerRef.current) {
         window.clearTimeout(dataSaverNoticeTimerRef.current);
       }
+      if (actionNoticeTimerRef.current) {
+        window.clearTimeout(actionNoticeTimerRef.current);
+      }
     };
   }, []);
 
@@ -477,12 +495,13 @@ export function ReelsPage() {
           likedByMe: res.liked,
           likesCount: res.likesCount,
         }));
-      } catch {
+      } catch (err) {
         setPostVideoOverride((prev) => ({
           ...prev,
           likedByMe: prevLiked,
           likesCount: prevCount,
         }));
+        showActionNotice(extractApiError(err, 'Could not update like. Please retry.'));
       }
       return;
     }
@@ -503,12 +522,13 @@ export function ReelsPage() {
         likedByMe: res.liked,
         likesCount: res.likesCount,
       }));
-    } catch {
+    } catch (err) {
       patchReelInCaches(reel.id, (r) => ({
         ...r,
         likedByMe: prevLiked,
         likesCount: prevCount,
       }));
+      showActionNotice(extractApiError(err, 'Could not update like. Please retry.'));
     }
   }
 
@@ -524,8 +544,8 @@ export function ReelsPage() {
       void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       void queryClient.invalidateQueries({ queryKey: queryKeys.followingFeed(customerScope) });
-    } catch {
-      // keep existing state on error
+    } catch (err) {
+      showActionNotice(extractApiError(err, 'Could not update follow status.'));
     }
   }
 
@@ -547,6 +567,8 @@ export function ReelsPage() {
       if (routeReelId === reel.id) {
         navigate('/skills', { replace: true });
       }
+    } catch (err) {
+      showActionNotice(extractApiError(err, 'Failed to delete Skill.'));
     } finally {
       setDeletingId(null);
     }
@@ -777,6 +799,23 @@ export function ReelsPage() {
           </div>
         )}
 
+        {actionNotice && (
+          <div
+            role="status"
+            className="absolute bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-semibold shadow-xl flex items-center gap-2"
+          >
+            <span className="leading-snug">{actionNotice}</span>
+            <button
+              type="button"
+              aria-label="Dismiss message"
+              onClick={() => setActionNotice(null)}
+              className="p-0.5 text-white/80 hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Desktop Previous / Next Skill Controls */}
         {reels.length > 1 && (
           <div className="hidden md:flex flex-col gap-2 absolute right-6 top-1/2 -translate-y-1/2 z-40">
@@ -835,19 +874,83 @@ export function ReelsPage() {
           </div>
         ) : (feedQuery.isLoading || (Boolean(postIdParam) && !videoUrlParam && postVideoQuery.isLoading)) &&
           reels.length === 0 ? (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-3">
-            <Loader2 className="w-7 h-7 animate-spin text-[#EA580C]" />
-            <p className={`text-xs ${useDarkControls ? 'text-slate-300' : 'text-slate-600'}`}>
-              Loading sports Skills...
-            </p>
+          <div
+            aria-label="Loading sports Skills"
+            className="w-full h-full flex items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              className={`relative w-full h-full sm:max-w-[430px] sm:rounded-2xl overflow-hidden animate-pulse ${
+                useDarkControls ? 'bg-[#121927]' : 'bg-slate-200'
+              }`}
+            >
+              <div
+                className={`absolute inset-x-0 bottom-0 h-44 ${
+                  useDarkControls
+                    ? 'bg-gradient-to-t from-black/70 via-black/25 to-transparent'
+                    : 'bg-gradient-to-t from-slate-300/80 via-slate-200/30 to-transparent'
+                }`}
+              />
+              {/* Side action rail shimmer */}
+              <div className="absolute right-3.5 bottom-24 flex flex-col items-center gap-4">
+                {[1, 2, 3, 4].map((n) => (
+                  <div
+                    key={n}
+                    className={`w-10 h-10 rounded-full ${
+                      useDarkControls ? 'bg-white/15' : 'bg-white/70'
+                    }`}
+                  />
+                ))}
+              </div>
+              {/* Bottom author + caption shimmer */}
+              <div className="absolute left-4 right-16 bottom-6 space-y-2.5">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`w-9 h-9 rounded-full shrink-0 ${
+                      useDarkControls ? 'bg-white/20' : 'bg-white/80'
+                    }`}
+                  />
+                  <div
+                    className={`h-3.5 w-32 rounded-full ${
+                      useDarkControls ? 'bg-white/20' : 'bg-white/80'
+                    }`}
+                  />
+                </div>
+                <div
+                  className={`h-3 w-3/4 rounded-full ${
+                    useDarkControls ? 'bg-white/15' : 'bg-white/70'
+                  }`}
+                />
+                <div
+                  className={`h-3 w-1/2 rounded-full ${
+                    useDarkControls ? 'bg-white/10' : 'bg-white/60'
+                  }`}
+                />
+              </div>
+            </div>
           </div>
         ) : feedQuery.isError && reels.length === 0 ? (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center">
-            <p className="text-sm font-semibold">Could not load Skills right now.</p>
+          <div className="w-full h-full flex flex-col items-center justify-center gap-3.5 p-6 text-center">
+            <div
+              className={`w-16 h-16 rounded-2xl flex items-center justify-center ${
+                useDarkControls ? 'bg-white/10 text-red-400' : 'bg-red-50 border border-red-200 text-red-600'
+              }`}
+            >
+              {isOnline ? <RefreshCw className="w-7 h-7" /> : <WifiOff className="w-7 h-7" />}
+            </div>
+            <div className="space-y-1 max-w-xs">
+              <p className="font-display font-bold text-base">
+                {isOnline ? 'Could not load Skills right now' : 'You are offline'}
+              </p>
+              <p className={`text-xs ${useDarkControls ? 'text-slate-300' : 'text-slate-600'}`}>
+                {isOnline
+                  ? extractApiError(feedQuery.error, 'Please check your connection and try again.')
+                  : 'Reconnect to the internet to watch the latest sports Skills.'}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => void feedQuery.refetch()}
-              className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-2"
+              className="min-h-[44px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               <span>Retry</span>
@@ -869,11 +972,52 @@ export function ReelsPage() {
                   ? 'Follow athletes from the For You or Verified Talent tabs to build your feed.'
                   : feedMode === 'verified'
                     ? 'No verified athlete Skills found for this filter yet.'
-                    : t(
-                        'reels.uploadViaPlusHint',
-                        'Tap the + button in the navigation bar to upload your first Skill.'
-                      )}
+                    : sportFilter !== 'ALL' || skillFilter !== 'ALL'
+                      ? 'Try clearing your active sport or drill filters to see more Skills.'
+                      : t(
+                          'reels.uploadViaPlusHint',
+                          'Upload your first Skill clip and share it with athletes across MaidanLive.'
+                        )}
               </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {(sportFilter !== 'ALL' || skillFilter !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSportFilter('ALL');
+                    setSkillFilter('ALL');
+                  }}
+                  className={`min-h-[42px] px-4 rounded-xl border text-xs font-bold cursor-pointer ${
+                    useDarkControls
+                      ? 'bg-white/10 hover:bg-white/15 border-white/20 text-white'
+                      : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+                  }`}
+                >
+                  Clear Filters
+                </button>
+              )}
+              {feedMode !== 'for-you' && (
+                <button
+                  type="button"
+                  onClick={() => setFeedMode('for-you')}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  Browse For You
+                </button>
+              )}
+              {feedMode === 'for-you' && sportFilter === 'ALL' && skillFilter === 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent('maidanlive:open-reel-composer'))
+                  }
+                  className="min-h-[42px] px-4 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Upload Skill</span>
+                </button>
+              )}
             </div>
           </div>
         ) : (

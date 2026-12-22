@@ -1,9 +1,10 @@
 import { useEffect } from "react";
+import { preloadAuthHeroImage } from "../../utils/authHeroPreload.ts";
 
 const BOOT_SPLASH_ID = "ml-boot-splash";
 const BOOT_CLASS = "ml-booting";
-const MIN_DISPLAY_MS = 1650;
-const FADE_OUT_MS = 420;
+const MIN_DISPLAY_MS = 1400;
+const FADE_OUT_MS = 380;
 
 let splashDismissScheduled = false;
 
@@ -35,6 +36,7 @@ export function AppBootSplash() {
     if (isObsOverlay || !splashEl) {
       splashEl?.remove();
       document.documentElement.classList.remove(BOOT_CLASS);
+      preloadAuthHeroImage();
       return;
     }
 
@@ -43,7 +45,7 @@ export function AppBootSplash() {
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const elapsed = typeof performance !== "undefined" ? performance.now() : 0;
-    const minDuration = prefersReducedMotion ? 500 : MIN_DISPLAY_MS;
+    const minDuration = prefersReducedMotion ? 400 : MIN_DISPLAY_MS;
     const remaining = Math.max(0, minDuration - elapsed);
 
     const imgEl = splashEl.querySelector("img.ml-boot-hero-img") as HTMLImageElement | null;
@@ -54,19 +56,39 @@ export function AppBootSplash() {
       finishBootSplash();
     };
 
-    const scheduleAfterImage = () => {
+    const revealAndSchedule = () => {
+      splashEl.classList.add("ml-splash-ready");
+      // Preload & decode Login/Register hero image immediately once splash artwork is ready
+      preloadAuthHeroImage();
       window.setTimeout(dismiss, remaining);
     };
 
     if (!imgEl || imgEl.complete) {
-      scheduleAfterImage();
+      if (imgEl && typeof imgEl.decode === "function") {
+        imgEl.decode().then(revealAndSchedule, revealAndSchedule);
+      } else {
+        revealAndSchedule();
+      }
       return;
     }
 
-    const safetyTimer = window.setTimeout(dismiss, 2800);
+    const safetyTimer = window.setTimeout(() => {
+      preloadAuthHeroImage();
+      dismiss();
+    }, 2800);
+
     const onSettled = () => {
       window.clearTimeout(safetyTimer);
-      window.setTimeout(dismiss, Math.max(remaining, 900));
+      const afterDecode = () => {
+        splashEl.classList.add("ml-splash-ready");
+        preloadAuthHeroImage();
+        window.setTimeout(dismiss, Math.max(remaining, 750));
+      };
+      if (typeof imgEl.decode === "function") {
+        imgEl.decode().then(afterDecode, afterDecode);
+      } else {
+        afterDecode();
+      }
     };
 
     imgEl.addEventListener("load", onSettled, { once: true });
