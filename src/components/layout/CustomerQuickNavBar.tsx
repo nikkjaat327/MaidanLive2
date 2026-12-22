@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
@@ -24,6 +24,8 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
   const location = useLocation();
   const { t } = useLanguage();
   const { isDarkArena } = useCustomerTheme();
+  const navRef = useRef<HTMLElement | null>(null);
+  const itemRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const shouldShow = QUICK_NAV_PATHS.has(location.pathname);
 
@@ -46,12 +48,51 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
     [t],
   );
 
+  const scrollItemToCenter = useCallback(
+    (toPath: string, smooth = true) => {
+      const container = navRef.current;
+      const targetEl = itemRefs.current[toPath];
+      if (!container || !targetEl) return;
+
+      const maxScroll = container.scrollWidth - container.clientWidth;
+      if (maxScroll <= 1) return;
+
+      const lastPath = items[items.length - 1]?.to;
+      const lastEl = lastPath ? itemRefs.current[lastPath] : null;
+      const containerRect = container.getBoundingClientRect();
+      const lastBtnFullyVisible = Boolean(
+        lastEl && lastEl.getBoundingClientRect().right <= containerRect.right + 1
+      );
+
+      const desired = targetEl.offsetLeft - (container.clientWidth - targetEl.offsetWidth) / 2;
+      const clamped = Math.max(0, Math.min(desired, maxScroll));
+
+      // Do not scroll further right once the last button is already visible on screen
+      if (lastBtnFullyVisible && clamped >= container.scrollLeft) return;
+      if (Math.abs(clamped - container.scrollLeft) < 2) return;
+
+      container.scrollTo({
+        left: clamped,
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+    },
+    [items],
+  );
+
+  useEffect(() => {
+    if (!shouldShow) return;
+    const rafId = window.requestAnimationFrame(() => {
+      scrollItemToCenter(location.pathname, true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [location.pathname, shouldShow, scrollItemToCenter]);
+
   if (!shouldShow) return null;
 
   const activePillClass =
-    'min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white border border-[#FF6B00] text-xs sm:text-[13px] font-bold whitespace-nowrap shrink-0 shadow-md shadow-orange-600/15 cursor-pointer transition-all active:scale-[.97] snap-start inline-flex items-center gap-1.5';
+    'min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white border border-[#FF6B00] text-xs sm:text-[13px] font-bold whitespace-nowrap shrink-0 shadow-md shadow-orange-600/15 cursor-pointer transition-all active:scale-[.97] inline-flex items-center gap-1.5';
 
-  const inactivePillClass = `min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all active:scale-[.97] snap-start shadow-sm ${
+  const inactivePillClass = `min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all active:scale-[.97] shadow-sm ${
     isDarkArena
       ? 'bg-[#111726] border-white/15 hover:border-white/30 text-slate-100'
       : 'bg-white border-slate-200 hover:border-slate-300 text-slate-800'
@@ -60,8 +101,9 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
   return (
     <div className="w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2.5 md:pt-4">
       <nav
+        ref={navRef}
         aria-label="Quick section navigation"
-        className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1.5 snap-x scroll-px-3"
+        className="relative flex items-center gap-2 overflow-x-auto no-scrollbar pb-1.5 scroll-smooth touch-pan-x"
       >
         {items.map((item) => {
           const isActive = location.pathname === item.to;
@@ -70,9 +112,13 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
             return (
               <button
                 key={item.to}
+                ref={(el) => {
+                  itemRefs.current[item.to] = el;
+                }}
                 type="button"
                 aria-current="page"
                 onClick={() => {
+                  scrollItemToCenter(item.to, true);
                   document
                     .getElementById('for-you-section')
                     ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -87,8 +133,12 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
           return (
             <Link
               key={item.to}
+              ref={(el) => {
+                itemRefs.current[item.to] = el;
+              }}
               to={item.to}
               aria-current={isActive ? 'page' : undefined}
+              onClick={() => scrollItemToCenter(item.to, true)}
               onPointerEnter={() => onPrefetchRoute?.(item.to)}
               onTouchStart={() => onPrefetchRoute?.(item.to)}
               className={isActive ? activePillClass : inactivePillClass}

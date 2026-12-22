@@ -12,7 +12,7 @@ export const CACHE_POLICIES = {
   communityFeed: { staleTime: 30_000, gcTime: 10 * 60_000 },
   huddles: { staleTime: 30_000, gcTime: 10 * 60_000 },
   chatThreads: { staleTime: 15_000, gcTime: 5 * 60_000 },
-  notifications: { staleTime: 15_000, gcTime: 5 * 60_000 },
+  notifications: { staleTime: 60_000, gcTime: 5 * 60_000 },
   userProfile: { staleTime: 60_000, gcTime: 15 * 60_000 },
   following: { staleTime: 45_000, gcTime: 10 * 60_000 },
   adminDashboard: { staleTime: 30_000, gcTime: 10 * 60_000 },

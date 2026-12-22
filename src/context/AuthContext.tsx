@@ -14,7 +14,8 @@ import {
 import { platformOpsService } from '../services/platformOps/platformOpsService.ts';
 import { communityService } from '../services/community/communityService.ts';
 import { getSocketClient } from '../services/socket/socketClient.ts';
-import { clearPortalQueryCaches } from '../cache/queryClient.ts';
+import { appQueryClient, clearPortalQueryCaches } from '../cache/queryClient.ts';
+import { getAuthScopeKey, queryKeys } from '../cache/queryKeys.ts';
 import { clearScrollRestorationCache } from '../hooks/useScrollRestoration.ts';
 import { invalidateCachedImageUrl } from '../utils/imageCache.ts';
 import { Capacitor } from '@capacitor/core';
@@ -126,6 +127,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         const res = await platformOpsService.listNotifications('customer');
+        const activeUserId = customerUserRef.current?.id;
+        if (activeUserId) {
+          appQueryClient.setQueryData(
+            queryKeys.notifications('customer', getAuthScopeKey('customer', activeUserId)),
+            res
+          );
+        }
         setUnreadNotifications(res.unreadCount || 0);
       } catch {
         // Non-blocking
@@ -148,6 +156,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         const res = await platformOpsService.listNotifications('admin');
+        const activeAdminId = adminUserRef.current?.id;
+        if (activeAdminId) {
+          appQueryClient.setQueryData(
+            queryKeys.notifications('admin', getAuthScopeKey('admin', activeAdminId)),
+            res
+          );
+        }
         setAdminUnreadNotifications(res.unreadCount || 0);
       } catch {
         // Non-blocking
@@ -236,6 +251,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     refreshCustomer();
     refreshAdmin();
+    // Preload notifications immediately on app open in parallel with profile refresh
+    if (customerUserRef.current?.id) {
+      void refreshNotifications();
+    }
+    if (adminUserRef.current?.id) {
+      void refreshAdminNotifications();
+    }
 
     const onAuthExpired = (ev: Event) => {
       const portal = (ev as CustomEvent<{ portal?: 'admin' | 'customer' }>)?.detail?.portal;

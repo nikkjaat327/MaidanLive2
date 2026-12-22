@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft,
   ArrowRight,
   Bell,
   Calendar,
@@ -536,14 +535,6 @@ export function NotificationsPage() {
       });
   }
 
-  function handleBack() {
-    if (window.history.length > 1) {
-      navigate(-1);
-    } else {
-      navigate('/');
-    }
-  }
-
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   const filteredNotifications = useMemo(() => {
@@ -573,7 +564,7 @@ export function NotificationsPage() {
     : 'bg-white border-slate-100 text-[#0B162B] shadow-[0_4px_20px_rgba(15,23,42,0.05)]';
   const muted = isDarkArena ? 'text-slate-400' : 'text-slate-500';
 
-  if (customerLoading || loading) {
+  if ((customerLoading && !customerUser) || loading) {
     return (
       <div className="w-full max-w-3xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 space-y-4">
         <div className="flex items-center gap-3">
@@ -631,18 +622,6 @@ export function NotificationsPage() {
       {/* Header matching attached reference */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={handleBack}
-            aria-label={isHi ? 'वापस जाएं' : 'Go back'}
-            className={`w-9 h-9 rounded-xl inline-flex items-center justify-center shrink-0 transition-colors active:scale-95 cursor-pointer ${
-              isDarkArena
-                ? 'hover:bg-white/10 text-slate-200'
-                : 'hover:bg-slate-100 text-[#0B162B]'
-            }`}
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
           <span
             className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
               isDarkArena
@@ -691,11 +670,11 @@ export function NotificationsPage() {
         <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
       )}
 
-      {/* Horizontal Category Filter Cards — exact match to reference (No All/Unread/Read tabs) */}
+      {/* Horizontal Category Filter Cards — fills width when space permits, smoothly scrolls on smaller screens */}
       <div
         role="tablist"
         aria-label="Notification categories"
-        className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-0.5"
+        className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-1 scroll-smooth touch-pan-x"
       >
         {categoryTabs.map((tab) => {
           const Icon = tab.icon;
@@ -706,11 +685,16 @@ export function NotificationsPage() {
               type="button"
               role="tab"
               aria-selected={isActive}
-              onClick={() => {
+              onClick={(e) => {
                 setCategory(tab.id);
                 setOpenMenuId(null);
+                e.currentTarget.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'nearest',
+                  inline: 'center',
+                });
               }}
-              className={`flex-1 min-w-[68px] sm:min-w-[84px] rounded-[16px] px-2.5 py-2.5 border flex flex-col items-center justify-center gap-1 transition-all duration-150 active:scale-[.97] cursor-pointer whitespace-nowrap ${
+              className={`flex-1 shrink-0 min-w-[88px] sm:min-w-[96px] rounded-[16px] px-3 py-2.5 border flex flex-col items-center justify-center gap-1 transition-all duration-150 active:scale-[.97] cursor-pointer whitespace-nowrap ${
                 isActive
                   ? isDarkArena
                     ? 'bg-[#FF6B00]/15 border-[#FF6B00]/55 text-[#FF8A3D]'
