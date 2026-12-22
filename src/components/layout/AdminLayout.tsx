@@ -605,6 +605,7 @@ export function AdminLayout() {
     const socket = getSocketClient();
     const onRefresh = () => fetchCounts();
     socket.on('notification:new', onRefresh);
+    socket.on('notification:deleted', onRefresh);
     socket.on('tournament:updated', onRefresh);
     socket.on('verification:updated', onRefresh);
     window.addEventListener('maidanlive:admin-pending-changed', onRefresh);
@@ -612,6 +613,7 @@ export function AdminLayout() {
       active = false;
       window.clearInterval(timer);
       socket.off('notification:new', onRefresh);
+      socket.off('notification:deleted', onRefresh);
       socket.off('tournament:updated', onRefresh);
       socket.off('verification:updated', onRefresh);
       window.removeEventListener('maidanlive:admin-pending-changed', onRefresh);

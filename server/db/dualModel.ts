@@ -556,6 +556,27 @@ export function createDualModel<T extends mongoose.Document>(
         catch: (rej: any) => Promise.resolve(deleted).catch(rej),
       };
     },
+    findOneAndDelete(query: Record<string, any> = {}, options: Record<string, any> = {}) {
+      let leanFlag = Boolean(options?.lean);
+      const execDelete = async () => {
+        const matches = sqliteFind(collectionName, query);
+        const existing = matches[0] || null;
+        if (!existing) return null;
+        const deleted = sqliteDeleteById(collectionName, String(existing._id));
+        if (!deleted) return null;
+        return wrapSqliteDoc(collectionName, deleted, schema, leanFlag);
+      };
+      const chain: any = {
+        session: () => chain,
+        lean: () => {
+          leanFlag = true;
+          return execDelete();
+        },
+        then: (res: any, rej: any) => execDelete().then(res, rej),
+        catch: (rej: any) => execDelete().catch(rej),
+      };
+      return chain;
+    },
     async deleteOne(query: Record<string, any>) {
       const matches = sqliteFind(collectionName, query);
       if (matches.length === 0) return { deletedCount: 0 };

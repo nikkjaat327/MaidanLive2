@@ -8,6 +8,7 @@ export {
   registerObsAgentHandlers,
   emitTournamentEvent,
   emitUserNotification,
+  emitUserNotificationDeleted,
   emitUserCelebration,
   emitUserEnquiryEvent,
   emitEnquiryRealtimeEvent,

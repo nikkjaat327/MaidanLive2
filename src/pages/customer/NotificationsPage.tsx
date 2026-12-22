@@ -40,6 +40,12 @@ type NotificationsCacheShape = {
   unreadCount?: number;
 };
 
+function isNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object' || !('response' in err)) return false;
+  const status = (err as { response?: { status?: number } }).response?.status;
+  return status === 404;
+}
+
 function classifyNotificationCategory(n: NotificationData): Exclude<NotificationCategory, 'all'> {
   const type = String(n.type || '').toUpperCase();
   const entity = String(n.entityType || '').toUpperCase();
@@ -251,13 +257,6 @@ export function NotificationsPage() {
     setUnreadNotificationsCount,
   } = useAuth();
 
-  const notifQuery = useNotificationsQuery('customer', Boolean(customerUser));
-  const notifications = useMemo(
-    () => (notifQuery.data?.notifications || []).filter((n) => n.type !== 'DIRECT_MESSAGE'),
-    [notifQuery.data?.notifications]
-  );
-  const loading = Boolean(customerUser) && notifQuery.isLoading && !notifQuery.data;
-
   const [category, setCategory] = useState<NotificationCategory>('all');
   const [showAll, setShowAll] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -266,9 +265,20 @@ export function NotificationsPage() {
 
   const inFlightReadIdsRef = useRef<Set<string>>(new Set());
   const inFlightDeleteIdsRef = useRef<Set<string>>(new Set());
+  const deletedIdsRef = useRef<Set<string>>(new Set());
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   const notifKey = queryKeys.notifications('customer', customerScope);
+
+  const notifQuery = useNotificationsQuery('customer', Boolean(customerUser));
+  const notifications = useMemo(
+    () =>
+      (notifQuery.data?.notifications || []).filter(
+        (n) => n.type !== 'DIRECT_MESSAGE' && !deletedIdsRef.current.has(String(n.id))
+      ),
+    [notifQuery.data?.notifications]
+  );
+  const loading = Boolean(customerUser) && notifQuery.isLoading && !notifQuery.data;
 
   const queryError =
     error ||
@@ -278,9 +288,14 @@ export function NotificationsPage() {
 
   useScrollRestoration('notifications', { ready: !customerLoading && !loading });
 
-  // Sync authoritative unread count from query data when it changes
+  // Sync authoritative unread count from query data when no local mutation is in flight
   useEffect(() => {
-    if (notifQuery.data && typeof notifQuery.data.unreadCount === 'number') {
+    if (
+      notifQuery.data &&
+      typeof notifQuery.data.unreadCount === 'number' &&
+      inFlightDeleteIdsRef.current.size === 0 &&
+      inFlightReadIdsRef.current.size === 0
+    ) {
       setUnreadNotificationsCount(notifQuery.data.unreadCount);
     }
   }, [notifQuery.data?.unreadCount, setUnreadNotificationsCount]);
@@ -309,18 +324,21 @@ export function NotificationsPage() {
   };
 
   function handleMarkRead(id: string) {
-    const target = notifications.find((item) => item.id === id);
+    const target = notifications.find((item) => String(item.id) === String(id));
     if (!target || target.isRead || inFlightReadIdsRef.current.has(id)) return;
 
     inFlightReadIdsRef.current.add(id);
     setOpenMenuId(null);
     setError(null);
 
+    // Cancel any in-flight list fetch so it cannot overwrite the optimistic update
+    void queryClient.cancelQueries({ queryKey: notifKey });
+
     // 1. Instant optimistic UI & header badge update
     queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
       if (!prev) return prev;
       const nextList = (prev.notifications || []).map((n) =>
-        n.id === id ? { ...n, isRead: true } : n
+        String(n.id) === String(id) ? { ...n, isRead: true } : n
       );
       const nextUnread = Math.max(
         0,
@@ -332,17 +350,36 @@ export function NotificationsPage() {
     });
     adjustUnreadNotifications(-1);
 
-    // 2. Background API sync with rollback on failure
+    // 2. Background API sync with rollback on failure (404 cleans up stale ghost item)
     platformOpsService
       .markNotificationRead(id, 'customer')
-      .then(() => {
-        void refreshNotifications();
+      .then((res) => {
+        if (typeof res?.unreadCount === 'number') {
+          queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) =>
+            prev ? { ...prev, unreadCount: res.unreadCount } : prev
+          );
+          setUnreadNotificationsCount(res.unreadCount);
+        } else {
+          void refreshNotifications();
+        }
       })
       .catch((err) => {
+        if (isNotFoundError(err)) {
+          deletedIdsRef.current.add(String(id));
+          queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
+            if (!prev) return prev;
+            const nextList = (prev.notifications || []).filter(
+              (n) => String(n.id) !== String(id)
+            );
+            return { ...prev, notifications: nextList };
+          });
+          void refreshNotifications();
+          return;
+        }
         queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
           if (!prev) return prev;
           const restored = (prev.notifications || []).map((n) =>
-            n.id === id ? { ...n, isRead: false } : n
+            String(n.id) === String(id) ? { ...n, isRead: false } : n
           );
           const nextUnread =
             typeof prev.unreadCount === 'number'
@@ -376,6 +413,8 @@ export function NotificationsPage() {
     const prevUnreadDelta = unreadItems.length;
     setError(null);
 
+    void queryClient.cancelQueries({ queryKey: notifKey });
+
     queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) =>
       prev
         ? {
@@ -388,8 +427,12 @@ export function NotificationsPage() {
     adjustUnreadNotifications(-prevUnreadDelta);
 
     try {
-      await platformOpsService.markAllNotificationsRead('customer');
-      void refreshNotifications();
+      const res = await platformOpsService.markAllNotificationsRead('customer');
+      if (typeof res?.unreadCount === 'number') {
+        setUnreadNotificationsCount(res.unreadCount);
+      } else {
+        void refreshNotifications();
+      }
       setSuccess(isHi ? 'सभी सूचनाएं पढ़ी हुई मार्क की गईं।' : 'All notifications marked as read.');
       window.setTimeout(() => setSuccess(null), 2000);
     } catch (err) {
@@ -402,21 +445,26 @@ export function NotificationsPage() {
   }
 
   function handleDeleteNotification(id: string) {
-    if (inFlightDeleteIdsRef.current.has(id)) return;
+    const targetId = String(id);
+    if (inFlightDeleteIdsRef.current.has(targetId)) return;
     const cached = queryClient.getQueryData<NotificationsCacheShape>(notifKey);
-    const list = cached?.notifications || [];
-    const index = list.findIndex((n) => n.id === id);
-    if (index === -1) return;
+    const list = cached?.notifications || notifications;
+    const index = list.findIndex((n) => String(n.id) === targetId);
+    const removedItem = index !== -1 ? list[index] : notifications.find((n) => String(n.id) === targetId);
+    if (!removedItem) return;
 
-    const removedItem = list[index];
-    inFlightDeleteIdsRef.current.add(id);
+    inFlightDeleteIdsRef.current.add(targetId);
+    deletedIdsRef.current.add(targetId);
     setOpenMenuId(null);
     setError(null);
+
+    // Cancel any in-flight GET /notifications so stale responses can never resurrect this item
+    void queryClient.cancelQueries({ queryKey: notifKey });
 
     // 1. Optimistic immediate removal + unread decrement if unread
     queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
       if (!prev) return prev;
-      const nextList = (prev.notifications || []).filter((n) => n.id !== id);
+      const nextList = (prev.notifications || []).filter((n) => String(n.id) !== targetId);
       const nextUnread = removedItem.isRead
         ? prev.unreadCount
         : Math.max(0, (prev.unreadCount ?? 1) - 1);
@@ -426,13 +474,39 @@ export function NotificationsPage() {
       adjustUnreadNotifications(-1);
     }
 
-    // 2. Background API delete with exact-position rollback on failure
+    // 2. Background API delete — treat 404 as already deleted, roll back only on real errors
     platformOpsService
-      .deleteNotification(id, 'customer')
-      .then(() => {
-        void refreshNotifications();
+      .deleteNotification(targetId, 'customer')
+      .then((res) => {
+        if (typeof res?.unreadCount === 'number') {
+          queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) =>
+            prev
+              ? {
+                  ...prev,
+                  notifications: (prev.notifications || []).filter(
+                    (n) => String(n.id) !== targetId
+                  ),
+                  unreadCount: res.unreadCount,
+                }
+              : prev
+          );
+          setUnreadNotificationsCount(res.unreadCount);
+        } else {
+          void refreshNotifications();
+        }
       })
       .catch((err) => {
+        if (isNotFoundError(err)) {
+          // Already deleted on the server — keep it permanently removed without showing an error
+          queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
+            if (!prev) return prev;
+            const nextList = (prev.notifications || []).filter((n) => String(n.id) !== targetId);
+            return { ...prev, notifications: nextList };
+          });
+          void refreshNotifications();
+          return;
+        }
+        deletedIdsRef.current.delete(targetId);
         queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
           if (!prev) {
             return {
@@ -440,10 +514,10 @@ export function NotificationsPage() {
               unreadCount: removedItem.isRead ? 0 : 1,
             };
           }
-          const exists = (prev.notifications || []).some((n) => n.id === id);
+          const exists = (prev.notifications || []).some((n) => String(n.id) === targetId);
           if (exists) return prev;
           const nextList = [...(prev.notifications || [])];
-          const insertAt = Math.min(index, nextList.length);
+          const insertAt = Math.min(index === -1 ? nextList.length : index, nextList.length);
           nextList.splice(insertAt, 0, removedItem);
           const nextUnread = removedItem.isRead
             ? prev.unreadCount
@@ -458,7 +532,7 @@ export function NotificationsPage() {
         );
       })
       .finally(() => {
-        inFlightDeleteIdsRef.current.delete(id);
+        inFlightDeleteIdsRef.current.delete(targetId);
       });
   }
 

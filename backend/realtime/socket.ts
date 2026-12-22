@@ -1215,6 +1215,14 @@ export function emitUserNotification(userId: string, payload: unknown): void {
   io.to(`user:${userId}`).emit('notification:new', attachMeta(payload));
 }
 
+export function emitUserNotificationDeleted(
+  userId: string,
+  payload: { id: string; unreadCount: number }
+): void {
+  if (!io) return;
+  io.to(`user:${userId}`).emit('notification:deleted', attachMeta(payload));
+}
+
 export function emitUserCelebration(userId: string, payload: unknown): void {
   if (!io) return;
   io.to(`user:${userId}`).emit('celebration:new', attachMeta(payload));

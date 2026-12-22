@@ -657,9 +657,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }, 30_000);
 
+    const onNotificationDeleted = (payload?: { id?: string; unreadCount?: number }) => {
+      if (typeof payload?.unreadCount === 'number') {
+        setUnreadNotifications(Math.max(0, payload.unreadCount));
+      } else {
+        void refreshNotifications();
+      }
+    };
+
     socket.on('connect', joinCustomerRoom);
     socket.io?.on?.('reconnect', joinCustomerRoom);
     socket.on('notification:new', onNewNotification);
+    socket.on('notification:deleted', onNotificationDeleted);
     socket.on('dm:message', onDmMessageNotify);
     socket.on('community:follow-changed', onFollowChanged);
     socket.on('community:post:approved', onCommunityPostApproved);
@@ -676,6 +685,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       socket.off('connect', joinCustomerRoom);
       socket.io?.off?.('reconnect', joinCustomerRoom);
       socket.off('notification:new', onNewNotification);
+      socket.off('notification:deleted', onNotificationDeleted);
       socket.off('dm:message', onDmMessageNotify);
       socket.off('community:follow-changed', onFollowChanged);
       socket.off('community:post:approved', onCommunityPostApproved);
@@ -783,15 +793,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     };
 
+    const onAdminNotificationDeleted = () => {
+      void refreshAdminNotifications();
+    };
+
     socket.on('connect', joinAdminRoom);
     socket.io?.on?.('reconnect', joinAdminRoom);
     socket.on('notification:new', onNewAdminNotification);
+    socket.on('notification:deleted', onAdminNotificationDeleted);
     socket.on('user:profile-updated', onAdminProfileUpdated);
     return () => {
       disposed = true;
       socket.off('connect', joinAdminRoom);
       socket.io?.off?.('reconnect', joinAdminRoom);
       socket.off('notification:new', onNewAdminNotification);
+      socket.off('notification:deleted', onAdminNotificationDeleted);
       socket.off('user:profile-updated', onAdminProfileUpdated);
       if (customerUserRef.current?.id !== adminId) {
         socket.emit('user:leave', { userId: adminId });

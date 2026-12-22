@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, Check, CheckCheck, ExternalLink, Trash2 } from 'lucide-react';
 import { NotificationData } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
@@ -11,6 +12,12 @@ import { TableSkeleton } from '../../components/common/LoadingSkeleton.tsx';
 import { resolveNotificationTarget } from '../../utils/notificationNav.ts';
 
 type FilterTab = 'all' | 'unread' | 'read';
+
+function isNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object' || !('response' in err)) return false;
+  const status = (err as { response?: { status?: number } }).response?.status;
+  return status === 404;
+}
 
 export function AdminNotificationsPage() {
   const navigate = useNavigate();
@@ -20,29 +27,65 @@ export function AdminNotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const deletedIdsRef = useRef<Set<string>>(new Set());
+  const inFlightDeleteIdsRef = useRef<Set<string>>(new Set());
+  const loadRequestIdRef = useRef(0);
+
   const loadNotifications = useCallback(async () => {
+    const reqId = ++loadRequestIdRef.current;
     try {
       setError(null);
       const res = await platformOpsService.listNotifications('admin');
-      setNotifications(res.notifications || []);
+      if (reqId !== loadRequestIdRef.current) return;
+      const filtered = (res.notifications || []).filter(
+        (n) => !deletedIdsRef.current.has(String(n.id))
+      );
+      setNotifications(filtered);
       refreshAdminNotifications();
     } catch (err) {
+      if (reqId !== loadRequestIdRef.current) return;
       setError(extractApiError(err, 'Failed to load admin notifications.'));
     } finally {
-      setLoading(false);
+      if (reqId === loadRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [refreshAdminNotifications]);
 
   useEffect(() => {
-    loadNotifications();
+    void loadNotifications();
   }, [loadNotifications]);
+
+  useEffect(() => {
+    const socket = getSocketClient();
+    const onDeleted = (payload?: { id?: string }) => {
+      const deletedId = payload?.id ? String(payload.id) : '';
+      if (!deletedId) return;
+      deletedIdsRef.current.add(deletedId);
+      setNotifications((prev) => prev.filter((n) => String(n.id) !== deletedId));
+      refreshAdminNotifications();
+    };
+    socket.on('notification:deleted', onDeleted);
+    return () => {
+      socket.off('notification:deleted', onDeleted);
+    };
+  }, [refreshAdminNotifications]);
 
   async function handleMarkRead(id: string) {
     try {
       await platformOpsService.markNotificationRead(id, 'admin');
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+      setNotifications((prev) =>
+        prev.map((n) => (String(n.id) === String(id) ? { ...n, isRead: true } : n))
+      );
       refreshAdminNotifications();
     } catch (err) {
+      if (isNotFoundError(err)) {
+        const targetId = String(id);
+        deletedIdsRef.current.add(targetId);
+        setNotifications((prev) => prev.filter((n) => String(n.id) !== targetId));
+        refreshAdminNotifications();
+        return;
+      }
       setError(extractApiError(err, 'Unable to mark notification as read.'));
     }
   }
@@ -58,12 +101,39 @@ export function AdminNotificationsPage() {
   }
 
   async function handleDelete(id: string) {
+    const targetId = String(id);
+    if (inFlightDeleteIdsRef.current.has(targetId)) return;
+
+    const index = notifications.findIndex((n) => String(n.id) === targetId);
+    if (index === -1) return;
+    const removedItem = notifications[index];
+
+    inFlightDeleteIdsRef.current.add(targetId);
+    deletedIdsRef.current.add(targetId);
+    // Invalidate any in-flight list fetch so it can't overwrite the deletion
+    loadRequestIdRef.current += 1;
+    setError(null);
+    setNotifications((prev) => prev.filter((n) => String(n.id) !== targetId));
+
     try {
-      await platformOpsService.deleteNotification(id, 'admin');
-      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      await platformOpsService.deleteNotification(targetId, 'admin');
       refreshAdminNotifications();
     } catch (err) {
+      if (isNotFoundError(err)) {
+        // Already deleted on server — keep it cleanly removed
+        refreshAdminNotifications();
+        return;
+      }
+      deletedIdsRef.current.delete(targetId);
+      setNotifications((prev) => {
+        if (prev.some((n) => String(n.id) === targetId)) return prev;
+        const next = [...prev];
+        next.splice(Math.min(index, next.length), 0, removedItem);
+        return next;
+      });
       setError(extractApiError(err, 'Unable to delete notification.'));
+    } finally {
+      inFlightDeleteIdsRef.current.delete(targetId);
     }
   }
 

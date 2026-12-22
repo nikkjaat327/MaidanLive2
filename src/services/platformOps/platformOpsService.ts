@@ -169,17 +169,30 @@ export const platformOpsService = {
     }>('/notifications');
     return data;
   },
-  async markNotificationRead(id: string, portal: 'customer' | 'admin' = 'customer'): Promise<void> {
+  async markNotificationRead(
+    id: string,
+    portal: 'customer' | 'admin' = 'customer'
+  ): Promise<{ unreadCount?: number }> {
     const client = portal === 'admin' ? adminApi : customerApi;
-    await client.patch(`/notifications/${id}/read`);
+    const { data } = await client.patch<{ unreadCount?: number }>(`/notifications/${id}/read`);
+    return data || {};
   },
-  async markAllNotificationsRead(portal: 'customer' | 'admin' = 'customer'): Promise<void> {
+  async markAllNotificationsRead(
+    portal: 'customer' | 'admin' = 'customer'
+  ): Promise<{ unreadCount?: number }> {
     const client = portal === 'admin' ? adminApi : customerApi;
-    await client.post('/notifications/read-all');
+    const { data } = await client.post<{ unreadCount?: number }>('/notifications/read-all');
+    return data || {};
   },
-  async deleteNotification(id: string, portal: 'customer' | 'admin' = 'customer'): Promise<void> {
+  async deleteNotification(
+    id: string,
+    portal: 'customer' | 'admin' = 'customer'
+  ): Promise<{ ok: boolean; id: string; unreadCount?: number }> {
     const client = portal === 'admin' ? adminApi : customerApi;
-    await client.delete(`/notifications/${id}`);
+    const { data } = await client.delete<{ ok: boolean; id: string; unreadCount?: number }>(
+      `/notifications/${id}`
+    );
+    return data;
   },
   async updateNotificationPreferences(
     prefs: Partial<NotificationPreferences>

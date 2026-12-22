@@ -398,6 +398,31 @@ export function attachSocketQueryCacheSync(): () => void {
     void appQueryClient.invalidateQueries({ queryKey: ['notifications'] });
   };
 
+  const onNotificationDeleted = (payload?: { id?: string; unreadCount?: number }) => {
+    const deletedId = payload?.id ? String(payload.id) : '';
+    if (!deletedId) {
+      void appQueryClient.invalidateQueries({ queryKey: ['notifications'] });
+      return;
+    }
+    void appQueryClient.cancelQueries({ queryKey: ['notifications'] });
+    appQueryClient.setQueriesData<{
+      notifications?: Array<{ id?: string; _id?: string; isRead?: boolean }>;
+      unreadCount?: number;
+    }>({ queryKey: ['notifications'] }, (prev) => {
+      if (!prev) return prev;
+      const prevList = prev.notifications || [];
+      const target = prevList.find((n) => String(n.id || n._id || '') === deletedId);
+      const nextList = prevList.filter((n) => String(n.id || n._id || '') !== deletedId);
+      const nextUnread =
+        typeof payload?.unreadCount === 'number'
+          ? Math.max(0, payload.unreadCount)
+          : target && !target.isRead && typeof prev.unreadCount === 'number'
+            ? Math.max(0, prev.unreadCount - 1)
+            : prev.unreadCount;
+      return { ...prev, notifications: nextList, unreadCount: nextUnread };
+    });
+  };
+
   const onDmActivity = (payload?: { conversationId?: string }) => {
     void appQueryClient.invalidateQueries({ queryKey: ['chat', 'unreadCount'] });
     void appQueryClient.invalidateQueries({ queryKey: ['chat', 'conversations'] });
@@ -448,6 +473,7 @@ export function attachSocketQueryCacheSync(): () => void {
 
   socket.on('tournament:updated', onTournamentUpdated);
   socket.on('notification:new', onNotificationNew);
+  socket.on('notification:deleted', onNotificationDeleted);
 
   socket.on('dm:message', onDmActivity);
   socket.on('dm:seen', onDmActivity);
@@ -483,6 +509,7 @@ export function attachSocketQueryCacheSync(): () => void {
     socket.off('score:reset', onScoreUndoOrReset);
     socket.off('tournament:updated', onTournamentUpdated);
     socket.off('notification:new', onNotificationNew);
+    socket.off('notification:deleted', onNotificationDeleted);
     socket.off('dm:message', onDmActivity);
     socket.off('dm:seen', onDmActivity);
     socket.off('dm:group-invite', onDmActivity);

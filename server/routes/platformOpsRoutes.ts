@@ -29,7 +29,12 @@ import type { AuthenticatedRequest } from '../middleware/auth.ts';
 import { User } from '../models/User.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
-import { emitStreamEvent, getAllActiveViewerCounts, getSocketMonitoringStats } from '../socket/index.ts';
+import {
+  emitStreamEvent,
+  emitUserNotificationDeleted,
+  getAllActiveViewerCounts,
+  getSocketMonitoringStats,
+} from '../socket/index.ts';
 import { getDatabaseDiagnostics } from '../config/db.ts';
 import { getServerTelemetrySnapshot } from '../services/serverTelemetry.ts';
 import { syncTournamentStatuses } from '../utils/tournamentHelpers.ts';
@@ -674,6 +679,7 @@ router.delete(
 // ==================== NOTIFICATIONS (MODULE 7) ====================
 router.get('/notifications', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const notifications = await Notification.find({
       userId: req.user!._id,
       type: { $ne: 'DIRECT_MESSAGE' },
@@ -715,7 +721,12 @@ router.patch(
         res.status(404).json({ message: 'Notification not found.' });
         return;
       }
-      res.json({ notification: { ...updated, id: updated._id.toString() } });
+      const unreadCount = await Notification.countDocuments({
+        userId: req.user!._id,
+        type: { $ne: 'DIRECT_MESSAGE' },
+        isRead: false,
+      });
+      res.json({ notification: { ...updated, id: updated._id.toString() }, unreadCount });
     } catch (err) {
       console.error('[Notifications] Read error:', err);
       res.status(500).json({ message: 'Failed to mark notification as read.' });
@@ -755,7 +766,13 @@ router.delete(
         res.status(404).json({ message: 'Notification not found.' });
         return;
       }
-      res.json({ ok: true, id });
+      const unreadCount = await Notification.countDocuments({
+        userId: req.user!._id,
+        type: { $ne: 'DIRECT_MESSAGE' },
+        isRead: false,
+      });
+      emitUserNotificationDeleted(req.user!._id.toString(), { id, unreadCount });
+      res.json({ ok: true, id, unreadCount });
     } catch (err) {
       console.error('[Notifications] Delete error:', err);
       res.status(500).json({ message: 'Failed to delete notification.' });
