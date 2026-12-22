@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   Calendar,
   ChevronDown,
+  Clock,
   Globe,
   MapPin,
   Search,
@@ -30,6 +31,7 @@ import { AppImage } from "../../components/common/AppImage.tsx";
 import { renderCardSportGlyph } from "../../components/home/homeHelpers.tsx";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus.ts";
 import {
+  useMyPlayerProfileQuery,
   useMyPlayerSummaryQuery,
   usePlayersListQuery,
   useVerifiedPlayersListQuery,
@@ -76,9 +78,33 @@ export function PlayersPage() {
       ? {
           hasProfile: summaryQuery.data.hasProfile,
           isApproved: summaryQuery.data.isApproved,
+          approvalStatus: summaryQuery.data.approvalStatus,
           uniquePlayerId: summaryQuery.data.uniquePlayerId,
+          fullName: summaryQuery.data.fullName,
+          profilePhotoUrl: summaryQuery.data.profilePhotoUrl,
+          hasVerificationBadge: summaryQuery.data.hasVerificationBadge,
         }
       : null;
+
+  const myProfileQuery = useMyPlayerProfileQuery(
+    Boolean(customerUser && mySummary?.hasProfile),
+  );
+  const myProfile = customerUser ? myProfileQuery.data?.profile || null : null;
+  const mySports = customerUser ? myProfileQuery.data?.sports || [] : [];
+
+  const myDisplayName =
+    myProfile?.fullName || mySummary?.fullName || customerUser?.name || "My Player ID";
+  const myDisplayPhoto = resolveApiMediaUrl(
+    myProfile?.profilePhotoUrl || mySummary?.profilePhotoUrl || "",
+  );
+  const myDisplayId =
+    myProfile?.uniquePlayerId || mySummary?.uniquePlayerId || null;
+  const myPrimarySport = mySports[0]?.sportName || "";
+  const myLocationLabel = [myProfile?.city, myProfile?.state]
+    .filter(Boolean)
+    .join(", ");
+  const myStatus = myProfile?.approvalStatus || mySummary?.approvalStatus || null;
+  const myIsApproved = myStatus === "APPROVED" || Boolean(mySummary?.isApproved);
 
   const verifiedQuery = useVerifiedPlayersListQuery({
     ...(verifiedSearch.trim() ? { search: verifiedSearch.trim() } : {}),
@@ -186,6 +212,142 @@ export function PlayersPage() {
 
   return (
     <div className="relative w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2 sm:pt-3 pb-24 space-y-3.5 sm:space-y-4">
+      {/* Pinned Logged-in User Player ID Card */}
+      {customerUser && mySummary?.hasProfile && (
+        <Link
+          to="/my-player-id"
+          className={`group block rounded-2xl border p-3 sm:p-3.5 transition-all duration-200 shadow-sm ${
+            isDarkArena
+              ? "bg-gradient-to-r from-[#132033] via-[#121927] to-[#1A1A26] border-[#FF6B00]/45 hover:border-[#FF6B00]/80"
+              : "bg-gradient-to-r from-orange-50/90 via-white to-emerald-50/50 border-[#FF6B00]/40 hover:border-[#FF6B00]/80 hover:shadow-md"
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div
+              className={`w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] rounded-xl overflow-hidden shrink-0 ring-2 ${
+                myIsApproved ? "ring-emerald-500/50" : "ring-[#FF6B00]/40"
+              } ${isDarkArena ? "bg-slate-800" : "bg-slate-100"}`}
+            >
+              <AppImage
+                src={myDisplayPhoto}
+                name={myDisplayName}
+                alt={myDisplayName}
+                variant="avatar"
+                maxWidth={180}
+                showSkeleton={false}
+                className="w-full h-full rounded-xl object-cover font-bold text-lg"
+                fallbackClassName="bg-gradient-to-br from-[#FF6B00] to-[#EA580C] text-white"
+              />
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#FF6B00]">
+                  {t("players.myPlayerId", "My Player ID")}
+                </span>
+                {myIsApproved ? (
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${
+                      isDarkArena
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    <ShieldCheck className="w-2.5 h-2.5" />
+                    <span>{t("players.statusApproved", "Verified")}</span>
+                  </span>
+                ) : myStatus ? (
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${
+                      myStatus === "REJECTED"
+                        ? isDarkArena
+                          ? "bg-red-500/20 text-red-300"
+                          : "bg-red-100 text-red-700"
+                        : isDarkArena
+                        ? "bg-amber-500/20 text-amber-300"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    <Clock className="w-2.5 h-2.5" />
+                    <span>{myStatus.replace(/_/g, " ")}</span>
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex items-center gap-1 min-w-0">
+                <h2
+                  className={`font-display text-[15px] sm:text-base font-extrabold truncate leading-tight ${
+                    isDarkArena ? "text-white" : "text-slate-900"
+                  }`}
+                >
+                  {myDisplayName}
+                </h2>
+                {mySummary.hasVerificationBadge && (
+                  <BadgeCheck
+                    className="w-4 h-4 text-white fill-[#FF6B00] shrink-0"
+                    aria-label="Verified Player"
+                  />
+                )}
+              </div>
+
+              {myDisplayId ? (
+                <p
+                  className={`font-mono text-xs font-bold tabular-nums tracking-wide truncate ${
+                    isDarkArena ? "text-emerald-300" : "text-emerald-700"
+                  }`}
+                >
+                  {myDisplayId}
+                </p>
+              ) : (
+                <p
+                  className={`text-[11px] font-medium truncate ${
+                    isDarkArena ? "text-slate-400" : "text-slate-500"
+                  }`}
+                >
+                  {myStatus === "REJECTED"
+                    ? "Tap to review & resubmit your Player ID"
+                    : "ID number will be issued upon approval"}
+                </p>
+              )}
+
+              {(myPrimarySport || myLocationLabel) && (
+                <div
+                  className={`flex items-center gap-2 text-[11px] min-w-0 ${
+                    isDarkArena ? "text-slate-300" : "text-slate-600"
+                  }`}
+                >
+                  {myPrimarySport && (
+                    <span className="inline-flex items-center gap-1 font-semibold shrink-0">
+                      {renderCardSportGlyph(myPrimarySport)}
+                      <span>{myPrimarySport}</span>
+                    </span>
+                  )}
+                  {myPrimarySport && myLocationLabel && (
+                    <span
+                      className={isDarkArena ? "text-white/20" : "text-slate-300"}
+                      aria-hidden="true"
+                    >
+                      |
+                    </span>
+                  )}
+                  {myLocationLabel && (
+                    <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span className="truncate">{myLocationLabel}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <span className="min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-[11.5px] sm:text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 shadow-sm shadow-orange-600/20 group-hover:brightness-110 transition">
+              <span>{myIsApproved ? "View ID" : "Open"}</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+            </span>
+          </div>
+        </Link>
+      )}
+
       {/* Dark Dramatic Athlete Directory Hero Banner */}
       <section className="relative -mx-3 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#0B1020] text-white shadow-lg shadow-slate-950/15 min-h-[188px] sm:min-h-[214px] flex items-center">
         <img
