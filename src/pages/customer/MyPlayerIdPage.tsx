@@ -39,11 +39,8 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import playerCardKabaddi from '../../assets/images/player_card_kabaddi_1797860701866.jpg';
-import playerCardCricket from '../../assets/images/player_card_cricket_1797860700148.jpg';
-import playerCardVolleyball from '../../assets/images/player_card_volleyball_clean_1797860811151.jpg';
-import playerCardFootball from '../../assets/images/player_card_football_clean_1797860812873.jpg';
 import heroStadiumBanner from '../../assets/images/profile_stadium_banner_1797852696116.jpg';
+import { SportCardBackdrop } from '../../components/players/SportCardBackdrop.tsx';
 import {
   AcademyConnectionHistoryItem,
   AcademyConnectionRequestData,
@@ -75,23 +72,6 @@ import {
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 
-function getSportCardBackground(sports: PlayerSportEntry[], fallbackSport?: string): string {
-  const candidates = [
-    sports[0]?.sportName,
-    ...sports.slice(1).map((s) => s.sportName),
-    fallbackSport,
-  ]
-    .filter(Boolean)
-    .map((s) => String(s).toLowerCase());
-
-  for (const name of candidates) {
-    if (name.includes('kabaddi')) return playerCardKabaddi;
-    if (name.includes('volley')) return playerCardVolleyball;
-    if (name.includes('cricket')) return playerCardCricket;
-    if (name.includes('football') || name.includes('soccer')) return playerCardFootball;
-  }
-  return playerCardCricket;
-}
 
 function getSportBadgeMeta(
   sportName: string,
@@ -532,7 +512,6 @@ export function MyPlayerIdPage() {
       connState?.outgoingRequests?.length
   );
   const noteDirty = availabilityNote.trim() !== (profile.availabilityNote || '').trim();
-  const cardBgImage = getSportCardBackground(sports, customerUser?.favoriteSport);
   const primarySportLabel = sports[0]?.sportName || customerUser?.favoriteSport || 'Athlete';
   const identityStatus = profile.identityVerification?.status || 'NOT_SUBMITTED';
   const retentionStatus = profile.identityVerification?.retentionStatus || 'ACTIVE';
@@ -644,16 +623,7 @@ export function MyPlayerIdPage() {
 
           {/* Floating Sport-Specific Emerald Verified ID Card */}
           <div className="relative overflow-hidden rounded-[22px] border border-emerald-400/35 shadow-[0_14px_34px_rgba(0,0,0,0.45)] bg-[#022619]">
-            <img
-              src={cardBgImage}
-              alt={`${primarySportLabel} player card backdrop`}
-              className="pointer-events-none absolute inset-0 w-full h-full object-cover object-right"
-            />
-            {/* Soft left scrim keeping athlete silhouette visible on the right */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#022417]/80 via-[#033221]/35 to-transparent"
-            />
+            <SportCardBackdrop sports={sports} fallbackSport={customerUser?.favoriteSport} />
 
             <div className="relative p-3.5 sm:p-5 space-y-3">
               <div className="flex items-start gap-3 sm:gap-5">
@@ -1764,6 +1734,7 @@ export function MyPlayerIdPage() {
         open={shareOpen}
         onClose={() => setShareOpen(false)}
         player={publicView}
+        ownerDateOfBirth={profile.dateOfBirth}
       />
 
       {isApproved && (
